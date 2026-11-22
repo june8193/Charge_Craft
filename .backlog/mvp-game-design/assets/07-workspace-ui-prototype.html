@@ -1,0 +1,1398 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Charge Craft — Workspace UI/UX Prototype (Finalized Variant D)</title>
+  <script>
+    (function () {
+      if (!getComputedStyle(document.documentElement).getPropertyValue('--background').trim()) {
+        const vars = {
+          '--background': '#0f172a',
+          '--content': '#0f172a',
+          '--card': '#1e293b',
+          '--sidebar': '#0b1120',
+          '--border': '#334155',
+          '--card-border': '#334155',
+          '--foreground': '#f8fafc',
+          '--muted-foreground': '#94a3b8',
+          '--code-foreground': '#e2e8f0',
+          '--primary': '#38bdf8',
+          '--primary-foreground': '#0f172a',
+          '--secondary': '#1e293b',
+          '--accent': '#334155',
+          '--link': '#38bdf8',
+          '--success': '#22c55e',
+          '--warning': '#f59e0b',
+          '--error': '#ef4444',
+          '--chart-1': '#38bdf8',
+          '--chart-2': '#a855f7',
+          '--chart-3': '#22c55e',
+          '--chart-4': '#f59e0b'
+        };
+        for (const [k, v] of Object.entries(vars)) {
+          document.documentElement.style.setProperty(k, v);
+        }
+      }
+    })();
+  </script>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      font-size: 13px;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scroll-thin::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 3px;
+    }
+    .drag-handle { cursor: grab; user-select: none; }
+    .drag-handle:active { cursor: grabbing; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased flex flex-col min-h-screen">
+  <header id="sim-bar" class="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--sidebar)] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="font-semibold tracking-tight text-[var(--foreground)] px-2 py-1 rounded bg-[var(--card)] border border-[var(--card-border)]">
+        Charge Craft · UI Prototype
+      </span>
+      <div class="flex items-center rounded border border-[var(--border)] bg-[var(--background)] p-0.5 gap-0.5" role="group" aria-label="Gameplay State">
+        <button data-state-btn="sandbox" class="px-2.5 py-1 rounded text-xs font-medium transition-colors">
+          Sandbox Run (0.001x)
+        </button>
+        <button data-state-btn="verify_fail" class="px-2.5 py-1 rounded text-xs font-medium transition-colors">
+          Verify Failed (104.2ms)
+        </button>
+        <button data-state-btn="build_diag" class="px-2.5 py-1 rounded text-xs font-medium transition-colors">
+          Build &amp; Diagnostics
+        </button>
+      </div>
+      <div id="build-stage-toggle" class="hidden items-center rounded border border-[var(--border)] bg-[var(--background)] p-0.5 gap-0.5">
+        <button data-stage-btn="3" class="px-2 py-1 rounded text-xs font-medium">Stage 3: Visual Pipeline</button>
+        <button data-stage-btn="4" class="px-2 py-1 rounded text-xs font-medium">Stage 4: Makefile SSOT</button>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="flex items-center rounded border border-[var(--border)] bg-[var(--background)] p-0.5 gap-0.5" role="group" aria-label="Curriculum Density">
+        <button data-density-btn="ch1" class="px-2.5 py-1 rounded text-xs font-medium transition-colors">
+          Ch.1 입문 (단일 main.c)
+        </button>
+        <button data-density-btn="ch4" class="px-2.5 py-1 rounded text-xs font-medium transition-colors">
+          Ch.4 본편 (다중 모듈·Makefile)
+        </button>
+      </div>
+      <span id="sim-clock-badge" class="mono tabular-nums px-2 py-1 rounded bg-[var(--card)] border border-[var(--card-border)] text-[var(--muted-foreground)]">
+        10MHz · 0.000 ms
+      </span>
+    </div>
+  </header>
+
+  <main id="workspace-root" class="flex-1 flex flex-col pb-16"></main>
+
+  <nav aria-label="Prototype Variant Switcher" class="fixed bottom-3 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[var(--card)] border border-[var(--primary)] shadow-lg text-xs">
+    <button id="var-prev" title="Previous Variant (←)" class="px-2 py-1 rounded-full hover:bg-[var(--accent)] text-[var(--foreground)] font-semibold">←</button>
+    <div class="flex items-center gap-1">
+      <button data-var-btn="A" class="px-2.5 py-1 rounded-full font-medium transition-colors">A</button>
+      <button data-var-btn="B" class="px-2.5 py-1 rounded-full font-medium transition-colors">B</button>
+      <button data-var-btn="C" class="px-2.5 py-1 rounded-full font-medium transition-colors">C</button>
+      <button data-var-btn="D" class="px-2.5 py-1 rounded-full font-medium transition-colors">D</button>
+    </div>
+    <span id="var-label" class="px-2 font-medium text-[var(--foreground)] whitespace-nowrap"></span>
+    <button id="var-next" title="Next Variant (→)" class="px-2 py-1 rounded-full hover:bg-[var(--accent)] text-[var(--foreground)] font-semibold">→</button>
+  </nav>
+
+  <script>
+    (function () {
+      const VARIANT_META = {
+        A: { key: 'A', name: '고정 도킹 IDE (Docked Split-Bench)' },
+        B: { key: 'B', name: '플로팅 멀티윈도우 랩 (Floating Lab)' },
+        C: { key: 'C', name: '하이브리드 벤치 + 플로팅 문서 (Hybrid)' },
+        D: { key: 'D', name: 'D: 최종 확정안 (풀스크린 월드 + VS Code형 플로팅 에디터 + 스냅형 플로팅 스코프)' }
+      };
+
+      const urlParams = new URLSearchParams(window.location.search);
+      const initialVariant = ['A', 'B', 'C', 'D'].includes(urlParams.get('variant')) ? urlParams.get('variant') : 'D';
+
+      const state = {
+        variant: initialVariant,
+        simMode: 'sandbox',
+        buildStage: 3,
+        density: 'ch4',
+        s2Closed: true,
+        ppCableIdx: 2,
+        d1Short: false,
+        rcdTrip: false,
+        auxWelded: false,
+        selectedMarker: 't104',
+        activeFile: 'src/evse_fsm.c',
+        aCenterTab: 'code',
+        aBottomTab: 'diag',
+        cMode: 'code_lab',
+        cSplitEditor: true,
+        cDrawerOpen: false,
+        cDrawerTab: 'diag',
+        inspectorTab: 'o',
+        cDocOpen: true,
+        cDocCollapsed: false,
+        cDocPos: { x: null, y: 124 },
+        bWindows: {
+          code: { title: 'src/evse_fsm.c', x: 24, y: 112, w: 460, h: 310, z: 12, min: false },
+          header: { title: 'include/cp_pwm.h', x: 500, y: 112, w: 380, h: 220, z: 11, min: false },
+          scope: { title: 'Oscilloscope & Build Inspector', x: 460, y: 348, w: 490, h: 270, z: 13, min: false },
+          docs: { title: 'MCU & IEC 61851 Datasheet', x: 36, y: 438, w: 400, h: 200, z: 10, min: false }
+        },
+        dStoryPreview: true,
+        dPeekBench: false,
+        dTreeOpen: true,
+        dEditorOpen: true,
+        dTearOffHeader: false,
+        dScopeOpen: true,
+        dDrawerOpen: false,
+        dDrawerTab: 'diag',
+        dDocOpen: false,
+        dWin: {
+          editor: { x: 16, y: 64, w: 540, z: 22 },
+          header: { x: 572, y: 64, w: 360, z: 21 },
+          scope: { x: 495, y: 340, w: 480, z: 23 },
+          docs: { x: 572, y: 240, w: 340, z: 20 }
+        },
+        topZ: 30
+      };
+
+      const PP_OPTIONS = [
+        { ohm: 1500, amps: 13, adc: 3072, duty: 21 },
+        { ohm: 680, amps: 20, adc: 2048, duty: 33 },
+        { ohm: 220, amps: 32, adc: 901, duty: 53 },
+        { ohm: 100, amps: 63, adc: 455, duty: 89 }
+      ];
+
+      const FILES_CH1 = {
+        'src/main.c': [
+          '#include <stdint.h>',
+          '#include "mcu_regs.h"',
+          '',
+          'int main(void) {',
+          '    GPIO_DIR |= (1U << 0); // Contactor LED Output',
+          '    while (1) {',
+          '        uint32_t btn = GPIO_IN & (1U << 4);',
+          '        if (btn) GPIO_OUT |= (1U << 0);',
+          '        else     GPIO_OUT &= ~(1U << 0);',
+          '    }',
+          '}'
+        ]
+      };
+
+      const FILES_CH4 = {
+        'src/evse_fsm.c': [
+          '#include "evse_fsm.h"',
+          '#include "cp_pwm.h"',
+          '#include "safety.h"',
+          '',
+          'void evse_step(evse_ctx_t *ctx) {',
+          '    int16_t cp_pos_mv = adc_read_cp_peak_pos();',
+          '    int16_t cp_neg_mv = adc_read_cp_peak_neg();',
+          '    if (cp_neg_mv > -10500) { /* D1 Diode missing/short */',
+          '        safety_latch_fault(FAULT_DIODE);',
+          '        return;',
+          '    }',
+          '    if (ctx->state == STATE_C && cp_pos_mv > 7500) {',
+          '        // BUG: 84ms polling delay causes 104.2ms total cutoff!',
+          '        gpio_contactor_set(false);',
+          '        ctx->state = STATE_B;',
+          '    }',
+          '}'
+        ],
+        'include/cp_pwm.h': [
+          '#ifndef CP_PWM_H',
+          '#define CP_PWM_H',
+          '#include <stdint.h>',
+          '',
+          'void cp_pwm_init_1khz(void);',
+          'void cp_pwm_set_max_current(uint8_t amps);',
+          'int16_t adc_read_cp_peak_pos(void);',
+          'int16_t adc_read_cp_peak_neg(void);',
+          '#endif'
+        ],
+        'src/safety.c': [
+          '#include "safety.h"',
+          '#include "mcu_regs.h"',
+          '',
+          'void ISR_EXTI(void) {',
+          '    EXTI_SR = EXTI_RCD_TRIP; // W1C',
+          '    GPIO_OUT &= ~PIN_CONTACTOR;',
+          '    g_fault_latch = true;',
+          '}'
+        ],
+        'Makefile': [
+          'CC      := clang --target=riscv32 -march=rv32im',
+          'CFLAGS  := -Iinclude -Wall -O0 -g',
+          'OBJS    := build/main.o build/evse_fsm.o build/cp_pwm.o',
+          '',
+          'firmware.elf: $(OBJS)',
+          '\tld.lld -T mcu.ld $^ -o $@',
+          '',
+          'build/%.o: src/%.c include/%.h',
+          '\t$(CC) $(CFLAGS) -c $< -o $@'
+        ]
+      };
+
+      function getFiles() {
+        return state.density === 'ch1' ? FILES_CH1 : FILES_CH4;
+      }
+
+      function ensureValidActiveFile() {
+        const files = getFiles();
+        if (!files[state.activeFile]) {
+          state.activeFile = Object.keys(files)[0];
+        }
+      }
+
+      function getTelemetry() {
+        const pp = PP_OPTIONS[state.ppCableIdx];
+        if (state.simMode === 'verify_fail') {
+          const isT84 = state.selectedMarker === 't84';
+          return {
+            clockText: isT84 ? '10MHz · 84.000 ms' : '10MHz · 104.200 ms',
+            cpState: 'State B (+9.0 V)',
+            cpPosMv: 9000,
+            cpNegMv: -12000,
+            dutyPct: pp.duty,
+            contactorOn: isT84,
+            auxClosed: isT84,
+            faultText: 'TIMEOUT: 104.2ms > 100.0ms (IEC t_ACoff1)',
+            faultColor: 'var(--error)',
+            highlightLine: isT84 ? 12 : 14,
+            regs: {
+              TIM0_CCR: `${pp.duty * 10} (${pp.duty}%)`,
+              ADC0_DATA: '3173 (+9.00V)',
+              GPIO_OUT: isT84 ? '0x0001 (COIL=1)' : '0x0000 (COIL=0)',
+              GPIO_IN: isT84 ? '0x0002 (AUX=1)' : '0x0000 (AUX=0)',
+              IRQ_CTRL: '0x0007 (TIM0|ADC0|EXTI)'
+            }
+          };
+        }
+        if (state.simMode === 'build_diag') {
+          return {
+            clockText: 'Build Halted · Linker Error',
+            cpState: 'Target Idle',
+            cpPosMv: 12000,
+            cpNegMv: 0,
+            dutyPct: 0,
+            contactorOn: false,
+            auxClosed: false,
+            faultText: 'LINK ERROR: undefined symbol cp_pwm_set_max_current',
+            faultColor: 'var(--error)',
+            highlightLine: 6,
+            regs: {
+              TIM0_CCR: '0 (DC)',
+              ADC0_DATA: '2048 (0.00V)',
+              GPIO_OUT: '0x0000',
+              GPIO_IN: '0x0000',
+              IRQ_CTRL: '0x0000'
+            }
+          };
+        }
+        let cpPos = state.s2Closed ? 6000 : 9000;
+        let cpNeg = state.d1Short ? 6000 : -12000;
+        let cpState = state.s2Closed ? 'State C (+6.0 V)' : 'State B (+9.0 V)';
+        let contactorOn = state.s2Closed && !state.d1Short && !state.rcdTrip;
+        if (state.rcdTrip) {
+          cpState = 'State F (-12.0 V · RCD Fault)';
+          cpPos = -12000;
+        } else if (state.d1Short) {
+          cpState = 'Fault (Diode D1 Short)';
+        }
+        const auxClosed = contactorOn || state.auxWelded;
+        return {
+          clockText: '10MHz · 42.150 ms (0.001x)',
+          cpState,
+          cpPosMv: cpPos,
+          cpNegMv: cpNeg,
+          dutyPct: state.rcdTrip ? 0 : pp.duty,
+          contactorOn,
+          auxClosed,
+          faultText: state.rcdTrip
+            ? 'EXTI TRIP: RCD 30mA Leakage Latched'
+            : state.d1Short
+              ? 'DIODE FAULT: CP Neg Peak +6.0V != -12V'
+              : state.auxWelded
+                ? 'RELAY WELDED: Coil=0 but Aux=1'
+                : 'NOMINAL · IEC 61851-1 OK',
+          faultColor: (state.rcdTrip || state.d1Short || state.auxWelded) ? 'var(--error)' : 'var(--success)',
+          highlightLine: 6,
+          regs: {
+            TIM0_CCR: `${pp.duty * 10} (${pp.duty}%)`,
+            ADC0_DATA: `${2048 + Math.round(cpPos / 8)} (${(cpPos / 1000).toFixed(1)}V)`,
+            GPIO_OUT: contactorOn ? '0x0001 (COIL=1)' : '0x0000 (COIL=0)',
+            GPIO_IN: auxClosed ? '0x0002 (AUX=1)' : '0x0000 (AUX=0)',
+            IRQ_CTRL: '0x0007 (TIM0|ADC0|EXTI)'
+          }
+        };
+      }
+
+      function escapeHtml(str) {
+        return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      }
+
+      function renderCodeLines(filename, highlightLine) {
+        const files = getFiles();
+        const lines = files[filename] || ['// Select a file'];
+        return lines.map((line, idx) => {
+          const ln = idx + 1;
+          const isHL = ln === highlightLine;
+          const isErr = state.simMode === 'build_diag' && filename === 'src/evse_fsm.c' && ln === 6;
+          let rowCls = 'flex items-start px-2 py-0.5 leading-5 ';
+          if (isErr) rowCls += 'bg-[var(--error)]/15 border-l-2 border-[var(--error)]';
+          else if (isHL) rowCls += 'bg-[var(--warning)]/15 border-l-2 border-[var(--warning)]';
+          return `<div class="${rowCls}">
+            <span class="w-7 shrink-0 text-right pr-2 select-none text-[var(--muted-foreground)] tabular-nums">${ln}</span>
+            <pre class="mono text-xs whitespace-pre-wrap break-all text-[var(--code-foreground)] m-0">${escapeHtml(line) || ' '}</pre>
+          </div>`;
+        }).join('');
+      }
+
+      function renderTestbedSVG(t) {
+        const pp = PP_OPTIONS[state.ppCableIdx];
+        const coilStroke = t.contactorOn ? 'var(--success)' : 'var(--muted-foreground)';
+        const auxColor = t.auxClosed ? (state.auxWelded && !t.contactorOn ? 'var(--error)' : 'var(--success)') : 'var(--muted-foreground)';
+        const cpColor = (state.d1Short || state.rcdTrip) ? 'var(--error)' : 'var(--chart-1)';
+        return `
+          <svg viewBox="0 0 520 175" class="w-full h-auto block" role="img" aria-label="EVSE Testbed Schematic">
+            <rect x="10" y="16" width="135" height="142" rx="6" fill="var(--card)" stroke="var(--border)" stroke-width="1.5"/>
+            <text x="20" y="36" font-size="12" font-weight="600" fill="var(--foreground)">Virtual MCU</text>
+            <text x="20" y="52" font-size="12" fill="var(--muted-foreground)">RV32IM · 10MHz</text>
+            <text x="20" y="76" font-size="12" fill="var(--chart-1)">TIM0_CH1 (CP)</text>
+            <text x="20" y="96" font-size="12" fill="var(--chart-2)">ADC0_IN0 (CP/PP)</text>
+            <text x="20" y="116" font-size="12" fill="${coilStroke}">GPIO0 (COIL)</text>
+            <text x="20" y="136" font-size="12" fill="${auxColor}">GPIO1 (AUX_IN)</text>
+            <text x="20" y="152" font-size="12" fill="${state.rcdTrip ? 'var(--error)' : 'var(--muted-foreground)'}">EXTI0 (RCD)</text>
+
+            <line x1="145" y1="72" x2="365" y2="72" stroke="${cpColor}" stroke-width="2"/>
+            <text x="195" y="65" font-size="12" fill="${cpColor}">CP: ${t.cpState}</text>
+            <line x1="145" y1="92" x2="365" y2="92" stroke="var(--chart-2)" stroke-width="1.5" stroke-dasharray="4 3"/>
+            <text x="195" y="106" font-size="12" fill="var(--chart-2)">PP: ${pp.ohm}Ω (${pp.amps}A)</text>
+
+            <rect x="200" y="114" width="120" height="44" rx="5" fill="var(--background)" stroke="${t.auxClosed ? 'var(--success)' : 'var(--border)'}" stroke-width="1.5"/>
+            <text x="210" y="132" font-size="12" font-weight="600" fill="var(--foreground)">Contactor</text>
+            <text x="210" y="149" font-size="12" fill="${auxColor}">${t.auxClosed ? 'CLOSED (AC ON)' : 'OPEN (SAFE)'}</text>
+            <line x1="145" y1="114" x2="200" y2="128" stroke="${coilStroke}" stroke-width="2"/>
+            <line x1="200" y1="144" x2="145" y2="134" stroke="${auxColor}" stroke-width="1.5"/>
+
+            <rect x="365" y="16" width="145" height="142" rx="6" fill="var(--card)" stroke="var(--border)" stroke-width="1.5"/>
+            <text x="376" y="36" font-size="12" font-weight="600" fill="var(--foreground)">EV Simulator</text>
+            <text x="376" y="56" font-size="12" fill="var(--muted-foreground)">S2: ${state.s2Closed ? 'Closed (Charge)' : 'Open (Ready)'}</text>
+            <text x="376" y="76" font-size="12" fill="${state.d1Short ? 'var(--error)' : 'var(--success)'}">Diode D1: ${state.d1Short ? 'SHORT' : 'OK'}</text>
+            <text x="376" y="96" font-size="12" fill="${state.rcdTrip ? 'var(--error)' : 'var(--muted-foreground)'}">RCD: ${state.rcdTrip ? '30mA TRIP' : 'Normal'}</text>
+            <text x="376" y="116" font-size="12" fill="${state.auxWelded ? 'var(--error)' : 'var(--muted-foreground)'}">Aux: ${state.auxWelded ? 'WELDED' : 'Normal'}</text>
+            <text x="376" y="144" font-size="12" font-weight="600" fill="${t.faultColor}">${state.simMode === 'verify_fail' ? 'FAIL 104.2ms' : (t.contactorOn ? 'CHARGING' : 'IDLE / SAFE')}</text>
+          </svg>
+        `;
+      }
+
+      function renderTestbedControls() {
+        const pp = PP_OPTIONS[state.ppCableIdx];
+        const disabled = state.simMode !== 'sandbox';
+        const btnCls = (active, danger) =>
+          `px-2 py-1 rounded text-xs font-medium border transition-colors ${
+            disabled ? 'opacity-50 cursor-not-allowed border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]' :
+            active
+              ? (danger ? 'border-[var(--error)] bg-[var(--error)]/15 text-[var(--error)]' : 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)]')
+              : 'border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:bg-[var(--accent)]'
+          }`;
+        return `
+          <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--card-border)]">
+            <button data-tb="s2" ${disabled ? 'disabled' : ''} class="${btnCls(state.s2Closed, false)}">
+              S2: ${state.s2Closed ? 'Closed (State C)' : 'Open (State B)'}
+            </button>
+            <button data-tb="pp" ${disabled ? 'disabled' : ''} class="${btnCls(true, false)}">
+              PP: ${pp.ohm}Ω (${pp.amps}A)
+            </button>
+            <button data-tb="d1" ${disabled ? 'disabled' : ''} class="${btnCls(state.d1Short, true)}">
+              Inject D1 Short
+            </button>
+            <button data-tb="rcd" ${disabled ? 'disabled' : ''} class="${btnCls(state.rcdTrip, true)}">
+              Trip RCD 30mA
+            </button>
+            <button data-tb="weld" ${disabled ? 'disabled' : ''} class="${btnCls(state.auxWelded, true)}">
+              Weld Aux
+            </button>
+          </div>
+        `;
+      }
+
+      function renderOscilloscopeSVG(t) {
+        if (state.simMode === 'verify_fail') {
+          const isT84 = state.selectedMarker === 't84';
+          return `
+            <svg viewBox="0 0 520 165" class="w-full h-auto block" role="img" aria-label="Verify Failure Waveform">
+              <line x1="40" y1="20" x2="500" y2="20" stroke="var(--border)" stroke-dasharray="2 3"/>
+              <line x1="40" y1="75" x2="500" y2="75" stroke="var(--border)" stroke-dasharray="2 3"/>
+              <line x1="40" y1="130" x2="500" y2="130" stroke="var(--border)" stroke-dasharray="2 3"/>
+              <line x1="420" y1="12" x2="420" y2="145" stroke="var(--warning)" stroke-width="1.5" stroke-dasharray="4 3"/>
+              <text x="368" y="16" font-size="12" fill="var(--warning)">100ms Limit</text>
+
+              <text x="6" y="34" font-size="12" fill="var(--chart-1)">CP</text>
+              <polyline fill="none" stroke="var(--chart-1)" stroke-width="2" points="40,42 100,42 105,26 490,26"/>
+
+              <text x="6" y="92" font-size="12" fill="var(--chart-3)">AUX</text>
+              <polyline fill="none" stroke="var(--chart-3)" stroke-width="2" points="40,78 360,78 445,105 490,105"/>
+
+              <rect x="420" y="72" width="25" height="38" fill="var(--error)" opacity="0.25"/>
+              <text x="342" y="136" font-size="12" fill="var(--error)">104.2ms (+4.2ms OVER)</text>
+
+              <g data-marker="t84" style="cursor:pointer">
+                <line x1="360" y1="20" x2="360" y2="142" stroke="${isT84 ? 'var(--primary)' : 'var(--muted-foreground)'}" stroke-width="${isT84 ? 2 : 1}"/>
+                <circle cx="360" cy="78" r="6" fill="${isT84 ? 'var(--primary)' : 'var(--card)'}" stroke="var(--primary)" stroke-width="2"/>
+                <text x="310" y="156" font-size="12" fill="var(--primary)">84.0ms (Coil Off)</text>
+              </g>
+              <g data-marker="t104" style="cursor:pointer">
+                <line x1="445" y1="20" x2="445" y2="142" stroke="${!isT84 ? 'var(--error)' : 'var(--muted-foreground)'}" stroke-width="${!isT84 ? 2 : 1}"/>
+                <circle cx="445" cy="105" r="6" fill="${!isT84 ? 'var(--error)' : 'var(--card)'}" stroke="var(--error)" stroke-width="2"/>
+                <text x="415" y="156" font-size="12" fill="var(--error)">104.2ms</text>
+              </g>
+            </svg>
+          `;
+        }
+        const dutyPx = Math.max(30, Math.round((t.dutyPct / 100) * 180));
+        const hiY = state.rcdTrip ? 120 : (state.s2Closed ? 36 : 24);
+        const loY = state.d1Short ? hiY : 120;
+        return `
+          <svg viewBox="0 0 520 155" class="w-full h-auto block" role="img" aria-label="1kHz CP Oscilloscope">
+            <line x1="40" y1="24" x2="500" y2="24" stroke="var(--border)" stroke-dasharray="2 3"/>
+            <line x1="40" y1="74" x2="500" y2="74" stroke="var(--border)" stroke-dasharray="2 3"/>
+            <line x1="40" y1="120" x2="500" y2="120" stroke="var(--border)" stroke-dasharray="2 3"/>
+            <text x="4" y="28" font-size="12" fill="var(--muted-foreground)">+9V</text>
+            <text x="4" y="78" font-size="12" fill="var(--muted-foreground)">0V</text>
+            <text x="2" y="124" font-size="12" fill="var(--muted-foreground)">-12V</text>
+
+            <polyline fill="none" stroke="var(--chart-1)" stroke-width="2"
+              points="40,${loY} 50,${hiY - 4} 58,${hiY} ${50 + dutyPx},${hiY} ${55 + dutyPx},${loY + 3} ${62 + dutyPx},${loY} 230,${loY} 240,${hiY - 4} 248,${hiY} ${240 + dutyPx},${hiY} ${245 + dutyPx},${loY + 3} ${252 + dutyPx},${loY} 490,${loY}"/>
+
+            <circle cx="${50 + Math.round(dutyPx / 2)}" cy="${hiY}" r="4.5" fill="var(--chart-4)"/>
+            <circle cx="205" cy="${loY}" r="4.5" fill="var(--chart-2)"/>
+            <text x="64" y="146" font-size="12" fill="var(--chart-4)">● TRGO+ (${(t.cpPosMv / 1000).toFixed(1)}V)</text>
+            <text x="225" y="146" font-size="12" fill="var(--chart-2)">● TRGO- (${(t.cpNegMv / 1000).toFixed(1)}V)</text>
+            <text x="385" y="146" font-size="12" fill="var(--muted-foreground)">1 kHz · ${t.dutyPct}%</text>
+          </svg>
+        `;
+      }
+
+      function renderBuildPipelinePanel() {
+        const isStage4 = state.buildStage === 4;
+        const insp = state.inspectorTab;
+        const inspContent = insp === 'i'
+          ? `# 1 "src/evse_fsm.c"\n#define CP_DIODE_MIN_MV (-10500)\nif (cp_neg_mv > (-10500)) { ... }`
+          : insp === 'o'
+            ? `evse_fsm.o Symbol Table:\n  T  evse_step\n  U  cp_pwm_set_max_current  <-- UNDEFINED!\n  t  clamp_current_ma`
+            : `firmware.elf Memory Map (Read-Only):\n  Flash (256 KB): .text 14.2KB | .rodata 1.8KB (6.2%)\n  SRAM  ( 64 KB): .data  0.4KB | .bss    1.2KB (2.5%)`;
+
+        return `
+          <div class="space-y-3 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)]">
+              <span class="font-semibold text-[var(--foreground)]">
+                ${isStage4 ? 'Stage 4: Makefile SSOT + Pipeline Inspector' : 'Stage 3: Visual Build Pipeline (Read-only Makefile)'}
+              </span>
+              <div class="flex items-center gap-1">
+                <span class="px-2 py-0.5 rounded bg-[var(--success)]/15 text-[var(--success)]">main.o: Cached</span>
+                <span class="px-2 py-0.5 rounded bg-[var(--warning)]/15 text-[var(--warning)]">evse_fsm.o: Rebuilt</span>
+                <span class="px-2 py-0.5 rounded bg-[var(--error)]/15 text-[var(--error)]">Link: Failed</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+              <div class="p-2.5 rounded border border-[var(--border)] bg-[var(--background)]">
+                <div class="font-semibold text-[var(--foreground)] mb-1">1. Preprocess (.i)</div>
+                <div class="text-[var(--muted-foreground)]">Flags: <span class="mono">-Iinclude -DDEBUG</span></div>
+                <div class="text-[var(--success)] mt-1">✓ Header guards OK</div>
+              </div>
+              <div class="p-2.5 rounded border border-[var(--border)] bg-[var(--background)]">
+                <div class="font-semibold text-[var(--foreground)] mb-1">2. Compile (.c → .o)</div>
+                <div class="text-[var(--muted-foreground)]">clang --target=riscv32 -Wall</div>
+                <div class="text-[var(--warning)] mt-1">evse_fsm.o Rebuilt (12ms)</div>
+              </div>
+              <div class="p-2.5 rounded border border-[var(--error)] bg-[var(--error)]/10">
+                <div class="font-semibold text-[var(--error)] mb-1">3. Link (.o → .elf)</div>
+                <div class="text-[var(--muted-foreground)]">ld.lld -T mcu.ld</div>
+                <div class="text-[var(--error)] mt-1">✗ Undefined symbol</div>
+              </div>
+            </div>
+
+            <div class="rounded border border-[var(--border)] bg-[var(--background)] overflow-hidden">
+              <div class="flex items-center justify-between px-2 py-1.5 border-b border-[var(--border)] bg-[var(--sidebar)]">
+                <span class="font-semibold">Artifact Inspector</span>
+                <div class="flex gap-1">
+                  <button data-insp="i" class="px-2 py-0.5 rounded ${insp === 'i' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}">.i Macro</button>
+                  <button data-insp="o" class="px-2 py-0.5 rounded ${insp === 'o' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}">.o Symbols</button>
+                  <button data-insp="elf" class="px-2 py-0.5 rounded ${insp === 'elf' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}">.elf Map</button>
+                </div>
+              </div>
+              <pre class="mono p-2.5 text-xs overflow-x-auto text-[var(--code-foreground)] m-0">${escapeHtml(inspContent)}</pre>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderDualDiagnostics() {
+        if (state.simMode === 'build_diag') {
+          return `
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-2 text-xs">
+              <div class="p-2.5 rounded border border-[var(--error)] bg-[var(--error)]/10 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="px-2 py-0.5 rounded bg-[var(--error)] text-[var(--primary-foreground)] font-semibold">LINK ERROR</span>
+                  <button data-jump-file="src/evse_fsm.c" class="text-[var(--link)] underline">src/evse_fsm.c:6 점프 →</button>
+                </div>
+                <div class="font-semibold text-[var(--foreground)]">미정의 심볼: cp_pwm_set_max_current</div>
+                <p class="text-[var(--muted-foreground)] m-0">헤더 선언은 있으나 링킹 대상 OBJS에 <code>cp_pwm.o</code>가 누락되었습니다. Makefile의 <code>OBJS</code>를 확인하세요.</p>
+              </div>
+              <div class="p-2.5 rounded border border-[var(--border)] bg-[var(--background)]">
+                <div class="font-semibold text-[var(--muted-foreground)] mb-1">Raw ld.lld Output</div>
+                <pre class="mono text-xs whitespace-pre-wrap text-[var(--code-foreground)] m-0">ld.lld: error: undefined symbol: cp_pwm_set_max_current
+>>> referenced by evse_fsm.c:6 (build/evse_fsm.o:(evse_step))</pre>
+              </div>
+            </div>
+          `;
+        }
+        if (state.simMode === 'verify_fail') {
+          return `
+            <div class="p-2.5 rounded border border-[var(--error)] bg-[var(--error)]/10 text-xs space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-[var(--error)]">Verify Failed · Scenario #3: S2 Open 100ms Contactor Cutoff</span>
+                <span class="mono text-[var(--error)]">104.2 ms &gt; 100.0 ms</span>
+              </div>
+              <p class="text-[var(--muted-foreground)] m-0">폴링 지연(84.2 ms) + 컨택터 기계식 개방 지연(20.0 ms)으로 IEC 61851-1 차단 시한을 초과했습니다. 파형 마커(84.0ms / 104.2ms)를 클릭해 원인을 추적하세요.</p>
+            </div>
+          `;
+        }
+        return `
+          <div class="p-2.5 rounded border border-[var(--success)] bg-[var(--success)]/10 text-xs flex items-center justify-between">
+            <span class="text-[var(--success)] font-semibold">✓ Clean Build (RV32IM ELF · 16.0 KB Flash)</span>
+            <span class="text-[var(--muted-foreground)]">Sandbox Lockstep 실행 중 — Testbed 스위치를 조작해 파형 변화를 관찰하세요.</span>
+          </div>
+        `;
+      }
+
+      function renderMMIOList(t) {
+        const entries = state.density === 'ch1'
+          ? [['GPIO_OUT', t.regs.GPIO_OUT], ['GPIO_IN', t.regs.GPIO_IN]]
+          : Object.entries(t.regs);
+        return `
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+            ${entries.map(([k, v]) => `
+              <div class="flex items-center justify-between px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)]">
+                <span class="mono font-semibold text-[var(--primary)]">${k}</span>
+                <span class="mono tabular-nums text-[var(--code-foreground)]">${v}</span>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      function renderDatasheetContent() {
+        return `
+          <div class="space-y-2 text-xs">
+            <div class="font-semibold text-[var(--foreground)]">Virtual MCU &amp; IEC 61851-1 Quick Reference</div>
+            <div class="p-2 rounded border border-[var(--border)] bg-[var(--background)] space-y-1">
+              <div class="font-semibold text-[var(--primary)]">ADC0 CP Bipolar Scale (12-bit)</div>
+              <div class="mono text-[var(--code-foreground)]">0V = 2048 | 1 LSB = 8 mV</div>
+              <div class="text-[var(--muted-foreground)]">State B (+9V): 3173 | State C (+6V): 2798 | Diode (-12V): 548</div>
+            </div>
+            <div class="p-2 rounded border border-[var(--border)] bg-[var(--background)] space-y-1">
+              <div class="font-semibold text-[var(--primary)]">IEC 61851-1 Safety Timings</div>
+              <div class="text-[var(--muted-foreground)]">• S2 / PP Open → Contactor Open: ≤ 100 ms (Mech delay ~20 ms)</div>
+              <div class="text-[var(--muted-foreground)]">• CP PWM Edge Settling: ~5 µs (Use TIM0 TRGO center sample)</div>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderTechTreePanel() {
+        const nodes = [
+          { ch: 'Ch.1', name: 'GPIO & Bitwise LED', status: 'Certified ✓', color: 'var(--success)' },
+          { ch: 'Ch.2', name: 'CP Diode & ADC Scale', status: state.density === 'ch1' ? '🔒 Locked' : '⚠ 1 Regression', color: state.density === 'ch1' ? 'var(--muted-foreground)' : 'var(--warning)' },
+          { ch: 'Ch.3', name: 'TIM0 TRGO + Build UI', status: state.density === 'ch1' ? '🔒 Locked' : 'Certified ✓', color: state.density === 'ch1' ? 'var(--muted-foreground)' : 'var(--success)' },
+          { ch: 'Ch.4', name: 'AC EVSE FSM + Makefile', status: state.density === 'ch1' ? '🔒 Locked' : 'In Progress (5/6)', color: state.density === 'ch1' ? 'var(--muted-foreground)' : 'var(--primary)' }
+        ];
+        return `
+          <div class="space-y-3 text-xs">
+            <div class="font-semibold text-[var(--foreground)]">Abstraction Ladder · Tech Tree &amp; Chapter Certification</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              ${nodes.map(n => `
+                <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--card)] space-y-1.5">
+                  <div class="text-[var(--muted-foreground)] font-semibold">${n.ch}</div>
+                  <div class="font-semibold text-[var(--foreground)]">${n.name}</div>
+                  <div style="color:${n.color}" class="font-semibold">${n.status}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      // ================= VARIANT A =================
+      function renderVariantA(t) {
+        const files = Object.keys(getFiles());
+        const showAdvanced = state.density === 'ch4';
+        return `
+          <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-0 border-b border-[var(--border)]">
+            <aside class="lg:col-span-2 border-r border-[var(--border)] bg-[var(--sidebar)] p-2.5 flex flex-col gap-2">
+              <div class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Workspace</div>
+              <div class="space-y-1">
+                ${files.map(f => `
+                  <button data-file="${f}" class="w-full text-left px-2 py-1.5 rounded text-xs mono transition-colors ${state.activeFile === f ? 'bg-[var(--primary)]/15 text-[var(--primary)] font-semibold' : 'text-[var(--foreground)] hover:bg-[var(--accent)]'}">${f}</button>
+                `).join('')}
+              </div>
+              ${showAdvanced ? `
+                <div class="mt-auto pt-2 border-t border-[var(--border)] text-xs space-y-1">
+                  <div class="text-[var(--muted-foreground)] font-semibold">Chapter Certification</div>
+                  <div class="px-2 py-1 rounded bg-[var(--warning)]/15 text-[var(--warning)]">⚠ 1 Regression (Ch.2)</div>
+                </div>
+              ` : ''}
+            </aside>
+
+            <section class="lg:col-span-5 border-r border-[var(--border)] bg-[var(--card)] flex flex-col">
+              <div class="flex items-center justify-between px-2 py-1.5 border-b border-[var(--border)] bg-[var(--sidebar)] text-xs">
+                <div class="flex items-center gap-1">
+                  <button data-a-ctab="code" class="px-2.5 py-1 rounded ${state.aCenterTab === 'code' ? 'bg-[var(--card)] text-[var(--foreground)] font-semibold border border-[var(--border)]' : 'text-[var(--muted-foreground)]'}">${state.activeFile}</button>
+                  ${showAdvanced ? `<button data-a-ctab="pipeline" class="px-2.5 py-1 rounded ${state.aCenterTab === 'pipeline' ? 'bg-[var(--card)] text-[var(--foreground)] font-semibold border border-[var(--border)]' : 'text-[var(--muted-foreground)]'}">Build Pipeline</button>` : ''}
+                  <button data-a-ctab="datasheet" class="px-2.5 py-1 rounded ${state.aCenterTab === 'datasheet' ? 'bg-[var(--card)] text-[var(--foreground)] font-semibold border border-[var(--border)]' : 'text-[var(--muted-foreground)]'}">Datasheet</button>
+                </div>
+                <span class="text-[var(--muted-foreground)]">Docked IDE</span>
+              </div>
+              <div class="flex-1 p-2.5 overflow-auto scroll-thin">
+                ${state.aCenterTab === 'code' ? renderCodeLines(state.activeFile, t.highlightLine) : ''}
+                ${state.aCenterTab === 'pipeline' ? renderBuildPipelinePanel() : ''}
+                ${state.aCenterTab === 'datasheet' ? renderDatasheetContent() : ''}
+              </div>
+            </section>
+
+            <section class="lg:col-span-5 bg-[var(--background)] flex flex-col">
+              <div class="p-2.5 border-b border-[var(--border)] bg-[var(--card)]">
+                <div class="flex items-center justify-between mb-1.5 text-xs">
+                  <span class="font-semibold">Testbed Schematic</span>
+                  <span style="color:${t.faultColor}" class="font-semibold">${t.faultText}</span>
+                </div>
+                ${renderTestbedSVG(t)}
+                ${renderTestbedControls()}
+              </div>
+              <div class="p-2.5 flex-1 bg-[var(--card)]">
+                <div class="flex items-center justify-between mb-1 text-xs">
+                  <span class="font-semibold">4-Ch Oscilloscope</span>
+                  <span class="text-[var(--muted-foreground)]">${state.simMode === 'verify_fail' ? 'Click markers to inspect' : 'Lockstep Synced'}</span>
+                </div>
+                ${showAdvanced ? renderOscilloscopeSVG(t) : '<div class="p-4 rounded border border-[var(--border)] text-xs text-[var(--muted-foreground)]">Ch.1 입문: LED / GPIO 핀 상태만 표시됩니다 (오실로스코프는 Ch.2에서 해금).</div>'}
+              </div>
+            </section>
+          </div>
+
+          <section class="bg-[var(--sidebar)] p-2.5 border-t border-[var(--border)]">
+            <div class="flex items-center gap-1.5 mb-2 text-xs">
+              <button data-a-btab="diag" class="px-2.5 py-1 rounded ${state.aBottomTab === 'diag' ? 'bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold' : 'bg-[var(--card)] text-[var(--muted-foreground)]'}">Dual Diagnostics</button>
+              <button data-a-btab="mmio" class="px-2.5 py-1 rounded ${state.aBottomTab === 'mmio' ? 'bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold' : 'bg-[var(--card)] text-[var(--muted-foreground)]'}">MMIO &amp; Watch</button>
+              <button data-a-btab="uart" class="px-2.5 py-1 rounded ${state.aBottomTab === 'uart' ? 'bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold' : 'bg-[var(--card)] text-[var(--muted-foreground)]'}">UART0 TX</button>
+            </div>
+            ${state.aBottomTab === 'diag' ? renderDualDiagnostics() : ''}
+            ${state.aBottomTab === 'mmio' ? renderMMIOList(t) : ''}
+            ${state.aBottomTab === 'uart' ? '<pre class="mono text-xs p-2 rounded border border-[var(--border)] bg-[var(--background)] m-0">[00.042s] CP=6000mV PP=32A CONTACTOR=ON</pre>' : ''}
+          </section>
+        `;
+      }
+
+      // ================= VARIANT B =================
+      function renderVariantB(t) {
+        const wins = state.bWindows;
+        const winKeys = state.density === 'ch1' ? ['code', 'docs'] : ['code', 'header', 'scope', 'docs'];
+
+        const getWinBody = (key) => {
+          if (key === 'code') return renderCodeLines(state.activeFile, t.highlightLine);
+          if (key === 'header') return renderCodeLines('include/cp_pwm.h', 0);
+          if (key === 'scope') {
+            return state.simMode === 'build_diag'
+              ? `${renderBuildPipelinePanel()}<div class="mt-2">${renderDualDiagnostics()}</div>`
+              : `${renderOscilloscopeSVG(t)}<div class="mt-2">${renderMMIOList(t)}</div>`;
+          }
+          return renderDatasheetContent();
+        };
+
+        return `
+          <div id="b-canvas" class="relative flex-1 min-h-[600px] overflow-hidden bg-[var(--background)] p-3">
+            <div class="relative z-30 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--card)]/95 border border-[var(--border)] shadow-sm text-xs mb-3">
+              <div class="flex items-center gap-2">
+                <span class="font-semibold">Full-Bleed Testbed Lab</span>
+                <span style="color:${t.faultColor}" class="font-semibold">${t.faultText}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="b-tile-btn" class="px-2.5 py-1 rounded border border-[var(--primary)] text-[var(--primary)] hover:bg-[var(--primary)]/15 font-medium">Tile Windows</button>
+                <span class="text-[var(--muted-foreground)]">창 제목줄을 드래그해 이동하세요</span>
+              </div>
+            </div>
+
+            <div class="max-w-4xl mx-auto p-4 rounded-xl border border-[var(--border)] bg-[var(--card)]/60">
+              ${renderTestbedSVG(t)}
+              ${renderTestbedControls()}
+            </div>
+
+            ${winKeys.map(key => {
+              const w = wins[key];
+              if (w.min) return '';
+              return `
+                <section data-b-win="${key}" style="left:${w.x}px; top:${w.y}px; width:${w.w}px; max-width:92vw; z-index:${w.z};"
+                  class="absolute rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-xl flex flex-col overflow-hidden">
+                  <div data-b-drag="${key}" class="drag-handle flex items-center justify-between px-3 py-1.5 bg-[var(--sidebar)] border-b border-[var(--border)] text-xs">
+                    <span class="font-semibold mono text-[var(--foreground)]">${w.title}</span>
+                    <button data-b-min="${key}" class="px-1.5 py-0.5 rounded hover:bg-[var(--accent)] text-[var(--muted-foreground)]">_</button>
+                  </div>
+                  <div class="p-2.5 overflow-auto scroll-thin" style="max-height:${w.h}px;">
+                    ${getWinBody(key)}
+                  </div>
+                </section>
+              `;
+            }).join('')}
+
+            <div class="fixed bottom-16 left-3 z-40 flex flex-wrap gap-1.5 text-xs">
+              ${winKeys.map(key => {
+                const w = wins[key];
+                return `
+                  <button data-b-restore="${key}" class="px-2.5 py-1 rounded border ${w.min ? 'border-[var(--primary)] bg-[var(--card)] text-[var(--primary)]' : 'border-[var(--border)] bg-[var(--sidebar)] text-[var(--muted-foreground)]'} shadow">
+                    ${w.min ? '+ ' : ''}${w.title}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      // ================= VARIANT C =================
+      function renderVariantC(t) {
+        const files = Object.keys(getFiles());
+        const showAdvanced = state.density === 'ch4';
+        const drawerVisible = state.cDrawerOpen || state.simMode === 'build_diag' || state.simMode === 'verify_fail';
+
+        const modeBody = () => {
+          if (state.cMode === 'pipeline') {
+            return `
+              <div class="p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div class="lg:col-span-7 p-3 rounded-lg border border-[var(--border)] bg-[var(--card)]">${renderBuildPipelinePanel()}</div>
+                <div class="lg:col-span-5 p-3 rounded-lg border border-[var(--border)] bg-[var(--card)] space-y-2">
+                  <div class="flex items-center justify-between text-xs">
+                    <span class="font-semibold mono">Makefile ${state.buildStage === 4 ? '(Editable SSOT)' : '(Read-only Preview)'}</span>
+                    <span class="text-[var(--muted-foreground)]">Make Subset Runner</span>
+                  </div>
+                  ${renderCodeLines('Makefile', 5)}
+                  ${renderDualDiagnostics()}
+                </div>
+              </div>
+            `;
+          }
+          if (state.cMode === 'tech_tree') {
+            return `<div class="p-4 max-w-4xl mx-auto w-full">${renderTechTreePanel()}</div>`;
+          }
+          return `
+            <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3">
+              <section class="lg:col-span-6 flex flex-col rounded-lg border border-[var(--border)] bg-[var(--card)] overflow-hidden">
+                <div class="flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 bg-[var(--sidebar)] border-b border-[var(--border)] text-xs">
+                  <div class="flex flex-wrap items-center gap-1">
+                    ${files.map(f => `
+                      <button data-file="${f}" class="px-2 py-0.5 rounded mono ${state.activeFile === f ? 'bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold' : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)]'}">${f}</button>
+                    `).join('')}
+                  </div>
+                  ${showAdvanced ? `<button id="c-split-toggle" class="px-2 py-0.5 rounded border border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--accent)]">${state.cSplitEditor ? '1-Pane' : '.h/.c 2-Pane'}</button>` : ''}
+                </div>
+
+                <div class="flex-1 grid ${showAdvanced && state.cSplitEditor ? 'grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[var(--border)]' : 'grid-cols-1'} overflow-auto scroll-thin">
+                  <div class="p-2">${renderCodeLines(state.activeFile, t.highlightLine)}</div>
+                  ${showAdvanced && state.cSplitEditor ? `<div class="p-2 bg-[var(--background)]/40"><div class="text-xs mono text-[var(--muted-foreground)] px-2 pb-1">include/cp_pwm.h</div>${renderCodeLines('include/cp_pwm.h', 0)}</div>` : ''}
+                </div>
+
+                <div class="border-t border-[var(--border)] bg-[var(--sidebar)]">
+                  <div class="flex items-center justify-between px-2.5 py-1 text-xs">
+                    <div class="flex gap-1">
+                      <button data-c-dtab="diag" class="px-2 py-0.5 rounded ${state.cDrawerTab === 'diag' ? 'bg-[var(--card)] font-semibold' : 'text-[var(--muted-foreground)]'}">Diagnostics</button>
+                      <button data-c-dtab="uart" class="px-2 py-0.5 rounded ${state.cDrawerTab === 'uart' ? 'bg-[var(--card)] font-semibold' : 'text-[var(--muted-foreground)]'}">UART0</button>
+                    </div>
+                    <button id="c-drawer-toggle" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">${drawerVisible ? '▾ 접기' : '▸ 펼치기'}</button>
+                  </div>
+                  ${drawerVisible ? `<div class="p-2 border-t border-[var(--border)]">${state.cDrawerTab === 'diag' ? renderDualDiagnostics() : '<pre class="mono text-xs m-0 text-[var(--code-foreground)]">[00.042s] CP=6000mV PP=32A</pre>'}</div>` : ''}
+                </div>
+              </section>
+
+              <section class="lg:col-span-6 flex flex-col gap-3">
+                <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)]">
+                  <div class="flex items-center justify-between mb-1 text-xs">
+                    <span class="font-semibold">Testbed Signal Chain</span>
+                    <span style="color:${t.faultColor}" class="font-semibold">${t.faultText}</span>
+                  </div>
+                  ${renderTestbedSVG(t)}
+                  ${renderTestbedControls()}
+                </div>
+
+                <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)]">
+                  <div class="flex items-center justify-between mb-1 text-xs">
+                    <span class="font-semibold">Time-Synced Oscilloscope</span>
+                    <span class="text-[var(--muted-foreground)]">파형 마커 클릭 → 코드 줄·레지스터 점프</span>
+                  </div>
+                  ${showAdvanced ? renderOscilloscopeSVG(t) : '<div class="p-3 rounded border border-[var(--border)] text-xs text-[var(--muted-foreground)]">Ch.1 입문: 디지털 LED 상태만 표시 (오실로스코프 Ch.2 해금)</div>'}
+                </div>
+
+                <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)]">
+                  <div class="text-xs font-semibold mb-1.5">Pinned Stage MMIO Registers</div>
+                  ${renderMMIOList(t)}
+                </div>
+              </section>
+            </div>
+          `;
+        };
+
+        return `
+          <div class="relative flex-1 flex flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--border)] bg-[var(--card)] text-xs">
+              <div class="flex items-center gap-1">
+                <button data-c-mode="code_lab" class="px-2.5 py-1 rounded font-medium ${state.cMode === 'code_lab' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)]'}">1. Code &amp; Lab</button>
+                ${showAdvanced ? `<button data-c-mode="pipeline" class="px-2.5 py-1 rounded font-medium ${state.cMode === 'pipeline' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)]'}">2. Build Pipeline</button>` : ''}
+                <button data-c-mode="tech_tree" class="px-2.5 py-1 rounded font-medium ${state.cMode === 'tech_tree' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)]'}">3. Tech Tree &amp; Cert</button>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                ${showAdvanced ? `<button data-c-mode="tech_tree" class="px-2 py-0.5 rounded bg-[var(--warning)]/15 text-[var(--warning)] font-semibold">⚠ 1 Regressed · Cert 5/6</button>` : ''}
+                <div class="flex items-center gap-1 px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--background)]">
+                  <span class="text-[var(--muted-foreground)]">0.001x · 1x · 10x</span>
+                  <span class="text-[var(--border)]">|</span>
+                  <span class="text-[var(--foreground)] font-medium">Step Line · Verify</span>
+                </div>
+                <button id="c-doc-toggle" class="px-2 py-0.5 rounded border border-[var(--primary)] text-[var(--primary)]">${state.cDocOpen ? 'Datasheet 숨기기' : 'Datasheet 열기'}</button>
+              </div>
+            </div>
+
+            ${modeBody()}
+
+            ${state.cDocOpen ? `
+              <aside id="c-floating-doc" style="top:${state.cDocPos.y}px; ${state.cDocPos.x !== null ? `left:${state.cDocPos.x}px;` : 'right:16px;'}"
+                class="fixed z-30 w-80 max-w-[90vw] rounded-lg border border-[var(--primary)] bg-[var(--card)]/95 shadow-xl overflow-hidden">
+                <div id="c-doc-drag" class="drag-handle flex items-center justify-between px-3 py-1.5 bg-[var(--sidebar)] border-b border-[var(--border)] text-xs">
+                  <span class="font-semibold text-[var(--primary)]">📄 Floating Datasheet (Drag)</span>
+                  <div class="flex items-center gap-1">
+                    <button id="c-doc-collapse" class="px-1.5 rounded hover:bg-[var(--accent)] text-[var(--muted-foreground)]">${state.cDocCollapsed ? '▾' : '▴'}</button>
+                    <button id="c-doc-close" class="px-1.5 rounded hover:bg-[var(--accent)] text-[var(--muted-foreground)]">✕</button>
+                  </div>
+                </div>
+                ${state.cDocCollapsed ? '' : `<div class="p-2.5">${renderDatasheetContent()}</div>`}
+              </aside>
+            ` : ''}
+          </div>
+        `;
+      }
+
+      // ================= VARIANT D: Finalized Architecture =================
+      function renderVariantD(t) {
+        const files = Object.keys(getFiles());
+        const isCh1 = state.density === 'ch1';
+        const drawerVisible = state.dDrawerOpen || state.simMode === 'build_diag' || state.simMode === 'verify_fail';
+        const peekCls = state.dPeekBench ? 'opacity-20 pointer-events-none' : 'opacity-100';
+
+        if (isCh1 && state.cMode === 'pipeline') state.cMode = 'code_lab';
+
+        const renderFolderTree = () => {
+          if (isCh1) {
+            return `
+              <div class="w-40 shrink-0 border-r border-[var(--border)] bg-[var(--sidebar)] p-2 space-y-1.5 text-xs">
+                <div class="font-semibold text-[var(--muted-foreground)] uppercase">Explorer</div>
+                <div>
+                  <div class="text-[var(--muted-foreground)] font-medium">📁 src/</div>
+                  <button data-file="src/main.c" class="w-full text-left pl-3 pr-1.5 py-1 rounded mono ${state.activeFile === 'src/main.c' ? 'bg-[var(--primary)]/15 text-[var(--primary)] font-semibold' : 'text-[var(--foreground)]'}">main.c</button>
+                </div>
+                <div class="text-[var(--muted-foreground)] opacity-70 pl-1">🔒 include/ (Ch.2)</div>
+                <div class="text-[var(--muted-foreground)] opacity-70 pl-1">🔒 + New File (Ch.3)</div>
+                <div class="text-[var(--muted-foreground)] opacity-70 pl-1">🔒 Makefile (Ch.4)</div>
+              </div>
+            `;
+          }
+          return `
+            <div class="w-40 shrink-0 border-r border-[var(--border)] bg-[var(--sidebar)] p-2 space-y-1.5 text-xs overflow-y-auto scroll-thin">
+              <div class="font-semibold text-[var(--muted-foreground)] uppercase">Explorer</div>
+              <div>
+                <div class="text-[var(--muted-foreground)] font-medium">📁 include/</div>
+                <button data-file="include/cp_pwm.h" class="w-full text-left pl-3 pr-1.5 py-1 rounded mono ${state.activeFile === 'include/cp_pwm.h' ? 'bg-[var(--primary)]/15 text-[var(--primary)] font-semibold' : 'text-[var(--foreground)] hover:bg-[var(--accent)]'}">cp_pwm.h</button>
+              </div>
+              <div>
+                <div class="text-[var(--muted-foreground)] font-medium">📁 src/</div>
+                <button data-file="src/evse_fsm.c" class="w-full text-left pl-3 pr-1.5 py-1 rounded mono ${state.activeFile === 'src/evse_fsm.c' ? 'bg-[var(--primary)]/15 text-[var(--primary)] font-semibold' : 'text-[var(--foreground)] hover:bg-[var(--accent)]'}">evse_fsm.c</button>
+                <button data-file="src/safety.c" class="w-full text-left pl-3 pr-1.5 py-1 rounded mono ${state.activeFile === 'src/safety.c' ? 'bg-[var(--primary)]/15 text-[var(--primary)] font-semibold' : 'text-[var(--foreground)] hover:bg-[var(--accent)]'}">safety.c</button>
+              </div>
+              <div>
+                <button data-file="Makefile" class="w-full text-left px-1.5 py-1 rounded mono ${state.activeFile === 'Makefile' ? 'bg-[var(--primary)]/15 text-[var(--primary)] font-semibold' : 'text-[var(--foreground)] hover:bg-[var(--accent)]'}">📄 Makefile</button>
+              </div>
+            </div>
+          `;
+        };
+
+        return `
+          <div id="d-canvas" class="relative flex-1 flex flex-col min-h-[660px] bg-[var(--background)] overflow-hidden">
+            <div class="relative z-30 mx-3 mt-2.5 px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)]/95 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button data-c-mode="code_lab" class="px-2.5 py-1 rounded font-medium ${state.cMode === 'code_lab' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)]'}">
+                  1. Lab &amp; Code
+                </button>
+                ${isCh1
+                  ? `<span title="Ch.3에서 해금됩니다" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] opacity-70 cursor-not-allowed">🔒 2. Build Pipeline (Ch.3 해금)</span>`
+                  : `<button data-c-mode="pipeline" class="px-2.5 py-1 rounded font-medium ${state.cMode === 'pipeline' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)]'}">2. Build Pipeline</button>`
+                }
+                <button data-c-mode="tech_tree" class="px-2.5 py-1 rounded font-medium ${state.cMode === 'tech_tree' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)]'}">
+                  3. Tech Tree &amp; Cert
+                </button>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="d-story-btn" class="px-2 py-1 rounded border ${state.dStoryPreview ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)] font-medium' : 'border-[var(--border)] text-[var(--muted-foreground)]'}">
+                  🎬 스토리·연출 미리보기
+                </button>
+                <button id="d-peek-btn" class="px-2 py-1 rounded border ${state.dPeekBench ? 'border-[var(--warning)] bg-[var(--warning)]/15 text-[var(--warning)] font-semibold' : 'border-[var(--border)] text-[var(--muted-foreground)]'}">
+                  👁 벤치 전체보기 (Peek)
+                </button>
+                ${isCh1
+                  ? `<span class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] opacity-70">🔒 회귀 추적 (Ch.2)</span>`
+                  : `<button data-c-mode="tech_tree" class="px-2 py-1 rounded bg-[var(--warning)]/15 text-[var(--warning)] font-semibold">⚠ 1 Regressed · Cert 5/6</button>`
+                }
+              </div>
+            </div>
+
+            <div class="relative flex-1 p-4 flex flex-col justify-center items-center">
+              ${state.dStoryPreview ? `
+                <div class="self-end max-w-md mb-3 p-3 rounded-lg border border-[var(--primary)] bg-[var(--card)]/95 shadow-md text-xs space-y-1">
+                  <div class="flex items-center justify-between">
+                    <span class="font-semibold text-[var(--primary)]">💬 수석 엔지니어 한결 · EVSE 인증실</span>
+                    <span class="text-[var(--muted-foreground)]">Story Overlay</span>
+                  </div>
+                  <p class="m-0 text-[var(--foreground)] leading-relaxed">
+                    "S2 스위치가 열리면 100ms 안에 컨택터 접점이 떨어져야 인증 통과야! 스코프 창을 Testbed 아래에 스냅해서 파형 마커를 찍어봐."
+                  </p>
+                </div>
+              ` : ''}
+
+              <div id="d-testbed-stage" class="w-full max-w-4xl p-4 rounded-xl border border-[var(--border)] bg-[var(--card)]/75 shadow-sm">
+                <div class="flex items-center justify-between mb-2 text-xs">
+                  <span class="font-semibold text-[var(--foreground)]">EVSE Testbed Garage · 100% Full-Bleed World Stage</span>
+                  <span style="color:${t.faultColor}" class="font-semibold">${t.faultText}</span>
+                </div>
+                ${renderTestbedSVG(t)}
+                ${renderTestbedControls()}
+              </div>
+
+              ${state.cMode === 'pipeline' ? `
+                <div class="absolute inset-4 z-30 rounded-xl border border-[var(--primary)] bg-[var(--card)]/95 shadow-2xl p-4 overflow-auto scroll-thin">
+                  <div class="flex items-center justify-between mb-3 pb-2 border-b border-[var(--border)] text-xs">
+                    <span class="font-semibold text-[var(--foreground)]">2. Build Pipeline &amp; Makefile SSOT</span>
+                    <button data-c-mode="code_lab" class="px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-medium">← Lab으로 돌아가기</button>
+                  </div>
+                  <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                    <div class="lg:col-span-7">${renderBuildPipelinePanel()}</div>
+                    <div class="lg:col-span-5 space-y-2">
+                      <div class="text-xs font-semibold mono">Makefile ${state.buildStage === 4 ? '(Editable SSOT)' : '(Read-only Preview)'}</div>
+                      ${renderCodeLines('Makefile', 5)}
+                      ${renderDualDiagnostics()}
+                    </div>
+                  </div>
+                </div>
+              ` : ''}
+
+              ${state.cMode === 'tech_tree' ? `
+                <div class="absolute inset-4 z-30 rounded-xl border border-[var(--primary)] bg-[var(--card)]/95 shadow-2xl p-4 overflow-auto scroll-thin">
+                  <div class="flex items-center justify-between mb-3 pb-2 border-b border-[var(--border)] text-xs">
+                    <span class="font-semibold text-[var(--foreground)]">3. Tech Tree &amp; Chapter Certification</span>
+                    <button data-c-mode="code_lab" class="px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-medium">← Lab으로 돌아가기</button>
+                  </div>
+                  ${renderTechTreePanel()}
+                </div>
+              ` : ''}
+
+              ${state.cMode === 'code_lab' ? `
+                ${state.dEditorOpen ? `
+                  <section data-d-win="editor" style="left:${state.dWin.editor.x}px; top:${state.dWin.editor.y}px; width:${state.dWin.editor.w}px; max-width:94vw; z-index:${state.dWin.editor.z};"
+                    class="absolute rounded-lg border border-[var(--border)] bg-[var(--card)]/95 shadow-2xl flex flex-col overflow-hidden transition-opacity ${peekCls}">
+                    <div data-d-drag="editor" class="drag-handle flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[var(--sidebar)] border-b border-[var(--border)] text-xs">
+                      <span class="font-semibold text-[var(--foreground)]">VS Code-style Main Editor (Drag)</span>
+                      <div class="flex items-center gap-1">
+                        <button id="d-tree-toggle" class="px-2 py-0.5 rounded border ${state.dTreeOpen ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)]' : 'border-[var(--border)] text-[var(--foreground)]'}">📁 폴더트리</button>
+                        <button id="d-snap-left" class="px-2 py-0.5 rounded border border-[var(--border)] hover:bg-[var(--accent)] text-[var(--foreground)]">◧ 좌측 스냅</button>
+                        ${isCh1
+                          ? `<span title="Ch.3 다중 파일 해금" class="px-2 py-0.5 rounded border border-[var(--border)] text-[var(--muted-foreground)] opacity-70 cursor-not-allowed">🔒 .h 분리</span>`
+                          : `<button id="d-tear-header" class="px-2 py-0.5 rounded border ${state.dTearOffHeader ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)]' : 'border-[var(--border)] text-[var(--foreground)]'}">⧉ .h 보조창 분리</button>`
+                        }
+                        <button id="d-min-editor" class="px-1.5 py-0.5 rounded hover:bg-[var(--accent)] text-[var(--muted-foreground)]">_</button>
+                      </div>
+                    </div>
+
+                    <div class="flex min-h-[240px]">
+                      ${state.dTreeOpen ? renderFolderTree() : ''}
+                      <div class="flex-1 flex flex-col min-w-0">
+                        <div class="flex flex-wrap items-center gap-1 px-2 py-1 bg-[var(--background)] border-b border-[var(--border)] text-xs">
+                          ${files.map(f => `
+                            <button data-file="${f}" class="px-2 py-0.5 rounded mono ${state.activeFile === f ? 'bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold' : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)]'}">${f}</button>
+                          `).join('')}
+                        </div>
+
+                        <div class="flex-1 p-2 overflow-auto scroll-thin" style="max-height:220px;">
+                          ${renderCodeLines(state.activeFile, t.highlightLine)}
+                        </div>
+
+                        <div class="border-t border-[var(--border)] bg-[var(--sidebar)]">
+                          <div class="flex items-center justify-between px-2.5 py-1 text-xs">
+                            <div class="flex items-center gap-1">
+                              <button data-d-dtab="diag" class="px-2 py-0.5 rounded ${state.dDrawerTab === 'diag' ? 'bg-[var(--card)] font-semibold' : 'text-[var(--muted-foreground)]'}">Auto-Error / Diag</button>
+                              ${isCh1
+                                ? `<span class="px-2 py-0.5 rounded text-[var(--muted-foreground)] opacity-70">🔒 UART0 (Ch.2)</span>`
+                                : `<button data-d-dtab="uart" class="px-2 py-0.5 rounded ${state.dDrawerTab === 'uart' ? 'bg-[var(--card)] font-semibold' : 'text-[var(--muted-foreground)]'}">UART0</button>`
+                              }
+                            </div>
+                            <button id="d-drawer-toggle" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">${drawerVisible ? '▾ 접기' : '▸ 펼치기'}</button>
+                          </div>
+                          ${drawerVisible ? `<div class="p-2 border-t border-[var(--border)]">${state.dDrawerTab === 'diag' ? renderDualDiagnostics() : '<pre class="mono text-xs m-0 text-[var(--code-foreground)]">[00.042s] CP=6000mV PP=32A</pre>'}</div>` : ''}
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                ` : ''}
+
+                ${state.dScopeOpen ? `
+                  <section data-d-win="scope" style="left:${state.dWin.scope.x}px; top:${state.dWin.scope.y}px; width:${state.dWin.scope.w}px; max-width:94vw; z-index:${state.dWin.scope.z};"
+                    class="absolute rounded-lg border border-[var(--border)] bg-[var(--card)]/95 shadow-2xl flex flex-col overflow-hidden transition-opacity ${peekCls}">
+                    <div data-d-drag="scope" class="drag-handle flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[var(--sidebar)] border-b border-[var(--border)] text-xs">
+                      <span class="font-semibold text-[var(--foreground)]">${isCh1 ? '🔒 Oscilloscope &amp; GPIO' : '📈 Floating Oscilloscope &amp; MMIO'}</span>
+                      <div class="flex items-center gap-1">
+                        <button id="d-snap-scope" class="px-2 py-0.5 rounded border border-[var(--primary)] text-[var(--primary)] hover:bg-[var(--primary)]/15">🧲 Testbed 하단 스냅</button>
+                        <button id="d-min-scope" class="px-1.5 py-0.5 rounded hover:bg-[var(--accent)] text-[var(--muted-foreground)]">_</button>
+                      </div>
+                    </div>
+                    <div class="p-2.5 space-y-2 overflow-auto scroll-thin" style="max-height:330px;">
+                      ${!isCh1 && state.simMode === 'verify_fail' ? `
+                        <div class="px-2 py-1 rounded bg-[var(--primary)]/15 border border-[var(--primary)] text-xs font-medium text-[var(--foreground)]">
+                          🔍 Read-Only Snapshot Cursor @ ${state.selectedMarker === 't84' ? '84.0ms (Past Event)' : '104.2ms (Halted Head)'} — Step/Continue는 104.2ms 헤드에서 재개
+                        </div>
+                      ` : ''}
+                      ${isCh1
+                        ? `<div class="p-3 rounded border border-dashed border-[var(--border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)]">
+                             🔒 <strong>4-Ch Oscilloscope &amp; TRGO Analyzer</strong> — Ch.2 CP 전압/PWM 단계에서 해금됩니다.
+                           </div>`
+                        : renderOscilloscopeSVG(t)
+                      }
+                      <div>
+                        <div class="text-xs font-semibold mb-1 text-[var(--foreground)]">Pinned Stage MMIO Registers</div>
+                        ${renderMMIOList(t)}
+                      </div>
+                    </div>
+                  </section>
+                ` : ''}
+
+                ${!isCh1 && state.dTearOffHeader ? `
+                  <section data-d-win="header" style="left:${state.dWin.header.x}px; top:${state.dWin.header.y}px; width:${state.dWin.header.w}px; max-width:90vw; z-index:${state.dWin.header.z};"
+                    class="absolute rounded-lg border border-[var(--primary)] bg-[var(--card)]/95 shadow-2xl flex flex-col overflow-hidden transition-opacity ${peekCls}">
+                    <div data-d-drag="header" class="drag-handle flex items-center justify-between px-2.5 py-1.5 bg-[var(--sidebar)] border-b border-[var(--border)] text-xs">
+                      <span class="font-semibold mono text-[var(--primary)]">include/cp_pwm.h (Tear-off)</span>
+                      <button id="d-close-header" class="px-1.5 rounded hover:bg-[var(--accent)] text-[var(--muted-foreground)]">✕</button>
+                    </div>
+                    <div class="p-2 overflow-auto scroll-thin" style="max-height:200px;">
+                      ${renderCodeLines('include/cp_pwm.h', 0)}
+                    </div>
+                  </section>
+                ` : ''}
+
+                ${state.dDocOpen ? `
+                  <section data-d-win="docs" style="left:${state.dWin.docs.x}px; top:${state.dWin.docs.y}px; width:${state.dWin.docs.w}px; max-width:90vw; z-index:${state.dWin.docs.z};"
+                    class="absolute rounded-lg border border-[var(--primary)] bg-[var(--card)]/95 shadow-2xl flex flex-col overflow-hidden transition-opacity ${peekCls}">
+                    <div data-d-drag="docs" class="drag-handle flex items-center justify-between px-2.5 py-1.5 bg-[var(--sidebar)] border-b border-[var(--border)] text-xs">
+                      <span class="font-semibold text-[var(--primary)]">📄 Floating Datasheet</span>
+                      <button id="d-close-doc" class="px-1.5 rounded hover:bg-[var(--accent)] text-[var(--muted-foreground)]">✕</button>
+                    </div>
+                    <div class="p-2.5 overflow-auto scroll-thin" style="max-height:220px;">
+                      ${renderDatasheetContent()}
+                    </div>
+                  </section>
+                ` : ''}
+              ` : ''}
+            </div>
+
+            <div class="fixed bottom-16 left-3 z-40 flex flex-wrap gap-1.5 text-xs">
+              <button id="d-launch-editor" class="px-2.5 py-1 rounded border ${state.dEditorOpen ? 'border-[var(--border)] bg-[var(--sidebar)] text-[var(--foreground)]' : 'border-[var(--primary)] bg-[var(--card)] text-[var(--primary)] font-semibold'} shadow">
+                ${state.dEditorOpen ? '📝 Main Editor' : '+ Main Editor'}
+              </button>
+              <button id="d-launch-scope" class="px-2.5 py-1 rounded border ${state.dScopeOpen ? 'border-[var(--border)] bg-[var(--sidebar)] text-[var(--foreground)]' : 'border-[var(--primary)] bg-[var(--card)] text-[var(--primary)] font-semibold'} shadow">
+                ${isCh1 ? '🔒 Oscilloscope' : (state.dScopeOpen ? '📈 Oscilloscope' : '+ Oscilloscope')}
+              </button>
+              <button id="d-launch-doc" class="px-2.5 py-1 rounded border ${state.dDocOpen ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)]' : 'border-[var(--border)] bg-[var(--sidebar)] text-[var(--muted-foreground)]'} shadow">
+                📄 Datasheet
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      function render() {
+        ensureValidActiveFile();
+        const t = getTelemetry();
+
+        document.querySelectorAll('[data-state-btn]').forEach(btn => {
+          const active = btn.getAttribute('data-state-btn') === state.simMode;
+          btn.className = `px-2.5 py-1 rounded text-xs font-medium transition-colors ${active ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`;
+        });
+        const stageToggle = document.getElementById('build-stage-toggle');
+        if (state.simMode === 'build_diag') {
+          stageToggle.classList.remove('hidden');
+          stageToggle.classList.add('flex');
+        } else {
+          stageToggle.classList.add('hidden');
+          stageToggle.classList.remove('flex');
+        }
+        document.querySelectorAll('[data-stage-btn]').forEach(btn => {
+          const active = Number(btn.getAttribute('data-stage-btn')) === state.buildStage;
+          btn.className = `px-2 py-1 rounded text-xs font-medium ${active ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}`;
+        });
+        document.querySelectorAll('[data-density-btn]').forEach(btn => {
+          const active = btn.getAttribute('data-density-btn') === state.density;
+          btn.className = `px-2.5 py-1 rounded text-xs font-medium transition-colors ${active ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`;
+        });
+        document.getElementById('sim-clock-badge').textContent = t.clockText;
+
+        document.querySelectorAll('[data-var-btn]').forEach(btn => {
+          const active = btn.getAttribute('data-var-btn') === state.variant;
+          btn.className = `px-2.5 py-1 rounded-full font-semibold transition-colors ${active ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)]'}`;
+        });
+        document.getElementById('var-label').textContent = VARIANT_META[state.variant].name;
+
+        const root = document.getElementById('workspace-root');
+        if (state.variant === 'A') root.innerHTML = renderVariantA(t);
+        else if (state.variant === 'B') root.innerHTML = renderVariantB(t);
+        else if (state.variant === 'C') root.innerHTML = renderVariantC(t);
+        else root.innerHTML = renderVariantD(t);
+
+        bindWorkspaceEvents();
+      }
+
+      function setVariant(v) {
+        if (!['A', 'B', 'C', 'D'].includes(v)) return;
+        state.variant = v;
+        const url = new URL(window.location.href);
+        url.searchParams.set('variant', v);
+        window.history.replaceState({}, '', url.toString());
+        render();
+      }
+
+      function bindDraggable(winSelector, handleAttr, storeObj, canvasId) {
+        document.querySelectorAll(winSelector).forEach(winEl => {
+          winEl.onmousedown = () => {
+            const key = winEl.getAttribute(winSelector.replace(/[\[\]]/g, ''));
+            state.topZ += 1;
+            storeObj[key].z = state.topZ;
+            winEl.style.zIndex = state.topZ;
+          };
+        });
+        document.querySelectorAll(`[${handleAttr}]`).forEach(handle => {
+          handle.onmousedown = (e) => {
+            if (e.target.tagName === 'BUTTON') return;
+            const key = handle.getAttribute(handleAttr);
+            const winAttr = winSelector.replace(/[\[\]]/g, '');
+            const winEl = document.querySelector(`[${winAttr}="${key}"]`);
+            const canvas = document.getElementById(canvasId).getBoundingClientRect();
+            const rect = winEl.getBoundingClientRect();
+            const offX = e.clientX - rect.left;
+            const offY = e.clientY - rect.top;
+            const onMove = (ev) => {
+              const nx = Math.max(8, Math.min(canvas.width - 140, ev.clientX - canvas.left - offX));
+              const ny = Math.max(52, Math.min(canvas.height - 60, ev.clientY - canvas.top - offY));
+              storeObj[key].x = nx;
+              storeObj[key].y = ny;
+              winEl.style.left = nx + 'px';
+              winEl.style.top = ny + 'px';
+            };
+            const onUp = () => {
+              window.removeEventListener('mousemove', onMove);
+              window.removeEventListener('mouseup', onUp);
+            };
+            window.addEventListener('mousemove', onMove);
+            window.addEventListener('mouseup', onUp);
+          };
+        });
+      }
+
+      function bindWorkspaceEvents() {
+        document.querySelectorAll('[data-file]').forEach(el => {
+          el.onclick = () => { state.activeFile = el.getAttribute('data-file'); state.aCenterTab = 'code'; render(); };
+        });
+        document.querySelectorAll('[data-tb]').forEach(el => {
+          el.onclick = () => {
+            const cmd = el.getAttribute('data-tb');
+            if (cmd === 's2') state.s2Closed = !state.s2Closed;
+            if (cmd === 'pp') state.ppCableIdx = (state.ppCableIdx + 1) % PP_OPTIONS.length;
+            if (cmd === 'd1') state.d1Short = !state.d1Short;
+            if (cmd === 'rcd') state.rcdTrip = !state.rcdTrip;
+            if (cmd === 'weld') state.auxWelded = !state.auxWelded;
+            render();
+          };
+        });
+        document.querySelectorAll('[data-marker]').forEach(el => {
+          el.onclick = () => { state.selectedMarker = el.getAttribute('data-marker'); render(); };
+        });
+        document.querySelectorAll('[data-insp]').forEach(el => {
+          el.onclick = () => { state.inspectorTab = el.getAttribute('data-insp'); render(); };
+        });
+        document.querySelectorAll('[data-jump-file]').forEach(el => {
+          el.onclick = () => { state.activeFile = el.getAttribute('data-jump-file'); state.aCenterTab = 'code'; state.cMode = 'code_lab'; render(); };
+        });
+        document.querySelectorAll('[data-a-ctab]').forEach(el => {
+          el.onclick = () => { state.aCenterTab = el.getAttribute('data-a-ctab'); render(); };
+        });
+        document.querySelectorAll('[data-a-btab]').forEach(el => {
+          el.onclick = () => { state.aBottomTab = el.getAttribute('data-a-btab'); render(); };
+        });
+        document.querySelectorAll('[data-c-mode]').forEach(el => {
+          el.onclick = () => { state.cMode = el.getAttribute('data-c-mode'); render(); };
+        });
+
+        const cSplit = document.getElementById('c-split-toggle');
+        if (cSplit) cSplit.onclick = () => { state.cSplitEditor = !state.cSplitEditor; render(); };
+        const cDrawer = document.getElementById('c-drawer-toggle');
+        if (cDrawer) cDrawer.onclick = () => { state.cDrawerOpen = !state.cDrawerOpen; render(); };
+        document.querySelectorAll('[data-c-dtab]').forEach(el => {
+          el.onclick = () => { state.cDrawerTab = el.getAttribute('data-c-dtab'); state.cDrawerOpen = true; render(); };
+        });
+        const cDocToggle = document.getElementById('c-doc-toggle');
+        if (cDocToggle) cDocToggle.onclick = () => { state.cDocOpen = !state.cDocOpen; render(); };
+        const cDocCollapse = document.getElementById('c-doc-collapse');
+        if (cDocCollapse) cDocCollapse.onclick = () => { state.cDocCollapsed = !state.cDocCollapsed; render(); };
+        const cDocClose = document.getElementById('c-doc-close');
+        if (cDocClose) cDocClose.onclick = () => { state.cDocOpen = false; render(); };
+
+        const cDocDrag = document.getElementById('c-doc-drag');
+        const cDocBox = document.getElementById('c-floating-doc');
+        if (cDocDrag && cDocBox) {
+          cDocDrag.onmousedown = (e) => {
+            if (e.target.tagName === 'BUTTON') return;
+            const rect = cDocBox.getBoundingClientRect();
+            const offX = e.clientX - rect.left;
+            const offY = e.clientY - rect.top;
+            const onMove = (ev) => {
+              state.cDocPos.x = Math.max(8, Math.min(window.innerWidth - rect.width - 8, ev.clientX - offX));
+              state.cDocPos.y = Math.max(48, Math.min(window.innerHeight - 60, ev.clientY - offY));
+              cDocBox.style.left = state.cDocPos.x + 'px';
+              cDocBox.style.right = 'auto';
+              cDocBox.style.top = state.cDocPos.y + 'px';
+            };
+            const onUp = () => {
+              window.removeEventListener('mousemove', onMove);
+              window.removeEventListener('mouseup', onUp);
+            };
+            window.addEventListener('mousemove', onMove);
+            window.addEventListener('mouseup', onUp);
+          };
+        }
+
+        if (document.getElementById('b-canvas')) {
+          bindDraggable('[data-b-win]', 'data-b-drag', state.bWindows, 'b-canvas');
+        }
+        document.querySelectorAll('[data-b-min]').forEach(btn => {
+          btn.onclick = (e) => { e.stopPropagation(); state.bWindows[btn.getAttribute('data-b-min')].min = true; render(); };
+        });
+        document.querySelectorAll('[data-b-restore]').forEach(btn => {
+          btn.onclick = () => {
+            const key = btn.getAttribute('data-b-restore');
+            state.bWindows[key].min = false;
+            state.topZ += 1;
+            state.bWindows[key].z = state.topZ;
+            render();
+          };
+        });
+        const tileBtn = document.getElementById('b-tile-btn');
+        if (tileBtn) {
+          tileBtn.onclick = () => {
+            const w = Math.max(320, Math.floor((window.innerWidth - 64) / 2));
+            state.bWindows.code = { ...state.bWindows.code, x: 16, y: 60, w, min: false };
+            state.bWindows.header = { ...state.bWindows.header, x: w + 32, y: 60, w, min: false };
+            state.bWindows.scope = { ...state.bWindows.scope, x: w + 32, y: 310, w, min: false };
+            state.bWindows.docs = { ...state.bWindows.docs, x: 16, y: 390, w, min: false };
+            render();
+          };
+        }
+
+        if (document.getElementById('d-canvas')) {
+          bindDraggable('[data-d-win]', 'data-d-drag', state.dWin, 'd-canvas');
+        }
+        const dStory = document.getElementById('d-story-btn');
+        if (dStory) dStory.onclick = () => { state.dStoryPreview = !state.dStoryPreview; render(); };
+        const dPeek = document.getElementById('d-peek-btn');
+        if (dPeek) dPeek.onclick = () => { state.dPeekBench = !state.dPeekBench; render(); };
+        const dTree = document.getElementById('d-tree-toggle');
+        if (dTree) dTree.onclick = () => { state.dTreeOpen = !state.dTreeOpen; render(); };
+        const dSnap = document.getElementById('d-snap-left');
+        if (dSnap) dSnap.onclick = () => { state.dWin.editor.x = 16; state.dWin.editor.y = 64; render(); };
+        const dTear = document.getElementById('d-tear-header');
+        if (dTear) dTear.onclick = () => { state.dTearOffHeader = !state.dTearOffHeader; render(); };
+        const dCloseHdr = document.getElementById('d-close-header');
+        if (dCloseHdr) dCloseHdr.onclick = () => { state.dTearOffHeader = false; render(); };
+        const dMinEditor = document.getElementById('d-min-editor');
+        if (dMinEditor) dMinEditor.onclick = () => { state.dEditorOpen = false; render(); };
+        const dLaunchEditor = document.getElementById('d-launch-editor');
+        if (dLaunchEditor) dLaunchEditor.onclick = () => { state.dEditorOpen = !state.dEditorOpen; render(); };
+        const dMinScope = document.getElementById('d-min-scope');
+        if (dMinScope) dMinScope.onclick = () => { state.dScopeOpen = false; render(); };
+        const dLaunchScope = document.getElementById('d-launch-scope');
+        if (dLaunchScope) dLaunchScope.onclick = () => { state.dScopeOpen = !state.dScopeOpen; render(); };
+        const dSnapScope = document.getElementById('d-snap-scope');
+        if (dSnapScope) {
+          dSnapScope.onclick = () => {
+            const canvas = document.getElementById('d-canvas').getBoundingClientRect();
+            const stage = document.getElementById('d-testbed-stage').getBoundingClientRect();
+            state.dWin.scope.x = Math.max(16, Math.round(stage.left - canvas.left + (stage.width - state.dWin.scope.w) / 2));
+            state.dWin.scope.y = Math.round(stage.bottom - canvas.top + 8);
+            render();
+          };
+        }
+        const dLaunchDoc = document.getElementById('d-launch-doc');
+        if (dLaunchDoc) dLaunchDoc.onclick = () => { state.dDocOpen = !state.dDocOpen; render(); };
+        const dCloseDoc = document.getElementById('d-close-doc');
+        if (dCloseDoc) dCloseDoc.onclick = () => { state.dDocOpen = false; render(); };
+        const dDrawerToggle = document.getElementById('d-drawer-toggle');
+        if (dDrawerToggle) dDrawerToggle.onclick = () => { state.dDrawerOpen = !state.dDrawerOpen; render(); };
+        document.querySelectorAll('[data-d-dtab]').forEach(el => {
+          el.onclick = () => { state.dDrawerTab = el.getAttribute('data-d-dtab'); state.dDrawerOpen = true; render(); };
+        });
+      }
+
+      document.querySelectorAll('[data-state-btn]').forEach(btn => {
+        btn.onclick = () => { state.simMode = btn.getAttribute('data-state-btn'); render(); };
+      });
+      document.querySelectorAll('[data-stage-btn]').forEach(btn => {
+        btn.onclick = () => { state.buildStage = Number(btn.getAttribute('data-stage-btn')); render(); };
+      });
+      document.querySelectorAll('[data-density-btn]').forEach(btn => {
+        btn.onclick = () => { state.density = btn.getAttribute('data-density-btn'); render(); };
+      });
+      document.querySelectorAll('[data-var-btn]').forEach(btn => {
+        btn.onclick = () => setVariant(btn.getAttribute('data-var-btn'));
+      });
+      const order = ['A', 'B', 'C', 'D'];
+      document.getElementById('var-prev').onclick = () => {
+        const idx = order.indexOf(state.variant);
+        setVariant(order[(idx + order.length - 1) % order.length]);
+      };
+      document.getElementById('var-next').onclick = () => {
+        const idx = order.indexOf(state.variant);
+        setVariant(order[(idx + 1) % order.length]);
+      };
+      window.addEventListener('keydown', (e) => {
+        const tag = (document.activeElement && document.activeElement.tagName) || '';
+        if (['INPUT', 'TEXTAREA'].includes(tag) || document.activeElement?.isContentEditable) return;
+        if (e.key === 'ArrowLeft') document.getElementById('var-prev').click();
+        if (e.key === 'ArrowRight') document.getElementById('var-next').click();
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

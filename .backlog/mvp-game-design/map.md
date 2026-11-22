@@ -22,12 +22,12 @@ C 기본 문법을 아는 공학도·주니어 개발자가 가상 MCU 레지스
 - [플랫폼·엔진 및 C 실행 아키텍처 결정](./issues/03-platform-and-c-execution-architecture.md): 웹 우선 + Electron 데스크톱 패키징, React/TS/CodeMirror 6/Canvas 2D·SVG, 베어메탈 RV32IM ELF + TS 에뮬레이터(경량 DWARF `.debug_line`), 커스텀 RISC-V Clang/LLD 단일 WASM Adapter(Freestanding C)로 확정([ADR-0001](../../docs/adr/0001-rv32im-elf-emulation-for-virtual-mcu.md)).
 - [코어 게임플레이 루프 및 모듈 재사용·리팩토링 방식 결정](./issues/04-core-loop-and-module-reuse-mechanics.md): 단일 지속 C 워크스페이스(플레이어 파일 100% 보존, 열린 `.h`/`.c` 진화), 수동 샌드박스 + 실패 시점 정지형 자동 검증 분리, 기초 규격 헤더 Seam → EVSE 물리 핀 Seam 승계형 비차단 회귀 및 챕터 인증으로 확정([ADR-0002](../../docs/adr/0002-persistent-firmware-workspace-and-two-tier-grading-seam.md)).
 - [가상 MCU 레지스터 모델 및 테스트베드 시뮬레이션 규격 결정](./issues/05-virtual-mcu-and-testbed-model.md): 클린 32비트 MMIO(C 벡터 테이블·`IRQ_CTRL`, `GPIO`/`TIM+TRGO`/`ADC`/`EXTI`/`WDT`/`UART TX`), 10MHz 단일 사이클 Lockstep 가상 시간, 결정론적 준물리 Testbed(~5µs 에지 정착·~20ms 컨택터 지연·시나리오 결함 주입)로 확정([ADR-0003](../../docs/adr/0003-deterministic-lockstep-mcu-and-quasi-physical-testbed.md)).
+- [C 빌드 시스템 학습 메커니즘 및 단계별 도입 설계](./issues/06-c-build-learning-mechanics.md): 4단계 빌드 도입(자동→헤더→파이프라인 UI→경량 Makefile SSOT), TS Make Subset Runner(`-I`/`-D`/`-Wall`, 증분 빌드 시각화), 아티팩트 인스펙터(`.i`/`.o`/읽기 전용 `.elf` 맵), 의도된 트러블슈팅 미션 및 듀얼 에러 뷰로 확정([ADR-0004](../../docs/adr/0004-progressive-build-pipeline-and-make-subset-ssot.md)).
+- [인게임 워크스페이스 UI/UX 레이아웃 프로토타입 및 확정](./issues/07-workspace-ui-ux-prototype.md): 100% 풀스크린 Testbed 월드 + 전면 플로팅 멀티윈도우(폴더 트리·탭·하단 자동 에러 드로어를 갖춘 VS Code형 메인 에디터 & Tear-off 보조창, 하단 마그네틱 스냅 플로팅 스코프), 읽기 전용 파형 스냅샷 커서, 상단 모드 오버레이 및 잠금(`🔒`) 슬롯 사전 노출로 확정([ADR-0005](../../docs/adr/0005-fullscreen-testbed-floating-workbench-and-snapshot-cursor.md), [프로토타입](./assets/07-workspace-ui-prototype.html)).
 
 ## Not yet specified
 
-- **1차 완결(AC EVSE) 상세 커리큘럼 및 스테이지·테크트리 구성**: 레지스터 비트 제어부터 HAL, C 빌드 퍼즐(헤더 가드·다중 파일 링킹 등), CP 전압/PWM, PP 저항 판독, 릴레이 융착·누전 보호 인터럽트, 최종 충전 상태 머신까지 어떤 단계와 테스트 시나리오(정상·결함 주입)로 배치할지. (코어 루프, 가상 MCU 모델, C 빌드 학습 방식 확정 후 구체화)
-- **인게임 레퍼런스(데이터시트·규격서) 및 온보딩/힌트 전달 설계**: C 기본 문법만 아는 플레이어가 가상 MCU 레지스터 맵, IEC 61851-1 신호 규격, 컴파일러/링커 에러를 스스로 읽고 풀 수 있도록 어떤 형태의 인게임 문서와 가이드를 제공할지.
-- **MVP 소프트웨어 아키텍처 모듈 경계 및 플레이어 프로젝트 저장 포맷**: UI 워크스페이스, C 컴파일·실행 샌드박스, 가상 MCU/테스트베드 시뮬레이터, 자동 채점기 사이의 인터페이스 경계와 플레이어의 다중 파일 코드·진행도 저장 구조.
+<!-- 현재 식별된 미지정 안개(Fog of war) 항목이 모두 개별 의사결정 티켓으로 구체화됨 -->
 
 ## Out of scope
 
@@ -35,3 +35,4 @@ C 기본 문법을 아는 공학도·주니어 개발자가 가상 MCU 레지스
 - **하드웨어 전자회로 직접 배선 퍼즐**: 저항·다이오드·릴레이 배선은 다루지 않으며 하드웨어는 시각적 테스트베드로 고정.
 - **출시 후반부 상용 부가 요소 (도전과제, 리더보드, 클라우드 동기화, 다국어 현지화, 오디오 폴리싱)**: MVP 통합 기획·설계 스펙 범위 밖의 출시 폴리싱 항목으로 제외.
 - **정적·동적 라이브러리 아카이브(`.a`/`.so`) 패키징 및 바이너리 블롭 링크**: [코어 게임플레이 루프 및 모듈 재사용·리팩토링 방식 결정](./issues/04-core-loop-and-module-reuse-mechanics.md)에서 입문자 인지 부하 절감 및 열린 `.h`/`.c` 분할 컴파일·링킹 집중을 위해 제외.
+- **링커 스크립트(`.ld`) 직접 작성·편집**: [C 빌드 시스템 학습 메커니즘 및 단계별 도입 설계](./issues/06-c-build-learning-mechanics.md)에서 입문자 인지 부하 절감 및 전처리·분할 컴파일·링킹·Makefile 핵심 학습 집중을 위해 읽기 전용 Flash/RAM 메모리 맵 시각화까지만 포함하고 제외.
