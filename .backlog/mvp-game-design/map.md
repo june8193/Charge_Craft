@@ -20,6 +20,7 @@ C 기본 문법을 아는 공학도·주니어 개발자가 가상 MCU 레지스
 - [샌드박스 C 컴파일·링킹·실행 기술 리서치](./issues/01-c-toolchain-sandbox-research.md): 웹/Steam 환경에서 Clang WASM(`@yowasp/clang`) + RISC-V(`RV32IM`) 경량 에뮬레이터 + 웹 스택(CodeMirror 6/Electron·Tauri) 조합이 임베디드 교육·디버깅에 가장 유리함을 확인.
 - [IEC 61851-1 완속 충전기 신호·안전 규격 및 가상 하드웨어 매핑 리서치](./issues/02-iec61851-evse-domain-research.md): CP 분압/PWM 듀티 공식, -12V 다이오드 체크, PP 저항 테이블, 100ms 컨택터 차단, 릴레이 융착/RCD 폴트 래치, Timer-ADC 동기화 등 핵심 표준 수치와 추상화 기준을 정리.
 - [플랫폼·엔진 및 C 실행 아키텍처 결정](./issues/03-platform-and-c-execution-architecture.md): 웹 우선 + Electron 데스크톱 패키징, React/TS/CodeMirror 6/Canvas 2D·SVG, 베어메탈 RV32IM ELF + TS 에뮬레이터(경량 DWARF `.debug_line`), 커스텀 RISC-V Clang/LLD 단일 WASM Adapter(Freestanding C)로 확정([ADR-0001](../../docs/adr/0001-rv32im-elf-emulation-for-virtual-mcu.md)).
+- [코어 게임플레이 루프 및 모듈 재사용·리팩토링 방식 결정](./issues/04-core-loop-and-module-reuse-mechanics.md): 단일 지속 C 워크스페이스(플레이어 파일 100% 보존, 열린 `.h`/`.c` 진화), 수동 샌드박스 + 실패 시점 정지형 자동 검증 분리, 기초 규격 헤더 Seam → EVSE 물리 핀 Seam 승계형 비차단 회귀 및 챕터 인증으로 확정([ADR-0002](../../docs/adr/0002-persistent-firmware-workspace-and-two-tier-grading-seam.md)).
 
 ## Not yet specified
 
@@ -32,3 +33,4 @@ C 기본 문법을 아는 공학도·주니어 개발자가 가상 MCU 레지스
 - **DC 급속 충전 및 상위 통신 프로토콜 (CAN, PLC, ISO 15118, OCPP 서버 백엔드)**: 1차 완결 범위를 IEC 61851-1 기반 AC 완속 충전기 펌웨어로 고정했으므로 후속 확장 영역으로 분리.
 - **하드웨어 전자회로 직접 배선 퍼즐**: 저항·다이오드·릴레이 배선은 다루지 않으며 하드웨어는 시각적 테스트베드로 고정.
 - **출시 후반부 상용 부가 요소 (도전과제, 리더보드, 클라우드 동기화, 다국어 현지화, 오디오 폴리싱)**: MVP 통합 기획·설계 스펙 범위 밖의 출시 폴리싱 항목으로 제외.
+- **정적·동적 라이브러리 아카이브(`.a`/`.so`) 패키징 및 바이너리 블롭 링크**: [코어 게임플레이 루프 및 모듈 재사용·리팩토링 방식 결정](./issues/04-core-loop-and-module-reuse-mechanics.md)에서 입문자 인지 부하 절감 및 열린 `.h`/`.c` 분할 컴파일·링킹 집중을 위해 제외.
