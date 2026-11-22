@@ -21,6 +21,7 @@ C 기본 문법을 아는 공학도·주니어 개발자가 가상 MCU 레지스
 - [IEC 61851-1 완속 충전기 신호·안전 규격 및 가상 하드웨어 매핑 리서치](./issues/02-iec61851-evse-domain-research.md): CP 분압/PWM 듀티 공식, -12V 다이오드 체크, PP 저항 테이블, 100ms 컨택터 차단, 릴레이 융착/RCD 폴트 래치, Timer-ADC 동기화 등 핵심 표준 수치와 추상화 기준을 정리.
 - [플랫폼·엔진 및 C 실행 아키텍처 결정](./issues/03-platform-and-c-execution-architecture.md): 웹 우선 + Electron 데스크톱 패키징, React/TS/CodeMirror 6/Canvas 2D·SVG, 베어메탈 RV32IM ELF + TS 에뮬레이터(경량 DWARF `.debug_line`), 커스텀 RISC-V Clang/LLD 단일 WASM Adapter(Freestanding C)로 확정([ADR-0001](../../docs/adr/0001-rv32im-elf-emulation-for-virtual-mcu.md)).
 - [코어 게임플레이 루프 및 모듈 재사용·리팩토링 방식 결정](./issues/04-core-loop-and-module-reuse-mechanics.md): 단일 지속 C 워크스페이스(플레이어 파일 100% 보존, 열린 `.h`/`.c` 진화), 수동 샌드박스 + 실패 시점 정지형 자동 검증 분리, 기초 규격 헤더 Seam → EVSE 물리 핀 Seam 승계형 비차단 회귀 및 챕터 인증으로 확정([ADR-0002](../../docs/adr/0002-persistent-firmware-workspace-and-two-tier-grading-seam.md)).
+- [가상 MCU 레지스터 모델 및 테스트베드 시뮬레이션 규격 결정](./issues/05-virtual-mcu-and-testbed-model.md): 클린 32비트 MMIO(C 벡터 테이블·`IRQ_CTRL`, `GPIO`/`TIM+TRGO`/`ADC`/`EXTI`/`WDT`/`UART TX`), 10MHz 단일 사이클 Lockstep 가상 시간, 결정론적 준물리 Testbed(~5µs 에지 정착·~20ms 컨택터 지연·시나리오 결함 주입)로 확정([ADR-0003](../../docs/adr/0003-deterministic-lockstep-mcu-and-quasi-physical-testbed.md)).
 
 ## Not yet specified
 
