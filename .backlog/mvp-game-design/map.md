@@ -19,6 +19,7 @@ C 기본 문법을 아는 공학도·주니어 개발자가 가상 MCU 레지스
 
 - [샌드박스 C 컴파일·링킹·실행 기술 리서치](./issues/01-c-toolchain-sandbox-research.md): 웹/Steam 환경에서 Clang WASM(`@yowasp/clang`) + RISC-V(`RV32IM`) 경량 에뮬레이터 + 웹 스택(CodeMirror 6/Electron·Tauri) 조합이 임베디드 교육·디버깅에 가장 유리함을 확인.
 - [IEC 61851-1 완속 충전기 신호·안전 규격 및 가상 하드웨어 매핑 리서치](./issues/02-iec61851-evse-domain-research.md): CP 분압/PWM 듀티 공식, -12V 다이오드 체크, PP 저항 테이블, 100ms 컨택터 차단, 릴레이 융착/RCD 폴트 래치, Timer-ADC 동기화 등 핵심 표준 수치와 추상화 기준을 정리.
+- [플랫폼·엔진 및 C 실행 아키텍처 결정](./issues/03-platform-and-c-execution-architecture.md): 웹 우선 + Electron 데스크톱 패키징, React/TS/CodeMirror 6/Canvas 2D·SVG, 베어메탈 RV32IM ELF + TS 에뮬레이터(경량 DWARF `.debug_line`), 커스텀 RISC-V Clang/LLD 단일 WASM Adapter(Freestanding C)로 확정([ADR-0001](../../docs/adr/0001-rv32im-elf-emulation-for-virtual-mcu.md)).
 
 ## Not yet specified
 
