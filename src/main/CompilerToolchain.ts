@@ -6,6 +6,7 @@ import type {
   ToolchainBuildOutput,
   ToolchainCompileRequest,
   ToolchainRunner,
+  ToolchainVerifyRequest,
 } from '../core/build/BuildEngine';
 import { validateVfsPath } from '../core/vfs/WorkspaceVfs';
 
@@ -160,12 +161,7 @@ export class NativeCompilerToolchain implements ToolchainRunner {
     const logs: string[] = [];
 
     try {
-      for (const [rawPath, content] of Object.entries(request.files)) {
-        const safePath = validateVfsPath(rawPath);
-        const fullPath = join(workDir, safePath);
-        mkdirSync(dirname(fullPath), { recursive: true });
-        writeFileSync(fullPath, content, 'utf8');
-      }
+      this.materializeFiles(workDir, request.files);
 
       const buildDir = join(workDir, 'build');
       mkdirSync(buildDir, { recursive: true });
@@ -266,6 +262,156 @@ export class NativeCompilerToolchain implements ToolchainRunner {
       };
     } finally {
       rmSync(workDir, { recursive: true, force: true });
+    }
+  }
+
+  async runVerifyPipeline(request: ToolchainVerifyRequest): Promise<ToolchainBuildOutput> {
+    const { clangPath, lldPath } = resolveToolchainPaths(this.resolveOptions);
+    const workDir = mkdtempSync(join(tmpdir(), 'chargecraft-verify-'));
+    const logs: string[] = [];
+
+    try {
+      this.materializeFiles(workDir, request.files);
+
+      const buildDir = join(workDir, 'build');
+      mkdirSync(buildDir, { recursive: true });
+
+      const mainObjRel = 'build/main.o';
+      const crt0VerifyObjRel = 'build/crt0_verify.o';
+      const harnessObjRel = 'build/verify_harness.o';
+      const elfRel = 'build/verify.elf';
+
+      // 1. Type-check player source against stage contract header without modifying src/main.c
+      const contractCheckRes = await execFileNoShell(
+        clangPath,
+        [
+          ...request.targetFlags,
+          '-nostdinc',
+          '-isystem',
+          request.includeDir,
+          '-include',
+          request.contractHeaderPath,
+          '-fsyntax-only',
+          request.entrySourcePath,
+        ],
+        workDir,
+      );
+      if (contractCheckRes.stderr) logs.push(contractCheckRes.stderr);
+      if (contractCheckRes.exitCode !== 0) {
+        return {
+          ok: false,
+          failedStage: 'compile',
+          rawLog: logs.join('\n').trim(),
+        };
+      }
+
+      // 2. Reuse cached main.o if provided; otherwise compile src/main.c
+      if (request.cachedMainObjectBytes && request.cachedMainObjectBytes.length > 0) {
+        writeFileSync(join(workDir, mainObjRel), request.cachedMainObjectBytes);
+      } else {
+        const compileMainRes = await execFileNoShell(
+          clangPath,
+          [
+            ...request.targetFlags,
+            '-nostdinc',
+            '-isystem',
+            request.includeDir,
+            '-c',
+            request.entrySourcePath,
+            '-o',
+            mainObjRel,
+          ],
+          workDir,
+        );
+        if (compileMainRes.stderr) logs.push(compileMainRes.stderr);
+        if (compileMainRes.exitCode !== 0) {
+          return {
+            ok: false,
+            failedStage: 'compile',
+            rawLog: logs.join('\n').trim(),
+          };
+        }
+      }
+
+      const objectBytes = new Uint8Array(readFileSync(join(workDir, mainObjRel)));
+
+      // 3. Compile crt0_verify.s and verify_harness_1_1.c
+      const compileCrtRes = await execFileNoShell(
+        clangPath,
+        [...request.targetFlags, '-c', request.crt0VerifyPath, '-o', crt0VerifyObjRel],
+        workDir,
+      );
+      if (compileCrtRes.stderr) logs.push(compileCrtRes.stderr);
+      if (compileCrtRes.exitCode !== 0) {
+        return { ok: false, failedStage: 'compile', objectBytes, rawLog: logs.join('\n').trim() };
+      }
+
+      const compileHarnessRes = await execFileNoShell(
+        clangPath,
+        [
+          ...request.targetFlags,
+          '-nostdinc',
+          '-isystem',
+          request.includeDir,
+          '-isystem',
+          'system',
+          '-c',
+          request.harnessSourcePath,
+          '-o',
+          harnessObjRel,
+        ],
+        workDir,
+      );
+      if (compileHarnessRes.stderr) logs.push(compileHarnessRes.stderr);
+      if (compileHarnessRes.exitCode !== 0) {
+        return { ok: false, failedStage: 'compile', objectBytes, rawLog: logs.join('\n').trim() };
+      }
+
+      // 4. Link with ld.lld -e __verify_main
+      const linkRes = await execFileNoShell(
+        lldPath,
+        [
+          '-T',
+          request.linkerScriptPath,
+          '-e',
+          request.entrySymbol,
+          crt0VerifyObjRel,
+          mainObjRel,
+          harnessObjRel,
+          '-o',
+          elfRel,
+        ],
+        workDir,
+      );
+      if (linkRes.stderr) logs.push(linkRes.stderr);
+      if (linkRes.exitCode !== 0) {
+        return {
+          ok: false,
+          failedStage: 'link',
+          objectBytes,
+          rawLog: logs.join('\n').trim(),
+        };
+      }
+
+      const elfBytes = new Uint8Array(readFileSync(join(workDir, elfRel)));
+
+      return {
+        ok: true,
+        objectBytes,
+        elfBytes,
+        rawLog: logs.join('\n').trim(),
+      };
+    } finally {
+      rmSync(workDir, { recursive: true, force: true });
+    }
+  }
+
+  private materializeFiles(workDir: string, files: Record<string, string>): void {
+    for (const [rawPath, content] of Object.entries(files)) {
+      const safePath = validateVfsPath(rawPath);
+      const fullPath = join(workDir, safePath);
+      mkdirSync(dirname(fullPath), { recursive: true });
+      writeFileSync(fullPath, content, 'utf8');
     }
   }
 }

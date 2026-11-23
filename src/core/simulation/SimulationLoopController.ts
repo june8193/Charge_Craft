@@ -5,9 +5,11 @@ import {
   type SimulationWorkerCommand,
 } from './SimulationProtocol';
 import { SimulationSession, type SimulationStatus } from './SimulationSession';
+import { VerificationRunner, type VerificationResult } from './VerificationRunner';
 
 export class SimulationLoopController {
   private readonly session = new SimulationSession();
+  private readonly verifier = new VerificationRunner();
   private running = false;
   private speedMultiplier = 1;
 
@@ -48,9 +50,25 @@ export class SimulationLoopController {
       case 'set_aux_input':
         this.session.setAuxInput(command.on);
         break;
+      case 'verify_elf':
+        this.running = false;
+        this.verifier.runStage(this.session, command.elf, command.stageId);
+        break;
     }
 
     return this.createDelta();
+  }
+
+  handleVerifyCommand(command: Extract<SimulationWorkerCommand, { type: 'verify_elf' }>): {
+    delta: SimulationFrameDelta;
+    verifyResult: VerificationResult;
+  } {
+    this.running = false;
+    const verifyResult = this.verifier.runStage(this.session, command.elf, command.stageId);
+    return {
+      delta: this.createDelta(),
+      verifyResult,
+    };
   }
 
   tickFrame(frameIntervalMs = 16): SimulationFrameDelta {
@@ -82,18 +100,28 @@ export class SimulationLoopController {
 export class SimulationFrameScheduler {
   private readonly controller = new SimulationLoopController();
   private readonly onFrame: (delta: SimulationFrameDelta) => void;
+  private readonly onVerifyResult?: (result: VerificationResult) => void;
   private readonly frameIntervalMs: number;
   private timerId: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     onFrame: (delta: SimulationFrameDelta) => void,
     frameIntervalMs = 16,
+    onVerifyResult?: (result: VerificationResult) => void,
   ) {
     this.onFrame = onFrame;
     this.frameIntervalMs = frameIntervalMs;
+    this.onVerifyResult = onVerifyResult;
   }
 
   dispatch(command: SimulationWorkerCommand): void {
+    if (command.type === 'verify_elf') {
+      const { delta, verifyResult } = this.controller.handleVerifyCommand(command);
+      this.onFrame(delta);
+      this.onVerifyResult?.(verifyResult);
+      this.syncLoop();
+      return;
+    }
     const delta = this.controller.handleCommand(command);
     this.onFrame(delta);
     this.syncLoop();

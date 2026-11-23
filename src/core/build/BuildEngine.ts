@@ -25,6 +25,19 @@ export interface ToolchainCompileRequest {
   targetFlags: readonly string[];
 }
 
+export interface ToolchainVerifyRequest {
+  files: Record<string, string>;
+  entrySourcePath: string;
+  crt0VerifyPath: string;
+  harnessSourcePath: string;
+  contractHeaderPath: string;
+  linkerScriptPath: string;
+  includeDir: string;
+  entrySymbol: string;
+  targetFlags: readonly string[];
+  cachedMainObjectBytes?: Uint8Array;
+}
+
 export interface ToolchainBuildOutput {
   ok: boolean;
   failedStage?: BuildStage;
@@ -36,6 +49,7 @@ export interface ToolchainBuildOutput {
 
 export interface ToolchainRunner {
   runBuildPipeline(request: ToolchainCompileRequest): Promise<ToolchainBuildOutput>;
+  runVerifyPipeline(request: ToolchainVerifyRequest): Promise<ToolchainBuildOutput>;
 }
 
 export interface BuildSuccessResult {
@@ -69,10 +83,7 @@ export class BuildEngine {
   }
 
   async build(vfs: WorkspaceVfs): Promise<BuildResult> {
-    const files: Record<string, string> = {};
-    for (const entry of vfs.list()) {
-      files[entry.path] = entry.content;
-    }
+    const files = this.collectVfsFiles(vfs);
 
     const output = await this.toolchain.runBuildPipeline({
       files,
@@ -83,6 +94,49 @@ export class BuildEngine {
       targetFlags: RV32IM_TARGET_FLAGS,
     });
 
+    return this.toBuildResult(output);
+  }
+
+  async buildVerify(
+    vfs: WorkspaceVfs,
+    stageId: string,
+    cachedMainObjectBytes?: Uint8Array,
+  ): Promise<BuildResult> {
+    if (stageId !== '1-1') {
+      return {
+        ok: false,
+        failedStage: 'compile',
+        rawLog: `Unsupported verification stage: ${stageId}`,
+        diagnostics: parseBuildDiagnostics('compile', `Unsupported verification stage: ${stageId}`),
+      };
+    }
+
+    const files = this.collectVfsFiles(vfs);
+    const output = await this.toolchain.runVerifyPipeline({
+      files,
+      entrySourcePath: 'src/main.c',
+      crt0VerifyPath: 'system/crt0_verify.s',
+      harnessSourcePath: 'system/verify_harness_1_1.c',
+      contractHeaderPath: 'system/verify_contract_1_1.h',
+      linkerScriptPath: 'system/linker.ld',
+      includeDir: 'system/include',
+      entrySymbol: '__verify_main',
+      targetFlags: RV32IM_TARGET_FLAGS,
+      cachedMainObjectBytes,
+    });
+
+    return this.toBuildResult(output);
+  }
+
+  private collectVfsFiles(vfs: WorkspaceVfs): Record<string, string> {
+    const files: Record<string, string> = {};
+    for (const entry of vfs.list()) {
+      files[entry.path] = entry.content;
+    }
+    return files;
+  }
+
+  private toBuildResult(output: ToolchainBuildOutput): BuildResult {
     if (!output.ok || !output.elfBytes) {
       const failedStage = output.failedStage ?? 'compile';
       return {

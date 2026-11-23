@@ -36,6 +36,13 @@ export interface SimulationSnapshot {
   hardFault: HardFaultInfo | null;
 }
 
+export interface VerifyReportRegisters {
+  status: number;
+  scenarioId: number;
+  expected: number;
+  actual: number;
+}
+
 export interface StepResult {
   status: SimulationStatus;
   cyclesExecuted: number;
@@ -100,6 +107,18 @@ export class SimulationSession {
 
   hasLoadedElf(): boolean {
     return this.loadedElf !== null;
+  }
+
+  getVerifyReportRegisters(): VerifyReportRegisters | null {
+    if (!this.core.ebreakHit) {
+      return null;
+    }
+    return {
+      status: this.core.regs[10] >>> 0,
+      scenarioId: this.core.regs[11] >>> 0,
+      expected: this.core.regs[12] >>> 0,
+      actual: this.core.regs[13] >>> 0,
+    };
   }
 
   step(maxCycles: number): StepResult {

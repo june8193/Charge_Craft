@@ -10,6 +10,7 @@ export const IPC_CHANNELS = {
   WORKSPACE_LOAD: 'charge-craft:workspace:load',
   WORKSPACE_SAVE: 'charge-craft:workspace:save',
   BUILD_RUN: 'charge-craft:build:run',
+  BUILD_VERIFY: 'charge-craft:build:verify',
 } as const;
 
 export interface WorkspaceSnapshotDto {
@@ -24,4 +25,9 @@ export interface WorkspaceBridgeApi {
   loadWorkspace(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;
   saveWorkspace(payload: WorkspaceSavePayload): Promise<WorkspaceSnapshotDto>;
   buildProject(playerFiles: PlayerFileRecord[]): Promise<BuildResult>;
+  buildVerify(
+    playerFiles: PlayerFileRecord[],
+    stageId: string,
+    cachedMainObjectBytes?: Uint8Array,
+  ): Promise<BuildResult>;
 }

@@ -14,6 +14,17 @@ const api: WorkspaceBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SAVE, payload),
   buildProject: (playerFiles: PlayerFileRecord[]) =>
     ipcRenderer.invoke(IPC_CHANNELS.BUILD_RUN, playerFiles),
+  buildVerify: (
+    playerFiles: PlayerFileRecord[],
+    stageId: string,
+    cachedMainObjectBytes?: Uint8Array,
+  ) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.BUILD_VERIFY,
+      playerFiles,
+      stageId,
+      cachedMainObjectBytes,
+    ),
 };
 
 contextBridge.exposeInMainWorld('chargeCraftApi', api);

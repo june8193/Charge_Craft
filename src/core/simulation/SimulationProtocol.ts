@@ -4,6 +4,7 @@ import type {
   SimulationSnapshot,
   SimulationStatus,
 } from './SimulationSession';
+import type { VerificationResult } from './VerificationRunner';
 
 export const SIMULATION_SPEED_OPTIONS = [0.1, 0.5, 1, 2, 5] as const;
 
@@ -31,12 +32,18 @@ export type SimulationWorkerCommand =
   | { type: 'pause' }
   | { type: 'reset' }
   | { type: 'set_speed'; speed: number }
-  | { type: 'set_aux_input'; on: boolean };
+  | { type: 'set_aux_input'; on: boolean }
+  | { type: 'verify_elf'; elf: ParsedElf; stageId: string };
 
-export type SimulationWorkerEvent = {
-  type: 'frame';
-  delta: SimulationFrameDelta;
-};
+export type SimulationWorkerEvent =
+  | {
+      type: 'frame';
+      delta: SimulationFrameDelta;
+    }
+  | {
+      type: 'verify_result';
+      result: VerificationResult;
+    };
 
 export function packSimulationFrameDelta(
   snapshot: SimulationSnapshot,

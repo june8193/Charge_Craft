@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+import { BuildEngine } from '../../src/core/build/BuildEngine';
+import { STAGE_1_1_STARTER_MAIN_C, SYSTEM_OVERLAY_FILES } from '../../src/core/starter/starterFiles';
+import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
+import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
+
+describe('BuildEngine.buildVerify (Stage 1-1 Harness Link)', () => {
+  const toolchain = new NativeCompilerToolchain();
+  const engine = new BuildEngine(toolchain);
+
+  function createVfs(mainC: string): WorkspaceVfs {
+    return new WorkspaceVfs({
+      overlayFiles: SYSTEM_OVERLAY_FILES,
+      playerFiles: [{ path: 'src/main.c', content: mainC, mtimeSeq: 1 }],
+    });
+  }
+
+  it('links cached main.o + verify_harness_1_1.o + crt0_verify.o via ld.lld -e __verify_main without modifying src/main.c', async () => {
+    const vfs = createVfs(STAGE_1_1_STARTER_MAIN_C);
+    const beforeSource = vfs.read('src/main.c')?.content;
+
+    const normalBuild = await engine.build(vfs);
+    expect(normalBuild.ok).toBe(true);
+    if (!normalBuild.ok) return;
+
+    const verifyBuild = await engine.buildVerify(vfs, '1-1', normalBuild.objectBytes);
+    if (!verifyBuild.ok) {
+      throw new Error(`Expected verify build success, got (${verifyBuild.failedStage}): ${verifyBuild.rawLog}`);
+    }
+
+    expect(vfs.read('src/main.c')?.content).toBe(beforeSource);
+    const verifyEntrySym = verifyBuild.elf.symbols.find((s) => s.name === '__verify_main');
+    expect(verifyEntrySym).toBeDefined();
+    expect(verifyBuild.elf.entryPoint).toBe(verifyEntrySym?.address);
+    // Player's main() is present in main.o without symbol conflict
+    expect(verifyBuild.elf.symbols.some((s) => s.name === 'main')).toBe(true);
+  });
+
+  it('catches function signature mismatch via real Clang diagnostics', async () => {
+    const mismatched = `#include <stdint.h>
+#include <stdbool.h>
+void gpio_init_outputs(void) {}
+void gpio_set_status_led(int a, int b) { (void)a; (void)b; }
+void gpio_set_fault_led(bool on) { (void)on; }
+void gpio_set_contactor_coil(bool on) { (void)on; }
+int main(void) { return 0; }
+`;
+    const vfs = createVfs(mismatched);
+    const verifyBuild = await engine.buildVerify(vfs, '1-1');
+
+    expect(verifyBuild.ok).toBe(false);
+    if (verifyBuild.ok) return;
+
+    expect(verifyBuild.failedStage).toBe('compile');
+    expect(verifyBuild.diagnostics[0]).toMatchObject({
+      stage: 'compile',
+      file: 'src/main.c',
+      line: 4,
+    });
+    expect(verifyBuild.rawLog.toLowerCase()).toContain('conflicting types');
+  });
+
+  it('catches missing required symbol via real LLD diagnostics', async () => {
+    const missingSymbol = `#include <stdint.h>
+#include <stdbool.h>
+void gpio_init_outputs(void) {}
+void gpio_set_status_led(bool on) { (void)on; }
+void gpio_set_contactor_coil(bool on) { (void)on; }
+int main(void) { return 0; }
+`;
+    const vfs = createVfs(missingSymbol);
+    const verifyBuild = await engine.buildVerify(vfs, '1-1');
+
+    expect(verifyBuild.ok).toBe(false);
+    if (verifyBuild.ok) return;
+
+    expect(verifyBuild.failedStage).toBe('link');
+    expect(verifyBuild.diagnostics[0]).toMatchObject({
+      stage: 'link',
+      manualSectionId: 'linker-symbols',
+    });
+    expect(verifyBuild.rawLog).toContain('gpio_set_fault_led');
+  });
+});

@@ -5,9 +5,11 @@ interface TestbedStageProps {
   snapshot: SimulationSnapshot;
   speed: number;
   isBuilding: boolean;
+  isVerifying: boolean;
   onRun: () => void;
   onPause: () => void;
   onReset: () => void;
+  onVerify: () => void;
   onChangeSpeed: (speed: number) => void;
   onToggleAux: () => void;
 }
@@ -16,9 +18,11 @@ export function TestbedStage({
   snapshot,
   speed,
   isBuilding,
+  isVerifying,
   onRun,
   onPause,
   onReset,
+  onVerify,
   onChangeSpeed,
   onToggleAux,
 }: TestbedStageProps) {
@@ -63,10 +67,19 @@ export function TestbedStage({
             type="button"
             className="cc-sandbox-btn"
             data-testid="sandbox-reset-btn"
-            disabled={isBuilding}
+            disabled={isBuilding || isVerifying}
             onClick={onReset}
           >
             Reset
+          </button>
+          <button
+            type="button"
+            className="cc-sandbox-btn is-primary"
+            data-testid="verify-btn"
+            disabled={isBuilding || isVerifying}
+            onClick={onVerify}
+          >
+            {isVerifying ? 'Verifying…' : 'Verify'}
           </button>
           <label className="cc-speed-label">
             <span>Speed</span>

@@ -130,11 +130,17 @@ const LIMITS_H = `#ifndef _CHARGECRAFT_LIMITS_H
 #endif
 `;
 
-const CRT0_S = `.section .text.startup, "ax", @progbits
-.globl _start
-.type _start, @function
+function buildCrt0Assembly(
+  entrySymbol: string,
+  targetCall: string,
+  extraAfterCall = '',
+  extraFunctions = '',
+): string {
+  return `.section .text.startup, "ax", @progbits
+.globl ${entrySymbol}
+.type ${entrySymbol}, @function
 
-_start:
+${entrySymbol}:
   la sp, _stack_top
 
   /* Copy .data from Flash LMA (_sidata) to SRAM VMA (_sdata.._edata) */
@@ -160,12 +166,120 @@ _start:
   bltu t0, t1, 3b
 4:
 
-  call main
-
+  call ${targetCall}
+${extraAfterCall}
 5:
   ebreak
   j 5b
-.size _start, . - _start
+.size ${entrySymbol}, . - ${entrySymbol}
+${extraFunctions}`;
+}
+
+const CRT0_S = buildCrt0Assembly('_start', 'main');
+
+const CRT0_VERIFY_S = buildCrt0Assembly(
+  '__verify_main',
+  'verify_main',
+  `  li a0, 0
+  li a1, 0
+  li a2, 0
+  li a3, 0
+`,
+  `
+.section .text, "ax", @progbits
+.globl __verify_report
+.type __verify_report, @function
+__verify_report:
+  /* a0: status (0=pass, 1=fail), a1: scenarioId, a2: expected, a3: actual */
+  ebreak
+  ret
+.size __verify_report, . - __verify_report
+`,
+);
+
+const VERIFY_CONTRACT_1_1_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_1_1_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_1_1_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+void gpio_init_outputs(void);
+void gpio_set_status_led(bool on);
+void gpio_set_fault_led(bool on);
+void gpio_set_contactor_coil(bool on);
+
+#endif
+`;
+
+const VERIFY_HARNESS_1_1_C = `#include <stdbool.h>
+#include <stdint.h>
+#include "verify_contract_1_1.h"
+
+#define GPIO_DIR (*(volatile uint32_t *)0x40001000u)
+#define GPIO_OUT (*(volatile uint32_t *)0x40001004u)
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+
+static void assert_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  if (actual != expected) {
+    __verify_report(1u, scenario_id, expected, actual);
+  }
+}
+
+int verify_main(void) {
+  /* Scenario 1: DIR output setup (Pins 0,1,2 = 1) while preserving adjacent bits */
+  GPIO_DIR = 0x0000A5F0u;
+  gpio_init_outputs();
+  assert_eq(1u, 0x0000A5F7u, GPIO_DIR);
+
+  /* Scenario 2: STATUS_LED (Pin 1) ON without clobbering adjacent bits */
+  GPIO_OUT = 0x00005A08u;
+  gpio_set_status_led(true);
+  assert_eq(2u, 0x00005A0Au, GPIO_OUT);
+
+  /* Scenario 3: STATUS_LED (Pin 1) OFF without clobbering adjacent bits */
+  GPIO_OUT = 0x00005A0Fu;
+  gpio_set_status_led(false);
+  assert_eq(3u, 0x00005A0Du, GPIO_OUT);
+
+  /* Scenario 4: FAULT_LED (Pin 2) ON without clobbering adjacent bits */
+  GPIO_OUT = 0x00003C03u;
+  gpio_set_fault_led(true);
+  assert_eq(4u, 0x00003C07u, GPIO_OUT);
+
+  /* Scenario 5: FAULT_LED (Pin 2) OFF without clobbering adjacent bits */
+  GPIO_OUT = 0x00003C07u;
+  gpio_set_fault_led(false);
+  assert_eq(5u, 0x00003C03u, GPIO_OUT);
+
+  /* Scenario 6: CONTACTOR_COIL (Pin 0) ON without clobbering adjacent bits */
+  GPIO_OUT = 0x00007E06u;
+  gpio_set_contactor_coil(true);
+  assert_eq(6u, 0x00007E07u, GPIO_OUT);
+
+  /* Scenario 7: CONTACTOR_COIL (Pin 0) OFF without clobbering adjacent bits */
+  GPIO_OUT = 0x00007E07u;
+  gpio_set_contactor_coil(false);
+  assert_eq(7u, 0x00007E06u, GPIO_OUT);
+
+  /* Scenario 8: Sequential bit-safe / BSRR toggle */
+  GPIO_OUT = 0x0000A000u;
+  gpio_set_status_led(true);
+  assert_eq(8u, 0x0000A002u, GPIO_OUT);
+  gpio_set_fault_led(true);
+  assert_eq(8u, 0x0000A006u, GPIO_OUT);
+  gpio_set_contactor_coil(true);
+  assert_eq(8u, 0x0000A007u, GPIO_OUT);
+  gpio_set_fault_led(false);
+  assert_eq(8u, 0x0000A003u, GPIO_OUT);
+  gpio_set_status_led(false);
+  assert_eq(8u, 0x0000A001u, GPIO_OUT);
+  gpio_set_contactor_coil(false);
+  assert_eq(8u, 0x0000A000u, GPIO_OUT);
+
+  __verify_report(0u, 8u, 0u, 0u);
+  return 0;
+}
 `;
 
 const LINKER_LD = `ENTRY(_start)
@@ -217,5 +331,8 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/include/stddef.h': STDDEF_H,
   'system/include/limits.h': LIMITS_H,
   'system/crt0.s': CRT0_S,
+  'system/crt0_verify.s': CRT0_VERIFY_S,
+  'system/verify_contract_1_1.h': VERIFY_CONTRACT_1_1_H,
+  'system/verify_harness_1_1.c': VERIFY_HARNESS_1_1_C,
   'system/linker.ld': LINKER_LD,
 };

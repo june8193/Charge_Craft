@@ -31,6 +31,13 @@ function createRealBuildBridge(initialMainC: string): WorkspaceBridgeApi {
       });
       return engine.build(vfs);
     },
+    buildVerify(playerFiles, stageId, cachedMainObjectBytes) {
+      const vfs = new WorkspaceVfs({
+        overlayFiles: SYSTEM_OVERLAY_FILES,
+        playerFiles,
+      });
+      return engine.buildVerify(vfs, stageId, cachedMainObjectBytes);
+    },
   };
 }
 

@@ -21,6 +21,13 @@ const NOOP_TOOLCHAIN: ToolchainRunner = {
       rawLog: 'Native compiler toolchain is not configured in this environment.',
     };
   },
+  async runVerifyPipeline() {
+    return {
+      ok: false,
+      failedStage: 'compile',
+      rawLog: 'Native compiler toolchain is not configured in this environment.',
+    };
+  },
 };
 
 export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): WorkspaceBridgeApi {
@@ -29,6 +36,8 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
     loadWorkspace: (viewport) => service.load(viewport),
     saveWorkspace: (payload) => service.save(payload),
     buildProject: (playerFiles) => service.build(playerFiles),
+    buildVerify: (playerFiles, stageId, cachedMainObjectBytes) =>
+      service.buildVerify(playerFiles, stageId, cachedMainObjectBytes),
   };
 }
 
@@ -86,6 +95,18 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
         playerFiles,
       });
       return buildEngine.build(vfs);
+    },
+
+    async buildVerify(
+      playerFiles: PlayerFileRecord[],
+      stageId: string,
+      cachedMainObjectBytes?: Uint8Array,
+    ): Promise<BuildResult> {
+      const vfs = new WorkspaceVfs({
+        overlayFiles: SYSTEM_OVERLAY_FILES,
+        playerFiles,
+      });
+      return buildEngine.buildVerify(vfs, stageId, cachedMainObjectBytes);
     },
   };
 }

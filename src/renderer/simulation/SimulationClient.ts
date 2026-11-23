@@ -7,24 +7,30 @@ import {
   type SimulationWorkerEvent,
 } from '../../core/simulation/SimulationProtocol';
 import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
+import type { VerificationResult } from '../../core/simulation/VerificationRunner';
 
 export type SimulationFrameListener = (snapshot: SimulationSnapshot) => void;
+export type SimulationVerifyListener = (result: VerificationResult) => void;
 
 export interface SimulationTransport {
   send(command: SimulationWorkerCommand): void;
   setFrameHandler(handler: (delta: SimulationFrameDelta) => void): void;
+  setVerifyHandler(handler: (result: VerificationResult) => void): void;
   dispose(): void;
 }
 
 class WorkerSimulationTransport implements SimulationTransport {
   private readonly worker: Worker;
   private frameHandler: ((delta: SimulationFrameDelta) => void) | null = null;
+  private verifyHandler: ((result: VerificationResult) => void) | null = null;
 
   constructor(worker: Worker) {
     this.worker = worker;
     this.worker.onmessage = (event: MessageEvent<SimulationWorkerEvent>) => {
       if (event.data?.type === 'frame' && this.frameHandler) {
         this.frameHandler(event.data.delta);
+      } else if (event.data?.type === 'verify_result' && this.verifyHandler) {
+        this.verifyHandler(event.data.result);
       }
     };
   }
@@ -37,8 +43,13 @@ class WorkerSimulationTransport implements SimulationTransport {
     this.frameHandler = handler;
   }
 
+  setVerifyHandler(handler: (result: VerificationResult) => void): void {
+    this.verifyHandler = handler;
+  }
+
   dispose(): void {
     this.frameHandler = null;
+    this.verifyHandler = null;
     this.worker.terminate();
   }
 }
@@ -46,11 +57,18 @@ class WorkerSimulationTransport implements SimulationTransport {
 class InProcessSimulationTransport implements SimulationTransport {
   private readonly scheduler: SimulationFrameScheduler;
   private frameHandler: ((delta: SimulationFrameDelta) => void) | null = null;
+  private verifyHandler: ((result: VerificationResult) => void) | null = null;
 
   constructor() {
-    this.scheduler = new SimulationFrameScheduler((delta) => {
-      this.frameHandler?.(delta);
-    });
+    this.scheduler = new SimulationFrameScheduler(
+      (delta) => {
+        this.frameHandler?.(delta);
+      },
+      16,
+      (result) => {
+        this.verifyHandler?.(result);
+      },
+    );
   }
 
   send(command: SimulationWorkerCommand): void {
@@ -61,8 +79,13 @@ class InProcessSimulationTransport implements SimulationTransport {
     this.frameHandler = handler;
   }
 
+  setVerifyHandler(handler: (result: VerificationResult) => void): void {
+    this.verifyHandler = handler;
+  }
+
   dispose(): void {
     this.frameHandler = null;
+    this.verifyHandler = null;
     this.scheduler.dispose();
   }
 }
@@ -70,6 +93,7 @@ class InProcessSimulationTransport implements SimulationTransport {
 export class SimulationClient {
   private readonly transport: SimulationTransport;
   private readonly listeners = new Set<SimulationFrameListener>();
+  private readonly verifyListeners = new Set<SimulationVerifyListener>();
 
   constructor(transport?: SimulationTransport) {
     if (transport) {
@@ -87,6 +111,12 @@ export class SimulationClient {
       const snapshot = unpackSimulationFrameDelta(delta);
       for (const listener of this.listeners) {
         listener(snapshot);
+      }
+    });
+
+    this.transport.setVerifyHandler((result) => {
+      for (const listener of this.verifyListeners) {
+        listener(result);
       }
     });
   }
@@ -115,6 +145,10 @@ export class SimulationClient {
     this.transport.send({ type: 'set_aux_input', on });
   }
 
+  verifyElf(elf: ParsedElf, stageId: string): void {
+    this.transport.send({ type: 'verify_elf', elf, stageId });
+  }
+
   subscribe(listener: SimulationFrameListener): () => void {
     this.listeners.add(listener);
     return () => {
@@ -122,8 +156,16 @@ export class SimulationClient {
     };
   }
 
+  subscribeVerify(listener: SimulationVerifyListener): () => void {
+    this.verifyListeners.add(listener);
+    return () => {
+      this.verifyListeners.delete(listener);
+    };
+  }
+
   dispose(): void {
     this.listeners.clear();
+    this.verifyListeners.clear();
     this.transport.dispose();
   }
 }

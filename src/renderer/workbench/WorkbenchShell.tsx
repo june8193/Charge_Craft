@@ -63,6 +63,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const registry = useMemo(() => new CurriculumRegistry(), []);
 
   const [isBuilding, setIsBuilding] = useState(false);
+  const [isVerifying, setIsVerifying] = useState(false);
   const [memoryUsage, setMemoryUsage] = useState<MemoryUsageSummary | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('diag');
@@ -76,7 +77,15 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const simClientRef = useRef<SimulationClient | null>(null);
   const elfDirtyRef = useRef(true);
+  const cachedMainObjectRef = useRef<Uint8Array | null>(null);
   const lastFaultCycleRef = useRef<number | null>(null);
+  const latestWorkspaceRef = useRef<{
+    playerFiles: PlayerFileRecord[];
+    layout: WorkbenchLayout | null;
+    stageProgress: Record<string, StageProgressEntry>;
+  }>({ playerFiles: [], layout: null, stageProgress: {} });
+
+  latestWorkspaceRef.current = { playerFiles, layout, stageProgress };
 
   if (simClientRef.current === null) {
     simClientRef.current = new SimulationClient();
@@ -112,11 +121,51 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         }
       }
     });
+    const unsubVerify = client.subscribeVerify((result) => {
+      setIsVerifying(false);
+      setSimSnapshot(result.snapshot);
+      if (result.passed) {
+        setDiagnostics([]);
+        setDrawerOpen(false);
+        const latest = latestWorkspaceRef.current;
+        const nextProgress: Record<string, StageProgressEntry> = {
+          ...latest.stageProgress,
+          [result.stageId]: {
+            status: 'cleared',
+            clearedAt: new Date().toISOString(),
+          },
+        };
+        setStageProgress(nextProgress);
+        if (latest.layout) {
+          void bridge.saveWorkspace({
+            playerFiles: latest.playerFiles,
+            layout: latest.layout,
+            stageProgress: nextProgress,
+          });
+        }
+        return;
+      }
+
+      if (result.failureDiagnostic) {
+        setDiagnostics([result.failureDiagnostic]);
+        setDrawerTab('diag');
+        setDrawerOpen(true);
+        if (result.failureDiagnostic.line) {
+          setJumpToLocation((prev) => ({
+            line: result.failureDiagnostic!.line!,
+            column: result.failureDiagnostic!.column,
+            seq: (prev?.seq ?? 0) + 1,
+          }));
+        }
+      }
+    });
+
     return () => {
       unsubscribe();
+      unsubVerify();
       client.dispose();
     };
-  }, []);
+  }, [bridge]);
 
   const persistNow = useCallback(
     (payload: WorkspaceSavePayload) => {
@@ -239,6 +288,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         return;
       }
       elfDirtyRef.current = true;
+      cachedMainObjectRef.current = null;
       const targetPath = layout.activeFilePath;
       setPlayerFiles((prev) => {
         const exists = prev.some((f) => f.path === targetPath);
@@ -267,10 +317,12 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         setDiagnostics([]);
         setDrawerOpen(false);
         elfDirtyRef.current = false;
+        cachedMainObjectRef.current = result.objectBytes;
         lastFaultCycleRef.current = null;
         simClientRef.current?.loadElf(result.elf);
         return true;
       }
+      cachedMainObjectRef.current = null;
       setMemoryUsage(null);
       setPreprocessedSource(null);
       setDiagnostics(result.diagnostics);
@@ -304,6 +356,31 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     simClientRef.current?.reset();
   }, []);
 
+  const handleVerify = useCallback(async () => {
+    setIsVerifying(true);
+    try {
+      const result = await bridge.buildVerify(
+        playerFiles,
+        DEFAULT_STAGE_ID,
+        cachedMainObjectRef.current ?? undefined,
+      );
+      setRawLog(result.rawLog);
+      if (!result.ok) {
+        setDiagnostics(result.diagnostics);
+        setDrawerTab('diag');
+        setDrawerOpen(true);
+        setIsVerifying(false);
+        return;
+      }
+      cachedMainObjectRef.current = result.objectBytes;
+      lastFaultCycleRef.current = null;
+      simClientRef.current?.verifyElf(result.elf, DEFAULT_STAGE_ID);
+    } catch (err) {
+      setIsVerifying(false);
+      throw err;
+    }
+  }, [bridge, playerFiles]);
+
   const handleChangeSpeed = useCallback((nextSpeed: number) => {
     setSimSpeed(nextSpeed);
     simClientRef.current?.setSpeed(nextSpeed);
@@ -336,9 +413,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         snapshot={simSnapshot}
         speed={simSpeed}
         isBuilding={isBuilding}
+        isVerifying={isVerifying}
         onRun={() => void handleSandboxRun()}
         onPause={handleSandboxPause}
         onReset={handleSandboxReset}
+        onVerify={() => void handleVerify()}
         onChangeSpeed={handleChangeSpeed}
         onToggleAux={handleToggleAux}
       />

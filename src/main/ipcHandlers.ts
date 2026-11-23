@@ -19,4 +19,16 @@ export function registerWorkspaceIpcHandlers(storage: StorageBackend): void {
   ipcMain.handle(IPC_CHANNELS.BUILD_RUN, async (_event, playerFiles: PlayerFileRecord[]) => {
     return service.build(playerFiles);
   });
+
+  ipcMain.handle(
+    IPC_CHANNELS.BUILD_VERIFY,
+    async (
+      _event,
+      playerFiles: PlayerFileRecord[],
+      stageId: string,
+      cachedMainObjectBytes?: Uint8Array,
+    ) => {
+      return service.buildVerify(playerFiles, stageId, cachedMainObjectBytes);
+    },
+  );
 }
