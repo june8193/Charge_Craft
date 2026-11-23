@@ -1,9 +1,7 @@
-import { useRef, type PointerEvent as ReactPointerEvent } from 'react';
-import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
+import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { MemoryUsageSummary } from '../../core/build/ElfParser';
 import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
 import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
-import { DiagnosticsDrawer, type DrawerTab } from './DiagnosticsDrawer';
 
 interface FloatingEditorProps {
   windowState: FloatingWindowState;
@@ -13,18 +11,12 @@ interface FloatingEditorProps {
   code: string;
   isBuilding: boolean;
   memoryUsage: MemoryUsageSummary | null;
-  drawerOpen: boolean;
-  drawerTab: DrawerTab;
-  diagnostics: readonly BuildDiagnostic[];
-  rawLog: string;
-  preprocessedSource: string | null;
+  hasPreprocessedSource: boolean;
   jumpToLocation: EditorJumpLocation | null;
+  diagnosticsDrawerSlot?: ReactNode;
   onCodeChange: (nextCode: string) => void;
   onBuild: () => void;
-  onSelectDrawerTab: (tab: DrawerTab) => void;
   onTogglePreprocessedPreview: () => void;
-  onCloseDrawer: () => void;
-  onSelectDiagnostic: (diagnostic: BuildDiagnostic) => void;
   onMoveWindow: (nextX: number, nextY: number) => void;
   onToggleSnapLeft: () => void;
   onMinimize: () => void;
@@ -46,18 +38,12 @@ export function FloatingEditor({
   code,
   isBuilding,
   memoryUsage,
-  drawerOpen,
-  drawerTab,
-  diagnostics,
-  rawLog,
-  preprocessedSource,
+  hasPreprocessedSource,
   jumpToLocation,
+  diagnosticsDrawerSlot,
   onCodeChange,
   onBuild,
-  onSelectDrawerTab,
   onTogglePreprocessedPreview,
-  onCloseDrawer,
-  onSelectDiagnostic,
   onMoveWindow,
   onToggleSnapLeft,
   onMinimize,
@@ -192,7 +178,7 @@ export function FloatingEditor({
                   Flash {memoryUsage.flashUsedBytes} B / 256 KB · SRAM {memoryUsage.sramUsedBytes} B / 64 KB
                 </span>
               )}
-              {preprocessedSource !== null && (
+              {hasPreprocessedSource && (
                 <button
                   type="button"
                   className="cc-win-btn"
@@ -219,16 +205,7 @@ export function FloatingEditor({
               jumpToLocation={jumpToLocation}
             />
           </div>
-          <DiagnosticsDrawer
-            isOpen={drawerOpen}
-            activeTab={drawerTab}
-            diagnostics={diagnostics}
-            rawLog={rawLog}
-            preprocessedSource={preprocessedSource}
-            onSelectTab={onSelectDrawerTab}
-            onClose={onCloseDrawer}
-            onSelectDiagnostic={onSelectDiagnostic}
-          />
+          {diagnosticsDrawerSlot}
         </div>
       </div>
     </section>

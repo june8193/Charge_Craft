@@ -153,6 +153,27 @@ function normalizePath(dir: string, file: string): string {
   return `${normalizedDir}/${normalizedFile}`;
 }
 
+interface DwarfEntryFormat {
+  contentType: number;
+  form: number;
+}
+
+function readDwarfEntryFormats(
+  bytes: Uint8Array,
+  offset: number,
+  formatCount: number,
+): { formats: DwarfEntryFormat[]; nextOffset: number } {
+  const formats: DwarfEntryFormat[] = [];
+  let pos = offset;
+  for (let i = 0; i < formatCount; i++) {
+    const ct = readUleb128(bytes, pos);
+    const fm = readUleb128(bytes, ct.nextOffset);
+    formats.push({ contentType: ct.value, form: fm.value });
+    pos = fm.nextOffset;
+  }
+  return { formats, nextOffset: pos };
+}
+
 function readDwarfFormValue(
   bytes: Uint8Array,
   view: DataView,
@@ -261,13 +282,9 @@ function parseDwarfLineProgram(
     } else {
       // DWARF v5
       const dirFormatCount = debugLine[pos++];
-      const dirFormats: Array<{ contentType: number; form: number }> = [];
-      for (let i = 0; i < dirFormatCount; i++) {
-        const ct = readUleb128(debugLine, pos);
-        const fm = readUleb128(debugLine, ct.nextOffset);
-        dirFormats.push({ contentType: ct.value, form: fm.value });
-        pos = fm.nextOffset;
-      }
+      const dirFmtRes = readDwarfEntryFormats(debugLine, pos, dirFormatCount);
+      const dirFormats = dirFmtRes.formats;
+      pos = dirFmtRes.nextOffset;
       const dirCountRes = readUleb128(debugLine, pos);
       pos = dirCountRes.nextOffset;
       for (let i = 0; i < dirCountRes.value; i++) {
@@ -283,13 +300,9 @@ function parseDwarfLineProgram(
       }
 
       const fileFormatCount = debugLine[pos++];
-      const fileFormats: Array<{ contentType: number; form: number }> = [];
-      for (let i = 0; i < fileFormatCount; i++) {
-        const ct = readUleb128(debugLine, pos);
-        const fm = readUleb128(debugLine, ct.nextOffset);
-        fileFormats.push({ contentType: ct.value, form: fm.value });
-        pos = fm.nextOffset;
-      }
+      const fileFmtRes = readDwarfEntryFormats(debugLine, pos, fileFormatCount);
+      const fileFormats = fileFmtRes.formats;
+      pos = fileFmtRes.nextOffset;
       const fileCountRes = readUleb128(debugLine, pos);
       pos = fileCountRes.nextOffset;
       for (let i = 0; i < fileCountRes.value; i++) {

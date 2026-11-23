@@ -15,7 +15,7 @@ import type {
   WorkspaceSavePayload,
 } from '../../main/ipcContract';
 import type { EditorJumpLocation } from './CodeMirrorEditor';
-import type { DrawerTab } from './DiagnosticsDrawer';
+import { DiagnosticsDrawer, type DrawerTab } from './DiagnosticsDrawer';
 import { FloatingEditor } from './FloatingEditor';
 
 interface WorkbenchShellProps {
@@ -179,24 +179,15 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     }
   }, [bridge, playerFiles]);
 
-  const handleSelectDiagnostic = useCallback(
-    (diag: BuildDiagnostic) => {
-      if (diag.file && layout && diag.file === layout.activeFilePath && diag.line) {
-        setJumpToLocation((prev) => ({
-          line: diag.line!,
-          column: diag.column,
-          seq: (prev?.seq ?? 0) + 1,
-        }));
-      } else if (diag.line) {
-        setJumpToLocation((prev) => ({
-          line: diag.line!,
-          column: diag.column,
-          seq: (prev?.seq ?? 0) + 1,
-        }));
-      }
-    },
-    [layout],
-  );
+  const handleSelectDiagnostic = useCallback((diag: BuildDiagnostic) => {
+    if (diag.line) {
+      setJumpToLocation((prev) => ({
+        line: diag.line!,
+        column: diag.column,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+    }
+  }, []);
 
   return (
     <div className="cc-workbench-root">
@@ -273,21 +264,26 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           code={activeFile?.content ?? ''}
           isBuilding={isBuilding}
           memoryUsage={memoryUsage}
-          drawerOpen={drawerOpen}
-          drawerTab={drawerTab}
-          diagnostics={diagnostics}
-          rawLog={rawLog}
-          preprocessedSource={preprocessedSource}
+          hasPreprocessedSource={preprocessedSource !== null}
           jumpToLocation={jumpToLocation}
+          diagnosticsDrawerSlot={
+            <DiagnosticsDrawer
+              isOpen={drawerOpen}
+              activeTab={drawerTab}
+              diagnostics={diagnostics}
+              rawLog={rawLog}
+              preprocessedSource={preprocessedSource}
+              onSelectTab={setDrawerTab}
+              onClose={() => setDrawerOpen(false)}
+              onSelectDiagnostic={handleSelectDiagnostic}
+            />
+          }
           onCodeChange={handleCodeChange}
           onBuild={() => void handleBuild()}
-          onSelectDrawerTab={setDrawerTab}
           onTogglePreprocessedPreview={() => {
             setDrawerTab('preprocessed');
             setDrawerOpen(true);
           }}
-          onCloseDrawer={() => setDrawerOpen(false)}
-          onSelectDiagnostic={handleSelectDiagnostic}
           onMoveWindow={(nextX, nextY) =>
             updateMainEditor(
               (win) => ({ ...win, x: nextX, y: nextY, isSnappedLeft: false }),
