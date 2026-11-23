@@ -1,11 +1,24 @@
 import {
+  InMemoryStorage,
   WorkspacePersistence,
   type StorageBackend,
   type ViewportSize,
 } from '../core/persistence/WorkspacePersistence';
 import { WorkspaceVfs } from '../core/vfs/WorkspaceVfs';
 import { STARTER_FILES, SYSTEM_OVERLAY_FILES } from '../core/starter/starterFiles';
-import type { WorkspaceSavePayload, WorkspaceSnapshotDto } from './ipcContract';
+import type {
+  WorkspaceBridgeApi,
+  WorkspaceSavePayload,
+  WorkspaceSnapshotDto,
+} from './ipcContract';
+
+export function createInMemoryWorkspaceBridge(): WorkspaceBridgeApi {
+  const service = createWorkspaceService(new InMemoryStorage());
+  return {
+    loadWorkspace: (viewport) => service.load(viewport),
+    saveWorkspace: (payload) => service.save(payload),
+  };
+}
 
 export function createWorkspaceService(storage: StorageBackend) {
   const persistence = new WorkspacePersistence(storage);

@@ -2,6 +2,22 @@ import {
   WorkspaceVfs,
   type PlayerFileRecord,
 } from '../vfs/WorkspaceVfs';
+import {
+  clampWorkbenchLayout,
+  createDefaultWorkbenchLayout,
+  type ViewportSize,
+  type WorkbenchLayout,
+} from './WorkbenchLayout';
+
+export {
+  clampWindowToViewport,
+  clampWorkbenchLayout,
+  createDefaultWorkbenchLayout,
+  type FloatingWindowState,
+  type ViewportSize,
+  type WorkbenchLayout,
+  type WorkbenchMode,
+} from './WorkbenchLayout';
 
 export interface StorageBackend {
   readText(key: string): Promise<string | null>;
@@ -18,34 +34,6 @@ export class InMemoryStorage implements StorageBackend {
   async writeTextAtomic(key: string, content: string): Promise<void> {
     this.store.set(key, content);
   }
-}
-
-export interface ViewportSize {
-  width: number;
-  height: number;
-}
-
-export interface FloatingWindowState {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  isOpen: boolean;
-  isMinimized: boolean;
-  isSnappedLeft: boolean;
-  zIndex: number;
-}
-
-export type WorkbenchMode = 'lab' | 'tech_tree';
-
-export interface WorkbenchLayout {
-  windows: {
-    mainEditor: FloatingWindowState;
-  };
-  peekActive: boolean;
-  activeMode: WorkbenchMode;
-  activeFilePath: string;
-  folderTreeExpanded: boolean;
 }
 
 export type StageProgressStatus = 'not_started' | 'cleared' | 'needs_reverify';
@@ -85,74 +73,6 @@ const WORKSPACE_STORAGE_KEY = 'workspace.json';
 
 function isBinaryArtifact(path: string): boolean {
   return BINARY_ARTIFACT_EXTENSIONS.some((ext) => path.endsWith(ext));
-}
-
-function clampNumber(value: number, min: number, max: number): number {
-  if (max < min) {
-    return min;
-  }
-  return Math.min(Math.max(value, min), max);
-}
-
-export function clampWindowToViewport(
-  win: FloatingWindowState,
-  viewport: ViewportSize,
-): FloatingWindowState {
-  const safeViewportW = Math.max(1, Math.floor(viewport.width));
-  const safeViewportH = Math.max(1, Math.floor(viewport.height));
-
-  const minWidth = Math.min(320, safeViewportW);
-  const minHeight = Math.min(220, safeViewportH);
-
-  const width = clampNumber(Math.round(win.width), minWidth, safeViewportW);
-  const height = clampNumber(Math.round(win.height), minHeight, safeViewportH);
-  const x = clampNumber(Math.round(win.x), 0, safeViewportW - width);
-  const y = clampNumber(Math.round(win.y), 0, safeViewportH - height);
-
-  return {
-    ...win,
-    x,
-    y,
-    width,
-    height,
-  };
-}
-
-export function clampWorkbenchLayout(
-  layout: WorkbenchLayout,
-  viewport: ViewportSize,
-): WorkbenchLayout {
-  return {
-    ...layout,
-    windows: {
-      mainEditor: clampWindowToViewport(layout.windows.mainEditor, viewport),
-    },
-  };
-}
-
-export function createDefaultWorkbenchLayout(viewport: ViewportSize): WorkbenchLayout {
-  const width = Math.min(720, Math.max(360, Math.round(viewport.width * 0.52)));
-  const height = Math.min(620, Math.max(320, Math.round(viewport.height * 0.72)));
-  const defaultLayout: WorkbenchLayout = {
-    windows: {
-      mainEditor: {
-        x: 24,
-        y: 64,
-        width,
-        height,
-        isOpen: true,
-        isMinimized: false,
-        isSnappedLeft: false,
-        zIndex: 10,
-      },
-    },
-    peekActive: false,
-    activeMode: 'lab',
-    activeFilePath: 'src/main.c',
-    folderTreeExpanded: true,
-  };
-
-  return clampWorkbenchLayout(defaultLayout, viewport);
 }
 
 /**

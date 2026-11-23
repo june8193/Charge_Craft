@@ -2,22 +2,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
-import { createWorkspaceService } from '../../src/main/workspaceService';
-import { InMemoryStorage } from '../../src/core/persistence/WorkspacePersistence';
+import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
-
-function createTestBridge(): WorkspaceBridgeApi {
-  const storage = new InMemoryStorage();
-  const service = createWorkspaceService(storage);
-  return {
-    loadWorkspace: (viewport) => service.load(viewport),
-    saveWorkspace: (payload) => service.save(payload),
-  };
-}
 
 describe('WorkbenchShell', () => {
   it('renders fullscreen Testbed stage, Top HUD, Launcher Bar, and Floating Editor with locked slots', async () => {
-    const bridge = createTestBridge();
+    const bridge: WorkspaceBridgeApi = createInMemoryWorkspaceBridge();
     render(<WorkbenchShell bridge={bridge} />);
 
     await waitFor(() => {
@@ -45,7 +35,7 @@ describe('WorkbenchShell', () => {
   });
 
   it('toggles Peek transparency, minimizes/restores, snaps left, and persists edits via bridge', async () => {
-    const bridge = createTestBridge();
+    const bridge = createInMemoryWorkspaceBridge();
     const saveSpy = vi.spyOn(bridge, 'saveWorkspace');
 
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
@@ -86,7 +76,7 @@ describe('WorkbenchShell', () => {
   });
 
   it('persists src/main.c edits via bridge across remount', async () => {
-    const bridge = createTestBridge();
+    const bridge = createInMemoryWorkspaceBridge();
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
 
     await waitFor(() => {

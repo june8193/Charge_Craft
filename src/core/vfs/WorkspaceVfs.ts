@@ -145,29 +145,25 @@ export class WorkspaceVfs {
     return true;
   }
 
-  list(prefix?: string): VfsFileEntry[] {
+  list(): VfsFileEntry[] {
     const entries: VfsFileEntry[] = [];
 
     for (const record of this.player.values()) {
-      if (!prefix || record.path.startsWith(prefix)) {
-        entries.push({
-          path: record.path,
-          content: record.content,
-          readonly: false,
-          mtimeSeq: record.mtimeSeq,
-        });
-      }
+      entries.push({
+        path: record.path,
+        content: record.content,
+        readonly: false,
+        mtimeSeq: record.mtimeSeq,
+      });
     }
 
     for (const [path, content] of this.overlay.entries()) {
-      if (!prefix || path.startsWith(prefix)) {
-        entries.push({
-          path,
-          content,
-          readonly: true,
-          mtimeSeq: 0,
-        });
-      }
+      entries.push({
+        path,
+        content,
+        readonly: true,
+        mtimeSeq: 0,
+      });
     }
 
     entries.sort((a, b) => a.path.localeCompare(b.path));
