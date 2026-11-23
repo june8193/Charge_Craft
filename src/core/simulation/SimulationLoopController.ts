@@ -51,9 +51,7 @@ export class SimulationLoopController {
         this.session.setAuxInput(command.on);
         break;
       case 'verify_elf':
-        this.running = false;
-        this.verifier.runStage(this.session, command.elf, command.stageId);
-        break;
+        return this.handleVerifyCommand(command).delta;
     }
 
     return this.createDelta();

@@ -160,7 +160,7 @@ export class VerificationRunner {
           stageLabel: 'HardFault',
           severity: 'error',
           message: fault.reason,
-          explanation: `검증 중 PC=0x${fault.pc.toString(16).padStart(8, '0')}에서 잘못된 메모리 접근(${formatHex32(fault.faultAddress)})이 발생했습니다.`,
+          explanation: `검증 중 PC=${formatHex32(fault.pc)}에서 잘못된 메모리 접근(${formatHex32(fault.faultAddress)})이 발생했습니다.`,
           file: fault.file,
           line: fault.line,
           column: fault.column,

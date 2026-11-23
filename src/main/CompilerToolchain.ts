@@ -172,7 +172,7 @@ export class NativeCompilerToolchain implements ToolchainRunner {
       const elfRel = 'build/firmware.elf';
 
       // 1. Preprocess (.c -> .i)
-      const ppRes = await execFileNoShell(
+      const ppFail = await this.runStepOrFail(
         clangPath,
         [
           ...request.targetFlags,
@@ -185,15 +185,14 @@ export class NativeCompilerToolchain implements ToolchainRunner {
           preprocessedRel,
         ],
         workDir,
+        logs,
+        'preprocess',
       );
-      if (ppRes.stderr) logs.push(ppRes.stderr);
-      if (ppRes.exitCode !== 0) {
-        return { ok: false, failedStage: 'preprocess', rawLog: logs.join('\n').trim() };
-      }
+      if (ppFail) return ppFail;
       const preprocessedSource = readFileSync(join(workDir, preprocessedRel), 'utf8');
 
       // 2. Compile (.c -> .o, crt0.s -> .o)
-      const compileMainRes = await execFileNoShell(
+      const compileMainFail = await this.runStepOrFail(
         clangPath,
         [
           ...request.targetFlags,
@@ -206,50 +205,34 @@ export class NativeCompilerToolchain implements ToolchainRunner {
           mainObjRel,
         ],
         workDir,
+        logs,
+        'compile',
+        { preprocessedSource },
       );
-      if (compileMainRes.stderr) logs.push(compileMainRes.stderr);
-      if (compileMainRes.exitCode !== 0) {
-        return {
-          ok: false,
-          failedStage: 'compile',
-          preprocessedSource,
-          rawLog: logs.join('\n').trim(),
-        };
-      }
+      if (compileMainFail) return compileMainFail;
 
-      const compileCrtRes = await execFileNoShell(
+      const compileCrtFail = await this.runStepOrFail(
         clangPath,
         [...request.targetFlags, '-c', request.crt0Path, '-o', crt0ObjRel],
         workDir,
+        logs,
+        'compile',
+        { preprocessedSource },
       );
-      if (compileCrtRes.stderr) logs.push(compileCrtRes.stderr);
-      if (compileCrtRes.exitCode !== 0) {
-        return {
-          ok: false,
-          failedStage: 'compile',
-          preprocessedSource,
-          rawLog: logs.join('\n').trim(),
-        };
-      }
+      if (compileCrtFail) return compileCrtFail;
 
       const objectBytes = new Uint8Array(readFileSync(join(workDir, mainObjRel)));
 
       // 3. Link (crt0.o + main.o -> firmware.elf)
-      const linkRes = await execFileNoShell(
+      const linkFail = await this.runStepOrFail(
         lldPath,
         ['-T', request.linkerScriptPath, crt0ObjRel, mainObjRel, '-o', elfRel],
         workDir,
+        logs,
+        'link',
+        { preprocessedSource, objectBytes },
       );
-      if (linkRes.stderr) logs.push(linkRes.stderr);
-      if (linkRes.exitCode !== 0) {
-        return {
-          ok: false,
-          failedStage: 'link',
-          preprocessedSource,
-          objectBytes,
-          rawLog: logs.join('\n').trim(),
-        };
-      }
+      if (linkFail) return linkFail;
 
       const elfBytes = new Uint8Array(readFileSync(join(workDir, elfRel)));
 
@@ -282,7 +265,7 @@ export class NativeCompilerToolchain implements ToolchainRunner {
       const elfRel = 'build/verify.elf';
 
       // 1. Type-check player source against stage contract header without modifying src/main.c
-      const contractCheckRes = await execFileNoShell(
+      const contractFail = await this.runStepOrFail(
         clangPath,
         [
           ...request.targetFlags,
@@ -295,21 +278,16 @@ export class NativeCompilerToolchain implements ToolchainRunner {
           request.entrySourcePath,
         ],
         workDir,
+        logs,
+        'compile',
       );
-      if (contractCheckRes.stderr) logs.push(contractCheckRes.stderr);
-      if (contractCheckRes.exitCode !== 0) {
-        return {
-          ok: false,
-          failedStage: 'compile',
-          rawLog: logs.join('\n').trim(),
-        };
-      }
+      if (contractFail) return contractFail;
 
       // 2. Reuse cached main.o if provided; otherwise compile src/main.c
       if (request.cachedMainObjectBytes && request.cachedMainObjectBytes.length > 0) {
         writeFileSync(join(workDir, mainObjRel), request.cachedMainObjectBytes);
       } else {
-        const compileMainRes = await execFileNoShell(
+        const compileMainFail = await this.runStepOrFail(
           clangPath,
           [
             ...request.targetFlags,
@@ -322,31 +300,26 @@ export class NativeCompilerToolchain implements ToolchainRunner {
             mainObjRel,
           ],
           workDir,
+          logs,
+          'compile',
         );
-        if (compileMainRes.stderr) logs.push(compileMainRes.stderr);
-        if (compileMainRes.exitCode !== 0) {
-          return {
-            ok: false,
-            failedStage: 'compile',
-            rawLog: logs.join('\n').trim(),
-          };
-        }
+        if (compileMainFail) return compileMainFail;
       }
 
       const objectBytes = new Uint8Array(readFileSync(join(workDir, mainObjRel)));
 
       // 3. Compile crt0_verify.s and verify_harness_1_1.c
-      const compileCrtRes = await execFileNoShell(
+      const compileCrtFail = await this.runStepOrFail(
         clangPath,
         [...request.targetFlags, '-c', request.crt0VerifyPath, '-o', crt0VerifyObjRel],
         workDir,
+        logs,
+        'compile',
+        { objectBytes },
       );
-      if (compileCrtRes.stderr) logs.push(compileCrtRes.stderr);
-      if (compileCrtRes.exitCode !== 0) {
-        return { ok: false, failedStage: 'compile', objectBytes, rawLog: logs.join('\n').trim() };
-      }
+      if (compileCrtFail) return compileCrtFail;
 
-      const compileHarnessRes = await execFileNoShell(
+      const compileHarnessFail = await this.runStepOrFail(
         clangPath,
         [
           ...request.targetFlags,
@@ -361,14 +334,14 @@ export class NativeCompilerToolchain implements ToolchainRunner {
           harnessObjRel,
         ],
         workDir,
+        logs,
+        'compile',
+        { objectBytes },
       );
-      if (compileHarnessRes.stderr) logs.push(compileHarnessRes.stderr);
-      if (compileHarnessRes.exitCode !== 0) {
-        return { ok: false, failedStage: 'compile', objectBytes, rawLog: logs.join('\n').trim() };
-      }
+      if (compileHarnessFail) return compileHarnessFail;
 
       // 4. Link with ld.lld -e __verify_main
-      const linkRes = await execFileNoShell(
+      const linkFail = await this.runStepOrFail(
         lldPath,
         [
           '-T',
@@ -382,16 +355,11 @@ export class NativeCompilerToolchain implements ToolchainRunner {
           elfRel,
         ],
         workDir,
+        logs,
+        'link',
+        { objectBytes },
       );
-      if (linkRes.stderr) logs.push(linkRes.stderr);
-      if (linkRes.exitCode !== 0) {
-        return {
-          ok: false,
-          failedStage: 'link',
-          objectBytes,
-          rawLog: logs.join('\n').trim(),
-        };
-      }
+      if (linkFail) return linkFail;
 
       const elfBytes = new Uint8Array(readFileSync(join(workDir, elfRel)));
 
@@ -404,6 +372,27 @@ export class NativeCompilerToolchain implements ToolchainRunner {
     } finally {
       rmSync(workDir, { recursive: true, force: true });
     }
+  }
+
+  private async runStepOrFail(
+    executable: string,
+    args: readonly string[],
+    workDir: string,
+    logs: string[],
+    failedStage: NonNullable<ToolchainBuildOutput['failedStage']>,
+    extra: Partial<Pick<ToolchainBuildOutput, 'preprocessedSource' | 'objectBytes'>> = {},
+  ): Promise<ToolchainBuildOutput | null> {
+    const res = await execFileNoShell(executable, args, workDir);
+    if (res.stderr) logs.push(res.stderr);
+    if (res.exitCode !== 0) {
+      return {
+        ok: false,
+        failedStage,
+        ...extra,
+        rawLog: logs.join('\n').trim(),
+      };
+    }
+    return null;
   }
 
   private materializeFiles(workDir: string, files: Record<string, string>): void {
