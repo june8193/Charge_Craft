@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-desktop-workbench-shell-and-persistence
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 멱등 사이드카 셋업 스크립트와 `CompilerToolchain` 탐색기(`CHARGECRAFT_LLVM_BIN` → 로컬/번들 사이드카 → 시스템 `PATH` 폴백)가 `execFile` 인자 배열 직접 호출(셸 미경유)로 `clang` 및 `ld.lld`를 실행한다.
 - [ ] 읽기 전용 시스템 오버레이에 Freestanding 표준 헤더(`<stdint.h>`, `<stdbool.h>`, `<stddef.h>`, `<limits.h>`), `crt0` 스타트업, 기본 링커 배치(`Flash 0x0800_0000 256KB`, `SRAM 0x2000_0000 64KB`)가 마운트된다(`mcu.h`는 `1-1`에서 미노출).

@@ -6,7 +6,7 @@
 
 **Blocked by:** 03-rv32im-gpio-sandbox-and-live-testbed, 04-datasheet-manual-and-stage-briefing
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `BuildEngine`이 플레이어 `src/main.c`를 수정하지 않고 캐시된 `main.o`와 `verify_harness_1_1.o` + `crt0_verify.o`를 `ld.lld -e __verify_main`으로 링크하며, `main()` 심볼 충돌 없이 규격 함수 시그니처 불일치·미정의 심볼을 실제 Clang/LLD 진단으로 잡아낸다.
 - [ ] `VerificationRunner`가 `1-1` 시나리오 묶음(① `DIR` 출력 설정 및 인접 비트 보존, ② `STATUS_LED`/`FAULT_LED`/`CONTACTOR_COIL` 개별 ON/OFF 및 타 비트 무훼손, ③ `BSRR` 또는 비트 마스킹 연속 토글)을 `SimulationSession`에서 실행하고, 첫 실패 지점(`ebreak` 실패, `HardFault`, 또는 사이클 타임아웃)에서 즉시 시뮬레이션을 정지해 당시 `GPIO`/`Testbed` 상태와 실패 진단 카드(위반 규격 요약 + `Datasheet` 딥링크)를 반환한다.

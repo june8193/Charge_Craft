@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Electron + React + TypeScript + Vitest 기반 데스크톱 프로젝트와 순수 TS 코어 격리 구조가 구축되어 타입체크와 테스트가 통과한다.
 - [ ] `WorkspaceVfs`가 읽기 전용 시스템 오버레이 계층과 플레이어 쓰기 계층(`src/main.c`)을 병합 조회하며, 읽기 전용 파일 수정 및 루트 탈출 경로(`..`, 절대 경로)를 거부하고, 플레이어 파일 쓰기 시 `mtimeSeq`가 단조 증가한다.

@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-native-clang-build-and-diagnostics-drawer
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `SimulationSession`이 `BuildEngine`이 생성한 `RV32IM .elf`를 `Flash`(`0x0800_0000`, `R-X`)와 `SRAM`(`0x2000_0000`, `RW-`, `.data` 복사 및 `.bss` 0 초기화)에 로드하고, `RV32IM` 정수·곱셈/나눗셈 명령어를 `10 MHz`(`CPI = 1`) 결정론적으로 실행한다.
 - [ ] `NULL`/미매핑 영역(`0x0000_0000 ~ 0x07FF_FFFF`), `Flash` 쓰기, `SRAM` 실행 페치, 미할당 MMIO 오프셋 접근 시 즉시 `HardFault`로 정지하고 `.debug_line`을 통해 원인 `file:line`과 결함 주소를 반환한다.
