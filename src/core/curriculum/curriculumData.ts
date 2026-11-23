@@ -1,0 +1,532 @@
+import { STAGE_1_1_STARTER_MAIN_C } from '../starter/starterFiles';
+
+export type ManualTabId = 'mcu' | 'iec' | 'c-guide';
+export type RegisterAccess = 'R' | 'W' | 'RW' | 'R/W1C' | 'W1C';
+
+export interface MemoryMapRegion {
+  baseAddress: string;
+  endAddress: string;
+  name: string;
+  size: string;
+  permissions: string;
+  description: string;
+}
+
+export interface BitfieldSpec {
+  bits: string;
+  name: string;
+  access: RegisterAccess;
+  resetValue: string;
+  description: string;
+}
+
+export interface RegisterSpec {
+  name: string;
+  baseAddress: string;
+  offset: string;
+  address: string;
+  access: RegisterAccess;
+  resetValue: string;
+  summary: string;
+  bitfields: readonly BitfieldSpec[];
+}
+
+export interface ManualSection {
+  id: string;
+  tabId: ManualTabId;
+  title: string;
+  unlocked: boolean;
+  unlockMilestone?: string;
+  summary: string;
+  keywords: readonly string[];
+  paragraphs: readonly string[];
+  codeExamples?: readonly { label: string; code: string }[];
+  memoryMap?: readonly MemoryMapRegion[];
+  registers?: readonly RegisterSpec[];
+}
+
+export interface ManualTabMeta {
+  id: ManualTabId;
+  label: string;
+}
+
+export interface StageHint {
+  tier: 1 | 2 | 3;
+  title: string;
+  penalty: 0;
+  manualSectionId?: string;
+  body: string;
+}
+
+export interface StageChecklistItem {
+  id: string;
+  label: string;
+}
+
+export interface StageDefinition {
+  id: string;
+  chapterId: string;
+  title: string;
+  starterFiles: Record<string, string>;
+  briefing: {
+    context: string;
+    summary: string;
+    constraints: readonly string[];
+  };
+  checklist: readonly StageChecklistItem[];
+  hints: readonly StageHint[];
+}
+
+export interface TechTreeNodeDefinition {
+  id: string;
+  title: string;
+  chapterId: string;
+  isCert?: boolean;
+  unlockMilestone: string;
+  requires: readonly string[];
+}
+
+export interface TechTreeChapterDefinition {
+  id: string;
+  title: string;
+  subtitle: string;
+  nodes: readonly TechTreeNodeDefinition[];
+}
+
+export const MANUAL_TABS: readonly ManualTabMeta[] = [
+  { id: 'mcu', label: 'Virtual MCU Datasheet' },
+  { id: 'iec', label: 'IEC 61851-1 & Testbed Spec' },
+  { id: 'c-guide', label: 'C & Build Guide' },
+];
+
+export const MANUAL_SECTION_ALIASES: Record<string, string> = {
+  'memory-map': 'mcu-memory-map',
+};
+
+export const MANUAL_SECTIONS: readonly ManualSection[] = [
+  // --- Tab 1: Virtual MCU Datasheet ---
+  {
+    id: 'mcu-memory-map',
+    tabId: 'mcu',
+    title: '1. 메모리 맵 & 권한 보호 (Memory Map)',
+    unlocked: true,
+    summary:
+      'RV32IM Virtual MCU(10 MHz, CPI=1)의 32비트 주소 공간 배치 및 HardFault 메모리 보호 규칙입니다.',
+    keywords: ['memory map', 'flash', 'sram', 'mmio', '0x0800_0000', '0x2000_0000', '0x4000_0000', 'hardfault'],
+    paragraphs: [
+      '모든 주변장치 레지스터는 0x4000_0000부터 시작하는 MMIO 영역에 32비트 워드 정렬로 매핑됩니다.',
+      '미매핑 영역 접근, Flash 쓰기, SRAM 명령어 실행 페치, 비정렬 또는 미할당 MMIO 접근 시 즉시 HardFault 트랩이 발생합니다.',
+    ],
+    memoryMap: [
+      {
+        baseAddress: '0x0000_0000',
+        endAddress: '0x07FF_FFFF',
+        name: 'Reserved / Unmapped',
+        size: '128 MB',
+        permissions: '---',
+        description: 'NULL 역참조 포함 모든 R/W/X 접근 시 즉시 HardFault',
+      },
+      {
+        baseAddress: '0x0800_0000',
+        endAddress: '0x0803_FFFF',
+        name: 'Flash',
+        size: '256 KB',
+        permissions: 'R-X',
+        description: '프로그램 코드(.text) 및 읽기 전용 데이터(.rodata). 쓰기 시 HardFault',
+      },
+      {
+        baseAddress: '0x2000_0000',
+        endAddress: '0x2000_FFFF',
+        name: 'SRAM',
+        size: '64 KB',
+        permissions: 'RW-',
+        description: '.data, .bss, 스택(_stack_top = 0x2001_0000). 실행 페치 시 HardFault',
+      },
+      {
+        baseAddress: '0x4000_0000',
+        endAddress: '0x4000_FFFF',
+        name: 'MMIO',
+        size: '64 KB',
+        permissions: 'RW-',
+        description: '주변장치 제어 레지스터(32비트 워드 접근). 미할당 오프셋 접근 시 HardFault',
+      },
+    ],
+  },
+  {
+    id: 'mcu-sys',
+    tabId: 'mcu',
+    title: '2. SYS — 시스템 제어 (0x4000_0000)',
+    unlocked: true,
+    summary: '리셋 상태 및 10 MHz 고정 클럭 기반 64비트 사이클 카운터를 제공합니다.',
+    keywords: ['sys', 'rst_sr', 'cycle_lo', 'cycle_hi', '0x4000_0000', 'w1c', 'clock'],
+    paragraphs: [
+      'SYS 블록은 0x4000_0000 베이스 주소에 위치하며, 1 cycle = 0.1 µs (10 MHz) 단위로 단조 증가하는 카운터를 제공합니다.',
+    ],
+    registers: [
+      {
+        name: 'RST_SR',
+        baseAddress: '0x4000_0000',
+        offset: '+0x00',
+        address: '0x4000_0000',
+        access: 'R/W1C',
+        resetValue: '0x0000_0001',
+        summary: '리셋 원인 상태 레지스터 (W1C: 1을 쓰면 해당 플래그 클리어)',
+        bitfields: [
+          { bits: '31:1', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '0', name: 'POR_FLAG', access: 'R/W1C', resetValue: '1', description: 'Power-On Reset 발생 플래그 (1 쓰기로 클리어)' },
+        ],
+      },
+      {
+        name: 'CYCLE_LO',
+        baseAddress: '0x4000_0000',
+        offset: '+0x04',
+        address: '0x4000_0004',
+        access: 'R',
+        resetValue: '0x0000_0000',
+        summary: '64비트 실행 사이클 카운터 하위 32비트 (10 MHz)',
+        bitfields: [
+          { bits: '31:0', name: 'CYCLE_LO', access: 'R', resetValue: '0x0000_0000', description: '하위 32비트 사이클 카운트' },
+        ],
+      },
+      {
+        name: 'CYCLE_HI',
+        baseAddress: '0x4000_0000',
+        offset: '+0x08',
+        address: '0x4000_0008',
+        access: 'R',
+        resetValue: '0x0000_0000',
+        summary: '64비트 실행 사이클 카운터 상위 32비트 (10 MHz)',
+        bitfields: [
+          { bits: '31:0', name: 'CYCLE_HI', access: 'R', resetValue: '0x0000_0000', description: '상위 32비트 사이클 카운트' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'mcu-gpio',
+    tabId: 'mcu',
+    title: '3. GPIO — 범용 입출력 (0x4000_1000)',
+    unlocked: true,
+    summary: 'LED 및 컨택터 코일 출력 제어와 보조 접점(AUX) 입력 감지를 담당하는 32비트 GPIO 포트입니다.',
+    keywords: ['gpio', 'dir', 'out', 'in', 'bsrr', '0x4000_1000', 'pin 0', 'pin 1', 'pin 2', 'pin 8', 'contactor_coil', 'status_led', 'fault_led', 'contactor_aux'],
+    paragraphs: [
+      '1-1 스테이지에서는 mcu.h 없이 0x4000_1000 베이스 주소와 오프셋을 volatile uint32_t * 포인터로 직접 참조합니다.',
+      '출력 핀을 제어할 때는 다른 핀의 비트를 덮어쓰지 않도록 RMW(|=, &= ~) 또는 원자적 BSRR 레지스터를 사용해야 합니다.',
+    ],
+    registers: [
+      {
+        name: 'DIR',
+        baseAddress: '0x4000_1000',
+        offset: '+0x00',
+        address: '0x4000_1000',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: '핀 입출력 방향 설정 (1 = Output, 0 = Input)',
+        bitfields: [
+          { bits: '31:9', name: 'RESERVED', access: 'R', resetValue: '0', description: '미사용/예약' },
+          { bits: '8', name: 'PIN8_DIR (CONTACTOR_AUX)', access: 'RW', resetValue: '0', description: 'Pin 8 입력 전용(0 유지 권장)' },
+          { bits: '7:3', name: 'GPIO_DIR[7:3]', access: 'RW', resetValue: '0', description: '예비 GPIO 방향 비트' },
+          { bits: '2', name: 'PIN2_DIR (FAULT_LED)', access: 'RW', resetValue: '0', description: 'Pin 2 Fault LED 출력 방향 (1=Output)' },
+          { bits: '1', name: 'PIN1_DIR (STATUS_LED)', access: 'RW', resetValue: '0', description: 'Pin 1 Status LED 출력 방향 (1=Output)' },
+          { bits: '0', name: 'PIN0_DIR (CONTACTOR_COIL)', access: 'RW', resetValue: '0', description: 'Pin 0 Contactor Coil 출력 방향 (1=Output)' },
+        ],
+      },
+      {
+        name: 'OUT',
+        baseAddress: '0x4000_1000',
+        offset: '+0x04',
+        address: '0x4000_1004',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: '출력 래치 레지스터 (DIR=1인 핀에 논리 레벨 출력)',
+        bitfields: [
+          { bits: '31:3', name: 'OUT_UPPER', access: 'RW', resetValue: '0', description: '상위 비트 보존 필수 (Read-Modify-Write 시 클로버 금지)' },
+          { bits: '2', name: 'FAULT_LED', access: 'RW', resetValue: '0', description: 'Pin 2 적색 Fault LED (1=ON, 0=OFF)' },
+          { bits: '1', name: 'STATUS_LED', access: 'RW', resetValue: '0', description: 'Pin 1 녹색 Status LED (1=ON, 0=OFF)' },
+          { bits: '0', name: 'CONTACTOR_COIL', access: 'RW', resetValue: '0', description: 'Pin 0 AC 컨택터 코일 구동 (1=ON, 0=OFF)' },
+        ],
+      },
+      {
+        name: 'IN',
+        baseAddress: '0x4000_1000',
+        offset: '+0x08',
+        address: '0x4000_1008',
+        access: 'R',
+        resetValue: '0x0000_0000',
+        summary: '핀 입력 상태 레지스터 (Testbed 외부 입력 및 활성 출력 반영)',
+        bitfields: [
+          { bits: '31:9', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트' },
+          { bits: '8', name: 'CONTACTOR_AUX', access: 'R', resetValue: '0', description: 'Pin 8 컨택터 보조 접점 피드백 (Input)' },
+          { bits: '7:3', name: 'GPIO_IN[7:3]', access: 'R', resetValue: '0', description: '예비 GPIO 입력' },
+          { bits: '2:0', name: 'OUT_ECHO[2:0]', access: 'R', resetValue: '0', description: 'DIR=1 출력 핀의 현재 구동 상태 반영' },
+        ],
+      },
+      {
+        name: 'BSRR',
+        baseAddress: '0x4000_1000',
+        offset: '+0x0C',
+        address: '0x4000_100C',
+        access: 'W',
+        resetValue: '0x0000_0000',
+        summary: '비트 단위 원자적 Set/Reset 레지스터 (읽기 시 항상 0 반환, Set 우선)',
+        bitfields: [
+          { bits: '31:16', name: 'BR[15:0] (Bit Reset)', access: 'W', resetValue: '0', description: 'bit (16 + n)에 1을 쓰면 OUT의 bit n을 0으로 클리어 (0 쓰기는 무시)' },
+          { bits: '15:0', name: 'BS[15:0] (Bit Set)', access: 'W', resetValue: '0', description: 'bit n에 1을 쓰면 OUT의 bit n을 1로 세트 (동시 Set/Reset 시 Set 우선)' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'mcu-uart0',
+    tabId: 'mcu',
+    title: '4. 🔒 UART0 — 시리얼 콘솔 (M2 해금)',
+    unlocked: false,
+    unlockMilestone: 'M2 (1-3 이후 스테이지)',
+    summary: '디버그 로그 및 시리얼 텔레메트리 출력용 UART 주변장치입니다.',
+    keywords: [],
+    paragraphs: ['이 섹션은 M2 마일스톤에서 해금됩니다.'],
+  },
+  {
+    id: 'mcu-tim0',
+    tabId: 'mcu',
+    title: '5. 🔒 TIM0 & PWM — 타이머/파일럿 (Ch 2 해금)',
+    unlocked: false,
+    unlockMilestone: 'Chapter 2',
+    summary: '1 kHz CP PWM 및 정밀 주기 타이머 주변장치입니다.',
+    keywords: [],
+    paragraphs: ['이 섹션은 Chapter 2에서 해금됩니다.'],
+  },
+
+  // --- Tab 2: IEC 61851-1 & Testbed Spec ---
+  {
+    id: 'testbed-1-1',
+    tabId: 'iec',
+    title: '1. Stage 1-1 Testbed I/O 및 핀 배정',
+    unlocked: true,
+    summary: 'EVSE Testbed의 LED 표시등, 컨택터 코일 및 AUX 보조 접점 연동 규격입니다.',
+    keywords: ['testbed', 'led', 'contactor', 'aux', 'pin', '1-1'],
+    paragraphs: [
+      'Pin 0 (CONTACTOR_COIL, Output): 1을 출력하면 AC 메인 컨택터 코일이 여자(ON)됩니다.',
+      'Pin 1 (STATUS_LED, Output): 1을 출력하면 녹색 상태 LED가 점등됩니다.',
+      'Pin 2 (FAULT_LED, Output): 1을 출력하면 적색 고장 LED가 점등됩니다.',
+      'Pin 8 (CONTACTOR_AUX, Input): Testbed의 Aux 토글 또는 컨택터 기계적 피드백 상태를 IN 레지스터 bit 8로 읽어올 수 있습니다.',
+    ],
+  },
+  {
+    id: 'iec-cp-states',
+    tabId: 'iec',
+    title: '2. 🔒 IEC 61851-1 Control Pilot (State A~F)',
+    unlocked: false,
+    unlockMilestone: 'Chapter 3',
+    summary: '+12V / +9V / +6V / -12V CP 전압 상태 천이 및 1 kHz PWM 듀티 규격입니다.',
+    keywords: [],
+    paragraphs: ['이 섹션은 Chapter 3에서 해금됩니다.'],
+  },
+  {
+    id: 'iec-fault-latch',
+    tabId: 'iec',
+    title: '3. 🔒 Fault Latch & 100ms 안전 차단 규격',
+    unlocked: false,
+    unlockMilestone: 'Chapter 4',
+    summary: '릴레이 융착 및 누전 감지 시 컨택터 차단 및 영구 폴트 래치 규격입니다.',
+    keywords: [],
+    paragraphs: ['이 섹션은 Chapter 4에서 해금됩니다.'],
+  },
+
+  // --- Tab 3: C & Build Guide ---
+  {
+    id: 'c-bitwise',
+    tabId: 'c-guide',
+    title: '1. 원시 MMIO 포인터 & C 비트 연산 가이드',
+    unlocked: true,
+    summary: 'volatile uint32_t * 포인터를 통한 안전한 레지스터 접근과 비트 마스킹 원리입니다.',
+    keywords: ['volatile', 'uint32_t', 'mmio', 'bitwise', 'mask', 'shift', 'bsrr', 'rmw'],
+    paragraphs: [
+      '하드웨어 레지스터는 컴파일러가 읽기/쓰기를 최적화로 생략하지 않도록 반드시 volatile uint32_t * 포인터로 접근해야 합니다.',
+      '특정 비트만 켜려면 `reg |= (1u << pin);`, 끄려면 `reg &= ~(1u << pin);` 패턴을 사용해 인접 비트를 보존합니다.',
+      '또는 GPIO BSRR 레지스터에 `(1u << pin)`을 쓰면 Set, `(1u << (pin + 16u))`을 쓰면 Reset이 단일 쓰기로 원자적 수행됩니다.',
+    ],
+    codeExamples: [
+      {
+        label: '일반적인 레지스터 포인터 정의 형태',
+        code: `#define REG32(addr) (*(volatile uint32_t *)(addr))`,
+      },
+    ],
+  },
+  {
+    id: 'c-preprocess',
+    tabId: 'c-guide',
+    title: '2. 전처리 (#include / #define) & Freestanding 헤더',
+    unlocked: true,
+    summary: '1-1 단계에서 사용 가능한 Freestanding 표준 헤더와 전처리 오류 해결 가이드입니다.',
+    keywords: ['preprocess', 'include', 'stdint.h', 'stdbool.h', 'mcu.h', 'define'],
+    paragraphs: [
+      '현재 스테이지에서는 Freestanding 표준 헤더(<stdint.h>, <stdbool.h>, <stddef.h>, <limits.h>)만 사용할 수 있습니다.',
+      'mcu.h 헤더는 스테이지 1-3에서 해금되므로, 1-1에서는 Virtual MCU Datasheet의 주소를 직접 포인터로 참조하세요.',
+    ],
+  },
+  {
+    id: 'c-syntax',
+    tabId: 'c-guide',
+    title: '3. C 문법 & 선언 오류 진단 가이드',
+    unlocked: true,
+    summary: '세미콜론 누락, 괄호 불일치, 미선언 식별자 등 컴파일 오류 점검 체크리스트입니다.',
+    keywords: ['syntax', 'semicolon', 'undeclared', 'compile', 'error'],
+    paragraphs: [
+      'expected ";" 오류가 발생하면 표시된 줄뿐 아니라 바로 윗줄 끝에 세미콜론이 빠졌는지 함께 확인하세요.',
+      'undeclared identifier 오류 시 uint32_t / bool 사용을 위한 <stdint.h>, <stdbool.h> 포함 여부와 오타를 점검하세요.',
+    ],
+  },
+  {
+    id: 'c-types',
+    tabId: 'c-guide',
+    title: '4. 포인터 & 고정 폭 정수 타입 가이드',
+    unlocked: true,
+    summary: 'uint32_t와 volatile uint32_t * 포인터 캐스팅 규칙입니다.',
+    keywords: ['type', 'pointer', 'uint32_t', 'volatile', 'cast'],
+    paragraphs: [
+      '32비트 MMIO 주소를 정수로 정의한 뒤 역참조할 때는 `(volatile uint32_t *)`로 명시적 캐스팅해야 타입 불일치 경고를 피할 수 있습니다.',
+    ],
+  },
+  {
+    id: 'linker-symbols',
+    tabId: 'c-guide',
+    title: '5. 링커 심볼 (Undefined / Duplicate Symbol)',
+    unlocked: true,
+    summary: 'ld.lld 링킹 단계에서 함수 정의 누락 또는 중복 정의 시 해결 방법입니다.',
+    keywords: ['linker', 'ld.lld', 'undefined symbol', 'duplicate symbol'],
+    paragraphs: [
+      '1-1 검증 하네스는 gpio_init_outputs, gpio_set_status_led, gpio_set_fault_led, gpio_set_contactor_coil 심볼을 참조합니다. 함수 시그니처 이름을 변경하지 마세요.',
+    ],
+  },
+  {
+    id: 'build-link',
+    tabId: 'c-guide',
+    title: '6. 빌드 파이프라인 (전처리 → 컴파일 → 링크)',
+    unlocked: true,
+    summary: 'Stage 1 자동 단일 파일 빌드(.c → .i → .o → .elf) 흐름을 설명합니다.',
+    keywords: ['build', 'elf', 'clang', 'ld.lld', 'link'],
+    paragraphs: [
+      'Build 버튼을 누르면 clang이 src/main.c를 RV32IM 오브젝트(.o)로 컴파일하고 ld.lld가 Flash(0x0800_0000)/SRAM(0x2000_0000) 배치에 맞춰 .elf를 생성합니다.',
+    ],
+  },
+  {
+    id: 'c-hal-headers',
+    tabId: 'c-guide',
+    title: '7. 🔒 헤더 분리 & Build Pipeline (Ch 3 해금)',
+    unlocked: false,
+    unlockMilestone: 'Chapter 3',
+    summary: '다중 .c/.h 파일 분할 컴파일 및 시각적 빌드 파이프라인 제어 가이드입니다.',
+    keywords: [],
+    paragraphs: ['이 섹션은 Chapter 3에서 해금됩니다.'],
+  },
+];
+
+export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
+  '1-1': {
+    id: '1-1',
+    chapterId: 'ch1',
+    title: '1-1. 비트와 LED',
+    starterFiles: {
+      'src/main.c': STAGE_1_1_STARTER_MAIN_C,
+    },
+    briefing: {
+      context: 'EVSE 충전기 전원 투입 직후, 제어 보드의 LED와 메인 컨택터 코일을 직접 구동하는 첫 번째 펌웨어 임무입니다.',
+      summary:
+        '아직 HAL 헤더(mcu.h)가 제공되지 않습니다. Datasheet의 GPIO 레지스터 주소(0x4000_1000)를 volatile uint32_t * 포인터로 직접 제어하여 출력 방향을 설정하고, 인접 비트를 훼손하지 않고 LED와 컨택터 코일을 켜고 끄세요.',
+      constraints: [
+        'mcu.h 없이 원시 MMIO 포인터(volatile uint32_t *)만 사용',
+        '다른 핀 비트를 덮어쓰지 않는 비트 마스킹(|=, &= ~) 또는 BSRR 원자적 제어 필수',
+        '제공된 4개 함수(gpio_init_outputs, gpio_set_status_led, gpio_set_fault_led, gpio_set_contactor_coil) 시그니처 유지',
+      ],
+    },
+    checklist: [
+      { id: 'dir', label: 'gpio_init_outputs(): Pin 0, 1, 2 방향(DIR)을 출력(1)으로 설정' },
+      { id: 'status', label: 'gpio_set_status_led(on): Pin 1(STATUS_LED)만 ON/OFF' },
+      { id: 'fault', label: 'gpio_set_fault_led(on): Pin 2(FAULT_LED)만 ON/OFF' },
+      { id: 'coil', label: 'gpio_set_contactor_coil(on): Pin 0(CONTACTOR_COIL)만 ON/OFF' },
+      { id: 'preserve', label: '모든 출력 변경 시 인접/상위 비트 무훼손 유지' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 관련 매뉴얼 섹션',
+        penalty: 0,
+        manualSectionId: 'mcu-gpio',
+        body: 'Datasheet → Virtual MCU Datasheet 탭의 "3. GPIO — 범용 입출력 (0x4000_1000)" 섹션에서 DIR(+0x00), OUT(+0x04), BSRR(+0x0C) 오프셋과 Pin 0/1/2 비트 위치를 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 레지스터 · 비트 원리',
+        penalty: 0,
+        manualSectionId: 'c-bitwise',
+        body: 'DIR 레지스터에서 출력으로 쓸 핀 비트(0, 1, 2)만 1로 켜야 기존 입력 설정이나 예약 비트가 망가지지 않습니다. 핀을 켜고 끌 때는 OUT에 `|= (1u << pin)` / `&= ~(1u << pin)` RMW를 쓰거나, BSRR의 하위 16비트(Set)와 상위 16비트(Reset: `pin + 16`)에 1을 써서 다른 비트 영향 없이 제어하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 의사코드 스케치',
+        penalty: 0,
+        body: [
+          '1) GPIO 베이스 주소(0x4000_1000) 기준 DIR, OUT(또는 BSRR) 포인터 준비',
+          '2) 초기화 함수: DIR의 비트 0, 1, 2 마스크를 OR 연산으로 세트',
+          '3) 각 제어 함수(pin, on):',
+          '   - 만약 on이 참이면 -> 해당 pin 비트를 Set (OUT |= 마스크 또는 BSRR = 1 << pin)',
+          '   - 거짓이면 -> 해당 pin 비트를 Clear (OUT &= ~마스크 또는 BSRR = 1 << (pin + 16))',
+        ].join('\n'),
+      },
+    ],
+  },
+};
+
+export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
+  {
+    id: 'ch1',
+    title: 'Chapter 1. 레지스터 제어 & 비트 연산',
+    subtitle: '원시 MMIO 포인터에서 사용자 정의 gpio.h HAL까지',
+    nodes: [
+      { id: '1-1', title: '1-1. 비트와 LED', chapterId: 'ch1', unlockMilestone: '시작 스테이지', requires: [] },
+      { id: '1-2', title: '1-2. 🔒 디바운스 & Aux 입력', chapterId: 'ch1', unlockMilestone: '1-1 클리어 시 해금', requires: ['1-1'] },
+      { id: '1-3', title: '1-3. 🔒 mcu.h & GPIO 드라이버', chapterId: 'ch1', unlockMilestone: '1-2 클리어 시 해금', requires: ['1-2'] },
+      { id: 'ch1-cert', title: 'Ch 1 Cert 🔒', chapterId: 'ch1', isCert: true, unlockMilestone: '1-3 클리어 시 해금', requires: ['1-3'] },
+    ],
+  },
+  {
+    id: 'ch2',
+    title: 'Chapter 2. 타이머 · 인터럽트 & 상태 주기',
+    subtitle: 'SYS/TIM0 기반 논블로킹 타이밍과 ISR 안전성',
+    nodes: [
+      { id: '2-1', title: '2-1. 🔒 논블로킹 틱 타이머', chapterId: 'ch2', unlockMilestone: 'Ch 1 인증 시 해금', requires: ['ch1-cert'] },
+      { id: '2-2', title: '2-2. 🔒 타이머 인터럽트 & volatile', chapterId: 'ch2', unlockMilestone: '2-1 클리어 시 해금', requires: ['2-1'] },
+      { id: 'ch2-cert', title: 'Ch 2 Cert 🔒', chapterId: 'ch2', isCert: true, unlockMilestone: '2-2 클리어 시 해금', requires: ['2-2'] },
+    ],
+  },
+  {
+    id: 'ch3',
+    title: 'Chapter 3. EVSE 파일럿(CP/PP) & 빌드 파이프라인',
+    subtitle: 'IEC 61851-1 PWM/ADC 제어 및 다중 파일 분할 컴파일',
+    nodes: [
+      { id: '3-1', title: '3-1. 🔒 CP 1kHz PWM & 듀티', chapterId: 'ch3', unlockMilestone: 'Ch 2 인증 시 해금', requires: ['ch2-cert'] },
+      { id: '3-2', title: '3-2. 🔒 State A~C & PP 케이블 전류', chapterId: 'ch3', unlockMilestone: '3-1 클리어 시 해금', requires: ['3-1'] },
+      { id: 'ch3-cert', title: 'Ch 3 Cert 🔒', chapterId: 'ch3', isCert: true, unlockMilestone: '3-2 클리어 시 해금', requires: ['3-2'] },
+    ],
+  },
+  {
+    id: 'ch4',
+    title: 'Chapter 4. 안전 보호 · 폴트 래치 & Make',
+    subtitle: '100ms 차단, 릴레이 융착 감지 및 Make 서브셋 빌드',
+    nodes: [
+      { id: '4-1', title: '4-1. 🔒 다이오드 체크 & 100ms 트립', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
+      { id: '4-2', title: '4-2. 🔒 릴레이 융착 & Fault Latch', chapterId: 'ch4', unlockMilestone: '4-1 클리어 시 해금', requires: ['4-1'] },
+      { id: 'ch4-cert', title: 'Ch 4 Cert 🔒', chapterId: 'ch4', isCert: true, unlockMilestone: '4-2 클리어 시 해금', requires: ['4-2'] },
+    ],
+  },
+  {
+    id: 'ch5',
+    title: 'Chapter 5. 통합 EVSE 펌웨어 & 최종 인증',
+    subtitle: '전체 회귀 시나리오 단일 코드베이스 동시 통과',
+    nodes: [
+      { id: '5-1', title: '5-1. 🔒 통합 충전 상태 머신', chapterId: 'ch5', unlockMilestone: 'Ch 4 인증 시 해금', requires: ['ch4-cert'] },
+      { id: 'ch5-cert', title: 'Final EVSE Cert 🔒', chapterId: 'ch5', isCert: true, unlockMilestone: '5-1 클리어 시 해금', requires: ['5-1'] },
+    ],
+  },
+];

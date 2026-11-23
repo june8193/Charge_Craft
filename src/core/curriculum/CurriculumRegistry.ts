@@ -1,0 +1,170 @@
+import type { StageProgressEntry } from '../persistence/WorkspacePersistence';
+import {
+  MANUAL_SECTIONS,
+  MANUAL_SECTION_ALIASES,
+  MANUAL_TABS,
+  STAGE_DEFINITIONS,
+  TECH_TREE_CHAPTERS,
+  type ManualSection,
+  type ManualTabId,
+  type ManualTabMeta,
+  type StageDefinition,
+  type StageHint,
+} from './curriculumData';
+
+export type {
+  BitfieldSpec,
+  ManualSection,
+  ManualTabId,
+  ManualTabMeta,
+  MemoryMapRegion,
+  RegisterAccess,
+  RegisterSpec,
+  StageChecklistItem,
+  StageDefinition,
+  StageHint,
+  TechTreeChapterDefinition,
+  TechTreeNodeDefinition,
+} from './curriculumData';
+
+export type TechTreeNodeStatus = 'active' | 'cleared' | 'locked';
+
+export interface TechTreeNodeState {
+  id: string;
+  title: string;
+  chapterId: string;
+  isCert: boolean;
+  status: TechTreeNodeStatus;
+  unlockMilestone: string;
+  requires: readonly string[];
+}
+
+export interface TechTreeChapterState {
+  id: string;
+  title: string;
+  subtitle: string;
+  nodes: readonly TechTreeNodeState[];
+}
+
+export interface TechTreeSnapshot {
+  chapters: readonly TechTreeChapterState[];
+}
+
+const ACTIVE_MVP_STAGES = new Set(['1-1']);
+
+function buildSectionSearchText(section: ManualSection): string {
+  const regParts = (section.registers ?? []).flatMap((reg) => [
+    reg.name,
+    reg.address,
+    reg.offset,
+    reg.summary,
+    ...reg.bitfields.flatMap((bf) => [bf.name, bf.bits, bf.description]),
+  ]);
+  const mapParts = (section.memoryMap ?? []).flatMap((region) => [
+    region.name,
+    region.baseAddress,
+    region.endAddress,
+    region.permissions,
+    region.description,
+  ]);
+  return [
+    section.title,
+    section.summary,
+    ...section.keywords,
+    ...section.paragraphs,
+    ...regParts,
+    ...mapParts,
+  ]
+    .join(' ')
+    .toLowerCase();
+}
+
+/**
+ * Declarative curriculum, Reference Manual (Datasheet), 3-tier hints,
+ * and 5-chapter diamond Tech Tree registry without DOM or Electron dependencies.
+ */
+export class CurriculumRegistry {
+  private readonly sectionById = new Map<string, ManualSection>();
+  private readonly searchIndex = new Map<string, string>();
+
+  constructor() {
+    for (const section of MANUAL_SECTIONS) {
+      this.sectionById.set(section.id, section);
+      if (section.unlocked) {
+        this.searchIndex.set(section.id, buildSectionSearchText(section));
+      }
+    }
+  }
+
+  getStage(stageId: string): StageDefinition | undefined {
+    return STAGE_DEFINITIONS[stageId];
+  }
+
+  getHints(stageId: string): readonly StageHint[] {
+    return STAGE_DEFINITIONS[stageId]?.hints ?? [];
+  }
+
+  getTechTree(stageProgress: Record<string, StageProgressEntry>): TechTreeSnapshot {
+    return {
+      chapters: TECH_TREE_CHAPTERS.map((chapter) => ({
+        id: chapter.id,
+        title: chapter.title,
+        subtitle: chapter.subtitle,
+        nodes: chapter.nodes.map((node) => {
+          let status: TechTreeNodeStatus = 'locked';
+          if (ACTIVE_MVP_STAGES.has(node.id)) {
+            status = stageProgress[node.id]?.status === 'cleared' ? 'cleared' : 'active';
+          }
+          return {
+            id: node.id,
+            title: node.title,
+            chapterId: node.chapterId,
+            isCert: node.isCert ?? false,
+            status,
+            unlockMilestone: node.unlockMilestone,
+            requires: node.requires,
+          };
+        }),
+      })),
+    };
+  }
+
+  getManualTabs(): readonly ManualTabMeta[] {
+    return MANUAL_TABS;
+  }
+
+  getManualSectionsByTab(tabId: ManualTabId): readonly ManualSection[] {
+    return MANUAL_SECTIONS.filter((section) => section.tabId === tabId);
+  }
+
+  getManualSection(sectionId: string): ManualSection | undefined {
+    return this.sectionById.get(sectionId);
+  }
+
+  /**
+   * Resolves a manual section ID or diagnostic deep-link alias to a ManualSection.
+   */
+  resolveManualSection(sectionIdOrAlias: string): ManualSection | undefined {
+    const resolvedId = MANUAL_SECTION_ALIASES[sectionIdOrAlias] ?? sectionIdOrAlias;
+    return this.sectionById.get(resolvedId);
+  }
+
+  /**
+   * Searches only unlocked Reference Manual sections by keyword, register name, or bitfield.
+   */
+  searchManualSections(query: string): readonly ManualSection[] {
+    const normalized = query.trim().toLowerCase();
+    if (!normalized) {
+      return MANUAL_SECTIONS.filter((section) => section.unlocked);
+    }
+
+    const terms = normalized.split(/\s+/).filter(Boolean);
+    return MANUAL_SECTIONS.filter((section) => {
+      if (!section.unlocked) {
+        return false;
+      }
+      const haystack = this.searchIndex.get(section.id) ?? '';
+      return terms.every((term) => haystack.includes(term));
+    });
+  }
+}

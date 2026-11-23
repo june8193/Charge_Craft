@@ -11,6 +11,7 @@ interface DiagnosticsDrawerProps {
   onSelectTab: (tab: DrawerTab) => void;
   onClose: () => void;
   onSelectDiagnostic: (diagnostic: BuildDiagnostic) => void;
+  onOpenManualSection?: (manualSectionId: string) => void;
 }
 
 export function DiagnosticsDrawer({
@@ -22,6 +23,7 @@ export function DiagnosticsDrawer({
   onSelectTab,
   onClose,
   onSelectDiagnostic,
+  onOpenManualSection,
 }: DiagnosticsDrawerProps) {
   if (!isOpen) {
     return null;
@@ -83,21 +85,38 @@ export function DiagnosticsDrawer({
                     ? `${diag.file}:${diag.line}${diag.column ? `:${diag.column}` : ''}`
                     : diag.file ?? 'linker';
                 return (
-                  <button
+                  <div
                     key={`${diag.stage}-${locText}-${idx}`}
-                    type="button"
                     className="cc-diag-card"
                     data-testid={`diagnostic-card-${idx}`}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => onSelectDiagnostic(diag)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectDiagnostic(diag);
+                      }
+                    }}
                   >
                     <div className="cc-diag-card-head">
                       <span className={`cc-stage-badge is-${diag.stage}`}>{diag.stageLabel}</span>
                       <span className="cc-diag-loc">{locText}</span>
-                      <span className="cc-diag-manual">Datasheet: {diag.manualSectionId}</span>
+                      <button
+                        type="button"
+                        className="cc-diag-manual cc-diag-manual-link"
+                        data-testid={`diagnostic-manual-link-${idx}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenManualSection?.(diag.manualSectionId);
+                        }}
+                      >
+                        Datasheet: {diag.manualSectionId}
+                      </button>
                     </div>
                     <div className="cc-diag-msg">{diag.message}</div>
                     <div className="cc-diag-explain">{diag.explanation}</div>
-                  </button>
+                  </div>
                 );
               })
             )}

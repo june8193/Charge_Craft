@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest';
+import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
+
+describe('CurriculumRegistry', () => {
+  const registry = new CurriculumRegistry();
+
+  it('provides stage 1-1 starter src/main.c, field briefing, checklist, and 3-tier penalty-free hints without full C solution', () => {
+    const stage = registry.getStage('1-1');
+    expect(stage).toBeDefined();
+    expect(stage!.title).toBe('1-1. 비트와 LED');
+    expect(stage!.starterFiles['src/main.c']).toContain('gpio_init_outputs');
+    expect(stage!.briefing.summary.length).toBeGreaterThan(20);
+    expect(stage!.checklist.length).toBeGreaterThanOrEqual(4);
+
+    const hints = registry.getHints('1-1');
+    expect(hints).toHaveLength(3);
+    expect(hints[0].tier).toBe(1);
+    expect(hints[0].penalty).toBe(0);
+    expect(hints[0].manualSectionId).toBe('mcu-gpio');
+
+    expect(hints[1].tier).toBe(2);
+    expect(hints[1].penalty).toBe(0);
+    expect(hints[1].body).toMatch(/DIR|BSRR|비트/);
+
+    expect(hints[2].tier).toBe(3);
+    expect(hints[2].penalty).toBe(0);
+    // Tier 3 must be a pseudocode sketch, NOT copy-pasteable C MMIO solution code
+    expect(hints[2].body).not.toMatch(/\*\s*\(\s*volatile\s+uint32_t\s*\*\s*\)\s*0x4000/i);
+    expect(hints[2].body).not.toContain('void gpio_init_outputs(void)');
+  });
+
+  it('provides 5-chapter diamond tech tree with 1-1 active and subsequent nodes locked', () => {
+    const initialTree = registry.getTechTree({});
+    expect(initialTree.chapters).toHaveLength(5);
+
+    const ch1 = initialTree.chapters[0];
+    expect(ch1.nodes[0].id).toBe('1-1');
+    expect(ch1.nodes[0].status).toBe('active');
+    expect(ch1.nodes.slice(1).every((n) => n.status === 'locked')).toBe(true);
+    expect(initialTree.chapters.slice(1).every((c) => c.nodes.every((n) => n.status === 'locked'))).toBe(true);
+
+    const clearedTree = registry.getTechTree({
+      '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
+    });
+    expect(clearedTree.chapters[0].nodes[0].status).toBe('cleared');
+  });
+
+  it('provides 3 Reference Manual tabs with memory map, SYS/GPIO 32-bit bitfields, locked sections, and unlocked keyword search', () => {
+    const tabs = registry.getManualTabs();
+    expect(tabs.map((t) => t.id)).toEqual(['mcu', 'iec', 'c-guide']);
+    expect(tabs.map((t) => t.label)).toEqual([
+      'Virtual MCU Datasheet',
+      'IEC 61851-1 & Testbed Spec',
+      'C & Build Guide',
+    ]);
+
+    const memMap = registry.getManualSection('mcu-memory-map');
+    expect(memMap?.unlocked).toBe(true);
+    const regions = memMap?.memoryMap ?? [];
+    expect(regions.some((r) => r.baseAddress === '0x0800_0000' && r.name === 'Flash')).toBe(true);
+    expect(regions.some((r) => r.baseAddress === '0x2000_0000' && r.name === 'SRAM')).toBe(true);
+    expect(regions.some((r) => r.baseAddress === '0x4000_0000' && r.name === 'MMIO')).toBe(true);
+
+    const sysSec = registry.getManualSection('mcu-sys');
+    expect(sysSec?.unlocked).toBe(true);
+    const sysNames = sysSec?.registers?.map((r) => r.name) ?? [];
+    expect(sysNames).toEqual(['RST_SR', 'CYCLE_LO', 'CYCLE_HI']);
+
+    const gpioSec = registry.getManualSection('mcu-gpio');
+    expect(gpioSec?.unlocked).toBe(true);
+    const gpioRegs = gpioSec?.registers ?? [];
+    expect(gpioRegs.map((r) => r.name)).toEqual(['DIR', 'OUT', 'IN', 'BSRR']);
+    const bsrr = gpioRegs.find((r) => r.name === 'BSRR');
+    expect(bsrr?.access).toBe('W');
+    expect(bsrr?.bitfields.some((b) => b.bits === '15:0' && b.access === 'W')).toBe(true);
+    expect(bsrr?.bitfields.some((b) => b.bits === '31:16' && b.access === 'W')).toBe(true);
+
+    const dir = gpioRegs.find((r) => r.name === 'DIR');
+    expect(dir?.bitfields.some((b) => b.bits === '0' && b.name.includes('CONTACTOR_COIL'))).toBe(true);
+    expect(dir?.bitfields.some((b) => b.bits === '1' && b.name.includes('STATUS_LED'))).toBe(true);
+    expect(dir?.bitfields.some((b) => b.bits === '2' && b.name.includes('FAULT_LED'))).toBe(true);
+
+    const inReg = gpioRegs.find((r) => r.name === 'IN');
+    expect(inReg?.bitfields.some((b) => b.bits === '8' && b.name.includes('CONTACTOR_AUX'))).toBe(true);
+
+    // Locked future sections exist
+    const uartSec = registry.getManualSection('mcu-uart0');
+    expect(uartSec?.unlocked).toBe(false);
+
+    // Search only returns unlocked sections
+    const bsrrHits = registry.searchManualSections('BSRR');
+    expect(bsrrHits.some((s) => s.id === 'mcu-gpio')).toBe(true);
+
+    const uartHits = registry.searchManualSections('UART0');
+    expect(uartHits).toHaveLength(0);
+  });
+
+  it('resolves every manualSectionId emitted by DiagnosticsParser and HardFault handler', () => {
+    const expectedIds = [
+      'mcu-gpio',
+      'mcu-memory-map',
+      'memory-map',
+      'c-preprocess',
+      'c-syntax',
+      'c-types',
+      'linker-symbols',
+      'build-link',
+    ];
+    for (const id of expectedIds) {
+      const resolved = registry.resolveManualSection(id);
+      expect(resolved).toBeDefined();
+      expect(resolved!.unlocked).toBe(true);
+    }
+  });
+});

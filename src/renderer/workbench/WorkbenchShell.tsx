@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
 import type { MemoryUsageSummary } from '../../core/build/ElfParser';
+import {
+  CurriculumRegistry,
+  type ManualTabId,
+} from '../../core/curriculum/CurriculumRegistry';
 import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
 import {
   clampWorkbenchLayout,
@@ -18,7 +22,10 @@ import type {
 import { SimulationClient } from '../simulation/SimulationClient';
 import type { EditorJumpLocation } from './CodeMirrorEditor';
 import { DiagnosticsDrawer, type DrawerTab } from './DiagnosticsDrawer';
+import { FloatingDatasheet } from './FloatingDatasheet';
 import { FloatingEditor } from './FloatingEditor';
+import { MissionBriefingPanel } from './MissionBriefingPanel';
+import { TechTreeOverlay } from './TechTreeOverlay';
 import { TestbedStage } from './TestbedStage';
 
 const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
@@ -50,7 +57,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [playerFiles, setPlayerFiles] = useState<PlayerFileRecord[]>([]);
   const [layout, setLayout] = useState<WorkbenchLayout | null>(null);
   const [stageProgress, setStageProgress] = useState<Record<string, StageProgressEntry>>({});
-  const [datasheetNotice, setDatasheetNotice] = useState(false);
+  const [manualTab, setManualTab] = useState<ManualTabId>('mcu');
+  const [manualSectionId, setManualSectionId] = useState<string>('mcu-memory-map');
+  const registry = useMemo(() => new CurriculumRegistry(), []);
 
   const [isBuilding, setIsBuilding] = useState(false);
   const [memoryUsage, setMemoryUsage] = useState<MemoryUsageSummary | null>(null);
@@ -181,20 +190,59 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     [persistNow, playerFiles, schedulePersist, stageProgress],
   );
 
-  const updateMainEditor = useCallback(
-    (updater: (prev: FloatingWindowState) => FloatingWindowState, immediate = true) => {
+  const updateWindow = useCallback(
+    (
+      windowKey: 'mainEditor' | 'datasheet',
+      updater: (prev: FloatingWindowState) => FloatingWindowState,
+      immediate = true,
+    ) => {
       updateLayout(
         (prev) => ({
           ...prev,
           windows: {
             ...prev.windows,
-            mainEditor: updater(prev.windows.mainEditor),
+            [windowKey]: updater(prev.windows[windowKey]),
           },
         }),
         immediate,
       );
     },
     [updateLayout],
+  );
+
+  const handleOpenManualSection = useCallback(
+    (sectionIdOrAlias: string) => {
+      const resolved = registry.resolveManualSection(sectionIdOrAlias);
+      if (resolved) {
+        setManualTab(resolved.tabId);
+        setManualSectionId(resolved.id);
+      }
+      updateLayout((prev) => ({
+        ...prev,
+        activeMode: 'lab',
+        windows: {
+          ...prev.windows,
+          datasheet: {
+            ...prev.windows.datasheet,
+            isOpen: true,
+            isMinimized: false,
+            zIndex: 25,
+          },
+        },
+      }));
+    },
+    [registry, updateLayout],
+  );
+
+  const handleSelectManualTab = useCallback(
+    (tabId: ManualTabId) => {
+      setManualTab(tabId);
+      const firstUnlocked = registry.getManualSectionsByTab(tabId).find((s) => s.unlocked);
+      if (firstUnlocked) {
+        setManualSectionId(firstUnlocked.id);
+      }
+    },
+    [registry],
   );
 
   const handleCodeChange = useCallback(
@@ -287,6 +335,12 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     }
   }, []);
 
+  const stage11 = registry.getStage('1-1')!;
+  const techTree = useMemo(
+    () => registry.getTechTree(stageProgress),
+    [registry, stageProgress],
+  );
+
   return (
     <div className="cc-workbench-root">
       {/* 100% Fullscreen Testbed Background Stage */}
@@ -362,6 +416,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               onSelectTab={setDrawerTab}
               onClose={() => setDrawerOpen(false)}
               onSelectDiagnostic={handleSelectDiagnostic}
+              onOpenManualSection={handleOpenManualSection}
             />
           }
           onCodeChange={handleCodeChange}
@@ -371,7 +426,8 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             setDrawerOpen(true);
           }}
           onMoveWindow={(nextX, nextY) =>
-            updateMainEditor(
+            updateWindow(
+              'mainEditor',
               (win) => ({ ...win, x: nextX, y: nextY, isSnappedLeft: false }),
               false,
             )
@@ -380,7 +436,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             updateLayout((prev) => toggleMainEditorSnapLeft(prev, getViewportSize()))
           }
           onMinimize={() =>
-            updateMainEditor((win) => ({ ...win, isMinimized: true }))
+            updateWindow('mainEditor', (win) => ({ ...win, isMinimized: true }))
           }
           onToggleFolderTree={() =>
             updateLayout((prev) => ({
@@ -389,15 +445,68 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             }))
           }
           onFocusWindow={() =>
-            updateMainEditor((win) => ({ ...win, zIndex: 20 }), false)
+            updateLayout(
+              (prev) => ({
+                ...prev,
+                windows: {
+                  ...prev.windows,
+                  mainEditor: { ...prev.windows.mainEditor, zIndex: 25 },
+                  datasheet: { ...prev.windows.datasheet, zIndex: 15 },
+                },
+              }),
+              false,
+            )
           }
         />
       )}
 
-      {datasheetNotice && (
-        <div className="cc-toast" role="status">
-          Reference Manual (Datasheet) 창은 다음 수직 슬라이스에서 연결됩니다.
-        </div>
+      {/* Stage 1-1 Mission Briefing & 3-Tier Hints */}
+      {layout && layout.activeMode === 'lab' && (
+        <MissionBriefingPanel
+          stage={stage11}
+          isCleared={stageProgress['1-1']?.status === 'cleared'}
+          onOpenManualSection={handleOpenManualSection}
+        />
+      )}
+
+      {/* Floating Reference Manual (Datasheet) */}
+      {layout && (
+        <FloatingDatasheet
+          registry={registry}
+          windowState={layout.windows.datasheet}
+          peekActive={layout.peekActive}
+          activeTab={manualTab}
+          activeSectionId={manualSectionId}
+          onSelectTab={handleSelectManualTab}
+          onSelectSection={setManualSectionId}
+          onMoveWindow={(nextX, nextY) =>
+            updateWindow('datasheet', (win) => ({ ...win, x: nextX, y: nextY }), false)
+          }
+          onClose={() =>
+            updateWindow('datasheet', (win) => ({ ...win, isOpen: false }))
+          }
+          onFocusWindow={() =>
+            updateLayout(
+              (prev) => ({
+                ...prev,
+                windows: {
+                  ...prev.windows,
+                  mainEditor: { ...prev.windows.mainEditor, zIndex: 15 },
+                  datasheet: { ...prev.windows.datasheet, zIndex: 25 },
+                },
+              }),
+              false,
+            )
+          }
+        />
+      )}
+
+      {/* [3. Tech Tree & Cert] 5-Chapter Overview */}
+      {layout && layout.activeMode === 'tech_tree' && (
+        <TechTreeOverlay
+          tree={techTree}
+          onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
+        />
       )}
 
       {/* Bottom-Left Launcher Bar */}
@@ -410,7 +519,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               : ''
           }`}
           onClick={() =>
-            updateMainEditor((win) => ({
+            updateWindow('mainEditor', (win) => ({
               ...win,
               isOpen: true,
               isMinimized: !win.isMinimized ? win.isOpen : false,
@@ -429,8 +538,19 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         </button>
         <button
           type="button"
-          className="cc-launcher-btn"
-          onClick={() => setDatasheetNotice((prev) => !prev)}
+          className={`cc-launcher-btn ${
+            layout?.windows.datasheet.isOpen && !layout.windows.datasheet.isMinimized
+              ? 'is-active'
+              : ''
+          }`}
+          onClick={() =>
+            updateWindow('datasheet', (win) => ({
+              ...win,
+              isOpen: !win.isOpen,
+              isMinimized: false,
+              zIndex: 25,
+            }))
+          }
         >
           Datasheet
         </button>

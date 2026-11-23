@@ -19,6 +19,7 @@ export type WorkbenchMode = 'lab' | 'tech_tree';
 export interface WorkbenchLayout {
   windows: {
     mainEditor: FloatingWindowState;
+    datasheet: FloatingWindowState;
   };
   peekActive: boolean;
   activeMode: WorkbenchMode;
@@ -61,11 +62,28 @@ export function clampWorkbenchLayout(
   layout: WorkbenchLayout,
   viewport: ViewportSize,
 ): WorkbenchLayout {
+  const defaults = createDefaultDatasheetWindow(viewport);
   return {
     ...layout,
     windows: {
       mainEditor: clampWindowToViewport(layout.windows.mainEditor, viewport),
+      datasheet: clampWindowToViewport(layout.windows.datasheet ?? defaults, viewport),
     },
+  };
+}
+
+function createDefaultDatasheetWindow(viewport: ViewportSize): FloatingWindowState {
+  const width = Math.min(620, Math.max(360, Math.round(viewport.width * 0.44)));
+  const height = Math.min(580, Math.max(320, Math.round(viewport.height * 0.7)));
+  return {
+    x: Math.max(24, viewport.width - width - 24),
+    y: 64,
+    width,
+    height,
+    isOpen: false,
+    isMinimized: false,
+    isSnappedLeft: false,
+    zIndex: 15,
   };
 }
 
@@ -84,6 +102,7 @@ export function createDefaultWorkbenchLayout(viewport: ViewportSize): WorkbenchL
         isSnappedLeft: false,
         zIndex: 10,
       },
+      datasheet: createDefaultDatasheetWindow(viewport),
     },
     peekActive: false,
     activeMode: 'lab',

@@ -74,4 +74,44 @@ describe('WorkspacePersistence', () => {
     expect(win.x + win.width).toBeLessThanOrEqual(1024);
     expect(win.y + win.height).toBeLessThanOrEqual(640);
   });
+
+  it('persists and viewport-clamps floating datasheet window and defaults missing datasheet in legacy v1 saves', async () => {
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    const vfs = new WorkspaceVfs();
+    vfs.write('src/main.c', 'int main(void) { return 0; }\n');
+
+    const layout = createDefaultWorkbenchLayout({ width: 1440, height: 900 });
+    layout.windows.datasheet.isOpen = true;
+    layout.windows.datasheet.x = 1200;
+    layout.windows.datasheet.y = 700;
+
+    await persistence.save({ vfs, layout, stageProgress: {} });
+
+    const restored = await persistence.load({ viewport: { width: 1000, height: 600 } });
+    expect(restored.layout.windows.datasheet.isOpen).toBe(true);
+    expect(restored.layout.windows.datasheet.x + restored.layout.windows.datasheet.width).toBeLessThanOrEqual(1000);
+    expect(restored.layout.windows.datasheet.y + restored.layout.windows.datasheet.height).toBeLessThanOrEqual(600);
+
+    // Legacy v1 save without windows.datasheet
+    await storage.writeTextAtomic(
+      'workspace.json',
+      JSON.stringify({
+        schemaVersion: 1,
+        playerFiles: [{ path: 'src/main.c', content: '// legacy', mtimeSeq: 1 }],
+        stageProgress: {},
+        workbenchLayout: {
+          windows: { mainEditor: layout.windows.mainEditor },
+          peekActive: false,
+          activeMode: 'lab',
+          activeFilePath: 'src/main.c',
+          folderTreeExpanded: true,
+        },
+      }),
+    );
+
+    const legacyLoaded = await persistence.load({ viewport: { width: 1440, height: 900 } });
+    expect(legacyLoaded.layout.windows.datasheet.isOpen).toBe(false);
+    expect(legacyLoaded.layout.windows.datasheet.width).toBeGreaterThanOrEqual(320);
+  });
 });

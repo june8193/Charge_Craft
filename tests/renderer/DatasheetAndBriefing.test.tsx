@@ -1,0 +1,127 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
+import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
+
+describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-Link', () => {
+  it('toggles floating Datasheet, persists open state across remount, displays 3 tabs, memory map, GPIO bitfields, locked TOC, and keyword search', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('floating-main-editor')).toBeInTheDocument();
+    });
+
+    expect(screen.queryByTestId('floating-datasheet')).not.toBeInTheDocument();
+
+    // Open Datasheet from bottom launcher bar
+    fireEvent.click(screen.getByRole('button', { name: 'Datasheet' }));
+    const datasheetWin = await screen.findByTestId('floating-datasheet');
+    expect(datasheetWin).toBeInTheDocument();
+
+    // 3 main tabs
+    expect(screen.getByRole('tab', { name: 'Virtual MCU Datasheet' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'IEC 61851-1 & Testbed Spec' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'C & Build Guide' })).toBeInTheDocument();
+
+    // Locked TOC entries visible with lock icon
+    expect(screen.getByText(/UART0/i)).toBeInTheDocument();
+
+    // Memory map addresses visible in default section
+    expect(screen.getByText('0x0800_0000')).toBeInTheDocument();
+    expect(screen.getByText('0x2000_0000')).toBeInTheDocument();
+    expect(screen.getByText('0x4000_0000')).toBeInTheDocument();
+
+    // Keyword search for BSRR jumps/filters to GPIO section and renders 32-bit bitfield table
+    const searchInput = screen.getByPlaceholderText(/키워드·레지스터 검색/i);
+    fireEvent.change(searchInput, { target: { value: 'BSRR' } });
+    fireEvent.click(screen.getByRole('button', { name: /3\. GPIO/i }));
+
+    expect(screen.getByText(/0x4000_100C/)).toBeInTheDocument();
+    expect(screen.getByText('15:0')).toBeInTheDocument();
+    expect(screen.getByText('31:16')).toBeInTheDocument();
+    expect(screen.getAllByText(/CONTACTOR_COIL/i).length).toBeGreaterThanOrEqual(1);
+
+    // Persists open state across remount
+    unmount();
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('floating-datasheet')).toBeInTheDocument();
+    });
+
+    // Close button hides Datasheet
+    fireEvent.click(screen.getByRole('button', { name: /Close Datasheet/i }));
+    expect(screen.queryByTestId('floating-datasheet')).not.toBeInTheDocument();
+  });
+
+  it('shows stage 1-1 mission briefing, checklist, 3-tier penalty-free hints, and 5-chapter Tech Tree overlay', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mission-briefing-panel')).toBeInTheDocument();
+    });
+
+    expect(screen.getByText('1-1. 비트와 LED')).toBeInTheDocument();
+    expect(screen.getByText(/gpio_init_outputs\(\)/i)).toBeInTheDocument();
+
+    // Reveal 3-tier hints on demand
+    fireEvent.click(screen.getByRole('button', { name: /힌트 1단계/i }));
+    expect(screen.getByText(/DIR\(\+0x00\)/i)).toBeInTheDocument();
+
+    // Tier 1 deep-link opens Datasheet to GPIO
+    fireEvent.click(screen.getByRole('button', { name: /해당 매뉴얼 열기/i }));
+    expect(await screen.findByTestId('floating-datasheet')).toBeInTheDocument();
+    expect(screen.getByText(/0x4000_100C/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /힌트 2단계/i }));
+    expect(screen.getByTestId('hint-card-2').textContent).toMatch(/DIR|BSRR/);
+
+    fireEvent.click(screen.getByRole('button', { name: /힌트 3단계/i }));
+    expect(screen.getByTestId('hint-card-3').textContent).toMatch(/의사코드/);
+
+    // Switch to [3. Tech Tree & Cert] overlay
+    fireEvent.click(screen.getByRole('button', { name: /3\. Tech Tree & Cert/i }));
+    const techTree = await screen.findByTestId('tech-tree-overlay');
+    expect(techTree).toBeInTheDocument();
+    expect(screen.getByText(/Chapter 1\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Chapter 5\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Final EVSE Cert/i)).toBeInTheDocument();
+  });
+
+  it('opens floating Datasheet to the referenced manual section when clicking a diagnostic card deep-link', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    vi.spyOn(bridge, 'buildProject').mockResolvedValue({
+      ok: false,
+      failedStage: 'preprocess',
+      rawLog: 'src/main.c:1:10: fatal error: \'mcu.h\' file not found',
+      diagnostics: [
+        {
+          stage: 'preprocess',
+          stageLabel: '전처리',
+          severity: 'error',
+          message: "'mcu.h' file not found",
+          explanation: 'mcu.h 헤더는 스테이지 1-3에서 해금됩니다.',
+          file: 'src/main.c',
+          line: 1,
+          column: 10,
+          manualSectionId: 'mcu-gpio',
+        },
+      ],
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('floating-main-editor')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Build$/i }));
+    const manualLink = await screen.findByTestId('diagnostic-manual-link-0');
+    fireEvent.click(manualLink);
+
+    expect(await screen.findByTestId('floating-datasheet')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /3\. GPIO — 범용 입출력/i })).toBeInTheDocument();
+    expect(screen.getByText(/0x4000_100C/)).toBeInTheDocument();
+  });
+});

@@ -1,7 +1,8 @@
-import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { MemoryUsageSummary } from '../../core/build/ElfParser';
 import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
 import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
+import { useWindowDrag } from './useWindowDrag';
 
 interface FloatingEditorProps {
   windowState: FloatingWindowState;
@@ -50,49 +51,11 @@ export function FloatingEditor({
   onToggleFolderTree,
   onFocusWindow,
 }: FloatingEditorProps) {
-  const dragOriginRef = useRef<{
-    pointerId: number;
-    startClientX: number;
-    startClientY: number;
-    startWinX: number;
-    startWinY: number;
-  } | null>(null);
+  const drag = useWindowDrag(windowState.x, windowState.y, onMoveWindow, onFocusWindow);
 
   if (!windowState.isOpen || windowState.isMinimized) {
     return null;
   }
-
-  const handleTitlebarPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if ((event.target as HTMLElement).closest('button')) {
-      return;
-    }
-    onFocusWindow();
-    dragOriginRef.current = {
-      pointerId: event.pointerId,
-      startClientX: event.clientX,
-      startClientY: event.clientY,
-      startWinX: windowState.x,
-      startWinY: windowState.y,
-    };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-  };
-
-  const handleTitlebarPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const origin = dragOriginRef.current;
-    if (!origin || origin.pointerId !== event.pointerId) {
-      return;
-    }
-    const dx = event.clientX - origin.startClientX;
-    const dy = event.clientY - origin.startClientY;
-    onMoveWindow(origin.startWinX + dx, origin.startWinY + dy);
-  };
-
-  const handleTitlebarPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (dragOriginRef.current?.pointerId === event.pointerId) {
-      dragOriginRef.current = null;
-      event.currentTarget.releasePointerCapture?.(event.pointerId);
-    }
-  };
 
   return (
     <section
@@ -111,9 +74,9 @@ export function FloatingEditor({
     >
       <header
         className="cc-window-titlebar"
-        onPointerDown={handleTitlebarPointerDown}
-        onPointerMove={handleTitlebarPointerMove}
-        onPointerUp={handleTitlebarPointerUp}
+        onPointerDown={drag.handlePointerDown}
+        onPointerMove={drag.handlePointerMove}
+        onPointerUp={drag.handlePointerUp}
       >
         <div className="cc-window-title">Main Editor — Charge Craft</div>
         <div className="cc-window-actions">
