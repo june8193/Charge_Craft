@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
 import type { MemoryUsageSummary } from '../../core/build/ElfParser';
+import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
 import {
   clampWorkbenchLayout,
   toggleMainEditorSnapLeft,
@@ -14,9 +15,25 @@ import type {
   WorkspaceBridgeApi,
   WorkspaceSavePayload,
 } from '../../main/ipcContract';
+import { SimulationClient } from '../simulation/SimulationClient';
 import type { EditorJumpLocation } from './CodeMirrorEditor';
 import { DiagnosticsDrawer, type DrawerTab } from './DiagnosticsDrawer';
 import { FloatingEditor } from './FloatingEditor';
+import { TestbedStage } from './TestbedStage';
+
+const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
+  status: 'idle',
+  cycleCount: 0,
+  elapsedMs: 0,
+  gpioDir: 0,
+  gpioOut: 0,
+  gpioIn: 0,
+  contactorCoilOn: false,
+  statusLedOn: false,
+  faultLedOn: false,
+  auxInputOn: false,
+  hardFault: null,
+};
 
 interface WorkbenchShellProps {
   bridge: WorkspaceBridgeApi;
@@ -43,8 +60,53 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [rawLog, setRawLog] = useState('');
   const [preprocessedSource, setPreprocessedSource] = useState<string | null>(null);
   const [jumpToLocation, setJumpToLocation] = useState<EditorJumpLocation | null>(null);
+  const [simSnapshot, setSimSnapshot] = useState<SimulationSnapshot>(INITIAL_SIM_SNAPSHOT);
+  const [simSpeed, setSimSpeed] = useState(1);
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const simClientRef = useRef<SimulationClient | null>(null);
+  const elfDirtyRef = useRef(true);
+  const lastFaultCycleRef = useRef<number | null>(null);
+
+  if (simClientRef.current === null) {
+    simClientRef.current = new SimulationClient();
+  }
+
+  useEffect(() => {
+    const client = simClientRef.current!;
+    const unsubscribe = client.subscribe((snapshot) => {
+      setSimSnapshot(snapshot);
+      if (snapshot.hardFault && lastFaultCycleRef.current !== snapshot.cycleCount) {
+        lastFaultCycleRef.current = snapshot.cycleCount;
+        const fault = snapshot.hardFault;
+        const faultDiag: BuildDiagnostic = {
+          stage: 'runtime',
+          stageLabel: 'HardFault',
+          severity: 'error',
+          message: fault.reason,
+          explanation: `PC=0x${fault.pc.toString(16).padStart(8, '0')}, 접근 주소=0x${fault.faultAddress.toString(16).padStart(8, '0')}`,
+          file: fault.file,
+          line: fault.line,
+          column: fault.column,
+          manualSectionId: 'mcu-memory-map',
+        };
+        setDiagnostics([faultDiag]);
+        setDrawerTab('diag');
+        setDrawerOpen(true);
+        if (fault.line) {
+          setJumpToLocation((prev) => ({
+            line: fault.line!,
+            column: fault.column,
+            seq: (prev?.seq ?? 0) + 1,
+          }));
+        }
+      }
+    });
+    return () => {
+      unsubscribe();
+      client.dispose();
+    };
+  }, []);
 
   const persistNow = useCallback(
     (payload: WorkspaceSavePayload) => {
@@ -140,6 +202,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       if (!layout) {
         return;
       }
+      elfDirtyRef.current = true;
       const targetPath = layout.activeFilePath;
       setPlayerFiles((prev) => {
         const exists = prev.some((f) => f.path === targetPath);
@@ -157,7 +220,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     ? playerFiles.find((f) => f.path === layout.activeFilePath)
     : undefined;
 
-  const handleBuild = useCallback(async () => {
+  const handleBuild = useCallback(async (): Promise<boolean> => {
     setIsBuilding(true);
     try {
       const result = await bridge.buildProject(playerFiles);
@@ -167,17 +230,52 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         setPreprocessedSource(result.preprocessedSource);
         setDiagnostics([]);
         setDrawerOpen(false);
-      } else {
-        setMemoryUsage(null);
-        setPreprocessedSource(null);
-        setDiagnostics(result.diagnostics);
-        setDrawerTab('diag');
-        setDrawerOpen(true);
+        elfDirtyRef.current = false;
+        lastFaultCycleRef.current = null;
+        simClientRef.current?.loadElf(result.elf);
+        return true;
       }
+      setMemoryUsage(null);
+      setPreprocessedSource(null);
+      setDiagnostics(result.diagnostics);
+      setDrawerTab('diag');
+      setDrawerOpen(true);
+      return false;
     } finally {
       setIsBuilding(false);
     }
   }, [bridge, playerFiles]);
+
+  const handleSandboxRun = useCallback(async () => {
+    if (elfDirtyRef.current || simSnapshot.status === 'idle') {
+      const built = await handleBuild();
+      if (!built) {
+        return;
+      }
+    } else if (simSnapshot.status === 'fault' || simSnapshot.status === 'halted') {
+      lastFaultCycleRef.current = null;
+      simClientRef.current?.reset();
+    }
+    simClientRef.current?.run();
+  }, [handleBuild, simSnapshot.status]);
+
+  const handleSandboxPause = useCallback(() => {
+    simClientRef.current?.pause();
+  }, []);
+
+  const handleSandboxReset = useCallback(() => {
+    lastFaultCycleRef.current = null;
+    simClientRef.current?.reset();
+  }, []);
+
+  const handleChangeSpeed = useCallback((nextSpeed: number) => {
+    setSimSpeed(nextSpeed);
+    simClientRef.current?.setSpeed(nextSpeed);
+  }, []);
+
+  const handleToggleAux = useCallback(() => {
+    simClientRef.current?.setAuxInput(!simSnapshot.auxInputOn);
+  }, [simSnapshot.auxInputOn]);
 
   const handleSelectDiagnostic = useCallback((diag: BuildDiagnostic) => {
     if (diag.line) {
@@ -192,28 +290,16 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   return (
     <div className="cc-workbench-root">
       {/* 100% Fullscreen Testbed Background Stage */}
-      <main className="cc-testbed-stage" data-testid="testbed-stage">
-        <div className="cc-testbed-board">
-          <div className="cc-testbed-header">
-            <span className="cc-badge">TESTBED // STAGE 1-1</span>
-            <span>EVSE Virtual MCU Bench (RV32IM · 10 MHz)</span>
-          </div>
-          <div className="cc-testbed-leds">
-            <div className="cc-led-card">
-              <span className="cc-led-dot is-off" />
-              <span>STATUS LED (Pin 1)</span>
-            </div>
-            <div className="cc-led-card">
-              <span className="cc-led-dot is-off" />
-              <span>FAULT LED (Pin 2)</span>
-            </div>
-            <div className="cc-led-card">
-              <span className="cc-led-dot is-off" />
-              <span>CONTACTOR COIL (Pin 0)</span>
-            </div>
-          </div>
-        </div>
-      </main>
+      <TestbedStage
+        snapshot={simSnapshot}
+        speed={simSpeed}
+        isBuilding={isBuilding}
+        onRun={() => void handleSandboxRun()}
+        onPause={handleSandboxPause}
+        onReset={handleSandboxReset}
+        onChangeSpeed={handleChangeSpeed}
+        onToggleAux={handleToggleAux}
+      />
 
       {/* Top HUD */}
       <header className="cc-top-hud">

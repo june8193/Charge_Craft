@@ -1,0 +1,30 @@
+export const CPU_CLOCK_HZ = 10_000_000;
+export const CYCLES_PER_MS = CPU_CLOCK_HZ / 1000;
+
+export const FLASH_BASE = 0x08000000;
+export const FLASH_SIZE = 256 * 1024;
+export const FLASH_END = FLASH_BASE + FLASH_SIZE;
+
+export const SRAM_BASE = 0x20000000;
+export const SRAM_SIZE = 64 * 1024;
+export const SRAM_END = SRAM_BASE + SRAM_SIZE;
+
+export const MMIO_BASE = 0x40000000;
+export const MMIO_SIZE = 64 * 1024;
+export const MMIO_END = MMIO_BASE + MMIO_SIZE;
+
+export const SYS_BASE = 0x40000000;
+export const SYS_RST_SR_OFFSET = 0x00;
+export const SYS_CYCLE_LO_OFFSET = 0x04;
+export const SYS_CYCLE_HI_OFFSET = 0x08;
+
+export const GPIO_BASE = 0x40001000;
+export const GPIO_DIR_OFFSET = 0x00;
+export const GPIO_OUT_OFFSET = 0x04;
+export const GPIO_IN_OFFSET = 0x08;
+export const GPIO_BSRR_OFFSET = 0x0c;
+
+export const PIN_CONTACTOR_COIL = 0;
+export const PIN_STATUS_LED = 1;
+export const PIN_FAULT_LED = 2;
+export const PIN_CONTACTOR_AUX = 8;

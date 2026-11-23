@@ -451,3 +451,134 @@ body,
   font-size: 12px;
   z-index: 45;
 }
+
+.cc-testbed-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cc-sim-status {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #1e293b;
+  color: #94a3b8;
+}
+
+.cc-sim-status.is-running {
+  background: #064e3b;
+  color: #34d399;
+}
+
+.cc-sim-status.is-fault {
+  background: #7f1d1d;
+  color: #fca5a5;
+}
+
+.cc-testbed-clock {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: #38bdf8;
+  margin-top: 2px;
+}
+
+.cc-sandbox-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.cc-sandbox-btn {
+  background: #1e293b;
+  color: #e2e8f0;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cc-sandbox-btn.is-primary {
+  background: #0284c7;
+  border-color: #0ea5e9;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.cc-sandbox-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cc-speed-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.cc-speed-select {
+  background: #0f172a;
+  color: #e2e8f0;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.cc-led-dot.is-green {
+  background: #22c55e;
+  box-shadow: 0 0 10px #22c55e;
+}
+
+.cc-led-dot.is-red {
+  background: #ef4444;
+  box-shadow: 0 0 10px #ef4444;
+}
+
+.cc-led-dot.is-amber {
+  background: #f59e0b;
+  box-shadow: 0 0 10px #f59e0b;
+}
+
+.cc-led-dot.is-cyan {
+  background: #06b6d4;
+  box-shadow: 0 0 10px #06b6d4;
+}
+
+.cc-aux-card {
+  justify-content: space-between;
+}
+
+.cc-aux-card > span:nth-child(2) {
+  flex: 1;
+}
+
+.cc-aux-toggle {
+  background: #1e293b;
+  color: #cbd5e1;
+  border: 1px solid #334155;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cc-aux-toggle.is-active {
+  background: #0891b2;
+  border-color: #22d3ee;
+  color: #ffffff;
+}
+
+.cc-stage-badge.is-runtime {
+  background: #7f1d1d;
+  color: #fecaca;
+}

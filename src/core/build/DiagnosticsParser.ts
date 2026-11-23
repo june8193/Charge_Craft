@@ -1,4 +1,4 @@
-export type BuildStage = 'preprocess' | 'compile' | 'link';
+export type BuildStage = 'preprocess' | 'compile' | 'link' | 'runtime';
 export type DiagnosticSeverity = 'error' | 'warning';
 
 export interface BuildDiagnostic {
@@ -17,6 +17,7 @@ const STAGE_LABELS: Record<BuildStage, string> = {
   preprocess: '전처리',
   compile: '컴파일',
   link: '링크',
+  runtime: 'HardFault',
 };
 
 function normalizeDiagnosticFile(rawPath: string): string {

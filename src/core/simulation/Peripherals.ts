@@ -1,0 +1,182 @@
+import {
+  GPIO_BASE,
+  GPIO_BSRR_OFFSET,
+  GPIO_DIR_OFFSET,
+  GPIO_IN_OFFSET,
+  GPIO_OUT_OFFSET,
+  PIN_CONTACTOR_AUX,
+  PIN_CONTACTOR_COIL,
+  PIN_FAULT_LED,
+  PIN_STATUS_LED,
+  SYS_BASE,
+  SYS_CYCLE_HI_OFFSET,
+  SYS_CYCLE_LO_OFFSET,
+  SYS_RST_SR_OFFSET,
+} from './MemoryMap';
+
+export interface MmioReadResult {
+  ok: boolean;
+  value: number;
+}
+
+export class SysPeripheral {
+  private rstSr = 1; // POR bit 0 = 1
+  private cycleLo = 0;
+  private cycleHi = 0;
+
+  reset(): void {
+    this.rstSr = 1;
+    this.cycleLo = 0;
+    this.cycleHi = 0;
+  }
+
+  setCycleCount(cycles: number): void {
+    const lo = cycles >>> 0;
+    const hi = Math.floor(cycles / 0x100000000) >>> 0;
+    this.cycleLo = lo;
+    this.cycleHi = hi;
+  }
+
+  read(offset: number): MmioReadResult {
+    switch (offset) {
+      case SYS_RST_SR_OFFSET:
+        return { ok: true, value: this.rstSr };
+      case SYS_CYCLE_LO_OFFSET:
+        return { ok: true, value: this.cycleLo };
+      case SYS_CYCLE_HI_OFFSET:
+        return { ok: true, value: this.cycleHi };
+      default:
+        return { ok: false, value: 0 };
+    }
+  }
+
+  write(offset: number, value: number): boolean {
+    if (offset === SYS_RST_SR_OFFSET) {
+      // R/W1C: writing 1 clears the corresponding bit
+      this.rstSr = (this.rstSr & ~(value >>> 0)) >>> 0;
+      return true;
+    }
+    // CYCLE_LO and CYCLE_HI are read-only; ignore writes or fault?
+    // Spec: CYCLE_LO (R), CYCLE_HI (R). Let's treat unmapped offsets as fault and RO writes as ignored or fault.
+    return offset === SYS_CYCLE_LO_OFFSET || offset === SYS_CYCLE_HI_OFFSET;
+  }
+}
+
+export class GpioPeripheral {
+  dir = 0;
+  out = 0;
+  externalInputs = 0;
+
+  reset(): void {
+    this.dir = 0;
+    this.out = 0;
+    // Note: externalInputs (e.g. Aux switch) is physical board state, preserved unless reset by testbed
+  }
+
+  setExternalPin(pin: number, high: boolean): void {
+    const mask = 1 << pin;
+    if (high) {
+      this.externalInputs = (this.externalInputs | mask) >>> 0;
+    } else {
+      this.externalInputs = (this.externalInputs & ~mask) >>> 0;
+    }
+  }
+
+  readIn(): number {
+    return ((this.out & this.dir) | (this.externalInputs & ~this.dir)) >>> 0;
+  }
+
+  read(offset: number): MmioReadResult {
+    switch (offset) {
+      case GPIO_DIR_OFFSET:
+        return { ok: true, value: this.dir };
+      case GPIO_OUT_OFFSET:
+        return { ok: true, value: this.out };
+      case GPIO_IN_OFFSET:
+        return { ok: true, value: this.readIn() };
+      case GPIO_BSRR_OFFSET:
+        return { ok: true, value: 0 };
+      default:
+        return { ok: false, value: 0 };
+    }
+  }
+
+  write(offset: number, value: number): boolean {
+    const uval = value >>> 0;
+    switch (offset) {
+      case GPIO_DIR_OFFSET:
+        this.dir = uval;
+        return true;
+      case GPIO_OUT_OFFSET:
+        this.out = uval;
+        return true;
+      case GPIO_IN_OFFSET:
+        // IN is read-only
+        return true;
+      case GPIO_BSRR_OFFSET: {
+        const setMask = uval & 0xffff;
+        const resetMask = (uval >>> 16) & 0xffff;
+        // Set has priority over Reset if both bits are set simultaneously
+        this.out = ((this.out & ~resetMask) | setMask) >>> 0;
+        return true;
+      }
+      default:
+        return false;
+    }
+  }
+}
+
+export class PeripheralBus {
+  readonly sys = new SysPeripheral();
+  readonly gpio = new GpioPeripheral();
+
+  reset(): void {
+    this.sys.reset();
+    this.gpio.reset();
+  }
+
+  setAuxInput(on: boolean): void {
+    this.gpio.setExternalPin(PIN_CONTACTOR_AUX, on);
+  }
+
+  isOutputPinHigh(pin: number): boolean {
+    const mask = 1 << pin;
+    return (this.gpio.dir & this.gpio.out & mask) !== 0;
+  }
+
+  getTestbedPins(): {
+    contactorCoilOn: boolean;
+    statusLedOn: boolean;
+    faultLedOn: boolean;
+    auxInputOn: boolean;
+  } {
+    return {
+      contactorCoilOn: this.isOutputPinHigh(PIN_CONTACTOR_COIL),
+      statusLedOn: this.isOutputPinHigh(PIN_STATUS_LED),
+      faultLedOn: this.isOutputPinHigh(PIN_FAULT_LED),
+      auxInputOn: (this.gpio.externalInputs & (1 << PIN_CONTACTOR_AUX)) !== 0,
+    };
+  }
+
+  read32(addr: number): MmioReadResult {
+    const uaddr = addr >>> 0;
+    if (uaddr >= SYS_BASE && uaddr < SYS_BASE + 0x100) {
+      return this.sys.read(uaddr - SYS_BASE);
+    }
+    if (uaddr >= GPIO_BASE && uaddr < GPIO_BASE + 0x100) {
+      return this.gpio.read(uaddr - GPIO_BASE);
+    }
+    return { ok: false, value: 0 };
+  }
+
+  write32(addr: number, value: number): boolean {
+    const uaddr = addr >>> 0;
+    if (uaddr >= SYS_BASE && uaddr < SYS_BASE + 0x100) {
+      return this.sys.write(uaddr - SYS_BASE, value);
+    }
+    if (uaddr >= GPIO_BASE && uaddr < GPIO_BASE + 0x100) {
+      return this.gpio.write(uaddr - GPIO_BASE, value);
+    }
+    return false;
+  }
+}
