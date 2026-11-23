@@ -210,6 +210,22 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     [updateLayout],
   );
 
+  const focusWindow = useCallback(
+    (target: 'mainEditor' | 'datasheet') => {
+      updateLayout(
+        (prev) => ({
+          ...prev,
+          windows: {
+            mainEditor: { ...prev.windows.mainEditor, zIndex: target === 'mainEditor' ? 25 : 15 },
+            datasheet: { ...prev.windows.datasheet, zIndex: target === 'datasheet' ? 25 : 15 },
+          },
+        }),
+        false,
+      );
+    },
+    [updateLayout],
+  );
+
   const handleOpenManualSection = useCallback(
     (sectionIdOrAlias: string) => {
       const resolved = registry.resolveManualSection(sectionIdOrAlias);
@@ -444,19 +460,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               folderTreeExpanded: !prev.folderTreeExpanded,
             }))
           }
-          onFocusWindow={() =>
-            updateLayout(
-              (prev) => ({
-                ...prev,
-                windows: {
-                  ...prev.windows,
-                  mainEditor: { ...prev.windows.mainEditor, zIndex: 25 },
-                  datasheet: { ...prev.windows.datasheet, zIndex: 15 },
-                },
-              }),
-              false,
-            )
-          }
+          onFocusWindow={() => focusWindow('mainEditor')}
         />
       )}
 
@@ -485,19 +489,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           onClose={() =>
             updateWindow('datasheet', (win) => ({ ...win, isOpen: false }))
           }
-          onFocusWindow={() =>
-            updateLayout(
-              (prev) => ({
-                ...prev,
-                windows: {
-                  ...prev.windows,
-                  mainEditor: { ...prev.windows.mainEditor, zIndex: 15 },
-                  datasheet: { ...prev.windows.datasheet, zIndex: 25 },
-                },
-              }),
-              false,
-            )
-          }
+          onFocusWindow={() => focusWindow('datasheet')}
         />
       )}
 
