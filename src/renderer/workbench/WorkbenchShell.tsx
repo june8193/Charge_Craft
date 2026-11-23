@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
 import type { MemoryUsageSummary } from '../../core/build/ElfParser';
-import {
-  CurriculumRegistry,
-  type ManualTabId,
-} from '../../core/curriculum/CurriculumRegistry';
+import { CurriculumRegistry } from '../../core/curriculum/CurriculumRegistry';
 import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
 import {
   clampWorkbenchLayout,
@@ -27,6 +24,11 @@ import { FloatingEditor } from './FloatingEditor';
 import { MissionBriefingPanel } from './MissionBriefingPanel';
 import { TechTreeOverlay } from './TechTreeOverlay';
 import { TestbedStage } from './TestbedStage';
+import {
+  useDatasheetNavigation,
+  withFocusedWindow,
+  type WorkbenchWindowId,
+} from './useDatasheetNavigation';
 
 const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   status: 'idle',
@@ -46,17 +48,7 @@ interface WorkbenchShellProps {
   bridge: WorkspaceBridgeApi;
 }
 
-type WorkbenchWindowId = keyof WorkbenchLayout['windows'];
-
-function withFocusedWindow(
-  windows: WorkbenchLayout['windows'],
-  target: WorkbenchWindowId,
-): WorkbenchLayout['windows'] {
-  return {
-    mainEditor: { ...windows.mainEditor, zIndex: target === 'mainEditor' ? 25 : 15 },
-    datasheet: { ...windows.datasheet, zIndex: target === 'datasheet' ? 25 : 15 },
-  };
-}
+const ACTIVE_STAGE_ID = '1-1' as const;
 
 function getViewportSize(): ViewportSize {
   return {
@@ -69,8 +61,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [playerFiles, setPlayerFiles] = useState<PlayerFileRecord[]>([]);
   const [layout, setLayout] = useState<WorkbenchLayout | null>(null);
   const [stageProgress, setStageProgress] = useState<Record<string, StageProgressEntry>>({});
-  const [manualTab, setManualTab] = useState<ManualTabId>('mcu');
-  const [manualSectionId, setManualSectionId] = useState<string>('mcu-memory-map');
   const registry = useMemo(() => new CurriculumRegistry(), []);
 
   const [isBuilding, setIsBuilding] = useState(false);
@@ -235,42 +225,14 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     [updateLayout],
   );
 
-  const handleOpenManualSection = useCallback(
-    (sectionIdOrAlias: string) => {
-      const resolved = registry.resolveManualSection(sectionIdOrAlias);
-      if (resolved) {
-        setManualTab(resolved.tabId);
-        setManualSectionId(resolved.id);
-      }
-      updateLayout((prev) => {
-        const focused = withFocusedWindow(prev.windows, 'datasheet');
-        return {
-          ...prev,
-          activeMode: 'lab',
-          windows: {
-            ...focused,
-            datasheet: {
-              ...focused.datasheet,
-              isOpen: true,
-              isMinimized: false,
-            },
-          },
-        };
-      });
-    },
-    [registry, updateLayout],
-  );
-
-  const handleSelectManualTab = useCallback(
-    (tabId: ManualTabId) => {
-      setManualTab(tabId);
-      const firstUnlocked = registry.getManualSectionsByTab(tabId).find((s) => s.unlocked);
-      if (firstUnlocked) {
-        setManualSectionId(firstUnlocked.id);
-      }
-    },
-    [registry],
-  );
+  const {
+    manualTab,
+    manualSectionId,
+    setManualSectionId,
+    selectManualTab,
+    openManualSection,
+    toggleDatasheet,
+  } = useDatasheetNavigation(registry, updateLayout);
 
   const handleCodeChange = useCallback(
     (nextCode: string) => {
@@ -362,7 +324,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     }
   }, []);
 
-  const stage11 = registry.getStage('1-1')!;
+  const activeStage = registry.getStage(ACTIVE_STAGE_ID);
   const techTree = useMemo(
     () => registry.getTechTree(stageProgress),
     [registry, stageProgress],
@@ -443,7 +405,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               onSelectTab={setDrawerTab}
               onClose={() => setDrawerOpen(false)}
               onSelectDiagnostic={handleSelectDiagnostic}
-              onOpenManualSection={handleOpenManualSection}
+              onOpenManualSection={openManualSection}
             />
           }
           onCodeChange={handleCodeChange}
@@ -476,11 +438,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       )}
 
       {/* Stage 1-1 Mission Briefing & 3-Tier Hints */}
-      {layout && layout.activeMode === 'lab' && (
+      {layout && layout.activeMode === 'lab' && activeStage && (
         <MissionBriefingPanel
-          stage={stage11}
-          isCleared={stageProgress['1-1']?.status === 'cleared'}
-          onOpenManualSection={handleOpenManualSection}
+          stage={activeStage}
+          isCleared={stageProgress[ACTIVE_STAGE_ID]?.status === 'cleared'}
+          onOpenManualSection={openManualSection}
         />
       )}
 
@@ -492,7 +454,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           peekActive={layout.peekActive}
           activeTab={manualTab}
           activeSectionId={manualSectionId}
-          onSelectTab={handleSelectManualTab}
+          onSelectTab={selectManualTab}
           onSelectSection={setManualSectionId}
           onMoveWindow={(nextX, nextY) =>
             updateWindow('datasheet', (win) => ({ ...win, x: nextX, y: nextY }), false)
@@ -546,22 +508,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               ? 'is-active'
               : ''
           }`}
-          onClick={() =>
-            updateLayout((prev) => {
-              const focused = withFocusedWindow(prev.windows, 'datasheet');
-              return {
-                ...prev,
-                windows: {
-                  ...focused,
-                  datasheet: {
-                    ...focused.datasheet,
-                    isOpen: !prev.windows.datasheet.isOpen,
-                    isMinimized: false,
-                  },
-                },
-              };
-            })
-          }
+          onClick={toggleDatasheet}
         >
           Datasheet
         </button>
