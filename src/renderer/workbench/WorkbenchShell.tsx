@@ -46,6 +46,18 @@ interface WorkbenchShellProps {
   bridge: WorkspaceBridgeApi;
 }
 
+type WorkbenchWindowId = keyof WorkbenchLayout['windows'];
+
+function withFocusedWindow(
+  windows: WorkbenchLayout['windows'],
+  target: WorkbenchWindowId,
+): WorkbenchLayout['windows'] {
+  return {
+    mainEditor: { ...windows.mainEditor, zIndex: target === 'mainEditor' ? 25 : 15 },
+    datasheet: { ...windows.datasheet, zIndex: target === 'datasheet' ? 25 : 15 },
+  };
+}
+
 function getViewportSize(): ViewportSize {
   return {
     width: window.innerWidth || 1440,
@@ -192,7 +204,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   const updateWindow = useCallback(
     (
-      windowKey: 'mainEditor' | 'datasheet',
+      windowKey: WorkbenchWindowId,
       updater: (prev: FloatingWindowState) => FloatingWindowState,
       immediate = true,
     ) => {
@@ -211,14 +223,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   );
 
   const focusWindow = useCallback(
-    (target: 'mainEditor' | 'datasheet') => {
+    (target: WorkbenchWindowId) => {
       updateLayout(
         (prev) => ({
           ...prev,
-          windows: {
-            mainEditor: { ...prev.windows.mainEditor, zIndex: target === 'mainEditor' ? 25 : 15 },
-            datasheet: { ...prev.windows.datasheet, zIndex: target === 'datasheet' ? 25 : 15 },
-          },
+          windows: withFocusedWindow(prev.windows, target),
         }),
         false,
       );
@@ -233,19 +242,21 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         setManualTab(resolved.tabId);
         setManualSectionId(resolved.id);
       }
-      updateLayout((prev) => ({
-        ...prev,
-        activeMode: 'lab',
-        windows: {
-          ...prev.windows,
-          datasheet: {
-            ...prev.windows.datasheet,
-            isOpen: true,
-            isMinimized: false,
-            zIndex: 25,
+      updateLayout((prev) => {
+        const focused = withFocusedWindow(prev.windows, 'datasheet');
+        return {
+          ...prev,
+          activeMode: 'lab',
+          windows: {
+            ...focused,
+            datasheet: {
+              ...focused.datasheet,
+              isOpen: true,
+              isMinimized: false,
+            },
           },
-        },
-      }));
+        };
+      });
     },
     [registry, updateLayout],
   );
@@ -536,12 +547,20 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               : ''
           }`}
           onClick={() =>
-            updateWindow('datasheet', (win) => ({
-              ...win,
-              isOpen: !win.isOpen,
-              isMinimized: false,
-              zIndex: 25,
-            }))
+            updateLayout((prev) => {
+              const focused = withFocusedWindow(prev.windows, 'datasheet');
+              return {
+                ...prev,
+                windows: {
+                  ...focused,
+                  datasheet: {
+                    ...focused.datasheet,
+                    isOpen: !prev.windows.datasheet.isOpen,
+                    isMinimized: false,
+                  },
+                },
+              };
+            })
           }
         >
           Datasheet
