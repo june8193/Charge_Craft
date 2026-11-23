@@ -1,0 +1,16 @@
+import { ipcMain } from 'electron';
+import type { StorageBackend, ViewportSize } from '../core/persistence/WorkspacePersistence';
+import { IPC_CHANNELS, type WorkspaceSavePayload } from './ipcContract';
+import { createWorkspaceService } from './workspaceService';
+
+export function registerWorkspaceIpcHandlers(storage: StorageBackend): void {
+  const service = createWorkspaceService(storage);
+
+  ipcMain.handle(IPC_CHANNELS.WORKSPACE_LOAD, async (_event, viewport: ViewportSize) => {
+    return service.load(viewport);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.WORKSPACE_SAVE, async (_event, payload: WorkspaceSavePayload) => {
+    return service.save(payload);
+  });
+}

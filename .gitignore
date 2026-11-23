@@ -1,2 +1,7 @@
 # 개인 작업 폴더
 work
+node_modules
+dist
+dist-electron
+.vite
+*.local
