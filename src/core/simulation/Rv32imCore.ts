@@ -85,6 +85,29 @@ export class Rv32imCore {
     this.sramBytes.fill(0);
   }
 
+  loadSegment(paddr: number, data: Uint8Array): void {
+    if (data.length === 0) {
+      return;
+    }
+    const addr = paddr >>> 0;
+    if (addr >= FLASH_BASE && addr + data.length <= FLASH_END) {
+      this.flashBytes.set(data, addr - FLASH_BASE);
+    } else if (addr >= SRAM_BASE && addr + data.length <= SRAM_END) {
+      this.sramBytes.set(data, addr - SRAM_BASE);
+    }
+  }
+
+  getFaultState(): { kind: HardFaultKind; pc: number; faultAddress: number } | null {
+    if (this.faultKind === null) {
+      return null;
+    }
+    return {
+      kind: this.faultKind,
+      pc: this.faultPc,
+      faultAddress: this.faultAddress,
+    };
+  }
+
   reset(entryPoint = this.entryPoint): void {
     this.entryPoint = entryPoint >>> 0;
     this.regs.fill(0);

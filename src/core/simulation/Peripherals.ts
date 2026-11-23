@@ -20,6 +20,11 @@ export interface MmioReadResult {
   value: number;
 }
 
+interface MmioDevice {
+  read(offset: number): MmioReadResult;
+  write(offset: number, value: number): boolean;
+}
+
 export class SysPeripheral {
   private rstSr = 1; // POR bit 0 = 1
   private cycleLo = 0;
@@ -179,25 +184,24 @@ export class PeripheralBus {
     };
   }
 
-  read32(addr: number): MmioReadResult {
+  private resolveDevice(addr: number): { device: MmioDevice; offset: number } | null {
     const uaddr = addr >>> 0;
     if (uaddr >= SYS_BASE && uaddr < SYS_BASE + PERIPHERAL_WINDOW_SIZE) {
-      return this.sys.read(uaddr - SYS_BASE);
+      return { device: this.sys, offset: uaddr - SYS_BASE };
     }
     if (uaddr >= GPIO_BASE && uaddr < GPIO_BASE + PERIPHERAL_WINDOW_SIZE) {
-      return this.gpio.read(uaddr - GPIO_BASE);
+      return { device: this.gpio, offset: uaddr - GPIO_BASE };
     }
-    return { ok: false, value: 0 };
+    return null;
+  }
+
+  read32(addr: number): MmioReadResult {
+    const target = this.resolveDevice(addr);
+    return target ? target.device.read(target.offset) : { ok: false, value: 0 };
   }
 
   write32(addr: number, value: number): boolean {
-    const uaddr = addr >>> 0;
-    if (uaddr >= SYS_BASE && uaddr < SYS_BASE + PERIPHERAL_WINDOW_SIZE) {
-      return this.sys.write(uaddr - SYS_BASE, value);
-    }
-    if (uaddr >= GPIO_BASE && uaddr < GPIO_BASE + PERIPHERAL_WINDOW_SIZE) {
-      return this.gpio.write(uaddr - GPIO_BASE, value);
-    }
-    return false;
+    const target = this.resolveDevice(addr);
+    return target ? target.device.write(target.offset, value) : false;
   }
 }

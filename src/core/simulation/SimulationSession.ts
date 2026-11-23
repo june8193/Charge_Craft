@@ -6,9 +6,6 @@ import {
 import {
   CYCLES_PER_MS,
   FLASH_BASE,
-  FLASH_END,
-  SRAM_BASE,
-  SRAM_END,
 } from './MemoryMap';
 import { PeripheralBus } from './Peripherals';
 import { Rv32imCore, type HardFaultKind } from './Rv32imCore';
@@ -80,15 +77,7 @@ export class SimulationSession {
     this.core.clearMemory();
 
     for (const seg of elf.segments) {
-      if (seg.data.length === 0) {
-        continue;
-      }
-      const paddr = seg.paddr >>> 0;
-      if (paddr >= FLASH_BASE && paddr + seg.data.length <= FLASH_END) {
-        this.core.flashBytes.set(seg.data, paddr - FLASH_BASE);
-      } else if (paddr >= SRAM_BASE && paddr + seg.data.length <= SRAM_END) {
-        this.core.sramBytes.set(seg.data, paddr - SRAM_BASE);
-      }
+      this.core.loadSegment(seg.paddr, seg.data);
     }
 
     this.reset();
@@ -154,15 +143,16 @@ export class SimulationSession {
   }
 
   private buildHardFaultInfo(): HardFaultInfo | null {
-    if (this.core.faultKind === null) {
+    const fault = this.core.getFaultState();
+    if (!fault) {
       return null;
     }
-    const loc = resolveAddressToLocation(this.lineTable, this.core.faultPc);
+    const loc = resolveAddressToLocation(this.lineTable, fault.pc);
     return {
-      kind: this.core.faultKind,
-      pc: this.core.faultPc,
-      faultAddress: this.core.faultAddress,
-      reason: formatFaultReason(this.core.faultKind, this.core.faultAddress),
+      kind: fault.kind,
+      pc: fault.pc,
+      faultAddress: fault.faultAddress,
+      reason: formatFaultReason(fault.kind, fault.faultAddress),
       file: loc?.file ?? null,
       line: loc?.line ?? null,
       column: loc?.column ?? null,
