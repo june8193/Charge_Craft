@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import { parseBuildDiagnostics } from '../../src/core/build/DiagnosticsParser';
+
+describe('DiagnosticsParser', () => {
+  it('parses preprocessing missing header error (including mcu.h lock hint)', () => {
+    const rawLog = `C:/tmp/ws/src/main.c:2:10: fatal error: 'mcu.h' file not found\n    2 | #include "mcu.h"\n      |          ^~~~~~~\n1 error generated.\n`;
+    const diags = parseBuildDiagnostics('preprocess', rawLog);
+
+    expect(diags).toHaveLength(1);
+    expect(diags[0]).toMatchObject({
+      stage: 'preprocess',
+      stageLabel: '전처리',
+      severity: 'error',
+      file: 'src/main.c',
+      line: 2,
+      column: 10,
+      manualSectionId: 'mcu-gpio',
+    });
+    expect(diags[0].explanation).toContain('1-3');
+  });
+
+  it('parses compile syntax error with file:line and beginner explanation', () => {
+    const rawLog = `src/main.c:12:5: error: expected ';' after expression\n   12 |     x = 1\n      |          ^\n1 error generated.\n`;
+    const diags = parseBuildDiagnostics('compile', rawLog);
+
+    expect(diags).toHaveLength(1);
+    expect(diags[0]).toMatchObject({
+      stage: 'compile',
+      stageLabel: '컴파일',
+      severity: 'error',
+      file: 'src/main.c',
+      line: 12,
+      column: 5,
+      manualSectionId: 'c-syntax',
+    });
+    expect(diags[0].explanation).toContain('세미콜론');
+  });
+
+  it('parses LLD undefined symbol and duplicate symbol with referenced location', () => {
+    const undefLog = [
+      'ld.lld: error: undefined symbol: missing_helper',
+      '>>> referenced by main.c:15 (src/main.c:15)',
+      '>>>               build/main.o:(main)',
+    ].join('\n');
+
+    const undefDiags = parseBuildDiagnostics('link', undefLog);
+    expect(undefDiags).toHaveLength(1);
+    expect(undefDiags[0]).toMatchObject({
+      stage: 'link',
+      stageLabel: '링크',
+      severity: 'error',
+      file: 'src/main.c',
+      line: 15,
+      manualSectionId: 'linker-symbols',
+    });
+    expect(undefDiags[0].explanation).toContain('missing_helper');
+
+    const dupLog = [
+      'ld.lld: error: duplicate symbol: gpio_init_outputs',
+      '>>> defined at src/main.c:7',
+      '>>>            build/main.o:(gpio_init_outputs)',
+    ].join('\n');
+
+    const dupDiags = parseBuildDiagnostics('link', dupLog);
+    expect(dupDiags).toHaveLength(1);
+    expect(dupDiags[0]).toMatchObject({
+      stage: 'link',
+      stageLabel: '링크',
+      file: 'src/main.c',
+      line: 7,
+      manualSectionId: 'linker-symbols',
+    });
+  });
+
+  it('parses LLD Flash/SRAM memory overflow errors', () => {
+    const overflowLog = `ld.lld: error: section '.bss' will not fit in region 'RAM': overflowed by 4096 bytes\n`;
+    const diags = parseBuildDiagnostics('link', overflowLog);
+
+    expect(diags).toHaveLength(1);
+    expect(diags[0]).toMatchObject({
+      stage: 'link',
+      stageLabel: '링크',
+      severity: 'error',
+      manualSectionId: 'memory-map',
+    });
+    expect(diags[0].explanation).toContain('SRAM');
+  });
+});

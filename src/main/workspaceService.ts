@@ -1,10 +1,11 @@
+import { BuildEngine, type BuildResult, type ToolchainRunner } from '../core/build/BuildEngine';
 import {
   InMemoryStorage,
   WorkspacePersistence,
   type StorageBackend,
   type ViewportSize,
 } from '../core/persistence/WorkspacePersistence';
-import { WorkspaceVfs } from '../core/vfs/WorkspaceVfs';
+import { WorkspaceVfs, type PlayerFileRecord } from '../core/vfs/WorkspaceVfs';
 import { STARTER_FILES, SYSTEM_OVERLAY_FILES } from '../core/starter/starterFiles';
 import type {
   WorkspaceBridgeApi,
@@ -12,16 +13,28 @@ import type {
   WorkspaceSnapshotDto,
 } from './ipcContract';
 
-export function createInMemoryWorkspaceBridge(): WorkspaceBridgeApi {
-  const service = createWorkspaceService(new InMemoryStorage());
+const NOOP_TOOLCHAIN: ToolchainRunner = {
+  async runBuildPipeline() {
+    return {
+      ok: false,
+      failedStage: 'compile',
+      rawLog: 'Native compiler toolchain is not configured in this environment.',
+    };
+  },
+};
+
+export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): WorkspaceBridgeApi {
+  const service = createWorkspaceService(new InMemoryStorage(), toolchain);
   return {
     loadWorkspace: (viewport) => service.load(viewport),
     saveWorkspace: (payload) => service.save(payload),
+    buildProject: (playerFiles) => service.build(playerFiles),
   };
 }
 
-export function createWorkspaceService(storage: StorageBackend) {
+export function createWorkspaceService(storage: StorageBackend, toolchain?: ToolchainRunner) {
   const persistence = new WorkspacePersistence(storage);
+  const buildEngine = new BuildEngine(toolchain ?? NOOP_TOOLCHAIN);
   let activeVfs: WorkspaceVfs | null = null;
 
   return {
@@ -65,6 +78,14 @@ export function createWorkspaceService(storage: StorageBackend) {
         layout: payload.layout,
         stageProgress: payload.stageProgress,
       };
+    },
+
+    async build(playerFiles: PlayerFileRecord[]): Promise<BuildResult> {
+      const vfs = new WorkspaceVfs({
+        overlayFiles: SYSTEM_OVERLAY_FILES,
+        playerFiles,
+      });
+      return buildEngine.build(vfs);
     },
   };
 }

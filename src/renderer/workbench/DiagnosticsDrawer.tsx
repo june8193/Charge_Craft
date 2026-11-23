@@ -1,0 +1,121 @@
+import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
+
+export type DrawerTab = 'diag' | 'raw' | 'preprocessed';
+
+interface DiagnosticsDrawerProps {
+  isOpen: boolean;
+  activeTab: DrawerTab;
+  diagnostics: readonly BuildDiagnostic[];
+  rawLog: string;
+  preprocessedSource: string | null;
+  onSelectTab: (tab: DrawerTab) => void;
+  onClose: () => void;
+  onSelectDiagnostic: (diagnostic: BuildDiagnostic) => void;
+}
+
+export function DiagnosticsDrawer({
+  isOpen,
+  activeTab,
+  diagnostics,
+  rawLog,
+  preprocessedSource,
+  onSelectTab,
+  onClose,
+  onSelectDiagnostic,
+}: DiagnosticsDrawerProps) {
+  if (!isOpen) {
+    return null;
+  }
+
+  return (
+    <section className="cc-diag-drawer" data-testid="diagnostics-drawer" aria-label="Build Diagnostics Drawer">
+      <header className="cc-diag-tabs">
+        <div className="cc-diag-tab-list">
+          <button
+            type="button"
+            className={`cc-diag-tab ${activeTab === 'diag' ? 'is-active' : ''}`}
+            onClick={() => onSelectTab('diag')}
+          >
+            Auto-Error / Diag ({diagnostics.length})
+          </button>
+          <button
+            type="button"
+            className={`cc-diag-tab ${activeTab === 'raw' ? 'is-active' : ''}`}
+            onClick={() => onSelectTab('raw')}
+          >
+            Raw Log
+          </button>
+          <button
+            type="button"
+            className={`cc-diag-tab ${activeTab === 'preprocessed' ? 'is-active' : ''}`}
+            onClick={() => onSelectTab('preprocessed')}
+          >
+            .i Preview
+          </button>
+          <button
+            type="button"
+            className="cc-diag-tab is-locked"
+            disabled
+            title="M2(UART0 스테이지)에서 해금됩니다"
+          >
+            🔒 UART0
+          </button>
+        </div>
+        <button
+          type="button"
+          className="cc-win-btn"
+          aria-label="Close Diagnostics Drawer"
+          onClick={onClose}
+        >
+          ×
+        </button>
+      </header>
+
+      <div className="cc-diag-body">
+        {activeTab === 'diag' && (
+          <div className="cc-diag-card-list">
+            {diagnostics.length === 0 ? (
+              <div className="cc-diag-empty">빌드 오류가 없습니다.</div>
+            ) : (
+              diagnostics.map((diag, idx) => {
+                const locText =
+                  diag.file && diag.line
+                    ? `${diag.file}:${diag.line}${diag.column ? `:${diag.column}` : ''}`
+                    : diag.file ?? 'linker';
+                return (
+                  <button
+                    key={`${diag.stage}-${locText}-${idx}`}
+                    type="button"
+                    className="cc-diag-card"
+                    data-testid={`diagnostic-card-${idx}`}
+                    onClick={() => onSelectDiagnostic(diag)}
+                  >
+                    <div className="cc-diag-card-head">
+                      <span className={`cc-stage-badge is-${diag.stage}`}>{diag.stageLabel}</span>
+                      <span className="cc-diag-loc">{locText}</span>
+                      <span className="cc-diag-manual">Datasheet: {diag.manualSectionId}</span>
+                    </div>
+                    <div className="cc-diag-msg">{diag.message}</div>
+                    <div className="cc-diag-explain">{diag.explanation}</div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {activeTab === 'raw' && (
+          <pre className="cc-diag-pre" data-testid="diagnostics-raw-log">
+            {rawLog || '(로그 없음)'}
+          </pre>
+        )}
+
+        {activeTab === 'preprocessed' && (
+          <pre className="cc-diag-pre" data-testid="preprocessed-preview">
+            {preprocessedSource ?? '(성공한 빌드의 .i 전처리 결과가 여기에 표시됩니다)'}
+          </pre>
+        )}
+      </div>
+    </section>
+  );
+}

@@ -5,12 +5,15 @@ import {
   type WorkspaceSavePayload,
 } from './ipcContract';
 import type { ViewportSize } from '../core/persistence/WorkspacePersistence';
+import type { PlayerFileRecord } from '../core/vfs/WorkspaceVfs';
 
 const api: WorkspaceBridgeApi = {
   loadWorkspace: (viewport: ViewportSize) =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_LOAD, viewport),
   saveWorkspace: (payload: WorkspaceSavePayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SAVE, payload),
+  buildProject: (playerFiles: PlayerFileRecord[]) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BUILD_RUN, playerFiles),
 };
 
 contextBridge.exposeInMainWorld('chargeCraftApi', api);

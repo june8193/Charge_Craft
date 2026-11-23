@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "electron:build": "tsc -p tsconfig.main.json && vite build",
-    "electron:start": "npm run electron:build && electron ."
+    "electron:start": "npm run electron:build && electron .",
+    "toolchain:setup": "node scripts/setup-llvm-sidecar.mjs"
   },
   "dependencies": {
     "@codemirror/lang-cpp": "^6.0.2",

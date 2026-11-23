@@ -1,6 +1,9 @@
 import { useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
+import type { MemoryUsageSummary } from '../../core/build/ElfParser';
 import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
-import { CodeMirrorEditor } from './CodeMirrorEditor';
+import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
+import { DiagnosticsDrawer, type DrawerTab } from './DiagnosticsDrawer';
 
 interface FloatingEditorProps {
   windowState: FloatingWindowState;
@@ -8,7 +11,20 @@ interface FloatingEditorProps {
   folderTreeExpanded: boolean;
   activeFilePath: string;
   code: string;
+  isBuilding: boolean;
+  memoryUsage: MemoryUsageSummary | null;
+  drawerOpen: boolean;
+  drawerTab: DrawerTab;
+  diagnostics: readonly BuildDiagnostic[];
+  rawLog: string;
+  preprocessedSource: string | null;
+  jumpToLocation: EditorJumpLocation | null;
   onCodeChange: (nextCode: string) => void;
+  onBuild: () => void;
+  onSelectDrawerTab: (tab: DrawerTab) => void;
+  onTogglePreprocessedPreview: () => void;
+  onCloseDrawer: () => void;
+  onSelectDiagnostic: (diagnostic: BuildDiagnostic) => void;
   onMoveWindow: (nextX: number, nextY: number) => void;
   onToggleSnapLeft: () => void;
   onMinimize: () => void;
@@ -28,7 +44,20 @@ export function FloatingEditor({
   folderTreeExpanded,
   activeFilePath,
   code,
+  isBuilding,
+  memoryUsage,
+  drawerOpen,
+  drawerTab,
+  diagnostics,
+  rawLog,
+  preprocessedSource,
+  jumpToLocation,
   onCodeChange,
+  onBuild,
+  onSelectDrawerTab,
+  onTogglePreprocessedPreview,
+  onCloseDrawer,
+  onSelectDiagnostic,
   onMoveWindow,
   onToggleSnapLeft,
   onMinimize,
@@ -157,10 +186,49 @@ export function FloatingEditor({
         <div className="cc-editor-main">
           <div className="cc-tab-bar">
             <div className="cc-tab is-active">{activeFilePath}</div>
+            <div className="cc-tab-actions">
+              {memoryUsage && (
+                <span className="cc-memory-badge" data-testid="build-memory-usage">
+                  Flash {memoryUsage.flashUsedBytes} B / 256 KB · SRAM {memoryUsage.sramUsedBytes} B / 64 KB
+                </span>
+              )}
+              {preprocessedSource !== null && (
+                <button
+                  type="button"
+                  className="cc-win-btn"
+                  onClick={onTogglePreprocessedPreview}
+                >
+                  .i Preview
+                </button>
+              )}
+              <button
+                type="button"
+                className="cc-build-btn"
+                data-testid="build-button"
+                disabled={isBuilding}
+                onClick={onBuild}
+              >
+                {isBuilding ? 'Building...' : 'Build'}
+              </button>
+            </div>
           </div>
           <div className="cc-editor-surface">
-            <CodeMirrorEditor value={code} onChange={onCodeChange} />
+            <CodeMirrorEditor
+              value={code}
+              onChange={onCodeChange}
+              jumpToLocation={jumpToLocation}
+            />
           </div>
+          <DiagnosticsDrawer
+            isOpen={drawerOpen}
+            activeTab={drawerTab}
+            diagnostics={diagnostics}
+            rawLog={rawLog}
+            preprocessedSource={preprocessedSource}
+            onSelectTab={onSelectDrawerTab}
+            onClose={onCloseDrawer}
+            onSelectDiagnostic={onSelectDiagnostic}
+          />
         </div>
       </div>
     </section>

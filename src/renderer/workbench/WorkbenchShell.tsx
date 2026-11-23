@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
+import type { MemoryUsageSummary } from '../../core/build/ElfParser';
 import {
   clampWorkbenchLayout,
   toggleMainEditorSnapLeft,
@@ -12,6 +14,8 @@ import type {
   WorkspaceBridgeApi,
   WorkspaceSavePayload,
 } from '../../main/ipcContract';
+import type { EditorJumpLocation } from './CodeMirrorEditor';
+import type { DrawerTab } from './DiagnosticsDrawer';
 import { FloatingEditor } from './FloatingEditor';
 
 interface WorkbenchShellProps {
@@ -30,6 +34,15 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [layout, setLayout] = useState<WorkbenchLayout | null>(null);
   const [stageProgress, setStageProgress] = useState<Record<string, StageProgressEntry>>({});
   const [datasheetNotice, setDatasheetNotice] = useState(false);
+
+  const [isBuilding, setIsBuilding] = useState(false);
+  const [memoryUsage, setMemoryUsage] = useState<MemoryUsageSummary | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>('diag');
+  const [diagnostics, setDiagnostics] = useState<BuildDiagnostic[]>([]);
+  const [rawLog, setRawLog] = useState('');
+  const [preprocessedSource, setPreprocessedSource] = useState<string | null>(null);
+  const [jumpToLocation, setJumpToLocation] = useState<EditorJumpLocation | null>(null);
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -144,6 +157,47 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     ? playerFiles.find((f) => f.path === layout.activeFilePath)
     : undefined;
 
+  const handleBuild = useCallback(async () => {
+    setIsBuilding(true);
+    try {
+      const result = await bridge.buildProject(playerFiles);
+      setRawLog(result.rawLog);
+      if (result.ok) {
+        setMemoryUsage(result.elf.memoryUsage);
+        setPreprocessedSource(result.preprocessedSource);
+        setDiagnostics([]);
+        setDrawerOpen(false);
+      } else {
+        setMemoryUsage(null);
+        setPreprocessedSource(null);
+        setDiagnostics(result.diagnostics);
+        setDrawerTab('diag');
+        setDrawerOpen(true);
+      }
+    } finally {
+      setIsBuilding(false);
+    }
+  }, [bridge, playerFiles]);
+
+  const handleSelectDiagnostic = useCallback(
+    (diag: BuildDiagnostic) => {
+      if (diag.file && layout && diag.file === layout.activeFilePath && diag.line) {
+        setJumpToLocation((prev) => ({
+          line: diag.line!,
+          column: diag.column,
+          seq: (prev?.seq ?? 0) + 1,
+        }));
+      } else if (diag.line) {
+        setJumpToLocation((prev) => ({
+          line: diag.line!,
+          column: diag.column,
+          seq: (prev?.seq ?? 0) + 1,
+        }));
+      }
+    },
+    [layout],
+  );
+
   return (
     <div className="cc-workbench-root">
       {/* 100% Fullscreen Testbed Background Stage */}
@@ -217,7 +271,23 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           folderTreeExpanded={layout.folderTreeExpanded}
           activeFilePath={layout.activeFilePath}
           code={activeFile?.content ?? ''}
+          isBuilding={isBuilding}
+          memoryUsage={memoryUsage}
+          drawerOpen={drawerOpen}
+          drawerTab={drawerTab}
+          diagnostics={diagnostics}
+          rawLog={rawLog}
+          preprocessedSource={preprocessedSource}
+          jumpToLocation={jumpToLocation}
           onCodeChange={handleCodeChange}
+          onBuild={() => void handleBuild()}
+          onSelectDrawerTab={setDrawerTab}
+          onTogglePreprocessedPreview={() => {
+            setDrawerTab('preprocessed');
+            setDrawerOpen(true);
+          }}
+          onCloseDrawer={() => setDrawerOpen(false)}
+          onSelectDiagnostic={handleSelectDiagnostic}
           onMoveWindow={(nextX, nextY) =>
             updateMainEditor(
               (win) => ({ ...win, x: nextX, y: nextY, isSnappedLeft: false }),

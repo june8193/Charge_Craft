@@ -1,20 +1,28 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { cpp } from '@codemirror/lang-cpp';
 import { oneDark } from '@codemirror/theme-one-dark';
 
+export interface EditorJumpLocation {
+  line: number;
+  column?: number | null;
+  seq: number;
+}
+
 interface CodeMirrorEditorProps {
   value: string;
   onChange: (nextValue: string) => void;
+  jumpToLocation?: EditorJumpLocation | null;
 }
 
-export function CodeMirrorEditor({ value, onChange }: CodeMirrorEditorProps) {
+export function CodeMirrorEditor({ value, onChange, jumpToLocation }: CodeMirrorEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const [cursorLine, setCursorLine] = useState(1);
 
   useEffect(() => {
     const container = hostRef.current;
@@ -31,6 +39,10 @@ export function CodeMirrorEditor({ value, onChange }: CodeMirrorEditorProps) {
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             onChangeRef.current(update.state.doc.toString());
+          }
+          if (update.selectionSet || update.docChanged) {
+            const head = update.state.selection.main.head;
+            setCursorLine(update.state.doc.lineAt(head).number);
           }
         }),
         EditorView.theme({
@@ -65,5 +77,30 @@ export function CodeMirrorEditor({ value, onChange }: CodeMirrorEditorProps) {
     }
   }, [value]);
 
-  return <div ref={hostRef} className="cc-codemirror-host" data-testid="codemirror-editor" />;
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !jumpToLocation) {
+      return;
+    }
+    const clampedLine = Math.max(1, Math.min(jumpToLocation.line, view.state.doc.lines));
+    const lineInfo = view.state.doc.line(clampedLine);
+    const colOffset = Math.max(0, (jumpToLocation.column ?? 1) - 1);
+    const pos = Math.min(lineInfo.from + colOffset, lineInfo.to);
+
+    view.dispatch({
+      selection: { anchor: pos },
+      effects: EditorView.scrollIntoView(pos, { y: 'center' }),
+    });
+    view.focus();
+    setCursorLine(clampedLine);
+  }, [jumpToLocation]);
+
+  return (
+    <div
+      ref={hostRef}
+      className="cc-codemirror-host"
+      data-testid="codemirror-editor"
+      data-cursor-line={String(cursorLine)}
+    />
+  );
 }

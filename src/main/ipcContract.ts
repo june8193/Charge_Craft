@@ -1,3 +1,4 @@
+import type { BuildResult } from '../core/build/BuildEngine';
 import type {
   StageProgressEntry,
   ViewportSize,
@@ -8,6 +9,7 @@ import type { PlayerFileRecord } from '../core/vfs/WorkspaceVfs';
 export const IPC_CHANNELS = {
   WORKSPACE_LOAD: 'charge-craft:workspace:load',
   WORKSPACE_SAVE: 'charge-craft:workspace:save',
+  BUILD_RUN: 'charge-craft:build:run',
 } as const;
 
 export interface WorkspaceSnapshotDto {
@@ -21,4 +23,5 @@ export type WorkspaceSavePayload = WorkspaceSnapshotDto;
 export interface WorkspaceBridgeApi {
   loadWorkspace(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;
   saveWorkspace(payload: WorkspaceSavePayload): Promise<WorkspaceSnapshotDto>;
+  buildProject(playerFiles: PlayerFileRecord[]): Promise<BuildResult>;
 }

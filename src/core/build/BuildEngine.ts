@@ -1,0 +1,116 @@
+import type { WorkspaceVfs } from '../vfs/WorkspaceVfs';
+import {
+  parseBuildDiagnostics,
+  type BuildDiagnostic,
+  type BuildStage,
+} from './DiagnosticsParser';
+import { ElfParseError, parseElf32, type ParsedElf } from './ElfParser';
+
+export const RV32IM_TARGET_FLAGS = [
+  '--target=riscv32-unknown-elf',
+  '-march=rv32im',
+  '-mabi=ilp32',
+  '-ffreestanding',
+  '-nostdlib',
+  '-g',
+  '-O0',
+] as const;
+
+export interface ToolchainCompileRequest {
+  files: Record<string, string>;
+  entrySourcePath: string;
+  crt0Path: string;
+  linkerScriptPath: string;
+  includeDir: string;
+  targetFlags: readonly string[];
+}
+
+export interface ToolchainBuildOutput {
+  ok: boolean;
+  failedStage?: BuildStage;
+  preprocessedSource?: string;
+  objectBytes?: Uint8Array;
+  elfBytes?: Uint8Array;
+  rawLog: string;
+}
+
+export interface ToolchainRunner {
+  runBuildPipeline(request: ToolchainCompileRequest): Promise<ToolchainBuildOutput>;
+}
+
+export interface BuildSuccessResult {
+  ok: true;
+  preprocessedSource: string;
+  objectBytes: Uint8Array;
+  elfBytes: Uint8Array;
+  elf: ParsedElf;
+  rawLog: string;
+}
+
+export interface BuildFailureResult {
+  ok: false;
+  failedStage: BuildStage;
+  rawLog: string;
+  diagnostics: BuildDiagnostic[];
+}
+
+export type BuildResult = BuildSuccessResult | BuildFailureResult;
+
+/**
+ * Pure TypeScript Build Stage 1 orchestrator.
+ * Compiles src/main.c with read-only freestanding headers, crt0, and linker.ld
+ * via an injected ToolchainRunner, then parses ELF & DWARF or diagnostics.
+ */
+export class BuildEngine {
+  private readonly toolchain: ToolchainRunner;
+
+  constructor(toolchain: ToolchainRunner) {
+    this.toolchain = toolchain;
+  }
+
+  async build(vfs: WorkspaceVfs): Promise<BuildResult> {
+    const files: Record<string, string> = {};
+    for (const entry of vfs.list()) {
+      files[entry.path] = entry.content;
+    }
+
+    const output = await this.toolchain.runBuildPipeline({
+      files,
+      entrySourcePath: 'src/main.c',
+      crt0Path: 'system/crt0.s',
+      linkerScriptPath: 'system/linker.ld',
+      includeDir: 'system/include',
+      targetFlags: RV32IM_TARGET_FLAGS,
+    });
+
+    if (!output.ok || !output.elfBytes) {
+      const failedStage = output.failedStage ?? 'compile';
+      return {
+        ok: false,
+        failedStage,
+        rawLog: output.rawLog,
+        diagnostics: parseBuildDiagnostics(failedStage, output.rawLog),
+      };
+    }
+
+    try {
+      const elf = parseElf32(output.elfBytes);
+      return {
+        ok: true,
+        preprocessedSource: output.preprocessedSource ?? '',
+        objectBytes: output.objectBytes ?? new Uint8Array(0),
+        elfBytes: output.elfBytes,
+        elf,
+        rawLog: output.rawLog,
+      };
+    } catch (err) {
+      const message = err instanceof ElfParseError ? err.message : String(err);
+      return {
+        ok: false,
+        failedStage: 'link',
+        rawLog: `${output.rawLog}\n${message}`.trim(),
+        diagnostics: parseBuildDiagnostics('link', message),
+      };
+    }
+  }
+}
