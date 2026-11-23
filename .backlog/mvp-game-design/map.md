@@ -26,6 +26,7 @@ C 기본 문법을 아는 공학도·주니어 개발자가 가상 MCU 레지스
 - [인게임 워크스페이스 UI/UX 레이아웃 프로토타입 및 확정](./issues/07-workspace-ui-ux-prototype.md): 100% 풀스크린 Testbed 월드 + 전면 플로팅 멀티윈도우(폴더 트리·탭·하단 자동 에러 드로어를 갖춘 VS Code형 메인 에디터 & Tear-off 보조창, 하단 마그네틱 스냅 플로팅 스코프), 읽기 전용 파형 스냅샷 커서, 상단 모드 오버레이 및 잠금(`🔒`) 슬롯 사전 노출로 확정([ADR-0005](../../docs/adr/0005-fullscreen-testbed-floating-workbench-and-snapshot-cursor.md), [프로토타입](./assets/07-workspace-ui-prototype.html)).
 
 - [1차 완결(AC EVSE) 상세 커리큘럼 및 스테이지·테크트리 구성](./issues/08-ac-evse-curriculum-and-tech-tree.md): 5개 챕터(20개 메인 스테이지 + 2개 선택 보너스 노드) 다이아몬드형 테크트리, Ch1 UART0 시리얼 모니터 직접 구현 해금, Ch3 진입 시 물리 핀 Seam 승계·Makefile SSOT 동시 전환, 동일 Seam 누적 Chapter Certification 및 2단계 State F 영구 폴트 래치 규칙으로 확정(State D 제외).
+- [인게임 레퍼런스(데이터시트·규격서) 및 온보딩·힌트 전달 설계](./issues/09-in-game-reference-and-onboarding.md): 3대 탭 통합 Reference Manual(목차 사전 노출·순차 해금) 및 인터랙티브 32비트 비트필드·진단 딥링크, 1-1 원시 MMIO 후 1-3 읽기 전용 mcu.h(비트 마스크 직접 정의), 비파괴 추가 파일 배포·스포트라이트 온보딩, 무패널티 3단계 온디맨드 힌트(정답 C 코드 미제공)로 확정.
 
 ## Not yet specified
 
