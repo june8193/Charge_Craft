@@ -78,3 +78,47 @@ export class SimulationLoopController {
     return packSimulationFrameDelta(snap, status);
   }
 }
+
+export class SimulationFrameScheduler {
+  private readonly controller = new SimulationLoopController();
+  private readonly onFrame: (delta: SimulationFrameDelta) => void;
+  private readonly frameIntervalMs: number;
+  private timerId: ReturnType<typeof setInterval> | null = null;
+
+  constructor(
+    onFrame: (delta: SimulationFrameDelta) => void,
+    frameIntervalMs = 16,
+  ) {
+    this.onFrame = onFrame;
+    this.frameIntervalMs = frameIntervalMs;
+  }
+
+  dispatch(command: SimulationWorkerCommand): void {
+    const delta = this.controller.handleCommand(command);
+    this.onFrame(delta);
+    this.syncLoop();
+  }
+
+  dispose(): void {
+    if (this.timerId !== null) {
+      clearInterval(this.timerId);
+      this.timerId = null;
+    }
+  }
+
+  private syncLoop(): void {
+    if (this.controller.isRunning() && this.timerId === null) {
+      this.timerId = setInterval(() => {
+        const delta = this.controller.tickFrame(this.frameIntervalMs);
+        this.onFrame(delta);
+        if (!this.controller.isRunning() && this.timerId !== null) {
+          clearInterval(this.timerId);
+          this.timerId = null;
+        }
+      }, this.frameIntervalMs);
+    } else if (!this.controller.isRunning() && this.timerId !== null) {
+      clearInterval(this.timerId);
+      this.timerId = null;
+    }
+  }
+}

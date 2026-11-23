@@ -105,52 +105,46 @@ export class Rv32imCore {
     this.halted = true;
   }
 
-  private readMem8(addr: number): number {
-    const u = addr >>> 0;
-    if (u >= SRAM_BASE && u < SRAM_END) {
-      return this.sramBytes[u - SRAM_BASE];
+  private readDataView(view: DataView, bytes: Uint8Array, offset: number, size: 1 | 2 | 4): number {
+    if (size === 1) {
+      return bytes[offset];
     }
-    if (u >= FLASH_BASE && u < FLASH_END) {
-      return this.flashBytes[u - FLASH_BASE];
+    if (size === 2) {
+      return view.getUint16(offset, true);
     }
-    if (u >= MMIO_BASE && u < MMIO_END) {
-      this.triggerFault('mmio_unaligned', u);
-      return 0;
-    }
-    this.triggerFault('unmapped_access', u);
-    return 0;
+    return view.getUint32(offset, true);
   }
 
-  private readMem16(addr: number): number {
-    const u = addr >>> 0;
-    if (u >= SRAM_BASE && u + 2 <= SRAM_END) {
-      return this.sramView.getUint16(u - SRAM_BASE, true);
+  private writeDataView(
+    view: DataView,
+    bytes: Uint8Array,
+    offset: number,
+    size: 1 | 2 | 4,
+    val: number,
+  ): void {
+    if (size === 1) {
+      bytes[offset] = val & 0xff;
+    } else if (size === 2) {
+      view.setUint16(offset, val & 0xffff, true);
+    } else {
+      view.setUint32(offset, val >>> 0, true);
     }
-    if (u >= FLASH_BASE && u + 2 <= FLASH_END) {
-      return this.flashView.getUint16(u - FLASH_BASE, true);
-    }
-    if (u >= MMIO_BASE && u < MMIO_END) {
-      this.triggerFault('mmio_unaligned', u);
-      return 0;
-    }
-    this.triggerFault('unmapped_access', u);
-    return 0;
   }
 
-  private readMem32(addr: number): number {
+  private readMem(addr: number, size: 1 | 2 | 4): number {
     const u = addr >>> 0;
-    if (u >= SRAM_BASE && u + 4 <= SRAM_END) {
-      return this.sramView.getUint32(u - SRAM_BASE, true);
+    if (u >= SRAM_BASE && u + size <= SRAM_END) {
+      return this.readDataView(this.sramView, this.sramBytes, u - SRAM_BASE, size);
     }
-    if (u >= FLASH_BASE && u + 4 <= FLASH_END) {
-      return this.flashView.getUint32(u - FLASH_BASE, true);
+    if (u >= FLASH_BASE && u + size <= FLASH_END) {
+      return this.readDataView(this.flashView, this.flashBytes, u - FLASH_BASE, size);
     }
-    if (u >= MMIO_BASE && u + 4 <= MMIO_END) {
-      if ((u & 3) !== 0) {
+    if (u >= MMIO_BASE && u + size <= MMIO_END) {
+      if (size !== 4 || (u & 3) !== 0) {
         this.triggerFault('mmio_unaligned', u);
         return 0;
       }
-      this.peripherals.sys.setCycleCount(this.cycleCount);
+      this.peripherals.setCycleCount(this.cycleCount);
       const res = this.peripherals.read32(u);
       if (!res.ok) {
         this.triggerFault('mmio_unmapped', u);
@@ -162,52 +156,18 @@ export class Rv32imCore {
     return 0;
   }
 
-  private writeMem8(addr: number, val: number): void {
+  private writeMem(addr: number, size: 1 | 2 | 4, val: number): void {
     const u = addr >>> 0;
-    if (u >= SRAM_BASE && u < SRAM_END) {
-      this.sramBytes[u - SRAM_BASE] = val & 0xff;
+    if (u >= SRAM_BASE && u + size <= SRAM_END) {
+      this.writeDataView(this.sramView, this.sramBytes, u - SRAM_BASE, size, val);
       return;
     }
-    if (u >= FLASH_BASE && u < FLASH_END) {
+    if (u >= FLASH_BASE && u + size <= FLASH_END) {
       this.triggerFault('flash_write', u);
       return;
     }
-    if (u >= MMIO_BASE && u < MMIO_END) {
-      this.triggerFault('mmio_unaligned', u);
-      return;
-    }
-    this.triggerFault('unmapped_access', u);
-  }
-
-  private writeMem16(addr: number, val: number): void {
-    const u = addr >>> 0;
-    if (u >= SRAM_BASE && u + 2 <= SRAM_END) {
-      this.sramView.setUint16(u - SRAM_BASE, val & 0xffff, true);
-      return;
-    }
-    if (u >= FLASH_BASE && u + 2 <= FLASH_END) {
-      this.triggerFault('flash_write', u);
-      return;
-    }
-    if (u >= MMIO_BASE && u < MMIO_END) {
-      this.triggerFault('mmio_unaligned', u);
-      return;
-    }
-    this.triggerFault('unmapped_access', u);
-  }
-
-  private writeMem32(addr: number, val: number): void {
-    const u = addr >>> 0;
-    if (u >= SRAM_BASE && u + 4 <= SRAM_END) {
-      this.sramView.setUint32(u - SRAM_BASE, val >>> 0, true);
-      return;
-    }
-    if (u >= FLASH_BASE && u + 4 <= FLASH_END) {
-      this.triggerFault('flash_write', u);
-      return;
-    }
-    if (u >= MMIO_BASE && u + 4 <= MMIO_END) {
-      if ((u & 3) !== 0) {
+    if (u >= MMIO_BASE && u + size <= MMIO_END) {
+      if (size !== 4 || (u & 3) !== 0) {
         this.triggerFault('mmio_unaligned', u);
         return;
       }
@@ -349,19 +309,19 @@ export class Rv32imCore {
         let val = 0;
         switch (funct3) {
           case 0:
-            val = signExtend(this.readMem8(addr), 8) >>> 0;
+            val = signExtend(this.readMem(addr, 1), 8) >>> 0;
             break;
           case 1:
-            val = signExtend(this.readMem16(addr), 16) >>> 0;
+            val = signExtend(this.readMem(addr, 2), 16) >>> 0;
             break;
           case 2:
-            val = this.readMem32(addr);
+            val = this.readMem(addr, 4);
             break;
           case 4:
-            val = this.readMem8(addr) >>> 0;
+            val = this.readMem(addr, 1) >>> 0;
             break;
           case 5:
-            val = this.readMem16(addr) >>> 0;
+            val = this.readMem(addr, 2) >>> 0;
             break;
           default:
             this.triggerFault('illegal_instruction', pc);
@@ -382,13 +342,13 @@ export class Rv32imCore {
         const val = this.regs[rs2];
         switch (funct3) {
           case 0:
-            this.writeMem8(addr, val);
+            this.writeMem(addr, 1, val);
             break;
           case 1:
-            this.writeMem16(addr, val);
+            this.writeMem(addr, 2, val);
             break;
           case 2:
-            this.writeMem32(addr, val);
+            this.writeMem(addr, 4, val);
             break;
           default:
             this.triggerFault('illegal_instruction', pc);

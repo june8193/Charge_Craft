@@ -4,6 +4,7 @@ import {
   GPIO_DIR_OFFSET,
   GPIO_IN_OFFSET,
   GPIO_OUT_OFFSET,
+  PERIPHERAL_WINDOW_SIZE,
   PIN_CONTACTOR_AUX,
   PIN_CONTACTOR_COIL,
   PIN_FAULT_LED,
@@ -63,9 +64,9 @@ export class SysPeripheral {
 }
 
 export class GpioPeripheral {
-  dir = 0;
-  out = 0;
-  externalInputs = 0;
+  private dir = 0;
+  private out = 0;
+  private externalInputs = 0;
 
   reset(): void {
     this.dir = 0;
@@ -80,6 +81,23 @@ export class GpioPeripheral {
     } else {
       this.externalInputs = (this.externalInputs & ~mask) >>> 0;
     }
+  }
+
+  isOutputPinHigh(pin: number): boolean {
+    const mask = 1 << pin;
+    return (this.dir & this.out & mask) !== 0;
+  }
+
+  isExternalPinHigh(pin: number): boolean {
+    return (this.externalInputs & (1 << pin)) !== 0;
+  }
+
+  getRegisterSnapshot(): { dir: number; out: number; in: number } {
+    return {
+      dir: this.dir >>> 0,
+      out: this.out >>> 0,
+      in: this.readIn(),
+    };
   }
 
   readIn(): number {
@@ -127,21 +145,24 @@ export class GpioPeripheral {
 }
 
 export class PeripheralBus {
-  readonly sys = new SysPeripheral();
-  readonly gpio = new GpioPeripheral();
+  private readonly sys = new SysPeripheral();
+  private readonly gpio = new GpioPeripheral();
 
   reset(): void {
     this.sys.reset();
     this.gpio.reset();
   }
 
+  setCycleCount(cycles: number): void {
+    this.sys.setCycleCount(cycles);
+  }
+
   setAuxInput(on: boolean): void {
     this.gpio.setExternalPin(PIN_CONTACTOR_AUX, on);
   }
 
-  isOutputPinHigh(pin: number): boolean {
-    const mask = 1 << pin;
-    return (this.gpio.dir & this.gpio.out & mask) !== 0;
+  getGpioRegisters(): { dir: number; out: number; in: number } {
+    return this.gpio.getRegisterSnapshot();
   }
 
   getTestbedPins(): {
@@ -151,19 +172,19 @@ export class PeripheralBus {
     auxInputOn: boolean;
   } {
     return {
-      contactorCoilOn: this.isOutputPinHigh(PIN_CONTACTOR_COIL),
-      statusLedOn: this.isOutputPinHigh(PIN_STATUS_LED),
-      faultLedOn: this.isOutputPinHigh(PIN_FAULT_LED),
-      auxInputOn: (this.gpio.externalInputs & (1 << PIN_CONTACTOR_AUX)) !== 0,
+      contactorCoilOn: this.gpio.isOutputPinHigh(PIN_CONTACTOR_COIL),
+      statusLedOn: this.gpio.isOutputPinHigh(PIN_STATUS_LED),
+      faultLedOn: this.gpio.isOutputPinHigh(PIN_FAULT_LED),
+      auxInputOn: this.gpio.isExternalPinHigh(PIN_CONTACTOR_AUX),
     };
   }
 
   read32(addr: number): MmioReadResult {
     const uaddr = addr >>> 0;
-    if (uaddr >= SYS_BASE && uaddr < SYS_BASE + 0x100) {
+    if (uaddr >= SYS_BASE && uaddr < SYS_BASE + PERIPHERAL_WINDOW_SIZE) {
       return this.sys.read(uaddr - SYS_BASE);
     }
-    if (uaddr >= GPIO_BASE && uaddr < GPIO_BASE + 0x100) {
+    if (uaddr >= GPIO_BASE && uaddr < GPIO_BASE + PERIPHERAL_WINDOW_SIZE) {
       return this.gpio.read(uaddr - GPIO_BASE);
     }
     return { ok: false, value: 0 };
@@ -171,10 +192,10 @@ export class PeripheralBus {
 
   write32(addr: number, value: number): boolean {
     const uaddr = addr >>> 0;
-    if (uaddr >= SYS_BASE && uaddr < SYS_BASE + 0x100) {
+    if (uaddr >= SYS_BASE && uaddr < SYS_BASE + PERIPHERAL_WINDOW_SIZE) {
       return this.sys.write(uaddr - SYS_BASE, value);
     }
-    if (uaddr >= GPIO_BASE && uaddr < GPIO_BASE + 0x100) {
+    if (uaddr >= GPIO_BASE && uaddr < GPIO_BASE + PERIPHERAL_WINDOW_SIZE) {
       return this.gpio.write(uaddr - GPIO_BASE, value);
     }
     return false;

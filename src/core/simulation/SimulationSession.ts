@@ -137,13 +137,14 @@ export class SimulationSession {
 
   getSnapshot(): SimulationSnapshot {
     const pins = this.peripherals.getTestbedPins();
+    const gpio = this.peripherals.getGpioRegisters();
     return {
       status: this.status,
       cycleCount: this.core.cycleCount,
       elapsedMs: this.core.cycleCount / CYCLES_PER_MS,
-      gpioDir: this.peripherals.gpio.dir >>> 0,
-      gpioOut: this.peripherals.gpio.out >>> 0,
-      gpioIn: this.peripherals.gpio.readIn(),
+      gpioDir: gpio.dir,
+      gpioOut: gpio.out,
+      gpioIn: gpio.in,
       contactorCoilOn: pins.contactorCoilOn,
       statusLedOn: pins.statusLedOn,
       faultLedOn: pins.faultLedOn,

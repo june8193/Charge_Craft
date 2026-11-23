@@ -1,13 +1,11 @@
 import type { ParsedElf } from '../../core/build/ElfParser';
-import { SimulationLoopController } from '../../core/simulation/SimulationLoopController';
+import { SimulationFrameScheduler } from '../../core/simulation/SimulationLoopController';
 import {
   unpackSimulationFrameDelta,
   type SimulationWorkerCommand,
   type SimulationWorkerEvent,
 } from '../../core/simulation/SimulationProtocol';
 import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
-
-const FRAME_INTERVAL_MS = 16;
 
 export type SimulationFrameListener = (snapshot: SimulationSnapshot) => void;
 
@@ -51,14 +49,20 @@ class WorkerSimulationTransport implements SimulationTransport {
 }
 
 class InProcessSimulationTransport implements SimulationTransport {
-  private readonly controller = new SimulationLoopController();
   private readonly listeners = new Set<SimulationFrameListener>();
-  private timerId: ReturnType<typeof setInterval> | null = null;
+  private readonly scheduler: SimulationFrameScheduler;
+
+  constructor() {
+    this.scheduler = new SimulationFrameScheduler((delta) => {
+      const snapshot = unpackSimulationFrameDelta(delta);
+      for (const listener of this.listeners) {
+        listener(snapshot);
+      }
+    });
+  }
 
   send(command: SimulationWorkerCommand): void {
-    const delta = this.controller.handleCommand(command);
-    this.emit(unpackSimulationFrameDelta(delta));
-    this.syncLoop();
+    this.scheduler.dispatch(command);
   }
 
   subscribe(listener: SimulationFrameListener): () => void {
@@ -69,33 +73,8 @@ class InProcessSimulationTransport implements SimulationTransport {
   }
 
   dispose(): void {
-    if (this.timerId !== null) {
-      clearInterval(this.timerId);
-      this.timerId = null;
-    }
+    this.scheduler.dispose();
     this.listeners.clear();
-  }
-
-  private emit(snapshot: SimulationSnapshot): void {
-    for (const listener of this.listeners) {
-      listener(snapshot);
-    }
-  }
-
-  private syncLoop(): void {
-    if (this.controller.isRunning() && this.timerId === null) {
-      this.timerId = setInterval(() => {
-        const delta = this.controller.tickFrame(FRAME_INTERVAL_MS);
-        this.emit(unpackSimulationFrameDelta(delta));
-        if (!this.controller.isRunning() && this.timerId !== null) {
-          clearInterval(this.timerId);
-          this.timerId = null;
-        }
-      }, FRAME_INTERVAL_MS);
-    } else if (!this.controller.isRunning() && this.timerId !== null) {
-      clearInterval(this.timerId);
-      this.timerId = null;
-    }
   }
 }
 

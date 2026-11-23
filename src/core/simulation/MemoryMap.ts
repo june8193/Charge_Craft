@@ -24,6 +24,8 @@ export const GPIO_OUT_OFFSET = 0x04;
 export const GPIO_IN_OFFSET = 0x08;
 export const GPIO_BSRR_OFFSET = 0x0c;
 
+export const PERIPHERAL_WINDOW_SIZE = 0x100;
+
 export const PIN_CONTACTOR_COIL = 0;
 export const PIN_STATUS_LED = 1;
 export const PIN_FAULT_LED = 2;

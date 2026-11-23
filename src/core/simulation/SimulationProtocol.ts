@@ -7,6 +7,11 @@ import type {
 
 export const SIMULATION_SPEED_OPTIONS = [0.1, 0.5, 1, 2, 5] as const;
 
+const FLAG_CONTACTOR_COIL = 1 << 0;
+const FLAG_STATUS_LED = 1 << 1;
+const FLAG_FAULT_LED = 1 << 2;
+const FLAG_AUX_INPUT = 1 << 3;
+
 export interface SimulationFrameDelta {
   status: SimulationStatus;
   cycleCount: number;
@@ -43,10 +48,10 @@ export function packSimulationFrameDelta(
   view[1] = snapshot.gpioOut >>> 0;
   view[2] = snapshot.gpioIn >>> 0;
   view[3] =
-    (snapshot.contactorCoilOn ? 1 : 0) |
-    (snapshot.statusLedOn ? 2 : 0) |
-    (snapshot.faultLedOn ? 4 : 0) |
-    (snapshot.auxInputOn ? 8 : 0);
+    (snapshot.contactorCoilOn ? FLAG_CONTACTOR_COIL : 0) |
+    (snapshot.statusLedOn ? FLAG_STATUS_LED : 0) |
+    (snapshot.faultLedOn ? FLAG_FAULT_LED : 0) |
+    (snapshot.auxInputOn ? FLAG_AUX_INPUT : 0);
 
   return {
     status: statusOverride ?? snapshot.status,
@@ -67,10 +72,10 @@ export function unpackSimulationFrameDelta(delta: SimulationFrameDelta): Simulat
     gpioDir: view[0] ?? 0,
     gpioOut: view[1] ?? 0,
     gpioIn: view[2] ?? 0,
-    contactorCoilOn: (flags & 1) !== 0,
-    statusLedOn: (flags & 2) !== 0,
-    faultLedOn: (flags & 4) !== 0,
-    auxInputOn: (flags & 8) !== 0,
+    contactorCoilOn: (flags & FLAG_CONTACTOR_COIL) !== 0,
+    statusLedOn: (flags & FLAG_STATUS_LED) !== 0,
+    faultLedOn: (flags & FLAG_FAULT_LED) !== 0,
+    auxInputOn: (flags & FLAG_AUX_INPUT) !== 0,
     hardFault: delta.hardFault,
   };
 }
