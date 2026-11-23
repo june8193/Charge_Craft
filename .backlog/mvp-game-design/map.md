@@ -25,6 +25,8 @@ C 기본 문법을 아는 공학도·주니어 개발자가 가상 MCU 레지스
 - [C 빌드 시스템 학습 메커니즘 및 단계별 도입 설계](./issues/06-c-build-learning-mechanics.md): 4단계 빌드 도입(자동→헤더→파이프라인 UI→경량 Makefile SSOT), TS Make Subset Runner(`-I`/`-D`/`-Wall`, 증분 빌드 시각화), 아티팩트 인스펙터(`.i`/`.o`/읽기 전용 `.elf` 맵), 의도된 트러블슈팅 미션 및 듀얼 에러 뷰로 확정([ADR-0004](../../docs/adr/0004-progressive-build-pipeline-and-make-subset-ssot.md)).
 - [인게임 워크스페이스 UI/UX 레이아웃 프로토타입 및 확정](./issues/07-workspace-ui-ux-prototype.md): 100% 풀스크린 Testbed 월드 + 전면 플로팅 멀티윈도우(폴더 트리·탭·하단 자동 에러 드로어를 갖춘 VS Code형 메인 에디터 & Tear-off 보조창, 하단 마그네틱 스냅 플로팅 스코프), 읽기 전용 파형 스냅샷 커서, 상단 모드 오버레이 및 잠금(`🔒`) 슬롯 사전 노출로 확정([ADR-0005](../../docs/adr/0005-fullscreen-testbed-floating-workbench-and-snapshot-cursor.md), [프로토타입](./assets/07-workspace-ui-prototype.html)).
 
+- [1차 완결(AC EVSE) 상세 커리큘럼 및 스테이지·테크트리 구성](./issues/08-ac-evse-curriculum-and-tech-tree.md): 5개 챕터(20개 메인 스테이지 + 2개 선택 보너스 노드) 다이아몬드형 테크트리, Ch1 UART0 시리얼 모니터 직접 구현 해금, Ch3 진입 시 물리 핀 Seam 승계·Makefile SSOT 동시 전환, 동일 Seam 누적 Chapter Certification 및 2단계 State F 영구 폴트 래치 규칙으로 확정(State D 제외).
+
 ## Not yet specified
 
 <!-- 현재 식별된 미지정 안개(Fog of war) 항목이 모두 개별 의사결정 티켓으로 구체화됨 -->
@@ -36,3 +38,4 @@ C 기본 문법을 아는 공학도·주니어 개발자가 가상 MCU 레지스
 - **출시 후반부 상용 부가 요소 (도전과제, 리더보드, 클라우드 동기화, 다국어 현지화, 오디오 폴리싱)**: MVP 통합 기획·설계 스펙 범위 밖의 출시 폴리싱 항목으로 제외.
 - **정적·동적 라이브러리 아카이브(`.a`/`.so`) 패키징 및 바이너리 블롭 링크**: [코어 게임플레이 루프 및 모듈 재사용·리팩토링 방식 결정](./issues/04-core-loop-and-module-reuse-mechanics.md)에서 입문자 인지 부하 절감 및 열린 `.h`/`.c` 분할 컴파일·링킹 집중을 위해 제외.
 - **링커 스크립트(`.ld`) 직접 작성·편집**: [C 빌드 시스템 학습 메커니즘 및 단계별 도입 설계](./issues/06-c-build-learning-mechanics.md)에서 입문자 인지 부하 절감 및 전처리·분할 컴파일·링킹·Makefile 핵심 학습 집중을 위해 읽기 전용 Flash/RAM 메모리 맵 시각화까지만 포함하고 제외.
+- **IEC 61851-1 State D(+3V 실내 환기 팬 제어)**: [1차 완결(AC EVSE) 상세 커리큘럼 및 스테이지·테크트리 구성](./issues/08-ac-evse-curriculum-and-tech-tree.md)에서 현대 리튬이온 EV 완속 충전 기준 실효성이 낮은 레거시 납축전지 환기 규격이므로 제외.
