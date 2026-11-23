@@ -25,4 +25,4 @@ Blocked by: 01
    - **`CompilerToolchain` Seam 단일 WASM Adapter**: 커스텀 RISC-V 타겟(`-DLLVM_TARGETS_TO_BUILD="RISCV"`) Clang + `ld.lld` + `llvm-ar` WASM 번들을 IndexedDB/Cache API로 캐싱해 웹과 Electron 데스크톱 양쪽에서 동일한 컴파일·링킹·진단 결과를 보장한다.
    - **C 런타임·표준 헤더**: 엄격한 **Freestanding C** 환경(`<stdint.h>`, `<stdbool.h>`, `<stddef.h>`, `<limits.h>` + 최소 `crt0`/`memcpy`/`memset`만 제공, `malloc`/OS 시스콜 없음)으로 제한한다.
 5. **아키텍처 결정 기록(ADR)**:
-   - [ADR-0001: Virtual MCU 실행 모델로 베어메탈 RV32IM ELF 에뮬레이션 채택](../../../docs/adr/0001-rv32im-elf-emulation-for-virtual-mcu.md)
+   - [ADR-0001: Virtual MCU 실행 모델로 베어메탈 RV32IM ELF 에뮬레이션 채택](../../../../docs/adr/0001-rv32im-elf-emulation-for-virtual-mcu.md)

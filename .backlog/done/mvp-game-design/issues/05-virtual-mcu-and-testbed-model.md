@@ -45,4 +45,4 @@ Blocked by: 02, 03
    - **시나리오 기반 결함·노이즈 주입**: 기본 정상 시나리오는 무노이즈 신호를 인가하고, 개별 **Verification Scenario**(및 샌드박스 결함 스위치)에서만 결정론적 스파이크 글리치(디바운싱 검증), 차량 다이오드($D_1$) 단락, 급작스러운 S2/PP 개방, 컨택터 융착(`Aux` 고착), RCD 누전, 과전류, 과온도, 펌웨어 행(`WDT` 검증)을 정밀 주입한다.
 
 5. **아키텍처 결정 기록(ADR)**:
-   - [ADR-0003: 결정론적 10MHz Lockstep Virtual MCU 및 준물리 Testbed 시뮬레이션 모델 채택](../../../docs/adr/0003-deterministic-lockstep-mcu-and-quasi-physical-testbed.md)
+   - [ADR-0003: 결정론적 10MHz Lockstep Virtual MCU 및 준물리 Testbed 시뮬레이션 모델 채택](../../../../docs/adr/0003-deterministic-lockstep-mcu-and-quasi-physical-testbed.md)

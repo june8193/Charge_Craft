@@ -27,4 +27,4 @@ Blocked by: 03, 04
 4. **듀얼 뷰 컴파일/링킹 에러 피드백**:
    - Clang/LLD 원본 에러 로그를 그대로 노출하여 실무 에러 판독력을 기르되, 실패 단계(전처리/컴파일/링크) 배지, 초보자용 원인 해설, 에러 위치(파일:줄) 점프, 인게임 매뉴얼 링크를 묶은 구조화된 진단 카드를 함께 제공한다.
 5. **아키텍처 결정 기록(ADR)**:
-   - [ADR-0004: 단계적 빌드 파이프라인 UI와 경량 Makefile SSOT 전환 채택](../../../docs/adr/0004-progressive-build-pipeline-and-make-subset-ssot.md)
+   - [ADR-0004: 단계적 빌드 파이프라인 UI와 경량 Makefile SSOT 전환 채택](../../../../docs/adr/0004-progressive-build-pipeline-and-make-subset-ssot.md)

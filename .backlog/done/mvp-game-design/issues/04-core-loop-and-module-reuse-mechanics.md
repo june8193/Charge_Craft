@@ -28,4 +28,4 @@ Blocked by: 01, 02
    - **EVSE 본편 챕터**: 내부 `.h`/`.c` 시그니처와 모듈 구조를 완전 자율화하고, 채점과 회귀 기준을 모두 **Virtual MCU 물리 핀·파형 입출력 시나리오**로 일원화한다. 따라서 후반부에 초반 HAL 헤더 시그니처를 대폭 리팩토링하더라도 물리 동작만 정상이면 컴파일 오류 없이 통과한다.
    - **비차단(Non-blocking) 회귀 상태 추적**: 하위 모듈 수정 중 이전 검증 시나리오가 깨지더라도 진행을 잠그지 않고 경고 배지만 표시하며, 마일스톤 관문인 **Chapter Certification** 시점에 해당 챕터의 모든 누적 시나리오 통과(Green)를 요구한다.
 5. **아키텍처 결정 기록(ADR)**:
-   - [ADR-0002: 단일 지속 펌웨어 워크스페이스 및 2단계 채점·회귀 Seam 채택](../../../docs/adr/0002-persistent-firmware-workspace-and-two-tier-grading-seam.md)
+   - [ADR-0002: 단일 지속 펌웨어 워크스페이스 및 2단계 채점·회귀 Seam 채택](../../../../docs/adr/0002-persistent-firmware-workspace-and-two-tier-grading-seam.md)

@@ -26,4 +26,4 @@ Blocked by: 04, 05, 06
    - 상단 HUD에서 `[Lab & Code]` ↔ `[Build Pipeline]`(전체 스테이지 글래스 오버레이로 `.i`/`.o`/`.elf` 인스펙터 및 `Makefile` 제공) ↔ `[Tech Tree & Cert]`(추상화 사다리 및 `Chapter Certification` 누적 현황) 모드를 전환하며, 코딩 중 빌드·검증 에러가 발생하면 메인 에디터 하단 듀얼 뷰 진단 드로어가 자동으로 펼쳐진다.
    - 초반 챕터(`Ch.1`)부터 아직 해금되지 않은 도구·탭(`Build Pipeline 🔒`, `Oscilloscope 🔒`, `UART0 🔒`, 다중 파일/헤더 분리 `🔒`, 회귀 추적 `🔒`)을 숨기지 않고 해금 시점이 명시된 잠금 슬롯으로 노출하여 전체 학습 구조를 직관적으로 암시한다.
 5. **아키텍처 결정 기록(ADR)**:
-   - [ADR-0005: 풀스크린 Testbed 기반 플로팅 멀티윈도우 워크벤치 및 읽기 전용 파형 스냅샷 커서 채택](../../../docs/adr/0005-fullscreen-testbed-floating-workbench-and-snapshot-cursor.md)
+   - [ADR-0005: 풀스크린 Testbed 기반 플로팅 멀티윈도우 워크벤치 및 읽기 전용 파형 스냅샷 커서 채택](../../../../docs/adr/0005-fullscreen-testbed-floating-workbench-and-snapshot-cursor.md)
