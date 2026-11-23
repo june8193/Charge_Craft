@@ -16,11 +16,7 @@ export interface WorkspaceSnapshotDto {
   stageProgress: Record<string, StageProgressEntry>;
 }
 
-export interface WorkspaceSavePayload {
-  playerFiles: PlayerFileRecord[];
-  layout: WorkbenchLayout;
-  stageProgress: Record<string, StageProgressEntry>;
-}
+export type WorkspaceSavePayload = WorkspaceSnapshotDto;
 
 export interface WorkspaceBridgeApi {
   loadWorkspace(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;

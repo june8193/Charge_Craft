@@ -6,7 +6,10 @@ import {
   type WorkbenchLayout,
 } from '../../core/persistence/WorkspacePersistence';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
-import type { WorkspaceBridgeApi } from '../../main/ipcContract';
+import type {
+  WorkspaceBridgeApi,
+  WorkspaceSavePayload,
+} from '../../main/ipcContract';
 import { FloatingEditor } from './FloatingEditor';
 
 interface WorkbenchShellProps {
@@ -29,32 +32,20 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const persistNow = useCallback(
-    (
-      nextFiles: PlayerFileRecord[],
-      nextLayout: WorkbenchLayout,
-      nextProgress: Record<string, StageProgressEntry>,
-    ) => {
-      void bridge.saveWorkspace({
-        playerFiles: nextFiles,
-        layout: nextLayout,
-        stageProgress: nextProgress,
-      });
+    (payload: WorkspaceSavePayload) => {
+      void bridge.saveWorkspace(payload);
     },
     [bridge],
   );
 
   const schedulePersist = useCallback(
-    (
-      nextFiles: PlayerFileRecord[],
-      nextLayout: WorkbenchLayout,
-      nextProgress: Record<string, StageProgressEntry>,
-    ) => {
+    (payload: WorkspaceSavePayload) => {
       if (saveTimerRef.current !== null) {
         clearTimeout(saveTimerRef.current);
       }
       saveTimerRef.current = setTimeout(() => {
         saveTimerRef.current = null;
-        persistNow(nextFiles, nextLayout, nextProgress);
+        persistNow(payload);
       }, 150);
     },
     [persistNow],
@@ -86,7 +77,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           return prev;
         }
         const clamped = clampWorkbenchLayout(prev, getViewportSize());
-        schedulePersist(playerFiles, clamped, stageProgress);
+        schedulePersist({ playerFiles, layout: clamped, stageProgress });
         return clamped;
       });
     };
@@ -101,10 +92,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           return prev;
         }
         const next = clampWorkbenchLayout(updater(prev), getViewportSize());
+        const payload: WorkspaceSavePayload = { playerFiles, layout: next, stageProgress };
         if (immediate) {
-          persistNow(playerFiles, next, stageProgress);
+          persistNow(payload);
         } else {
-          schedulePersist(playerFiles, next, stageProgress);
+          schedulePersist(payload);
         }
         return next;
       });
@@ -123,7 +115,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         const nextFiles = exists
           ? prev.map((f) => (f.path === targetPath ? { ...f, content: nextCode } : f))
           : [...prev, { path: targetPath, content: nextCode, mtimeSeq: 1 }];
-        schedulePersist(nextFiles, layout, stageProgress);
+        schedulePersist({ playerFiles: nextFiles, layout, stageProgress });
         return nextFiles;
       });
     },
