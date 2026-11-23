@@ -1,5 +1,6 @@
 import type { StageProgressEntry } from '../persistence/WorkspacePersistence';
 import {
+  DEFAULT_STAGE_ID,
   MANUAL_SECTIONS,
   MANUAL_SECTION_ALIASES,
   MANUAL_TABS,
@@ -10,7 +11,10 @@ import {
   type ManualTabMeta,
   type StageDefinition,
   type StageHint,
+  type StageId,
 } from './curriculumData';
+
+export { DEFAULT_STAGE_ID, type StageId } from './curriculumData';
 
 export type {
   BitfieldSpec,
@@ -50,7 +54,7 @@ export interface TechTreeSnapshot {
   chapters: readonly TechTreeChapterState[];
 }
 
-const ACTIVE_MVP_STAGES = new Set(['1-1']);
+const ACTIVE_MVP_STAGES = new Set<StageId>([DEFAULT_STAGE_ID]);
 
 function buildSectionSearchText(section: ManualSection): string {
   const regParts = (section.registers ?? []).flatMap((reg) => [

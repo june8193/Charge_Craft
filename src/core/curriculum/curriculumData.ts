@@ -93,6 +93,9 @@ export interface TechTreeChapterDefinition {
   nodes: readonly TechTreeNodeDefinition[];
 }
 
+export const DEFAULT_STAGE_ID = '1-1' as const;
+export type StageId = typeof DEFAULT_STAGE_ID | (string & {});
+
 export const MANUAL_TABS: readonly ManualTabMeta[] = [
   { id: 'mcu', label: 'Virtual MCU Datasheet' },
   { id: 'iec', label: 'IEC 61851-1 & Testbed Spec' },

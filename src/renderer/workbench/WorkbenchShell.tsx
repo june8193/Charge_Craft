@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
 import type { MemoryUsageSummary } from '../../core/build/ElfParser';
-import { CurriculumRegistry } from '../../core/curriculum/CurriculumRegistry';
+import {
+  CurriculumRegistry,
+  DEFAULT_STAGE_ID,
+} from '../../core/curriculum/CurriculumRegistry';
 import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
 import {
   clampWorkbenchLayout,
   toggleMainEditorSnapLeft,
+  withFocusedWindow,
   type FloatingWindowState,
   type StageProgressEntry,
   type ViewportSize,
   type WorkbenchLayout,
+  type WorkbenchWindowId,
 } from '../../core/persistence/WorkspacePersistence';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
 import type {
@@ -24,11 +29,7 @@ import { FloatingEditor } from './FloatingEditor';
 import { MissionBriefingPanel } from './MissionBriefingPanel';
 import { TechTreeOverlay } from './TechTreeOverlay';
 import { TestbedStage } from './TestbedStage';
-import {
-  useDatasheetNavigation,
-  withFocusedWindow,
-  type WorkbenchWindowId,
-} from './useDatasheetNavigation';
+import { useDatasheetNavigation } from './useDatasheetNavigation';
 
 const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   status: 'idle',
@@ -47,8 +48,6 @@ const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
 interface WorkbenchShellProps {
   bridge: WorkspaceBridgeApi;
 }
-
-const ACTIVE_STAGE_ID = '1-1' as const;
 
 function getViewportSize(): ViewportSize {
   return {
@@ -324,7 +323,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     }
   }, []);
 
-  const activeStage = registry.getStage(ACTIVE_STAGE_ID);
+  const activeStage = registry.getStage(DEFAULT_STAGE_ID);
   const techTree = useMemo(
     () => registry.getTechTree(stageProgress),
     [registry, stageProgress],
@@ -441,7 +440,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       {layout && layout.activeMode === 'lab' && activeStage && (
         <MissionBriefingPanel
           stage={activeStage}
-          isCleared={stageProgress[ACTIVE_STAGE_ID]?.status === 'cleared'}
+          isCleared={stageProgress[DEFAULT_STAGE_ID]?.status === 'cleared'}
           onOpenManualSection={openManualSection}
         />
       )}

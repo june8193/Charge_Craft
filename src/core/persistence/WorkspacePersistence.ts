@@ -14,10 +14,12 @@ export {
   clampWorkbenchLayout,
   createDefaultWorkbenchLayout,
   toggleMainEditorSnapLeft,
+  withFocusedWindow,
   type FloatingWindowState,
   type ViewportSize,
   type WorkbenchLayout,
   type WorkbenchMode,
+  type WorkbenchWindowId,
 } from './WorkbenchLayout';
 
 export interface StorageBackend {

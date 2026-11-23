@@ -113,6 +113,18 @@ export function createDefaultWorkbenchLayout(viewport: ViewportSize): WorkbenchL
   return clampWorkbenchLayout(defaultLayout, viewport);
 }
 
+export type WorkbenchWindowId = keyof WorkbenchLayout['windows'];
+
+export function withFocusedWindow(
+  windows: WorkbenchLayout['windows'],
+  target: WorkbenchWindowId,
+): WorkbenchLayout['windows'] {
+  return {
+    mainEditor: { ...windows.mainEditor, zIndex: target === 'mainEditor' ? 25 : 15 },
+    datasheet: { ...windows.datasheet, zIndex: target === 'datasheet' ? 25 : 15 },
+  };
+}
+
 export function toggleMainEditorSnapLeft(
   layout: WorkbenchLayout,
   viewport: ViewportSize,
