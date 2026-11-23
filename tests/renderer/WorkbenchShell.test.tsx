@@ -87,18 +87,31 @@ describe('WorkbenchShell', () => {
     expect(cmContent).not.toBeNull();
     expect(cmContent!.textContent).toContain('gpio_init_outputs');
 
-    // Simulate editing via CodeMirror DOM content / input or check saved content on unmount
-    await bridge.saveWorkspace({
-      playerFiles: [{ path: 'src/main.c', content: '// edited firmware\nint main(void) { return 1; }\n', mtimeSeq: 2 }],
-      layout: (await bridge.loadWorkspace({ width: 1440, height: 900 })).layout,
+    // Simulate editing via bridge and verify monotonic mtimeSeq + persisted content
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    const initialSeq = initial.playerFiles.find((f) => f.path === 'src/main.c')?.mtimeSeq ?? 0;
+
+    const firstSave = await bridge.saveWorkspace({
+      playerFiles: [{ path: 'src/main.c', content: '// edited firmware v1\nint main(void) { return 1; }\n', mtimeSeq: initialSeq }],
+      layout: initial.layout,
       stageProgress: {},
     });
+    const firstSeq = firstSave.playerFiles.find((f) => f.path === 'src/main.c')?.mtimeSeq ?? 0;
+    expect(firstSeq).toBeGreaterThan(initialSeq);
+
+    const secondSave = await bridge.saveWorkspace({
+      playerFiles: [{ path: 'src/main.c', content: '// edited firmware v2\nint main(void) { return 2; }\n', mtimeSeq: firstSeq }],
+      layout: initial.layout,
+      stageProgress: {},
+    });
+    const secondSeq = secondSave.playerFiles.find((f) => f.path === 'src/main.c')?.mtimeSeq ?? 0;
+    expect(secondSeq).toBeGreaterThan(firstSeq);
 
     unmount();
     render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
       const reloaded = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
-      expect(reloaded?.textContent).toContain('// edited firmware');
+      expect(reloaded?.textContent).toContain('// edited firmware v2');
     });
   });
 });

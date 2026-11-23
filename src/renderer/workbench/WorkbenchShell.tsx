@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   clampWorkbenchLayout,
+  toggleMainEditorSnapLeft,
+  type FloatingWindowState,
   type StageProgressEntry,
   type ViewportSize,
   type WorkbenchLayout,
@@ -104,6 +106,22 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     [persistNow, playerFiles, schedulePersist, stageProgress],
   );
 
+  const updateMainEditor = useCallback(
+    (updater: (prev: FloatingWindowState) => FloatingWindowState, immediate = true) => {
+      updateLayout(
+        (prev) => ({
+          ...prev,
+          windows: {
+            ...prev.windows,
+            mainEditor: updater(prev.windows.mainEditor),
+          },
+        }),
+        immediate,
+      );
+    },
+    [updateLayout],
+  );
+
   const handleCodeChange = useCallback(
     (nextCode: string) => {
       if (!layout) {
@@ -201,53 +219,16 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           code={activeFile?.content ?? ''}
           onCodeChange={handleCodeChange}
           onMoveWindow={(nextX, nextY) =>
-            updateLayout(
-              (prev) => ({
-                ...prev,
-                windows: {
-                  ...prev.windows,
-                  mainEditor: {
-                    ...prev.windows.mainEditor,
-                    x: nextX,
-                    y: nextY,
-                    isSnappedLeft: false,
-                  },
-                },
-              }),
+            updateMainEditor(
+              (win) => ({ ...win, x: nextX, y: nextY, isSnappedLeft: false }),
               false,
             )
           }
           onToggleSnapLeft={() =>
-            updateLayout((prev) => {
-              const win = prev.windows.mainEditor;
-              const nextSnapped = !win.isSnappedLeft;
-              const viewport = getViewportSize();
-              return {
-                ...prev,
-                windows: {
-                  ...prev.windows,
-                  mainEditor: {
-                    ...win,
-                    isSnappedLeft: nextSnapped,
-                    x: nextSnapped ? 0 : 24,
-                    y: nextSnapped ? 52 : 64,
-                    height: nextSnapped ? Math.max(320, viewport.height - 108) : 560,
-                  },
-                },
-              };
-            })
+            updateLayout((prev) => toggleMainEditorSnapLeft(prev, getViewportSize()))
           }
           onMinimize={() =>
-            updateLayout((prev) => ({
-              ...prev,
-              windows: {
-                ...prev.windows,
-                mainEditor: {
-                  ...prev.windows.mainEditor,
-                  isMinimized: true,
-                },
-              },
-            }))
+            updateMainEditor((win) => ({ ...win, isMinimized: true }))
           }
           onToggleFolderTree={() =>
             updateLayout((prev) => ({
@@ -256,19 +237,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             }))
           }
           onFocusWindow={() =>
-            updateLayout(
-              (prev) => ({
-                ...prev,
-                windows: {
-                  ...prev.windows,
-                  mainEditor: {
-                    ...prev.windows.mainEditor,
-                    zIndex: 20,
-                  },
-                },
-              }),
-              false,
-            )
+            updateMainEditor((win) => ({ ...win, zIndex: 20 }), false)
           }
         />
       )}
@@ -289,18 +258,10 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               : ''
           }`}
           onClick={() =>
-            updateLayout((prev) => ({
-              ...prev,
-              windows: {
-                ...prev.windows,
-                mainEditor: {
-                  ...prev.windows.mainEditor,
-                  isOpen: true,
-                  isMinimized: !prev.windows.mainEditor.isMinimized
-                    ? prev.windows.mainEditor.isOpen
-                    : false,
-                },
-              },
+            updateMainEditor((win) => ({
+              ...win,
+              isOpen: true,
+              isMinimized: !win.isMinimized ? win.isOpen : false,
             }))
           }
         >

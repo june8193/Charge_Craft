@@ -22,6 +22,7 @@ export function createInMemoryWorkspaceBridge(): WorkspaceBridgeApi {
 
 export function createWorkspaceService(storage: StorageBackend) {
   const persistence = new WorkspacePersistence(storage);
+  let activeVfs: WorkspaceVfs | null = null;
 
   return {
     async load(viewport: ViewportSize): Promise<WorkspaceSnapshotDto> {
@@ -30,30 +31,37 @@ export function createWorkspaceService(storage: StorageBackend) {
         starterFiles: STARTER_FILES,
         viewport,
       });
+      activeVfs = loaded.vfs;
       return {
-        playerFiles: loaded.vfs.getPlayerFiles(),
+        playerFiles: activeVfs.getPlayerFiles(),
         layout: loaded.layout,
         stageProgress: loaded.stageProgress,
       };
     },
 
     async save(payload: WorkspaceSavePayload): Promise<WorkspaceSnapshotDto> {
-      const vfs = new WorkspaceVfs({
-        overlayFiles: SYSTEM_OVERLAY_FILES,
-      });
+      if (!activeVfs) {
+        activeVfs = new WorkspaceVfs({
+          overlayFiles: SYSTEM_OVERLAY_FILES,
+          playerFiles: payload.playerFiles,
+        });
+      }
 
       for (const file of payload.playerFiles) {
-        vfs.write(file.path, file.content);
+        const existing = activeVfs.read(file.path);
+        if (!existing || existing.content !== file.content) {
+          activeVfs.write(file.path, file.content);
+        }
       }
 
       await persistence.save({
-        vfs,
+        vfs: activeVfs,
         layout: payload.layout,
         stageProgress: payload.stageProgress,
       });
 
       return {
-        playerFiles: vfs.getPlayerFiles(),
+        playerFiles: activeVfs.getPlayerFiles(),
         layout: payload.layout,
         stageProgress: payload.stageProgress,
       };

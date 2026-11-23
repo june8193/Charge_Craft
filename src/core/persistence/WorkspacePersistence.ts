@@ -13,6 +13,7 @@ export {
   clampWindowToViewport,
   clampWorkbenchLayout,
   createDefaultWorkbenchLayout,
+  toggleMainEditorSnapLeft,
   type FloatingWindowState,
   type ViewportSize,
   type WorkbenchLayout,

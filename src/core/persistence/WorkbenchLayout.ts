@@ -93,3 +93,27 @@ export function createDefaultWorkbenchLayout(viewport: ViewportSize): WorkbenchL
 
   return clampWorkbenchLayout(defaultLayout, viewport);
 }
+
+export function toggleMainEditorSnapLeft(
+  layout: WorkbenchLayout,
+  viewport: ViewportSize,
+): WorkbenchLayout {
+  const win = layout.windows.mainEditor;
+  const nextSnapped = !win.isSnappedLeft;
+  return clampWorkbenchLayout(
+    {
+      ...layout,
+      windows: {
+        ...layout.windows,
+        mainEditor: {
+          ...win,
+          isSnappedLeft: nextSnapped,
+          x: nextSnapped ? 0 : 24,
+          y: nextSnapped ? 52 : 64,
+          height: nextSnapped ? Math.max(320, viewport.height - 108) : 560,
+        },
+      },
+    },
+    viewport,
+  );
+}
