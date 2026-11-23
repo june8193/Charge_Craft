@@ -1,6 +1,6 @@
 # Virtual MCU 실행 모델로 베어메탈 RV32IM ELF 에뮬레이션 채택
 
-Status: accepted
+Status: accepted (partially superseded by [ADR-0007](./0007-desktop-only-electron-and-native-llvm-sidecar.md) — WASM 툴체인 번들 대신 Electron 네이티브 Clang/LLD 사이드카 사용)
 
 웹 브라우저가 WebAssembly를 기본 실행할 수 있음에도, `Charge Craft`의 플레이어 C 펌웨어는 `wasm32`로 직접 컴파일하지 않고 `CompilerToolchain` Seam 뒤의 커스텀 RISC-V 타겟 Clang/LLD/LLVM-AR WASM 번들로 베어메탈 `RV32IM` ELF를 빌드해 TypeScript 기반 RV32IM 에뮬레이터(Web Worker)에서 실행한다. 임베디드 교육 게임에서 필수적인 사이클 단위 결정론적 실행, 선점형 인터럽트, 메모리 보호 트랩, 레지스터·스텝 디버깅을 브라우저 WASM 샌드박스 직접 실행으로는 구현할 수 없기 때문이다.
 

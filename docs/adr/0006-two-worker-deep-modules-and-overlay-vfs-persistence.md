@@ -1,6 +1,6 @@
 # 2-Worker Deep Module 런타임 격리 및 오버레이 VFS·논리 리비전 영속화 아키텍처 채택
 
-Status: accepted
+Status: accepted (partially superseded by [ADR-0007](./0007-desktop-only-electron-and-native-llvm-sidecar.md) — Build Worker 및 웹 IndexedDB 제거, 단일 Simulation Worker + 로컬 파일 영속화로 단순화)
 
 `Charge Craft` MVP의 런타임은 모든 코어 모듈(`WorkspaceVfs`, `BuildEngine`, `SimulationSession`, `VerificationRunner`, `CurriculumRegistry`)을 DOM·Worker 무의존 순수 TypeScript Deep Module로 설계해 Vitest에서 In-Process Adapter로 직접 검증하고, 브라우저·Electron 실행 시에는 **Build Worker(Clang/LLD WASM)**와 **Simulation Worker(Zero-GC `TypedArray` 기반 `10 MHz` Lockstep `RV32IM` + `Testbed`)** 2개로 격리한다. Worker-UI 간 통신은 `SharedArrayBuffer` 대신 `COOP`/`COEP` 제약이 없는 **60Hz 피크 보존 데시메이션 프레임 배치(`Transferable`) + Canvas 직접 구독**으로 처리하고, Ch 1~2 규격 헤더 검증은 **`ld.lld -e __verify_main` 커스텀 엔트리 하네스**로 `main()` 충돌 없이 수행한다. 영속화는 **읽기 전용 시스템·규격 오버레이 VFS + 단조 논리 리비전(`mtimeSeq`) 소스 저장(`.o`/`.elf` 제외) + `Chapter Certification` 자동 스냅샷 + 표준 `.zip` 내보내기**로 확정한다.
 
