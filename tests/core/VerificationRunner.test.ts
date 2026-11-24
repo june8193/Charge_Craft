@@ -156,3 +156,90 @@ describe('VerificationRunner (Stage 1-1 E2E)', () => {
     expect(result.failureDiagnostic?.stage).toBe('runtime');
   });
 });
+
+const GOLDEN_1_2_MAIN_C = `${GOLDEN_BITMASK_MAIN_C}
+#define GPIO_IN (*(volatile uint32_t *)0x40001008u)
+
+bool gpio_read_aux(void) {
+  return (GPIO_IN & (1u << 8)) != 0u;
+}
+`;
+
+describe('VerificationRunner (Stage 1-2 E2E)', () => {
+  const toolchain = new NativeCompilerToolchain();
+  const engine = new BuildEngine(toolchain);
+
+  async function run12Verification(mainC: string, maxCycles = 200_000) {
+    const vfs = new WorkspaceVfs({
+      overlayFiles: SYSTEM_OVERLAY_FILES,
+      playerFiles: [{ path: 'src/main.c', content: mainC, mtimeSeq: 1 }],
+    });
+    const buildResult = await engine.buildVerify(vfs, '1-2');
+    if (!buildResult.ok) {
+      throw new Error(`Verify 1-2 build failed (${buildResult.failedStage}): ${buildResult.rawLog}`);
+    }
+    const session = new SimulationSession();
+    const runner = new VerificationRunner();
+    return runner.runStage(session, buildResult.elf, '1-2', { maxCycles });
+  }
+
+  it('passes all 1-2 scenarios for golden gpio_read_aux firmware tracking Aux LOW/HIGH toggles', async () => {
+    const result = await run12Verification(GOLDEN_1_2_MAIN_C);
+    expect(result.stageId).toBe('1-2');
+    expect(result.passed).toBe(true);
+    expect(result.haltReason).toBe('ebreak_pass');
+    expect(result.failureDiagnostic).toBeNull();
+    expect(result.scenarios.length).toBeGreaterThanOrEqual(4);
+    expect(result.scenarios.every((s) => s.status === 'passed')).toBe(true);
+  });
+
+  it('halts immediately when gpio_read_aux ignores Aux pin and returns false', async () => {
+    const ignoredAux = GOLDEN_1_2_MAIN_C.replace(
+      'return (GPIO_IN & (1u << 8)) != 0u;',
+      'return false;',
+    );
+    const result = await run12Verification(ignoredAux);
+
+    expect(result.passed).toBe(false);
+    expect(result.haltReason).toBe('ebreak_fail');
+    expect(result.failedScenarioId).toBe(2);
+    expect(result.failureDiagnostic).not.toBeNull();
+    expect(result.failureDiagnostic?.manualSectionId).toBe('mcu-gpio');
+  });
+
+  it('halts immediately when gpio_read_aux reads wrong pin bit (Pin 0 instead of Pin 8)', async () => {
+    const wrongPin = GOLDEN_1_2_MAIN_C.replace(
+      'return (GPIO_IN & (1u << 8)) != 0u;',
+      'return (GPIO_IN & (1u << 0)) != 0u;',
+    );
+    const result = await run12Verification(wrongPin);
+
+    expect(result.passed).toBe(false);
+    expect(result.haltReason).toBe('ebreak_fail');
+    expect(result.failedScenarioId).toBe(1);
+    expect(result.failureDiagnostic?.manualSectionId).toBe('mcu-gpio');
+  });
+
+  it('halts at toggle scenario when gpio_read_aux caches initial reading instead of polling GPIO->IN', async () => {
+    const cachedAux = `${GOLDEN_BITMASK_MAIN_C}
+#define GPIO_IN (*(volatile uint32_t *)0x40001008u)
+
+static bool cached_init = false;
+static bool cached_val = false;
+
+bool gpio_read_aux(void) {
+  if (!cached_init) {
+    cached_init = true;
+    cached_val = (GPIO_IN & (1u << 8)) != 0u;
+  }
+  return cached_val;
+}
+`;
+    const result = await run12Verification(cachedAux);
+
+    expect(result.passed).toBe(false);
+    expect(result.haltReason).toBe('ebreak_fail');
+    expect(result.failedScenarioId).toBe(2);
+    expect(result.failureDiagnostic?.manualSectionId).toBe('mcu-gpio');
+  });
+});

@@ -70,6 +70,20 @@ export interface BuildFailureResult {
 
 export type BuildResult = BuildSuccessResult | BuildFailureResult;
 
+const VERIFY_STAGE_HARNESS: Record<
+  string,
+  { harnessSourcePath: string; contractHeaderPath: string }
+> = {
+  '1-1': {
+    harnessSourcePath: 'system/verify_harness_1_1.c',
+    contractHeaderPath: 'system/verify_contract_1_1.h',
+  },
+  '1-2': {
+    harnessSourcePath: 'system/verify_harness_1_2.c',
+    contractHeaderPath: 'system/verify_contract_1_2.h',
+  },
+};
+
 /**
  * Pure TypeScript Build Stage 1 orchestrator.
  * Compiles src/main.c with read-only freestanding headers, crt0, and linker.ld
@@ -102,7 +116,8 @@ export class BuildEngine {
     stageId: string,
     cachedMainObjectBytes?: Uint8Array,
   ): Promise<BuildResult> {
-    if (stageId !== '1-1') {
+    const harness = VERIFY_STAGE_HARNESS[stageId];
+    if (!harness) {
       return {
         ok: false,
         failedStage: 'compile',
@@ -116,8 +131,8 @@ export class BuildEngine {
       files,
       entrySourcePath: 'src/main.c',
       crt0VerifyPath: 'system/crt0_verify.s',
-      harnessSourcePath: 'system/verify_harness_1_1.c',
-      contractHeaderPath: 'system/verify_contract_1_1.h',
+      harnessSourcePath: harness.harnessSourcePath,
+      contractHeaderPath: harness.contractHeaderPath,
       linkerScriptPath: 'system/linker.ld',
       includeDir: 'system/include',
       entrySymbol: '__verify_main',

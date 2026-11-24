@@ -54,7 +54,17 @@ export interface TechTreeSnapshot {
   chapters: readonly TechTreeChapterState[];
 }
 
-const ACTIVE_MVP_STAGES = new Set<StageId>([DEFAULT_STAGE_ID]);
+const ACTIVE_PLAYABLE_STAGES = new Set<StageId>([DEFAULT_STAGE_ID, '1-2', '1-3']);
+
+function isRequirementSatisfied(
+  requires: readonly string[],
+  stageProgress: Record<string, StageProgressEntry>,
+): boolean {
+  return requires.every((reqId) => {
+    const status = stageProgress[reqId]?.status;
+    return status === 'cleared' || status === 'needs_reverify';
+  });
+}
 
 function buildSectionSearchText(section: ManualSection): string {
   const regParts = (section.registers ?? []).flatMap((reg) => [
@@ -104,6 +114,10 @@ export class CurriculumRegistry {
     return STAGE_DEFINITIONS[stageId];
   }
 
+  getPlayableStageIds(): string[] {
+    return Object.keys(STAGE_DEFINITIONS);
+  }
+
   getHints(stageId: string): readonly StageHint[] {
     return STAGE_DEFINITIONS[stageId]?.hints ?? [];
   }
@@ -116,12 +130,16 @@ export class CurriculumRegistry {
         subtitle: chapter.subtitle,
         nodes: chapter.nodes.map((node) => {
           let status: TechTreeNodeStatus = 'locked';
-          if (ACTIVE_MVP_STAGES.has(node.id)) {
+          if (
+            ACTIVE_PLAYABLE_STAGES.has(node.id) &&
+            isRequirementSatisfied(node.requires, stageProgress)
+          ) {
             status = stageProgress[node.id]?.status === 'cleared' ? 'cleared' : 'active';
           }
+          const title = status === 'locked' ? node.title : node.title.replace('🔒 ', '');
           return {
             id: node.id,
-            title: node.title,
+            title,
             chapterId: node.chapterId,
             isCert: node.isCert ?? false,
             status,

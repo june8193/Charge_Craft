@@ -113,5 +113,13 @@ describe('WorkspacePersistence', () => {
     const legacyLoaded = await persistence.load({ viewport: { width: 1440, height: 900 } });
     expect(legacyLoaded.layout.windows.datasheet.isOpen).toBe(false);
     expect(legacyLoaded.layout.windows.datasheet.width).toBeGreaterThanOrEqual(320);
+    expect(legacyLoaded.layout.activeStageId).toBe('1-1');
+
+    // Persists activeStageId when switched to 1-2
+    const nextLayout = createDefaultWorkbenchLayout({ width: 1440, height: 900 });
+    nextLayout.activeStageId = '1-2';
+    await persistence.save({ vfs, layout: nextLayout, stageProgress: { '1-1': { status: 'cleared' } } });
+    const stage12Loaded = await persistence.load({ viewport: { width: 1440, height: 900 } });
+    expect(stage12Loaded.layout.activeStageId).toBe('1-2');
   });
 });

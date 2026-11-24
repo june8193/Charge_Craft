@@ -61,6 +61,8 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [layout, setLayout] = useState<WorkbenchLayout | null>(null);
   const [stageProgress, setStageProgress] = useState<Record<string, StageProgressEntry>>({});
   const registry = useMemo(() => new CurriculumRegistry(), []);
+  const playableStageIds = useMemo(() => new Set(registry.getPlayableStageIds()), [registry]);
+  const activeStageId = layout?.activeStageId ?? DEFAULT_STAGE_ID;
 
   const [isBuilding, setIsBuilding] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -135,6 +137,14 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             clearedAt: new Date().toISOString(),
           },
         };
+        const updatedTree = registry.getTechTree(nextProgress);
+        for (const chapter of updatedTree.chapters) {
+          for (const node of chapter.nodes) {
+            if (node.status === 'active' && !nextProgress[node.id]) {
+              nextProgress[node.id] = { status: 'not_started' };
+            }
+          }
+        }
         setStageProgress(nextProgress);
         if (latest.layout) {
           void bridge.saveWorkspace({
@@ -361,7 +371,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     try {
       const result = await bridge.buildVerify(
         playerFiles,
-        DEFAULT_STAGE_ID,
+        activeStageId,
         cachedMainObjectRef.current ?? undefined,
       );
       setRawLog(result.rawLog);
@@ -374,12 +384,12 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       }
       cachedMainObjectRef.current = result.objectBytes;
       lastFaultCycleRef.current = null;
-      simClientRef.current?.verifyElf(result.elf, DEFAULT_STAGE_ID);
+      simClientRef.current?.verifyElf(result.elf, activeStageId);
     } catch (err) {
       setIsVerifying(false);
       throw err;
     }
-  }, [bridge, playerFiles]);
+  }, [activeStageId, bridge, playerFiles]);
 
   const handleChangeSpeed = useCallback((nextSpeed: number) => {
     setSimSpeed(nextSpeed);
@@ -400,7 +410,23 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     }
   }, []);
 
-  const activeStage = registry.getStage(DEFAULT_STAGE_ID);
+  const handleSelectStage = useCallback(
+    (stageId: string) => {
+      const nextStage = registry.getStage(stageId);
+      if (!nextStage) {
+        return;
+      }
+      setManualSectionId(nextStage.defaultManualSectionId ?? 'mcu-gpio');
+      updateLayout((prev) => ({
+        ...prev,
+        activeStageId: stageId,
+        activeMode: 'lab',
+      }));
+    },
+    [registry, setManualSectionId, updateLayout],
+  );
+
+  const activeStage = registry.getStage(activeStageId) ?? registry.getStage(DEFAULT_STAGE_ID);
   const techTree = useMemo(
     () => registry.getTechTree(stageProgress),
     [registry, stageProgress],
@@ -410,6 +436,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     <div className="cc-workbench-root">
       {/* 100% Fullscreen Testbed Background Stage */}
       <TestbedStage
+        stageId={activeStageId}
         snapshot={simSnapshot}
         speed={simSpeed}
         isBuilding={isBuilding}
@@ -515,11 +542,12 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         />
       )}
 
-      {/* Stage 1-1 Mission Briefing & 3-Tier Hints */}
+      {/* Active Stage Mission Briefing & 3-Tier Hints */}
       {layout && layout.activeMode === 'lab' && activeStage && (
         <MissionBriefingPanel
+          key={activeStage.id}
           stage={activeStage}
-          isCleared={stageProgress[DEFAULT_STAGE_ID]?.status === 'cleared'}
+          isCleared={stageProgress[activeStageId]?.status === 'cleared'}
           onOpenManualSection={openManualSection}
         />
       )}
@@ -548,6 +576,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       {layout && layout.activeMode === 'tech_tree' && (
         <TechTreeOverlay
           tree={techTree}
+          activeStageId={activeStageId}
+          playableStageIds={playableStageIds}
+          onSelectStage={handleSelectStage}
           onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
         />
       )}

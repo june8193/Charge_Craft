@@ -2,6 +2,7 @@ import { SIMULATION_SPEED_OPTIONS } from '../../core/simulation/SimulationProtoc
 import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
 
 interface TestbedStageProps {
+  stageId?: string;
   snapshot: SimulationSnapshot;
   speed: number;
   isBuilding: boolean;
@@ -15,6 +16,7 @@ interface TestbedStageProps {
 }
 
 export function TestbedStage({
+  stageId = '1-1',
   snapshot,
   speed,
   isBuilding,
@@ -33,7 +35,7 @@ export function TestbedStage({
       <div className="cc-testbed-board">
         <div className="cc-testbed-header">
           <div className="cc-testbed-title-row">
-            <span className="cc-badge">TESTBED // STAGE 1-1</span>
+            <span className="cc-badge">TESTBED // STAGE {stageId}</span>
             <span className={`cc-sim-status is-${snapshot.status}`} data-testid="testbed-status">
               {snapshot.status.toUpperCase()}
             </span>

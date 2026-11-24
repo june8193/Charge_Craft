@@ -84,6 +84,40 @@ const STAGE_1_1_SCENARIOS: readonly ScenarioMeta[] = [
   },
 ];
 
+const STAGE_1_2_SCENARIOS: readonly ScenarioMeta[] = [
+  {
+    id: 1,
+    name: 'AUX LOW(0) 판독 및 출력 핀 혼동 방지',
+    summary: 'gpio_read_aux()는 Pin 8(CONTACTOR_AUX)이 LOW일 때 출력 핀(Pin 0~2) 상태와 무관하게 false를 반환해야 합니다.',
+    manualSectionId: 'mcu-gpio',
+  },
+  {
+    id: 2,
+    name: 'AUX HIGH(1) 판독',
+    summary: 'gpio_read_aux()는 GPIO->IN Pin 8(CONTACTOR_AUX)이 HIGH일 때 true를 반환해야 합니다.',
+    manualSectionId: 'mcu-gpio',
+  },
+  {
+    id: 3,
+    name: '출력 구동 중 AUX HIGH(1) 판독',
+    summary: 'gpio_read_aux()는 LED/코일 출력이 켜진 상태에서도 Pin 8 입력을 정확히 읽어 true를 반환해야 합니다.',
+    manualSectionId: 'mcu-gpio',
+  },
+  {
+    id: 4,
+    name: 'AUX LOW ↔ HIGH 실시간 토글 추적',
+    summary: 'gpio_read_aux()는 캐싱 없이 매 호출마다 volatile GPIO->IN 레지스터를 읽어 토글 변화를 즉시 반영해야 합니다.',
+    manualSectionId: 'mcu-gpio',
+  },
+];
+
+const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
+  '1-1': STAGE_1_1_SCENARIOS,
+  '1-2': STAGE_1_2_SCENARIOS,
+};
+
+const VERIFY_SYSCALL_SET_AUX = 1;
+
 const DEFAULT_MAX_VERIFY_CYCLES = 500_000;
 const VERIFY_STEP_CHUNK_CYCLES = 10_000;
 
@@ -92,10 +126,11 @@ function formatHex32(value: number): string {
 }
 
 function buildScenarioResults(
+  stageScenarios: readonly ScenarioMeta[],
   passed: boolean,
   failedScenarioId: number | null,
 ): VerificationScenarioResult[] {
-  return STAGE_1_1_SCENARIOS.map((meta) => {
+  return stageScenarios.map((meta) => {
     if (passed) {
       return { id: meta.id, name: meta.name, status: 'passed' };
     }
@@ -129,6 +164,7 @@ export class VerificationRunner {
     stageId: string,
     options: RunVerifyOptions = {},
   ): VerificationResult {
+    const stageScenarios = SCENARIOS_BY_STAGE[stageId] ?? STAGE_1_1_SCENARIOS;
     const maxCycles = options.maxCycles ?? DEFAULT_MAX_VERIFY_CYCLES;
     session.loadElf(elf);
 
@@ -137,7 +173,17 @@ export class VerificationRunner {
       const chunk = Math.min(VERIFY_STEP_CHUNK_CYCLES, maxCycles - totalCycles);
       const step = session.step(chunk);
       totalCycles += step.cyclesExecuted;
-      if (step.status === 'halted' || step.status === 'fault') {
+      if (step.status === 'fault') {
+        break;
+      }
+      if (step.status === 'halted') {
+        const ecall = session.consumeEcall();
+        if (ecall) {
+          if (ecall.syscallId === VERIFY_SYSCALL_SET_AUX) {
+            session.setAuxInput(ecall.arg0 !== 0);
+          }
+          continue;
+        }
         break;
       }
       if (step.cyclesExecuted === 0) {
@@ -154,7 +200,7 @@ export class VerificationRunner {
         passed: false,
         haltReason: 'hard_fault',
         failedScenarioId: null,
-        scenarios: buildScenarioResults(false, null),
+        scenarios: buildScenarioResults(stageScenarios, false, null),
         failureDiagnostic: {
           stage: 'runtime',
           stageLabel: 'HardFault',
@@ -178,20 +224,20 @@ export class VerificationRunner {
           passed: true,
           haltReason: 'ebreak_pass',
           failedScenarioId: null,
-          scenarios: buildScenarioResults(true, null),
+          scenarios: buildScenarioResults(stageScenarios, true, null),
           failureDiagnostic: null,
           snapshot,
         };
       }
 
       const meta =
-        STAGE_1_1_SCENARIOS.find((s) => s.id === report.scenarioId) ?? STAGE_1_1_SCENARIOS[0];
+        stageScenarios.find((s) => s.id === report.scenarioId) ?? stageScenarios[0];
       return {
         stageId,
         passed: false,
         haltReason: 'ebreak_fail',
         failedScenarioId: report.scenarioId,
-        scenarios: buildScenarioResults(false, report.scenarioId),
+        scenarios: buildScenarioResults(stageScenarios, false, report.scenarioId),
         failureDiagnostic: {
           stage: 'runtime',
           stageLabel: `Verify 실패 #${report.scenarioId}`,
@@ -212,13 +258,13 @@ export class VerificationRunner {
       passed: false,
       haltReason: 'timeout',
       failedScenarioId: null,
-      scenarios: buildScenarioResults(false, null),
+      scenarios: buildScenarioResults(stageScenarios, false, null),
       failureDiagnostic: {
         stage: 'runtime',
         stageLabel: 'Verify 타임아웃',
         severity: 'error',
         message: `검증 제한 사이클(${maxCycles.toLocaleString()} cyc)을 초과해 정지했습니다.`,
-        explanation: 'gpio_init_outputs() 또는 GPIO 제어 함수 내부에 무한 루프(while(1))가 없는지 확인하세요.',
+        explanation: '작성한 스테이지 함수 내부에 무한 루프(while(1))가 없는지 확인하세요.',
         file: 'src/main.c',
         line: null,
         column: null,

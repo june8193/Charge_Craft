@@ -43,6 +43,35 @@ describe('CurriculumRegistry', () => {
       '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
     });
     expect(clearedTree.chapters[0].nodes[0].status).toBe('cleared');
+    expect(clearedTree.chapters[0].nodes[1].id).toBe('1-2');
+    expect(clearedTree.chapters[0].nodes[1].status).toBe('active');
+    expect(clearedTree.chapters[0].nodes[2].status).toBe('locked');
+
+    const cleared12Tree = registry.getTechTree({
+      '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
+      '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
+    });
+    expect(cleared12Tree.chapters[0].nodes[1].status).toBe('cleared');
+    expect(cleared12Tree.chapters[0].nodes[2].id).toBe('1-3');
+    expect(cleared12Tree.chapters[0].nodes[2].status).toBe('active');
+  });
+
+  it('provides stage 1-2 definition with gpio_read_aux function stub, checklist, and 3-tier penalty-free hints', () => {
+    const stage11 = registry.getStage('1-1');
+    expect(stage11?.functionStub).toContain('void gpio_init_outputs(void)');
+
+    const stage12 = registry.getStage('1-2');
+    expect(stage12).toBeDefined();
+    expect(stage12!.title).toContain('1-2');
+    expect(stage12!.functionStub).toContain('bool gpio_read_aux(void)');
+    expect(stage12!.briefing.summary.length).toBeGreaterThan(20);
+    expect(stage12!.checklist.length).toBeGreaterThanOrEqual(2);
+
+    const hints = registry.getHints('1-2');
+    expect(hints).toHaveLength(3);
+    expect(hints.every((h) => h.penalty === 0)).toBe(true);
+    expect(hints[0].manualSectionId).toBe('mcu-gpio');
+    expect(hints[2].body).not.toMatch(/\*\s*\(\s*volatile\s+uint32_t\s*\*\s*\)\s*0x4000/i);
   });
 
   it('provides 3 Reference Manual tabs with memory map, SYS/GPIO 32-bit bitfields, locked sections, and unlocked keyword search', () => {

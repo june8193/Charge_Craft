@@ -68,6 +68,8 @@ export interface StageDefinition {
   chapterId: string;
   title: string;
   starterFiles: Record<string, string>;
+  functionStub: string;
+  defaultManualSectionId?: string;
   briefing: {
     context: string;
     summary: string;
@@ -433,6 +435,24 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     starterFiles: {
       'src/main.c': STAGE_1_1_STARTER_MAIN_C,
     },
+    defaultManualSectionId: 'mcu-gpio',
+    functionStub: [
+      'void gpio_init_outputs(void) {',
+      '  // TODO: Pin 0, 1, 2 DIR(0x40001000) 출력 설정',
+      '}',
+      '',
+      'void gpio_set_status_led(bool on) {',
+      '  // TODO: Pin 1 (STATUS_LED) 제어',
+      '}',
+      '',
+      'void gpio_set_fault_led(bool on) {',
+      '  // TODO: Pin 2 (FAULT_LED) 제어',
+      '}',
+      '',
+      'void gpio_set_contactor_coil(bool on) {',
+      '  // TODO: Pin 0 (CONTACTOR_COIL) 제어',
+      '}',
+    ].join('\n'),
     briefing: {
       context: 'EVSE 충전기 전원 투입 직후, 제어 보드의 LED와 메인 컨택터 코일을 직접 구동하는 첫 번째 펌웨어 임무입니다.',
       summary:
@@ -479,6 +499,61 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  '1-2': {
+    id: '1-2',
+    chapterId: 'ch1',
+    title: '1-2. 접점 읽기',
+    starterFiles: {},
+    defaultManualSectionId: 'mcu-gpio',
+    functionStub: [
+      'bool gpio_read_aux(void) {',
+      '  // TODO: GPIO->IN(0x40001008) Pin 8 (CONTACTOR_AUX) 읽기',
+      '  return false;',
+      '}',
+    ].join('\n'),
+    briefing: {
+      context:
+        '컨택터 코일에 전류를 인가했더라도 실제 기계식 접점이 닫혔는지 확인하지 않으면 안전을 보장할 수 없습니다. 이제 보조 접점(AUX) 입력 핀을 폴링해 접점 상태를 읽어오는 함수를 추가합니다.',
+      summary:
+        '기존 src/main.c의 출력 제어 코드를 유지한 채, GPIO->IN 레지스터(0x4000_1008)의 Pin 8(CONTACTOR_AUX) 입력 비트를 실시간으로 읽어 bool로 반환하는 gpio_read_aux() 함수를 구현하세요.',
+      constraints: [
+        'mcu.h 없이 원시 MMIO 포인터(volatile uint32_t *)로 GPIO->IN(0x4000_1008) 접근',
+        '매 호출마다 volatile 레지스터를 직접 읽어 실시간 LOW/HIGH 토글 반영',
+        '기존 1-1 함수 시그니처와 구현을 유지하면서 bool gpio_read_aux(void) 추가',
+      ],
+    },
+    checklist: [
+      { id: 'in-addr', label: 'GPIO->IN(0x4000_1008) 읽기 전용 레지스터 주소 참조' },
+      { id: 'aux-pin8', label: 'gpio_read_aux(): Pin 8(CONTACTOR_AUX) 비트가 1이면 true, 0이면 false 반환' },
+      { id: 'live-track', label: 'AUX 토글(LOW ↔ HIGH) 변화 시 캐싱 없이 즉시 반영' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 관련 매뉴얼 섹션',
+        penalty: 0,
+        manualSectionId: 'mcu-gpio',
+        body: 'Datasheet → Virtual MCU Datasheet 탭의 "3. GPIO — 범용 입출력 (0x4000_1000)" 섹션에서 IN(+0x08, 주소 0x4000_1008) 레지스터와 bit 8(CONTACTOR_AUX) 정의를 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 레지스터 · 비트 원리',
+        penalty: 0,
+        manualSectionId: 'c-bitwise',
+        body: '입력 레지스터의 특정 핀 비트만 검사하려면 비트 마스크 `(1u << 8)`과 AND(`&`) 연산을 사용합니다. 결과가 0이 아니면 `true`, 0이면 `false`를 반환하며, `volatile` 키워드가 있어야 컴파일러가 루프 내 읽기를 생략하지 않습니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 의사코드 스케치',
+        penalty: 0,
+        body: [
+          '1) GPIO_IN(0x4000_1008) 읽기 전용 volatile 포인터 준비',
+          '2) 32비트 값을 읽고 Pin 8 마스크(1 << 8)와 비트 AND 수행',
+          '3) 결과가 0이 아니면 true, 0이면 false 반환',
+        ].join('\n'),
+      },
+    ],
+  },
 };
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
@@ -488,8 +563,8 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
     subtitle: '원시 MMIO 포인터에서 사용자 정의 gpio.h HAL까지',
     nodes: [
       { id: '1-1', title: '1-1. 비트와 LED', chapterId: 'ch1', unlockMilestone: '시작 스테이지', requires: [] },
-      { id: '1-2', title: '1-2. 🔒 디바운스 & Aux 입력', chapterId: 'ch1', unlockMilestone: '1-1 클리어 시 해금', requires: ['1-1'] },
-      { id: '1-3', title: '1-3. 🔒 mcu.h & GPIO 드라이버', chapterId: 'ch1', unlockMilestone: '1-2 클리어 시 해금', requires: ['1-2'] },
+      { id: '1-2', title: '1-2. 🔒 접점 읽기', chapterId: 'ch1', unlockMilestone: '1-1 클리어 시 해금', requires: ['1-1'] },
+      { id: '1-3', title: '1-3. 🔒 시리얼 모니터 개통', chapterId: 'ch1', unlockMilestone: '1-2 클리어 시 해금', requires: ['1-2'] },
       { id: 'ch1-cert', title: 'Ch 1 Cert 🔒', chapterId: 'ch1', isCert: true, unlockMilestone: '1-3 클리어 시 해금', requires: ['1-3'] },
     ],
   },

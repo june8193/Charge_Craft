@@ -194,6 +194,15 @@ __verify_report:
   ebreak
   ret
 .size __verify_report, . - __verify_report
+
+.globl __verify_set_aux
+.type __verify_set_aux, @function
+__verify_set_aux:
+  /* a0: on (0=LOW, 1=HIGH) */
+  li a7, 1
+  ecall
+  ret
+.size __verify_set_aux, . - __verify_set_aux
 `,
 );
 
@@ -282,6 +291,63 @@ int verify_main(void) {
 }
 `;
 
+const VERIFY_CONTRACT_1_2_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_1_2_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_1_2_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+bool gpio_read_aux(void);
+
+#endif
+`;
+
+const VERIFY_HARNESS_1_2_C = `#include <stdbool.h>
+#include <stdint.h>
+#include "verify_contract_1_2.h"
+
+#define GPIO_DIR (*(volatile uint32_t *)0x40001000u)
+#define GPIO_OUT (*(volatile uint32_t *)0x40001004u)
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+extern void __verify_set_aux(uint32_t on);
+
+static void assert_bool(uint32_t scenario_id, bool expected, bool actual) {
+  if (actual != expected) {
+    __verify_report(1u, scenario_id, expected ? 1u : 0u, actual ? 1u : 0u);
+  }
+}
+
+int verify_main(void) {
+  /* Scenario 1: AUX LOW (0) while output pins 0..2 are HIGH (must not confuse Pin 0..2 with Pin 8) */
+  GPIO_DIR = 0x00000007u;
+  GPIO_OUT = 0x00000007u;
+  __verify_set_aux(0u);
+  assert_bool(1u, false, gpio_read_aux());
+
+  /* Scenario 2: AUX HIGH (1) while output pins are LOW */
+  GPIO_OUT = 0x00000000u;
+  __verify_set_aux(1u);
+  assert_bool(2u, true, gpio_read_aux());
+
+  /* Scenario 3: AUX HIGH (1) while output pins 0..2 are HIGH */
+  GPIO_OUT = 0x00000007u;
+  __verify_set_aux(1u);
+  assert_bool(3u, true, gpio_read_aux());
+
+  /* Scenario 4: Real-time LOW <-> HIGH toggle tracking without stale caching */
+  __verify_set_aux(0u);
+  assert_bool(4u, false, gpio_read_aux());
+  __verify_set_aux(1u);
+  assert_bool(4u, true, gpio_read_aux());
+  __verify_set_aux(0u);
+  assert_bool(4u, false, gpio_read_aux());
+
+  __verify_report(0u, 4u, 0u, 0u);
+  return 0;
+}
+`;
+
 const LINKER_LD = `ENTRY(_start)
 
 MEMORY
@@ -334,5 +400,7 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/crt0_verify.s': CRT0_VERIFY_S,
   'system/verify_contract_1_1.h': VERIFY_CONTRACT_1_1_H,
   'system/verify_harness_1_1.c': VERIFY_HARNESS_1_1_C,
+  'system/verify_contract_1_2.h': VERIFY_CONTRACT_1_2_H,
+  'system/verify_harness_1_2.c': VERIFY_HARNESS_1_2_C,
   'system/linker.ld': LINKER_LD,
 };

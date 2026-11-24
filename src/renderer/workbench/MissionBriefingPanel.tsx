@@ -14,6 +14,17 @@ export function MissionBriefingPanel({
 }: MissionBriefingPanelProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [revealedTier, setRevealedTier] = useState<0 | 1 | 2 | 3>(0);
+  const [stubCopied, setStubCopied] = useState(false);
+
+  const handleCopyStub = async () => {
+    try {
+      await navigator.clipboard?.writeText(stage.functionStub);
+      setStubCopied(true);
+      setTimeout(() => setStubCopied(false), 1500);
+    } catch {
+      setStubCopied(false);
+    }
+  };
 
   return (
     <aside className="cc-briefing-panel" data-testid="mission-briefing-panel" aria-label="Mission Briefing">
@@ -37,7 +48,17 @@ export function MissionBriefingPanel({
           <p className="cc-briefing-context">{stage.briefing.context}</p>
           <p className="cc-briefing-summary">{stage.briefing.summary}</p>
 
-          <div className="cc-briefing-section-title">미션 체크리스트</div>
+          <div className="cc-briefing-section-row">
+            <div className="cc-briefing-section-title">미션 체크리스트</div>
+            <button
+              type="button"
+              className="cc-hint-btn"
+              data-testid="copy-stub-btn"
+              onClick={() => void handleCopyStub()}
+            >
+              {stubCopied ? '스텁 복사됨!' : '함수 스텁 복사'}
+            </button>
+          </div>
           <ul className="cc-briefing-checklist">
             {stage.checklist.map((item) => (
               <li key={item.id}>{item.label}</li>

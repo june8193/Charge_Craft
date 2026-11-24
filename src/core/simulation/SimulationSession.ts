@@ -121,6 +121,19 @@ export class SimulationSession {
     };
   }
 
+  consumeEcall(): { syscallId: number; arg0: number; arg1: number } | null {
+    if (!this.core.ecallHit) {
+      return null;
+    }
+    const syscallId = this.core.regs[17] >>> 0;
+    const arg0 = this.core.regs[10] >>> 0;
+    const arg1 = this.core.regs[11] >>> 0;
+    this.core.ecallHit = false;
+    this.core.halted = false;
+    this.status = 'paused';
+    return { syscallId, arg0, arg1 };
+  }
+
   step(maxCycles: number): StepResult {
     if (!this.loadedElf) {
       return { status: 'idle', cyclesExecuted: 0, hardFault: null };

@@ -70,6 +70,7 @@ export class Rv32imCore {
 
   halted = false;
   ebreakHit = false;
+  ecallHit = false;
   faultKind: HardFaultKind | null = null;
   faultAddress = 0;
   faultPc = 0;
@@ -116,6 +117,7 @@ export class Rv32imCore {
     this.cycleCount = 0;
     this.halted = false;
     this.ebreakHit = false;
+    this.ecallHit = false;
     this.faultKind = null;
     this.faultAddress = 0;
     this.faultPc = 0;
@@ -509,8 +511,14 @@ export class Rv32imCore {
       case 0x73: {
         // SYSTEM (ECALL / EBREAK)
         const imm12 = insn >>> 20;
-        if (funct3 === 0 && (imm12 === 0 || imm12 === 1)) {
+        if (funct3 === 0 && imm12 === 1) {
           this.ebreakHit = true;
+          this.halted = true;
+          return;
+        }
+        if (funct3 === 0 && imm12 === 0) {
+          this.ecallHit = true;
+          this.pc = nextPc;
           this.halted = true;
           return;
         }

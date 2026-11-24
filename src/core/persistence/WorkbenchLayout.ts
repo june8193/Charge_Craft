@@ -24,6 +24,7 @@ export interface WorkbenchLayout {
   peekActive: boolean;
   activeMode: WorkbenchMode;
   activeFilePath: string;
+  activeStageId?: string;
   folderTreeExpanded: boolean;
 }
 
@@ -65,6 +66,7 @@ export function clampWorkbenchLayout(
   const defaults = createDefaultDatasheetWindow(viewport);
   return {
     ...layout,
+    activeStageId: layout.activeStageId ?? '1-1',
     windows: {
       mainEditor: clampWindowToViewport(layout.windows.mainEditor, viewport),
       datasheet: clampWindowToViewport(layout.windows.datasheet ?? defaults, viewport),
@@ -107,6 +109,7 @@ export function createDefaultWorkbenchLayout(viewport: ViewportSize): WorkbenchL
     peekActive: false,
     activeMode: 'lab',
     activeFilePath: 'src/main.c',
+    activeStageId: '1-1',
     folderTreeExpanded: true,
   };
 

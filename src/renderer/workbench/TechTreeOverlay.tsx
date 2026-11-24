@@ -2,10 +2,19 @@ import type { TechTreeSnapshot } from '../../core/curriculum/CurriculumRegistry'
 
 interface TechTreeOverlayProps {
   tree: TechTreeSnapshot;
+  activeStageId: string;
+  playableStageIds: ReadonlySet<string>;
+  onSelectStage: (stageId: string) => void;
   onReturnToLab: () => void;
 }
 
-export function TechTreeOverlay({ tree, onReturnToLab }: TechTreeOverlayProps) {
+export function TechTreeOverlay({
+  tree,
+  activeStageId,
+  playableStageIds,
+  onSelectStage,
+  onReturnToLab,
+}: TechTreeOverlayProps) {
   return (
     <section className="cc-tech-overlay" data-testid="tech-tree-overlay" aria-label="Tech Tree & Certification">
       <header className="cc-tech-header">
@@ -26,22 +35,32 @@ export function TechTreeOverlay({ tree, onReturnToLab }: TechTreeOverlayProps) {
             <h3 className="cc-tech-chapter-title">{chapter.title}</h3>
             <p className="cc-tech-chapter-sub">{chapter.subtitle}</p>
             <div className="cc-tech-nodes">
-              {chapter.nodes.map((node) => (
-                <div
-                  key={node.id}
-                  className={`cc-tech-node is-${node.status} ${node.isCert ? 'is-cert' : ''}`}
-                  data-testid={`tech-node-${node.id}`}
-                >
-                  <div className="cc-tech-node-title">{node.title}</div>
-                  <div className="cc-tech-node-meta">
-                    {node.status === 'cleared'
-                      ? 'CLEARED'
-                      : node.status === 'active'
-                        ? 'ACTIVE'
-                        : node.unlockMilestone}
-                  </div>
-                </div>
-              ))}
+              {chapter.nodes.map((node) => {
+                const isSelectable = node.status !== 'locked' && playableStageIds.has(node.id);
+                const isSelected = node.id === activeStageId;
+                return (
+                  <button
+                    key={node.id}
+                    type="button"
+                    disabled={!isSelectable}
+                    aria-current={isSelected ? 'step' : undefined}
+                    className={`cc-tech-node is-${node.status} ${node.isCert ? 'is-cert' : ''} ${
+                      isSelected ? 'is-selected' : ''
+                    }`}
+                    data-testid={`tech-node-${node.id}`}
+                    onClick={() => isSelectable && onSelectStage(node.id)}
+                  >
+                    <div className="cc-tech-node-title">{node.title}</div>
+                    <div className="cc-tech-node-meta">
+                      {node.status === 'cleared'
+                        ? 'CLEARED'
+                        : node.status === 'active'
+                          ? 'ACTIVE'
+                          : node.unlockMilestone}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </article>
         ))}
