@@ -6,7 +6,7 @@
 
 **Blocked by:** 05-adc0-testbed-voltage-presets-and-stage-1-4
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `1-5` 검증 하네스 및 `VerificationRunner`가 `bool post_run(void)` 계약(코일 OFF 시 `AUX==0` 확인, `ADC0` CP `+12V ± 1V` = `11000~13000 mV` 판정, PASS/FAIL LED 제어, `UART0` `POST:PASS CP=<mv>\n` 또는 `POST:FAIL AUX=<0|1> CP=<mv>\n` 출력)과 **`1-1`~`1-5` 누적 시나리오 전체**를 단일 코드베이스로 동시 검증한다.
 - [ ] 일반 스테이지(`1-1`~`1-4`)에서 `Verify` 실행 직후 기통과한 Ch 1 스테이지 하네스를 자동 점검해, 회귀가 감지되더라도 스테이지 진행을 막지 않고 `Tech Tree`와 상단 HUD에 비차단 회귀 배지(통과/회귀 경고)를 갱신·영속 저장한다.

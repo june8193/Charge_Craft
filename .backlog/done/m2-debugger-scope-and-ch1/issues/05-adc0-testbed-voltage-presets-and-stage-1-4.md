@@ -6,7 +6,7 @@
 
 **Blocked by:** 03-floating-oscilloscope-and-snapshot-cursor, 04-uart0-serial-monitor-build-stage-2-and-stage-1-3
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `Virtual MCU`에 `ADC0`(`0x4000_3000`, `+0x00 CR`, `+0x04 SR`, `+0x08 DR`)가 추가되어 `START` 쓰기 ~50 cycles 후 `EOC = 1` 및 12-bit `DR`(`CH0` CP 양극성 `0V=2048`/`1 LSB=8 mV`, `CH1` PP 단극성 `0V=0`/`1 LSB=1 mV`)을 갱신하고, `DR` 읽기 시 `EOC`를 클리어한다.
 - [ ] `Sandbox Run` Testbed 제어 패널에 CP 전압 프리셋(`+12V`, `+9V`, `+6V`, `0V`, `-12V`) 및 PP 전압 프리셋 수동 토글이 추가되어 `ADC0` 측정값과 오실로스코프 `CP_VOLT`/`PP_VOLT` 아날로그 파형에 60Hz로 반영된다.

@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] CodeMirror 6 에디터 줄 번호 거터에서 브레이크포인트 토글이 가능하며, `.debug_line` 테이블을 통해 해당 소스 줄의 실행 주소(`PC`)에 정확히 매핑되어 실행 중 해당 지점에서 즉시 일시정지한다.
 - [ ] `SimulationSession`과 `Simulation Worker` 프로토콜이 `Continue`, `Source Step Into`, `Source Step Over`, `Instruction Step (1 cycle)` 4종 제어를 Lockstep 가상 시간(실행된 사이클 수만큼만 `Testbed` 및 주변장치 전진)으로 지원한다.

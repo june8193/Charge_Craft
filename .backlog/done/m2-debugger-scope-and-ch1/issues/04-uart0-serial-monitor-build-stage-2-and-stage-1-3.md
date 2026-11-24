@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-stage-switching-and-stage-1-2-gpio-input
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `Virtual MCU`에 `UART0`(`0x4000_2000`, `+0x00 SR`, `+0x04 TXDR`)가 추가되어 `TXDR` 쓰기 후 ~100 cycles 동안 `TX_READY = 0`을 유지하며, `TX_READY == 0` 상태에서 연속 쓰기 시 새 바이트가 드롭되어 `SR` 폴링을 강제한다.
 - [ ] `1-3` 진입 시 Build 2단계가 활성화되어 읽기 전용 오버레이에 `include/mcu.h`(주변장치 구조체 포인터 전용, 비트 마스크 미제공) 및 `include/ch1_contract.h`가 마운트되고, `WorkspaceVfs`에서 수정 시도 시 거부된다.

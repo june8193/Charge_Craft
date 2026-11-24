@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `TechTree`에서 해금된 스테이지 클릭 시 활성 스테이지가 전환되어 해당 스테이지의 브리핑, 체크리스트, 3단계 온디맨드 힌트, `Reference Manual` 섹션이 갱신되며, 전환 시 플레이어의 `src/main.c` 및 기존 작성 코드는 절대 덮어쓰거나 수정하지 않는다.
 - [ ] 각 스테이지 브리핑/체크리스트 UI에 해당 스테이지 규격 함수 스텁을 클립보드로 복사하는 **함수 스텁 복사 버튼**이 제공되고 동작한다.

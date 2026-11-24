@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-stage-switching-and-stage-1-2-gpio-input, 02-step-debugger-breakpoints-and-watch
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 스테이지 `1-2` 진입 시 `Oscilloscope` 창 및 런처 버튼의 잠금(`🔒`)이 해제되며, 자유 드래그·최소화·`Testbed` 하단 마그네틱 스냅 상태가 `WorkbenchLayout`에 영속 저장된다.
 - [ ] `Simulation Worker`가 매 16ms(60Hz)마다 `Transferable` `TypedArray` 기반 Min-Max 피크 보존 데시메이션 프레임을 전송해 짧은 펄스(`~5 µs`)가 소실되지 않고 디지털 채널(`CONTACTOR_COIL`, `STATUS_LED`, `FAULT_LED`, `CONTACTOR_AUX`) 파형이 Canvas에 렌더링된다.
