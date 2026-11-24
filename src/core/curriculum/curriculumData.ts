@@ -1,4 +1,9 @@
-import { STAGE_1_1_STARTER_MAIN_C } from '../starter/starterFiles';
+import {
+  STAGE_1_1_STARTER_MAIN_C,
+  STAGE_2_1_STARTER_FILES,
+  STAGE_2_2_STARTER_FILES,
+  STAGE_B1_STARTER_FILES,
+} from '../starter/starterFiles';
 
 export type ManualTabId = 'mcu' | 'iec' | 'c-guide';
 export type RegisterAccess = 'R' | 'W' | 'RW' | 'R/W1C' | 'W1C';
@@ -100,7 +105,9 @@ export const DEFAULT_STAGE_ID = '1-1' as const;
 export type StageId = typeof DEFAULT_STAGE_ID | (string & {});
 
 export function normalizeStageId(stageId: string): string {
-  return stageId === '1-5' ? 'ch1-cert' : stageId;
+  if (stageId === '1-5') return 'ch1-cert';
+  if (stageId === '2-5') return 'ch2-cert';
+  return stageId;
 }
 
 export const MANUAL_TABS: readonly ManualTabMeta[] = [
@@ -532,14 +539,66 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
     ],
   },
   {
+    id: 'c-header-guards',
+    tabId: 'c-guide',
+    title: '7. 전처리 & 헤더 가드 (#ifndef / -I / 매크로 충돌)',
+    unlocked: false,
+    unlockedFromStage: '2-1',
+    unlockMilestone: '2-1 스테이지 진입 시 해금',
+    summary: '중복 포함 방지용 헤더 가드(#ifndef/#pragma once), -I 탐색 경로, 매크로 재정의 충돌 해결 가이드입니다.',
+    keywords: ['header guard', 'ifndef', 'pragma once', 'include', '-I', 'macro', 'redefinition', 'preprocess'],
+    paragraphs: [
+      '헤더 파일(.h)이 여러 경로로 중복 포함되면 struct/typedef 재정의 오류가 발생합니다. 모든 헤더 파일 상단과 하단에 #ifndef / #define / #endif 가드(또는 #pragma once)를 반드시 감싸세요.',
+      '-I 플래그로 지정된 기준 폴더(기본 include/) 대비 상대 경로(#include "hal/board_defs.h")가 일치하지 않으면 file not found 전처리 오류가 발생합니다.',
+      '동일한 매크로 이름이 서로 다른 값으로 중복 #define 되면 macro redefined 경고가 발생하고 의도치 않은 상수로 치환됩니다. .i 전처리 인스펙터로 최종 치환 결과를 확인하세요.',
+    ],
+    codeExamples: [
+      {
+        label: '표준 헤더 가드 패턴',
+        code: `#ifndef HAL_BOARD_DEFS_H\n#define HAL_BOARD_DEFS_H\n\n/* declarations */\n\n#endif`,
+      },
+    ],
+  },
+  {
     id: 'c-hal-headers',
     tabId: 'c-guide',
-    title: '7. 🔒 헤더 분리 & Build Pipeline (Ch 3 해금)',
+    title: '8. 분할 컴파일 & 링킹 (static / extern & T·U·t 심볼)',
     unlocked: false,
-    unlockMilestone: 'Chapter 3',
-    summary: '다중 .c/.h 파일 분할 컴파일 및 시각적 빌드 파이프라인 제어 가이드입니다.',
-    keywords: [],
-    paragraphs: ['이 섹션은 Chapter 3에서 해금됩니다.'],
+    unlockedFromStage: '2-2',
+    unlockMilestone: '2-2 스테이지 진입 시 해금',
+    summary: '다중 .c/.h 분할 컴파일 시 오브젝트(.o) 심볼 가시성(T/U/t)과 undefined/duplicate symbol 해결 가이드입니다.',
+    keywords: ['static', 'extern', 'symbol', 'T', 'U', 't', 'undefined reference', 'multiple definition', 'split compile', 'linking'],
+    paragraphs: [
+      '.o 심볼 테이블에서 T는 외부 공개 정의(전역), t는 파일 내부 전용(static), U는 다른 .o에서 찾아야 하는 미정의 외부 참조를 뜻합니다.',
+      '외부 모듈에서 호출해야 하는 함수나 전역 변수에 static을 붙이면 심볼이 t(내부)로 숨겨져 링커가 undefined symbol 오류를 보고합니다.',
+      '전역 변수는 헤더(.h)에 extern 선언만 두고, 단 하나의 .c 파일에서만 실제 정의(초기값 포함)를 작성해야 duplicate symbol을 피할 수 있습니다.',
+    ],
+    codeExamples: [
+      {
+        label: '헤더(extern 선언)와 소스(단일 정의) 분리',
+        code: `/* include/hal_status.h */\nextern uint32_t g_hal_status_count;\n\n/* src/hal_status.c */\nuint32_t g_hal_status_count = 0u;`,
+      },
+    ],
+  },
+  {
+    id: 'c-volatile-o2',
+    tabId: 'c-guide',
+    title: '9. -O2 최적화 & volatile의 배신',
+    unlocked: false,
+    unlockedFromStage: 'b1',
+    unlockMilestone: 'B1 스테이지 진입 시 해금',
+    summary: '-O2 컴파일러 최적화 시 volatile이 누락된 MMIO/ISR 공유 변수 폴링이 무한 루프로 제거·고정되는 원리입니다.',
+    keywords: ['-O2', 'volatile', 'optimization', 'infinite loop', 'mmio', 'polling', 'isr'],
+    paragraphs: [
+      '-O2 최적화는 루프 안에서 값이 바뀌지 않는다고 컴파일러가 판단한 일반 메모리 읽기를 레지스터에 캐싱(호이스팅)합니다.',
+      '하드웨어 레지스터(MMIO)나 인터럽트(ISR)가 비동기적으로 갱신하는 변수는 반드시 volatile 키워드를 붙여 매 반복마다 실제 메모리에서 다시 읽도록 강제해야 합니다.',
+    ],
+    codeExamples: [
+      {
+        label: 'volatile MMIO 포인터 vs 비-volatile 포인터',
+        code: `/* BAD (-O2에서 무한 루프 가능): uint32_t *reg = (uint32_t *)0x40000004u; */\nvolatile uint32_t *reg = (volatile uint32_t *)0x40000004u;`,
+      },
+    ],
   },
 ];
 
@@ -862,6 +921,166 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  '2-1': {
+    id: '2-1',
+    chapterId: 'ch2',
+    title: '2-1. 깨진 헤더 고치기 (전처리 트러블슈팅)',
+    starterFiles: STAGE_2_1_STARTER_FILES,
+    defaultManualSectionId: 'c-header-guards',
+    functionStub: [
+      '// include/hal/board_defs.h: #ifndef HAL_BOARD_DEFS_H / #define HAL_BOARD_DEFS_H / #endif 추가',
+      '// include/hal/board_helper.h & src/prep_lab.c: #include "hal/board_defs.h" 경로 수정 및 PREP_CP_SCALE_MV 충돌 제거',
+      'uint32_t prep_lab_get_cp_scale(void);',
+      'uint32_t prep_lab_get_baud_div(void);',
+      'uint32_t prep_lab_checksum(void);',
+    ].join('\n'),
+    briefing: {
+      context:
+        'Ch 1에서 단일 main.c에 모든 코드를 넣었으나, Ch 2에서는 모듈화와 전처리 오류 진단을 시작합니다. 기존 src/main.c는 그대로 보존된 채 새 전처리 실습 파일(include/hal/board_defs.h, include/hal/board_helper.h, src/prep_lab.c)이 추가되었습니다.',
+      summary:
+        '누락된 헤더 가드(#ifndef/#define/#endif), 잘못된 #include 상대 경로(-I include 기준), 그리고 매크로 재정의 충돌(PREP_CP_SCALE_MV)을 진단 카드와 C & Build Guide로 해결하고 클린 빌드·검증을 통과하세요.',
+      constraints: [
+        '기존 src/main.c의 Ch 1 함수는 덮어쓰지 않고 그대로 유지합니다.',
+        'include/hal/board_defs.h에 중복 포함 방지용 헤더 가드를 추가하세요.',
+        'src/prep_lab.c와 include/hal/board_helper.h의 #include 경로를 "hal/..." 형태로 맞추고, PREP_CP_SCALE_MV == 8u가 유지되도록 충돌 매크로를 정리하세요.',
+      ],
+    },
+    checklist: [
+      { id: 'inc-path', label: '#include "hal/board_defs.h" 및 "hal/board_helper.h" 경로 오류 해결' },
+      { id: 'hdr-guard', label: 'include/hal/board_defs.h 헤더 가드(#ifndef/#define/#endif) 추가' },
+      { id: 'macro-clean', label: 'board_helper.h의 PREP_CP_SCALE_MV(99u) 매크로 충돌 제거' },
+      { id: 'verify-2-1', label: 'prep_lab_get_cp_scale(8), baud_div(104), checksum(112) 검증 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'c-header-guards',
+        body: 'C & Build Guide -> 7. 전처리 & 헤더 가드 섹션에서 #ifndef 가드와 -I 기준 경로 규칙을 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 진단 원인 3가지',
+        penalty: 0,
+        body: '기본 포함 경로가 -Iinclude이므로 하위 폴더 헤더는 #include "hal/board_defs.h"처럼 지정해야 합니다. 또한 board_defs.h에 가드가 없으면 struct BoardPrepConfig가 두 번 정의됩니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 수정 스케치',
+        penalty: 0,
+        body: [
+          '// 1) include/hal/board_defs.h 상단/하단에 #ifndef HAL_BOARD_DEFS_H / #define HAL_BOARD_DEFS_H ... #endif',
+          '// 2) include/hal/board_helper.h: #include "hal/board_defs.h" 로 수정하고 #define PREP_CP_SCALE_MV 99u 제거',
+          '// 3) src/prep_lab.c: #include "hal/board_defs.h", #include "hal/board_helper.h" 로 수정',
+        ].join('\n'),
+      },
+    ],
+  },
+  '2-2': {
+    id: '2-2',
+    chapterId: 'ch2',
+    title: '2-2. 모듈 쪼개기와 링킹 (Build 3단계 UI 해금)',
+    starterFiles: STAGE_2_2_STARTER_FILES,
+    defaultManualSectionId: 'c-hal-headers',
+    functionStub: [
+      '// include/hal_status.h: extern uint32_t g_hal_duplicate_flag; 선언으로 변경',
+      '// src/hal_status.c: g_hal_duplicate_flag = 1u; / g_hal_status_count = 0u; 정의 및 hal_status_get_count의 static 제거',
+      'void hal_status_reset(void);',
+      'void hal_status_step(void);',
+      'uint32_t hal_status_get_count(void);',
+    ].join('\n'),
+    briefing: {
+      context:
+        '스테이지 2-2 진입과 함께 상단 HUD의 [2. Build Pipeline] UI가 해금됩니다! 이제 다중 .c 파일이 각각 .o로 컴파일되고 ld.lld로 링크되는 과정을 직접 관찰·제어할 수 있습니다.',
+      summary:
+        'include/hal_status.h, src/hal_status.c, src/hal_module_client.c 간에 발생한 duplicate symbol, static 내부 심볼(t) 은닉, extern 미정의(U) 오류를 해결하고 [2. Build Pipeline]에서 모든 .o를 링크해 검증을 통과하세요.',
+      constraints: [
+        '헤더(.h)에는 변수를 직접 정의하지 말고 extern 선언만 두세요.',
+        '외부 모듈에서 호출해야 하는 hal_status_get_count()에는 static을 붙이지 마세요(내부 헬퍼 hal_status_increment만 static 유지).',
+        '[2. Build Pipeline]에서 src/hal_status.c와 src/hal_module_client.c가 모두 컴파일·링크 대상에 포함되어야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'build-ui-unlock', label: '상단 [2. Build Pipeline] 오버레이 열기 및 .o 심볼(T/U/t) 확인' },
+      { id: 'fix-dup-extern', label: 'g_hal_duplicate_flag를 .h에서 extern 선언하고 .c에 단일 정의' },
+      { id: 'fix-static-sym', label: 'hal_status_get_count()의 static 제거 및 g_hal_status_count 정의/동기화' },
+      { id: 'verify-2-2', label: '다중 .c 분할 컴파일·링킹 후 Verify 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'c-hal-headers',
+        body: 'C & Build Guide -> 8. 분할 컴파일 & 링킹 섹션에서 T(전역 정의), t(static 내부), U(미정의 참조) 심볼 규칙을 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 링커 오류 원인',
+        penalty: 0,
+        body: 'hal_status.h에 초기값이 있는 전역 변수를 두면 이를 포함하는 모든 .c의 .o에 같은 심볼이 생겨 duplicate symbol이 발생합니다. 반대로 함수에 static을 붙이면 다른 .o에서 찾을 수 없어 undefined symbol이 됩니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 수정 스케치',
+        penalty: 0,
+        body: [
+          '// include/hal_status.h: extern uint32_t g_hal_duplicate_flag;',
+          '// src/hal_status.c: uint32_t g_hal_duplicate_flag = 1u; uint32_t g_hal_status_count = 0u;',
+          '// hal_status_increment/reset에서 s_hal_internal_steps와 g_hal_status_count 함께 갱신',
+          '// uint32_t hal_status_get_count(void) { return s_hal_internal_steps; } (static 제거)',
+        ].join('\n'),
+      },
+    ],
+  },
+  b1: {
+    id: 'b1',
+    chapterId: 'ch2',
+    title: '⭐ B1. -O2 최적화와 volatile의 배신 (선택 보너스)',
+    starterFiles: STAGE_B1_STARTER_FILES,
+    defaultManualSectionId: 'c-volatile-o2',
+    functionStub: [
+      '// src/b1_volatile.c: -O2 최적화에서 무한 루프를 막기 위해 volatile uint32_t * 사용',
+      'uint32_t b1_wait_sys_cycle_delta(uint32_t min_delta);',
+    ].join('\n'),
+    briefing: {
+      context:
+        '선택 보너스 B1에서는 [2. Build Pipeline]의 최적화 토글(-O0 ↔ -O2)이 해금됩니다. Ch 2 인증(ch2-cert)의 필수 선행 조건은 아니지만, 임베디드 C에서 가장 악명 높은 최적화 버그를 직접 체험할 수 있습니다.',
+      summary:
+        '-O2 최적화 하에서 volatile이 누락된 SYS->CYCLE_LO 폴링 루프가 무한 루프(Verify 타임아웃)로 변하는 현상을 관찰하고, volatile uint32_t * 수정으로 -O2 Verify를 통과하세요.',
+      constraints: [
+        'B1 검증은 항상 -O2 최적화 플래그로 빌드·실행됩니다.',
+        'src/b1_volatile.c의 cycle_lo 포인터에 volatile 한정자를 올바르게 적용하세요.',
+      ],
+    },
+    checklist: [
+      { id: 'observe-o2', label: '[2. Build Pipeline]에서 -O2 활성화 시 volatile 누락 루프 타임아웃 관찰' },
+      { id: 'fix-volatile', label: 'src/b1_volatile.c에서 volatile uint32_t * 포인터로 수정' },
+      { id: 'verify-b1', label: '-O2 최적화 상태에서 Verify 2개 시나리오 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'c-volatile-o2',
+        body: 'C & Build Guide -> 9. -O2 최적화 & volatile의 배신 섹션을 참조하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 왜 -O0에서는 되고 -O2에서는 멈추나요?',
+        penalty: 0,
+        body: '-O2는 일반 포인터(*cycle_lo)가 루프 도중 외부(하드웨어)에 의해 바뀐다고 가정하지 않으므로, 첫 읽기 값을 레지스터에 캐싱해 영원히 같은 값만 비교하는 무한 루프로 최적화합니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 수정 스케치',
+        penalty: 0,
+        body: 'volatile uint32_t *cycle_lo = (volatile uint32_t *)B1_SYS_CYCLE_LO_ADDR;',
+      },
+    ],
+  },
 };
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
@@ -879,12 +1098,15 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
   },
   {
     id: 'ch2',
-    title: 'Chapter 2. 타이머 · 인터럽트 & 상태 주기',
-    subtitle: 'SYS/TIM0 기반 논블로킹 타이밍과 ISR 안전성',
+    title: 'Chapter 2. 빌드 파이프라인 · 타이머 & 인터럽트',
+    subtitle: '전처리/분할 컴파일·링킹(Build 3단계)과 TIM0·IRQ_CTRL·TRGO 동기 HAL',
     nodes: [
-      { id: '2-1', title: '2-1. 🔒 논블로킹 틱 타이머', chapterId: 'ch2', unlockMilestone: 'Ch 1 인증 시 해금', requires: ['ch1-cert'] },
-      { id: '2-2', title: '2-2. 🔒 타이머 인터럽트 & volatile', chapterId: 'ch2', unlockMilestone: '2-1 클리어 시 해금', requires: ['2-1'] },
-      { id: 'ch2-cert', title: 'Ch 2 Cert 🔒', chapterId: 'ch2', isCert: true, unlockMilestone: '2-2 클리어 시 해금', requires: ['2-2'] },
+      { id: '2-1', title: '2-1. 🔒 깨진 헤더 고치기', chapterId: 'ch2', unlockMilestone: 'Ch 1 인증 시 해금', requires: ['ch1-cert'] },
+      { id: '2-2', title: '2-2. 🔒 모듈 쪼개기와 링킹', chapterId: 'ch2', unlockMilestone: '2-1 클리어 시 해금', requires: ['2-1'] },
+      { id: 'b1', title: '⭐ B1. 🔒 -O2 최적화와 volatile의 배신', chapterId: 'ch2', unlockMilestone: '2-2 클리어 시 해금 (선택 보너스)', requires: ['2-2'] },
+      { id: '2-3', title: '2-3. 🔒 1kHz 심장박동 (TIM0 PWM & ISR)', chapterId: 'ch2', unlockMilestone: '2-2 클리어 시 해금', requires: ['2-2'] },
+      { id: '2-4', title: '2-4. 🔒 5µs의 함정 (TRGO ↔ ADC0 동기)', chapterId: 'ch2', unlockMilestone: '2-3 클리어 시 해금', requires: ['2-3'] },
+      { id: 'ch2-cert', title: 'Ch 2 Cert 🔒', chapterId: 'ch2', isCert: true, unlockMilestone: '2-4 클리어 시 해금', requires: ['2-4'] },
     ],
   },
   {

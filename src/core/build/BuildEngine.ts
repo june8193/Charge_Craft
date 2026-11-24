@@ -130,6 +130,18 @@ const VERIFY_STAGE_HARNESS: Record<
     harnessSourcePath: 'system/verify_harness_1_5.c',
     contractHeaderPath: 'system/include/ch1_contract.h',
   },
+  '2-1': {
+    harnessSourcePath: 'system/verify_harness_2_1.c',
+    contractHeaderPath: 'system/verify_contract_2_1.h',
+  },
+  '2-2': {
+    harnessSourcePath: 'system/verify_harness_2_2.c',
+    contractHeaderPath: 'system/verify_contract_2_2.h',
+  },
+  b1: {
+    harnessSourcePath: 'system/verify_harness_b1.c',
+    contractHeaderPath: 'system/verify_contract_b1.h',
+  },
 };
 
 /**
@@ -166,7 +178,8 @@ export class BuildEngine {
     cachedMainObjectBytes?: Uint8Array,
     buildConfig?: BuildConfiguration,
   ): Promise<BuildResult> {
-    const harness = VERIFY_STAGE_HARNESS[normalizeStageId(stageId)];
+    const normalizedStage = normalizeStageId(stageId);
+    const harness = VERIFY_STAGE_HARNESS[normalizedStage];
     if (!harness) {
       return {
         ok: false,
@@ -177,7 +190,16 @@ export class BuildEngine {
     }
 
     const files = this.collectVfsFiles(vfs);
-    const { effectiveConfig, requestOptions } = this.resolveBuildRequestOptions(buildConfig);
+    const verifyConfig =
+      normalizedStage === 'b1' && buildConfig
+        ? { ...buildConfig, optLevel: '-O2' as const }
+        : normalizedStage === 'b1'
+          ? {
+              ...createDefaultBuildConfiguration(vfs.getPlayerFiles()),
+              optLevel: '-O2' as const,
+            }
+          : buildConfig;
+    const { effectiveConfig, requestOptions } = this.resolveBuildRequestOptions(verifyConfig);
 
     const output = await this.toolchain.runVerifyPipeline({
       files,

@@ -218,4 +218,72 @@ describe('CurriculumRegistry', () => {
     expect(nodeCert?.status).toBe('active');
     expect(nodeCert?.isCert).toBe(true);
   });
+
+  it('provides Ch 2 tech tree 2-1 -> 2-2 -> (b1 optional) / 2-3 -> 2-4 -> ch2-cert without b1 blocking cert', () => {
+    const ch1Done = {
+      '1-1': { status: 'cleared' as const },
+      '1-2': { status: 'cleared' as const },
+      '1-3': { status: 'cleared' as const },
+      '1-4': { status: 'cleared' as const },
+      'ch1-cert': { status: 'cleared' as const },
+    };
+
+    const tree21 = registry.getTechTree(ch1Done);
+    const ch2Nodes = tree21.chapters[1].nodes;
+    expect(ch2Nodes.map((n) => n.id)).toEqual(['2-1', '2-2', 'b1', '2-3', '2-4', 'ch2-cert']);
+    expect(ch2Nodes.find((n) => n.id === '2-1')?.status).toBe('active');
+    expect(ch2Nodes.find((n) => n.id === '2-2')?.status).toBe('locked');
+    expect(ch2Nodes.find((n) => n.id === 'b1')?.status).toBe('locked');
+
+    const tree22 = registry.getTechTree({
+      ...ch1Done,
+      '2-1': { status: 'cleared' },
+    });
+    expect(tree22.chapters[1].nodes.find((n) => n.id === '2-2')?.status).toBe('active');
+
+    const treeB1 = registry.getTechTree({
+      ...ch1Done,
+      '2-1': { status: 'cleared' },
+      '2-2': { status: 'cleared' },
+    });
+    expect(treeB1.chapters[1].nodes.find((n) => n.id === 'b1')?.status).toBe('active');
+    expect(treeB1.chapters[1].nodes.find((n) => n.id === 'b1')?.requires).toEqual(['2-2']);
+    expect(treeB1.chapters[1].nodes.find((n) => n.id === 'ch2-cert')?.requires).toEqual(['2-4']);
+  });
+
+  it('unlocks Ch 2 C & Build Guide sections (header guards, split compile/link T/U/t, -O2 & volatile) progressively', () => {
+    // Locked on 1-4
+    expect(registry.getManualSection('c-header-guards', '1-4')?.unlocked).toBe(false);
+    expect(registry.getManualSection('c-hal-headers', '1-4')?.unlocked).toBe(false);
+    expect(registry.getManualSection('c-volatile-o2', '1-4')?.unlocked).toBe(false);
+
+    // 2-1 unlocks c-header-guards and keeps c-build-stage-2 unlocked
+    expect(registry.getManualSection('c-build-stage-2', '2-1')?.unlocked).toBe(true);
+    expect(registry.getManualSection('c-header-guards', '2-1')?.unlocked).toBe(true);
+    expect(registry.getManualSection('c-hal-headers', '2-1')?.unlocked).toBe(false);
+
+    // 2-2 unlocks c-hal-headers (T/U/t symbols)
+    const halSec = registry.getManualSection('c-hal-headers', '2-2');
+    expect(halSec?.unlocked).toBe(true);
+    expect(halSec?.paragraphs.join(' ')).toMatch(/static|extern/);
+
+    // b1 unlocks c-volatile-o2
+    const o2Sec = registry.getManualSection('c-volatile-o2', 'b1');
+    expect(o2Sec?.unlocked).toBe(true);
+    expect(o2Sec?.paragraphs.join(' ')).toContain('volatile');
+  });
+
+  it('provides stage 2-1, 2-2, and b1 definitions with starterFiles, functionStub, briefing, and 3-tier hints', () => {
+    for (const id of ['2-1', '2-2', 'b1']) {
+      const stage = registry.getStage(id);
+      expect(stage).toBeDefined();
+      expect(Object.keys(stage!.starterFiles).length).toBeGreaterThanOrEqual(2);
+      expect(stage!.functionStub.length).toBeGreaterThan(10);
+      expect(stage!.briefing.summary.length).toBeGreaterThan(20);
+      expect(stage!.checklist.length).toBeGreaterThanOrEqual(3);
+      const hints = registry.getHints(id);
+      expect(hints).toHaveLength(3);
+      expect(hints.every((h) => h.penalty === 0)).toBe(true);
+    }
+  });
 });

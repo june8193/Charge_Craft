@@ -139,6 +139,40 @@ export function removeSourceFromBuildConfig(
 }
 
 /**
+ * Non-destructively injects stage starter files that do not yet exist in playerFiles,
+ * and registers any newly added .c files into buildConfig without overwriting existing files.
+ */
+export function applyStageStarterFiles<
+  TFile extends { path: string; content: string; mtimeSeq: number },
+>(
+  playerFiles: readonly TFile[],
+  buildConfig: BuildConfiguration,
+  starterFiles: Record<string, string>,
+): { playerFiles: TFile[]; buildConfig: BuildConfiguration; addedPaths: string[] } {
+  const existingPaths = new Set(playerFiles.map((f) => f.path));
+  let nextSeq = playerFiles.reduce((max, f) => Math.max(max, f.mtimeSeq), 0) + 1;
+  const nextFiles = [...playerFiles];
+  let nextBuildConfig = buildConfig;
+  const addedPaths: string[] = [];
+
+  for (const [path, content] of Object.entries(starterFiles)) {
+    if (existingPaths.has(path)) {
+      continue;
+    }
+    existingPaths.add(path);
+    nextFiles.push({ path, content, mtimeSeq: nextSeq++ } as TFile);
+    nextBuildConfig = addSourceToBuildConfig(nextBuildConfig, path);
+    addedPaths.push(path);
+  }
+
+  return {
+    playerFiles: nextFiles,
+    buildConfig: nextBuildConfig,
+    addedPaths,
+  };
+}
+
+/**
  * Generates a deterministic, read-only GNU Makefile preview from the active BuildConfiguration.
  */
 export function generateReadOnlyMakefile(config: BuildConfiguration): string {

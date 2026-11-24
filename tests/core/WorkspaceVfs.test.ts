@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import {
+  applyStageStarterFiles,
+  createDefaultBuildConfiguration,
+} from '../../src/core/build/BuildConfig';
 import { WorkspaceVfs, VfsError } from '../../src/core/vfs/WorkspaceVfs';
 
 describe('WorkspaceVfs', () => {
@@ -133,5 +137,31 @@ describe('WorkspaceVfs', () => {
     expect(vfs.delete('include/hal_gpio.h')).toBe(false);
     expect(vfs.read('include/hal_gpio.h')).toBeNull();
     expect(() => vfs.delete('system/crt0.s')).toThrow(VfsError);
+  });
+
+  it('applies stage starter files additively without overwriting existing player files and registers new .c sources', () => {
+    const existing = [
+      { path: 'src/main.c', content: '// custom ch1 firmware', mtimeSeq: 5 },
+      { path: 'src/prep_lab.c', content: '// already customized', mtimeSeq: 6 },
+    ];
+    const config = createDefaultBuildConfiguration(existing);
+    const result = applyStageStarterFiles(existing, config, {
+      'src/main.c': '// should never overwrite',
+      'src/prep_lab.c': '// should never overwrite',
+      'include/hal/board_defs.h': '// new header',
+      'src/hal_status.c': '// new source',
+    });
+
+    expect(result.addedPaths).toEqual(['include/hal/board_defs.h', 'src/hal_status.c']);
+    expect(result.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(
+      '// custom ch1 firmware',
+    );
+    expect(result.playerFiles.find((f) => f.path === 'src/prep_lab.c')?.content).toBe(
+      '// already customized',
+    );
+    expect(result.playerFiles.find((f) => f.path === 'include/hal/board_defs.h')?.mtimeSeq).toBe(7);
+    expect(result.playerFiles.find((f) => f.path === 'src/hal_status.c')?.mtimeSeq).toBe(8);
+    expect(result.buildConfig.compileSources).toContain('src/hal_status.c');
+    expect(result.buildConfig.linkObjects).toContain('build/src/hal_status.o');
   });
 });

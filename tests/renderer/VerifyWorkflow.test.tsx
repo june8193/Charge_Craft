@@ -698,4 +698,77 @@ bool gpio_read_aux(void) {
       expect(screen.getByTestId('hud-regression-badge')).toHaveTextContent('회귀 경고: 1-1');
     });
   });
+
+  it('injects 2-1/2-2 starter files non-destructively on stage selection and unlocks Build Stage 3 UI on 2-2', async () => {
+    const storage = new InMemoryStorage();
+    const bridge = createPersistentRealBridge(storage);
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+
+    const customMainContent = `${GOLDEN_1_1_FIRMWARE}\n// player-preserved-marker\n`;
+    await bridge.saveWorkspace({
+      ...initial,
+      stageProgress: {
+        '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
+        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
+        '1-3': { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
+        '1-4': { status: 'cleared', clearedAt: '2026-11-24T00:03:00Z' },
+        'ch1-cert': { status: 'cleared', clearedAt: '2026-11-24T00:04:00Z' },
+      },
+      playerFiles: [{ path: 'src/main.c', content: customMainContent, mtimeSeq: 10 }],
+    });
+
+    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('verify-btn')).toBeInTheDocument();
+    });
+
+    // Build Pipeline locked before 2-2
+    expect(screen.getByTestId('hud-mode-build-pipeline')).toBeDisabled();
+
+    // Select 2-1 from Tech Tree -> injects 2-1 starter files without overwriting src/main.c
+    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-node-2-1')).not.toBeDisabled();
+    });
+    fireEvent.click(screen.getByTestId('tech-node-2-1'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('tree-file-src/prep_lab.c')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('tree-file-include/hal/board_defs.h')).toBeInTheDocument();
+    expect(screen.getByTestId('hud-mode-build-pipeline')).toBeDisabled();
+
+    unmount();
+
+    // Now mark 2-1 cleared and remount -> selecting 2-2 unlocks Build Pipeline UI & injects 2-2 files
+    const after21 = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...after21,
+      stageProgress: {
+        ...after21.stageProgress,
+        '2-1': { status: 'cleared', clearedAt: '2026-11-24T00:05:00Z' },
+      },
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('hud-mode-build-pipeline')).not.toBeDisabled();
+    });
+
+    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-node-2-2')).not.toBeDisabled();
+    });
+    fireEvent.click(screen.getByTestId('tech-node-2-2'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('tree-file-src/hal_status.c')).toBeInTheDocument();
+    });
+
+    // Existing src/main.c is preserved
+    fireEvent.click(screen.getByTestId('tree-file-src/main.c'));
+    await waitFor(() => {
+      expect(screen.getByTestId('codemirror-editor')).toHaveTextContent('player-preserved-marker');
+    });
+  });
 });

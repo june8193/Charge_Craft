@@ -736,6 +736,126 @@ int verify_main(void) {
 }
 `;
 
+const VERIFY_CONTRACT_2_1_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_2_1_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_2_1_H
+
+#include <stdint.h>
+
+uint32_t prep_lab_get_cp_scale(void);
+uint32_t prep_lab_get_baud_div(void);
+uint32_t prep_lab_checksum(void);
+
+#endif
+`;
+
+const VERIFY_HARNESS_2_1_C = `#include <stdint.h>
+#include "verify_contract_2_1.h"
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+
+static void assert_u32_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  if (expected != actual) {
+    __verify_report(1u, scenario_id, expected, actual);
+  }
+}
+
+int verify_main(void) {
+  /* Scenario 1: Macro collision resolved (PREP_CP_SCALE_MV == 8u) */
+  assert_u32_eq(1u, 8u, prep_lab_get_cp_scale());
+
+  /* Scenario 2: Header guard & -I include path resolved (BoardPrepConfig.baud_div == 104u) */
+  assert_u32_eq(2u, 104u, prep_lab_get_baud_div());
+
+  /* Scenario 3: Combined checksum == 112u */
+  assert_u32_eq(3u, 112u, prep_lab_checksum());
+
+  __verify_report(0u, 3u, 0u, 0u);
+  return 0;
+}
+`;
+
+const VERIFY_CONTRACT_2_2_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_2_2_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_2_2_H
+
+#include <stdint.h>
+
+extern uint32_t g_hal_duplicate_flag;
+extern uint32_t g_hal_status_count;
+
+void hal_status_reset(void);
+void hal_status_step(void);
+uint32_t hal_status_get_count(void);
+uint32_t hal_client_probe(void);
+
+#endif
+`;
+
+const VERIFY_HARNESS_2_2_C = `#include <stdint.h>
+#include "verify_contract_2_2.h"
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+
+static void assert_u32_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  if (expected != actual) {
+    __verify_report(1u, scenario_id, expected, actual);
+  }
+}
+
+int verify_main(void) {
+  /* Scenario 1: Reset clears internal & extern counters */
+  hal_status_reset();
+  assert_u32_eq(1u, 0u, hal_status_get_count());
+  assert_u32_eq(1u, 0u, g_hal_status_count);
+
+  /* Scenario 2: Step increments both getter and extern counter */
+  hal_status_step();
+  hal_status_step();
+  hal_status_step();
+  assert_u32_eq(2u, 3u, hal_status_get_count());
+  assert_u32_eq(2u, 3u, g_hal_status_count);
+
+  /* Scenario 3: Shared extern flag across split .c modules */
+  assert_u32_eq(3u, 1u, hal_client_probe());
+  assert_u32_eq(3u, 1u, g_hal_duplicate_flag);
+
+  __verify_report(0u, 3u, 0u, 0u);
+  return 0;
+}
+`;
+
+const VERIFY_CONTRACT_B1_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_B1_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_B1_H
+
+#include <stdint.h>
+
+uint32_t b1_wait_sys_cycle_delta(uint32_t min_delta);
+
+#endif
+`;
+
+const VERIFY_HARNESS_B1_C = `#include <stdint.h>
+#include "verify_contract_b1.h"
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+
+int verify_main(void) {
+  /* Scenario 1: Poll SYS->CYCLE_LO under -O2 without hanging */
+  uint32_t delta = b1_wait_sys_cycle_delta(40u);
+  if (delta < 40u) {
+    __verify_report(1u, 1u, 40u, delta);
+  }
+
+  /* Scenario 2: Second poll succeeds deterministically */
+  uint32_t delta2 = b1_wait_sys_cycle_delta(60u);
+  if (delta2 < 60u) {
+    __verify_report(1u, 2u, 60u, delta2);
+  }
+
+  __verify_report(0u, 2u, 0u, 0u);
+  return 0;
+}
+`;
+
 const LINKER_LD = `ENTRY(_start)
 
 MEMORY
@@ -795,6 +915,12 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/verify_contract_1_4.h': VERIFY_CONTRACT_1_4_H,
   'system/verify_harness_1_4.c': VERIFY_HARNESS_1_4_C,
   'system/verify_harness_1_5.c': VERIFY_HARNESS_1_5_C,
+  'system/verify_contract_2_1.h': VERIFY_CONTRACT_2_1_H,
+  'system/verify_harness_2_1.c': VERIFY_HARNESS_2_1_C,
+  'system/verify_contract_2_2.h': VERIFY_CONTRACT_2_2_H,
+  'system/verify_harness_2_2.c': VERIFY_HARNESS_2_2_C,
+  'system/verify_contract_b1.h': VERIFY_CONTRACT_B1_H,
+  'system/verify_harness_b1.c': VERIFY_HARNESS_B1_C,
   'system/linker.ld': LINKER_LD,
 };
 
@@ -803,15 +929,41 @@ export const BUILD_STAGE_2_OVERLAY_FILES: Record<string, string> = {
   'system/include/ch1_contract.h': CH1_CONTRACT_H,
 };
 
-const BUILD_STAGE_2_STAGES = new Set(['1-3', '1-4', '1-5', 'ch1-cert']);
-const ANALOG_SCOPE_STAGES = new Set(['1-4', '1-5', 'ch1-cert']);
+const STAGE_PROGRESS_RANK: Record<string, number> = {
+  '1-1': 1,
+  '1-2': 2,
+  '1-3': 3,
+  '1-4': 4,
+  '1-5': 5,
+  'ch1-cert': 5,
+  '2-1': 6,
+  '2-2': 7,
+  b1: 8,
+  '2-3': 9,
+  '2-4': 10,
+  '2-5': 11,
+  'ch2-cert': 11,
+};
+
+export function getStageRank(stageId?: string): number {
+  if (!stageId) {
+    return 0;
+  }
+  if (STAGE_PROGRESS_RANK[stageId] !== undefined) {
+    return STAGE_PROGRESS_RANK[stageId];
+  }
+  if (/^(?:[3-9]|ch[3-9])/.test(stageId)) {
+    return 100;
+  }
+  return 0;
+}
 
 export function isBuildStage2(stageId?: string): boolean {
-  return stageId !== undefined && BUILD_STAGE_2_STAGES.has(stageId);
+  return getStageRank(stageId) >= STAGE_PROGRESS_RANK['1-3'];
 }
 
 export function hasAdc0AnalogStage(stageId?: string): boolean {
-  return stageId !== undefined && ANALOG_SCOPE_STAGES.has(stageId);
+  return getStageRank(stageId) >= STAGE_PROGRESS_RANK['1-4'];
 }
 
 export function getSystemOverlayFilesForStage(stageId?: string): Record<string, string> {

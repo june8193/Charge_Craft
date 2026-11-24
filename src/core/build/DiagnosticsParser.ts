@@ -55,6 +55,13 @@ function explainClangMessage(
       manualSectionId: 'c-preprocess',
     };
   }
+  if (/redefinition of|typedef redefinition|macro redefined/i.test(message)) {
+    return {
+      explanation:
+        '헤더가 중복 포함되어 타입이나 매크로가 재정의되었습니다. 헤더 가드(#ifndef/#define/#endif 또는 #pragma once)와 매크로 이름 충돌을 확인하세요.',
+      manualSectionId: 'c-header-guards',
+    };
+  }
   if (/expected ';'/i.test(message)) {
     return {
       explanation: '문장 끝에 세미콜론(;)이 빠졌습니다. 오류 줄 또는 바로 윗줄 끝을 확인하세요.',

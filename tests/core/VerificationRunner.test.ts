@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { createDefaultBuildConfiguration } from '../../src/core/build/BuildConfig';
 import { BuildEngine } from '../../src/core/build/BuildEngine';
-import { SYSTEM_OVERLAY_FILES } from '../../src/core/starter/starterFiles';
+import {
+  getSystemOverlayFilesForStage,
+  SYSTEM_OVERLAY_FILES,
+} from '../../src/core/starter/starterFiles';
 import { SimulationSession } from '../../src/core/simulation/SimulationSession';
 import { VerificationRunner } from '../../src/core/simulation/VerificationRunner';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
@@ -619,5 +623,240 @@ describe('VerificationRunner (Stage 1-5 / Ch 1 Certification POST E2E)', () => {
     expect(result.passed).toBe(false);
     expect(result.haltReason).toBe('ebreak_fail');
     expect(result.failedScenarioId).toBe(1);
+  });
+});
+
+describe('VerificationRunner (Stages 2-1, 2-2, B1 E2E)', () => {
+  it('fails starter 2-1 build due to missing -I path / header guard, fails verify on macro collision, and passes when fixed', async () => {
+    const starter21Files = {
+      'src/main.c': GOLDEN_CH1_MAIN_C,
+      'include/hal/board_defs.h': `#include <stdint.h>\n#define PREP_CP_SCALE_MV 8u\n#define PREP_BAUD_DIV 104u\ntypedef struct { uint32_t baud_div; uint32_t cp_scale; } BoardPrepConfig;\n`,
+      'include/hal/board_helper.h': `#ifndef HAL_BOARD_HELPER_H\n#define HAL_BOARD_HELPER_H\n#include "board_defs.h"\n#define PREP_CP_SCALE_MV 99u\n#endif\n`,
+      'src/prep_lab.c': `#include <stdint.h>\n#include "board_defs.h"\n#include "board_helper.h"\nuint32_t prep_lab_get_cp_scale(void) { return PREP_CP_SCALE_MV; }\nuint32_t prep_lab_get_baud_div(void) { BoardPrepConfig cfg = { PREP_BAUD_DIV, PREP_CP_SCALE_MV }; return cfg.baud_div; }\nuint32_t prep_lab_checksum(void) { return prep_lab_get_baud_div() + prep_lab_get_cp_scale(); }\n`,
+    };
+
+    const engine = new BuildEngine(new NativeCompilerToolchain());
+
+    // 1. Starter fails at preprocess/compile
+    const vfsBroken = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('2-1'),
+      playerFiles: Object.entries(starter21Files).map(([path, content], i) => ({
+        path,
+        content,
+        mtimeSeq: i + 1,
+      })),
+    });
+    const brokenBuild = await engine.buildVerify(
+      vfsBroken,
+      '2-1',
+      undefined,
+      createDefaultBuildConfiguration(vfsBroken.getPlayerFiles()),
+    );
+    expect(brokenBuild.ok).toBe(false);
+
+    // 2. Fixed path & header guard, but macro collision (99u instead of 8u) -> builds, fails verify
+    const vfsMacroBug = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('2-1'),
+      playerFiles: [
+        { path: 'src/main.c', content: GOLDEN_CH1_MAIN_C, mtimeSeq: 1 },
+        {
+          path: 'include/hal/board_defs.h',
+          content: `#ifndef HAL_BOARD_DEFS_H\n#define HAL_BOARD_DEFS_H\n#include <stdint.h>\n#define PREP_CP_SCALE_MV 8u\n#define PREP_BAUD_DIV 104u\ntypedef struct { uint32_t baud_div; uint32_t cp_scale; } BoardPrepConfig;\n#endif\n`,
+          mtimeSeq: 2,
+        },
+        {
+          path: 'include/hal/board_helper.h',
+          content: `#ifndef HAL_BOARD_HELPER_H\n#define HAL_BOARD_HELPER_H\n#include "hal/board_defs.h"\n#define PREP_CP_SCALE_MV 99u\n#endif\n`,
+          mtimeSeq: 3,
+        },
+        {
+          path: 'src/prep_lab.c',
+          content: `#include <stdint.h>\n#include "hal/board_defs.h"\n#include "hal/board_helper.h"\nuint32_t prep_lab_get_cp_scale(void) { return PREP_CP_SCALE_MV; }\nuint32_t prep_lab_get_baud_div(void) { BoardPrepConfig cfg = { PREP_BAUD_DIV, PREP_CP_SCALE_MV }; return cfg.baud_div; }\nuint32_t prep_lab_checksum(void) { return prep_lab_get_baud_div() + prep_lab_get_cp_scale(); }\n`,
+          mtimeSeq: 4,
+        },
+      ],
+    });
+    const macroBuild = await engine.buildVerify(
+      vfsMacroBug,
+      '2-1',
+      undefined,
+      createDefaultBuildConfiguration(vfsMacroBug.getPlayerFiles()),
+    );
+    expect(macroBuild.ok, macroBuild.ok ? '' : macroBuild.rawLog).toBe(true);
+    if (macroBuild.ok) {
+      const res = new VerificationRunner().runStage(new SimulationSession(), macroBuild.elf, '2-1');
+      expect(res.passed).toBe(false);
+      expect(res.haltReason).toBe('ebreak_fail');
+    }
+
+    // 3. Golden 2-1 -> passes all scenarios
+    const vfsGolden = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('2-1'),
+      playerFiles: [
+        { path: 'src/main.c', content: GOLDEN_CH1_MAIN_C, mtimeSeq: 1 },
+        {
+          path: 'include/hal/board_defs.h',
+          content: `#ifndef HAL_BOARD_DEFS_H\n#define HAL_BOARD_DEFS_H\n#include <stdint.h>\n#define PREP_CP_SCALE_MV 8u\n#define PREP_BAUD_DIV 104u\ntypedef struct { uint32_t baud_div; uint32_t cp_scale; } BoardPrepConfig;\n#endif\n`,
+          mtimeSeq: 2,
+        },
+        {
+          path: 'include/hal/board_helper.h',
+          content: `#ifndef HAL_BOARD_HELPER_H\n#define HAL_BOARD_HELPER_H\n#include "hal/board_defs.h"\n#endif\n`,
+          mtimeSeq: 3,
+        },
+        {
+          path: 'src/prep_lab.c',
+          content: `#include <stdint.h>\n#include "hal/board_defs.h"\n#include "hal/board_helper.h"\nuint32_t prep_lab_get_cp_scale(void) { return PREP_CP_SCALE_MV; }\nuint32_t prep_lab_get_baud_div(void) { BoardPrepConfig cfg = { PREP_BAUD_DIV, PREP_CP_SCALE_MV }; return cfg.baud_div; }\nuint32_t prep_lab_checksum(void) { return prep_lab_get_baud_div() + prep_lab_get_cp_scale(); }\n`,
+          mtimeSeq: 4,
+        },
+      ],
+    });
+    const goldenBuild = await engine.buildVerify(
+      vfsGolden,
+      '2-1',
+      undefined,
+      createDefaultBuildConfiguration(vfsGolden.getPlayerFiles()),
+    );
+    expect(goldenBuild.ok).toBe(true);
+    if (goldenBuild.ok) {
+      const res = new VerificationRunner().runStage(new SimulationSession(), goldenBuild.elf, '2-1');
+      expect(res.passed).toBe(true);
+      expect(res.haltReason).toBe('ebreak_pass');
+    }
+  });
+
+  it('fails starter 2-2 link due to static/extern/duplicate symbol and passes when split HAL module is fixed and linked', async () => {
+    const engine = new BuildEngine(new NativeCompilerToolchain());
+
+    // 1. Broken starter 2-2 (duplicate symbol in header + static function)
+    const vfsBroken = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('2-2'),
+      playerFiles: [
+        { path: 'src/main.c', content: GOLDEN_CH1_MAIN_C, mtimeSeq: 1 },
+        {
+          path: 'include/hal_status.h',
+          content: `#ifndef HAL_STATUS_H\n#define HAL_STATUS_H\n#include <stdint.h>\nuint32_t g_hal_duplicate_flag = 1u;\nextern uint32_t g_hal_status_count;\nvoid hal_status_reset(void);\nvoid hal_status_step(void);\nuint32_t hal_status_get_count(void);\n#endif\n`,
+          mtimeSeq: 2,
+        },
+        {
+          path: 'src/hal_status.c',
+          content: `#include "hal_status.h"\nstatic uint32_t s_hal_internal_steps = 0u;\nstatic void hal_status_increment(void) { s_hal_internal_steps += 1u; }\nvoid hal_status_reset(void) { s_hal_internal_steps = 0u; }\nvoid hal_status_step(void) { hal_status_increment(); }\nstatic uint32_t hal_status_get_count_internal(void) { return s_hal_internal_steps; }\n`,
+          mtimeSeq: 3,
+        },
+        {
+          path: 'src/hal_module_client.c',
+          content: `#include "hal_status.h"\nuint32_t hal_client_probe(void) { return g_hal_duplicate_flag; }\n`,
+          mtimeSeq: 4,
+        },
+      ],
+    });
+    const brokenBuild = await engine.buildVerify(
+      vfsBroken,
+      '2-2',
+      undefined,
+      createDefaultBuildConfiguration(vfsBroken.getPlayerFiles()),
+    );
+    expect(brokenBuild.ok).toBe(false);
+    if (!brokenBuild.ok) {
+      expect(brokenBuild.failedStage).toBe('link');
+    }
+
+    // 2. Golden 2-2
+    const vfsGolden = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('2-2'),
+      playerFiles: [
+        { path: 'src/main.c', content: GOLDEN_CH1_MAIN_C, mtimeSeq: 1 },
+        {
+          path: 'include/hal_status.h',
+          content: `#ifndef HAL_STATUS_H\n#define HAL_STATUS_H\n#include <stdint.h>\nextern uint32_t g_hal_duplicate_flag;\nextern uint32_t g_hal_status_count;\nvoid hal_status_reset(void);\nvoid hal_status_step(void);\nuint32_t hal_status_get_count(void);\n#endif\n`,
+          mtimeSeq: 2,
+        },
+        {
+          path: 'src/hal_status.c',
+          content: `#include "hal_status.h"\nuint32_t g_hal_duplicate_flag = 1u;\nuint32_t g_hal_status_count = 0u;\nstatic uint32_t s_hal_internal_steps = 0u;\nstatic void hal_status_increment(void) { s_hal_internal_steps += 1u; g_hal_status_count += 1u; }\nvoid hal_status_reset(void) { s_hal_internal_steps = 0u; g_hal_status_count = 0u; }\nvoid hal_status_step(void) { hal_status_increment(); }\nuint32_t hal_status_get_count(void) { return s_hal_internal_steps; }\n`,
+          mtimeSeq: 3,
+        },
+        {
+          path: 'src/hal_module_client.c',
+          content: `#include "hal_status.h"\nuint32_t hal_client_probe(void) { return g_hal_duplicate_flag; }\n`,
+          mtimeSeq: 4,
+        },
+      ],
+    });
+    const goldenBuild = await engine.buildVerify(
+      vfsGolden,
+      '2-2',
+      undefined,
+      createDefaultBuildConfiguration(vfsGolden.getPlayerFiles()),
+    );
+    expect(goldenBuild.ok).toBe(true);
+    if (goldenBuild.ok) {
+      const res = new VerificationRunner().runStage(new SimulationSession(), goldenBuild.elf, '2-2');
+      expect(res.passed).toBe(true);
+      expect(res.haltReason).toBe('ebreak_pass');
+    }
+  });
+
+  it('times out B1 under -O2 when volatile is missing and passes when volatile is added', async () => {
+    const engine = new BuildEngine(new NativeCompilerToolchain());
+
+    // 1. Starter B1 (missing volatile) under -O2 -> infinite loop timeout
+    const vfsBroken = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('b1'),
+      playerFiles: [
+        { path: 'src/main.c', content: GOLDEN_CH1_MAIN_C, mtimeSeq: 1 },
+        {
+          path: 'include/b1_volatile.h',
+          content: `#ifndef B1_VOLATILE_H\n#define B1_VOLATILE_H\n#include <stdint.h>\nuint32_t b1_wait_sys_cycle_delta(uint32_t min_delta);\n#endif\n`,
+          mtimeSeq: 2,
+        },
+        {
+          path: 'src/b1_volatile.c',
+          content: `#include "b1_volatile.h"\nuint32_t b1_wait_sys_cycle_delta(uint32_t min_delta) {\n  uint32_t *cycle_lo = (uint32_t *)0x40000004u;\n  uint32_t start = *cycle_lo;\n  while ((*cycle_lo - start) < min_delta) {}\n  return *cycle_lo - start;\n}\n`,
+          mtimeSeq: 3,
+        },
+      ],
+    });
+    const brokenConfig = {
+      ...createDefaultBuildConfiguration(vfsBroken.getPlayerFiles()),
+      optLevel: '-O2' as const,
+    };
+    const brokenBuild = await engine.buildVerify(vfsBroken, 'b1', undefined, brokenConfig);
+    expect(brokenBuild.ok, brokenBuild.ok ? '' : brokenBuild.rawLog).toBe(true);
+    if (brokenBuild.ok) {
+      const res = new VerificationRunner().runStage(new SimulationSession(), brokenBuild.elf, 'b1', {
+        maxCycles: 50_000,
+      });
+      expect(res.passed).toBe(false);
+      expect(res.haltReason).toBe('timeout');
+      expect(res.failureDiagnostic?.manualSectionId).toBe('c-volatile-o2');
+    }
+
+    // 2. Fixed B1 (with volatile) under -O2 -> passes
+    const vfsGolden = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('b1'),
+      playerFiles: [
+        { path: 'src/main.c', content: GOLDEN_CH1_MAIN_C, mtimeSeq: 1 },
+        {
+          path: 'include/b1_volatile.h',
+          content: `#ifndef B1_VOLATILE_H\n#define B1_VOLATILE_H\n#include <stdint.h>\nuint32_t b1_wait_sys_cycle_delta(uint32_t min_delta);\n#endif\n`,
+          mtimeSeq: 2,
+        },
+        {
+          path: 'src/b1_volatile.c',
+          content: `#include "b1_volatile.h"\nuint32_t b1_wait_sys_cycle_delta(uint32_t min_delta) {\n  volatile uint32_t *cycle_lo = (volatile uint32_t *)0x40000004u;\n  uint32_t start = *cycle_lo;\n  while ((*cycle_lo - start) < min_delta) {}\n  return *cycle_lo - start;\n}\n`,
+          mtimeSeq: 3,
+        },
+      ],
+    });
+    const goldenBuild = await engine.buildVerify(vfsGolden, 'b1', undefined, brokenConfig);
+    expect(goldenBuild.ok).toBe(true);
+    if (goldenBuild.ok) {
+      const res = new VerificationRunner().runStage(new SimulationSession(), goldenBuild.elf, 'b1', {
+        maxCycles: 50_000,
+      });
+      expect(res.passed).toBe(true);
+      expect(res.haltReason).toBe('ebreak_pass');
+    }
   });
 });

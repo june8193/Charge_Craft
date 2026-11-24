@@ -1,5 +1,5 @@
 import type { StageProgressEntry } from '../persistence/WorkspacePersistence';
-import { hasAdc0AnalogStage, isBuildStage2 } from '../starter/systemOverlay';
+import { getStageRank, hasAdc0AnalogStage, isBuildStage2 } from '../starter/systemOverlay';
 import {
   DEFAULT_STAGE_ID,
   MANUAL_SECTIONS,
@@ -62,6 +62,9 @@ const ACTIVE_PLAYABLE_STAGES = new Set<StageId>([
   '1-3',
   '1-4',
   'ch1-cert',
+  '2-1',
+  '2-2',
+  'b1',
 ]);
 
 function isRequirementSatisfied(
@@ -110,7 +113,9 @@ function resolveSectionForStage(section: ManualSection, activeStageId?: string):
       ? isBuildStage2(activeStageId)
       : section.unlockedFromStage === '1-4'
         ? hasAdc0AnalogStage(activeStageId)
-        : false;
+        : section.unlockedFromStage !== undefined
+          ? getStageRank(activeStageId) >= getStageRank(section.unlockedFromStage)
+          : false;
   if (!unlocked) {
     return {
       ...section,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addSourceToBuildConfig,
+  applyStageStarterFiles,
   createDefaultBuildConfiguration,
   isBuildStage3Unlocked,
   isO2OptimizationUnlocked,
@@ -763,6 +764,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       if (!nextStage) {
         return;
       }
+      const injected = applyStageStarterFiles(playerFiles, buildConfig, nextStage.starterFiles);
+      if (injected.addedPaths.length > 0) {
+        setPlayerFiles(injected.playerFiles);
+        setBuildConfig(injected.buildConfig);
+      }
       setManualSectionId(nextStage.defaultManualSectionId ?? 'mcu-gpio');
       updateLayout((prev) => ({
         ...prev,
@@ -770,7 +776,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         activeMode: 'lab',
       }));
     },
-    [registry, setManualSectionId, updateLayout],
+    [buildConfig, playerFiles, registry, setManualSectionId, updateLayout],
   );
 
   const activeStage = registry.getStage(activeStageId) ?? registry.getStage(DEFAULT_STAGE_ID);

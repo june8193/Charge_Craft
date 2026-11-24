@@ -36,6 +36,120 @@ export const STARTER_FILES: Record<string, string> = {
   'src/main.c': STAGE_1_1_STARTER_MAIN_C,
 };
 
+export const STAGE_2_1_STARTER_FILES: Record<string, string> = {
+  'include/hal/board_defs.h': `// TODO: Add include guard (#ifndef HAL_BOARD_DEFS_H / #define HAL_BOARD_DEFS_H / #endif)
+#include <stdint.h>
+
+#define PREP_CP_SCALE_MV 8u
+#define PREP_BAUD_DIV    104u
+
+typedef struct {
+  uint32_t baud_div;
+  uint32_t cp_scale;
+} BoardPrepConfig;
+`,
+  'include/hal/board_helper.h': `#ifndef HAL_BOARD_HELPER_H
+#define HAL_BOARD_HELPER_H
+
+#include "board_defs.h"
+
+// TODO: Resolve macro collision (PREP_CP_SCALE_MV should remain 8u from board_defs.h)
+#define PREP_CP_SCALE_MV 99u
+
+#endif
+`,
+  'src/prep_lab.c': `#include <stdint.h>
+#include "board_defs.h"
+#include "board_helper.h"
+
+uint32_t prep_lab_get_cp_scale(void) {
+  return PREP_CP_SCALE_MV;
+}
+
+uint32_t prep_lab_get_baud_div(void) {
+  BoardPrepConfig cfg = { PREP_BAUD_DIV, PREP_CP_SCALE_MV };
+  return cfg.baud_div;
+}
+
+uint32_t prep_lab_checksum(void) {
+  return prep_lab_get_baud_div() + prep_lab_get_cp_scale();
+}
+`,
+};
+
+export const STAGE_2_2_STARTER_FILES: Record<string, string> = {
+  'include/hal_status.h': `#ifndef HAL_STATUS_H
+#define HAL_STATUS_H
+
+#include <stdint.h>
+
+// BUG: Non-extern definition in header causes duplicate symbol across multiple .c files!
+uint32_t g_hal_duplicate_flag = 1u;
+
+// Declared extern here, must be defined in src/hal_status.c
+extern uint32_t g_hal_status_count;
+
+void hal_status_reset(void);
+void hal_status_step(void);
+uint32_t hal_status_get_count(void);
+
+#endif
+`,
+  'src/hal_status.c': `#include "hal_status.h"
+
+// TODO: Define g_hal_duplicate_flag = 1u and g_hal_status_count = 0u here
+static uint32_t s_hal_internal_steps = 0u;
+
+static void hal_status_increment(void) {
+  s_hal_internal_steps += 1u;
+}
+
+void hal_status_reset(void) {
+  s_hal_internal_steps = 0u;
+}
+
+void hal_status_step(void) {
+  hal_status_increment();
+}
+
+// BUG: Marked static (internal 't' symbol) instead of external 'T' hal_status_get_count!
+static uint32_t hal_status_get_count_internal(void) {
+  return s_hal_internal_steps;
+}
+`,
+  'src/hal_module_client.c': `#include "hal_status.h"
+
+uint32_t hal_client_probe(void) {
+  return g_hal_duplicate_flag;
+}
+`,
+};
+
+export const STAGE_B1_STARTER_FILES: Record<string, string> = {
+  'include/b1_volatile.h': `#ifndef B1_VOLATILE_H
+#define B1_VOLATILE_H
+
+#include <stdint.h>
+
+uint32_t b1_wait_sys_cycle_delta(uint32_t min_delta);
+
+#endif
+`,
+  'src/b1_volatile.c': `#include "b1_volatile.h"
+
+#define B1_SYS_CYCLE_LO_ADDR 0x40000004u
+
+uint32_t b1_wait_sys_cycle_delta(uint32_t min_delta) {
+  // BUG: Missing 'volatile'! Under -O2, *cycle_lo is hoisted out of the loop -> infinite loop!
+  uint32_t *cycle_lo = (uint32_t *)B1_SYS_CYCLE_LO_ADDR;
+  uint32_t start = *cycle_lo;
+  while ((*cycle_lo - start) < min_delta) {
+  }
+  return *cycle_lo - start;
+}
+`,
+};
+
 export {
   getSystemOverlayFilesForStage,
   isBuildStage2,

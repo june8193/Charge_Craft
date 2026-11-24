@@ -219,12 +219,72 @@ const STAGE_1_5_SCENARIOS: readonly ScenarioMeta[] = [
   },
 ];
 
+const STAGE_2_1_SCENARIOS: readonly ScenarioMeta[] = [
+  {
+    id: 1,
+    name: '매크로 충돌 해소 (PREP_CP_SCALE_MV == 8)',
+    summary: 'board_helper.h의 중복 #define PREP_CP_SCALE_MV 충돌을 제거해 8u가 유지되어야 합니다.',
+    manualSectionId: 'c-header-guards',
+  },
+  {
+    id: 2,
+    name: '헤더 가드 & -I 인클루드 경로 해결',
+    summary: 'board_defs.h의 헤더 가드(#ifndef/#define/#endif)와 hal/ 인클루드 경로를 수정해 BoardPrepConfig.baud_div(104)를 반환해야 합니다.',
+    manualSectionId: 'c-header-guards',
+  },
+  {
+    id: 3,
+    name: '전처리 통합 체크섬 검증',
+    summary: 'prep_lab_checksum()이 112u(104 + 8)를 반환해야 합니다.',
+    manualSectionId: 'c-header-guards',
+  },
+];
+
+const STAGE_2_2_SCENARIOS: readonly ScenarioMeta[] = [
+  {
+    id: 1,
+    name: 'hal_status_reset() 및 extern 카운터 초기화',
+    summary: 'hal_status_reset() 호출 후 hal_status_get_count()와 extern g_hal_status_count가 모두 0이어야 합니다.',
+    manualSectionId: 'c-hal-headers',
+  },
+  {
+    id: 2,
+    name: 'hal_status_step() 외부 심볼(T) 및 extern 상태 동기화',
+    summary: 'hal_status_step() 3회 호출 후 hal_status_get_count()와 g_hal_status_count가 모두 3이어야 합니다.',
+    manualSectionId: 'c-hal-headers',
+  },
+  {
+    id: 3,
+    name: '다중 .c 모듈 간 extern 플래그 링킹',
+    summary: 'g_hal_duplicate_flag가 헤더에서 extern 선언되고 hal_status.c에 단일 정의되어 hal_client_probe()가 1을 반환해야 합니다.',
+    manualSectionId: 'c-hal-headers',
+  },
+];
+
+const STAGE_B1_SCENARIOS: readonly ScenarioMeta[] = [
+  {
+    id: 1,
+    name: '-O2 최적화 하 volatile MMIO 폴링 정상 탈출 (40 cycles)',
+    summary: '-O2에서 컴파일러가 *cycle_lo 읽기를 루프 밖으로 호이스팅하지 않도록 volatile uint32_t * 포인터를 사용해야 합니다.',
+    manualSectionId: 'c-volatile-o2',
+  },
+  {
+    id: 2,
+    name: '-O2 최적화 하 반복 폴링 결정론적 통과 (60 cycles)',
+    summary: '연속적인 b1_wait_sys_cycle_delta(60) 호출이 무한 루프 없이 60 사이클 이상 경과를 반환해야 합니다.',
+    manualSectionId: 'c-volatile-o2',
+  },
+];
+
 const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   '1-1': STAGE_1_1_SCENARIOS,
   '1-2': STAGE_1_2_SCENARIOS,
   '1-3': STAGE_1_3_SCENARIOS,
   '1-4': STAGE_1_4_SCENARIOS,
   'ch1-cert': STAGE_1_5_SCENARIOS,
+  '2-1': STAGE_2_1_SCENARIOS,
+  '2-2': STAGE_2_2_SCENARIOS,
+  b1: STAGE_B1_SCENARIOS,
 };
 
 export const CH1_GENERAL_STAGE_IDS = ['1-1', '1-2', '1-3', '1-4'] as const;
@@ -417,6 +477,7 @@ export class VerificationRunner {
       };
     }
 
+    const isB1Timeout = normalizeStageId(stageId) === 'b1';
     return {
       stageId,
       passed: false,
@@ -428,11 +489,13 @@ export class VerificationRunner {
         stageLabel: 'Verify 타임아웃',
         severity: 'error',
         message: `검증 제한 사이클(${maxCycles.toLocaleString()} cyc)을 초과해 정지했습니다.`,
-        explanation: '작성한 스테이지 함수 내부에 무한 루프(while(1))가 없는지 확인하세요.',
-        file: 'src/main.c',
+        explanation: isB1Timeout
+          ? '-O2 최적화에서 volatile이 누락된 MMIO 포인터 폴링이 무한 루프로 최적화되었습니다. 포인터에 volatile 키워드를 추가하세요.'
+          : '작성한 스테이지 함수 내부에 무한 루프(while(1))가 없는지 확인하세요.',
+        file: isB1Timeout ? 'src/b1_volatile.c' : 'src/main.c',
         line: null,
         column: null,
-        manualSectionId: 'mcu-gpio',
+        manualSectionId: isB1Timeout ? 'c-volatile-o2' : 'mcu-gpio',
       },
       snapshot,
     };
