@@ -1,5 +1,6 @@
-import type { BuildConfiguration } from '../core/build/BuildConfig';
+import { isBuildStage4Active, type BuildConfiguration } from '../core/build/BuildConfig';
 import { BuildEngine, type BuildResult, type ToolchainRunner } from '../core/build/BuildEngine';
+import type { IncrementalBuildCache } from '../core/build/MakeSubsetRunner';
 import {
   InMemoryStorage,
   WorkspacePersistence,
@@ -50,11 +51,13 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
 export function createWorkspaceService(storage: StorageBackend, toolchain?: ToolchainRunner) {
   const persistence = new WorkspacePersistence(storage);
   const buildEngine = new BuildEngine(toolchain ?? NOOP_TOOLCHAIN);
+  const makeCache: IncrementalBuildCache = { targets: {} };
   let activeVfs: WorkspaceVfs | null = null;
   let activeBuildConfig: BuildConfiguration | undefined;
 
   return {
     async load(viewport: ViewportSize): Promise<WorkspaceSnapshotDto> {
+      makeCache.targets = {};
       const loaded = await persistence.load({
         overlayFiles: SYSTEM_OVERLAY_FILES,
         starterFiles: STARTER_FILES,
@@ -120,6 +123,9 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
         overlayFiles: getSystemOverlayFilesForStage(stageId),
         playerFiles,
       });
+      if (isBuildStage4Active(stageId)) {
+        return buildEngine.buildFromMakefile(vfs, { cache: makeCache });
+      }
       return buildEngine.build(vfs, buildConfig);
     },
 

@@ -13,6 +13,7 @@ interface FloatingEditorProps {
   activeFilePath: string;
   code: string;
   isBuilding: boolean;
+  buildStage4Active?: boolean;
   memoryUsage: MemoryUsageSummary | null;
   hasPreprocessedSource: boolean;
   jumpToLocation: EditorJumpLocation | null;
@@ -52,6 +53,7 @@ export function FloatingEditor({
   activeFilePath,
   code,
   isBuilding,
+  buildStage4Active = false,
   memoryUsage,
   hasPreprocessedSource,
   jumpToLocation,
@@ -89,8 +91,10 @@ export function FloatingEditor({
     return null;
   }
 
+  const rootFiles = filePaths.filter((p) => !p.includes('/'));
   const srcFiles = filePaths.filter((p) => p.startsWith('src/'));
   const includeFiles = filePaths.filter((p) => p.startsWith('include/'));
+  const showLockedMakefile = !buildStage4Active && !filePaths.includes('Makefile');
 
   const handleConfirmCreate = () => {
     const err = onCreateFile(newFilePath);
@@ -115,7 +119,7 @@ export function FloatingEditor({
     setRenameValue('');
   };
 
-  const renderFileRow = (path: string) => {
+  const renderFileRow = (path: string, allowMutate = true) => {
     const isRenaming = renamingPath === path;
     if (isRenaming) {
       return (
@@ -159,21 +163,23 @@ export function FloatingEditor({
         >
           {path}
         </button>
-        <button
-          type="button"
-          className="cc-tree-action-btn"
-          data-testid={`rename-file-${path}`}
-          aria-label={`Rename ${path}`}
-          title="이름 변경"
-          onClick={() => {
-            setRenamingPath(path);
-            setRenameValue(path);
-            setTreeError(null);
-          }}
-        >
-          ✎
-        </button>
-        {filePaths.length > 1 && (
+        {allowMutate && (
+          <button
+            type="button"
+            className="cc-tree-action-btn"
+            data-testid={`rename-file-${path}`}
+            aria-label={`Rename ${path}`}
+            title="이름 변경"
+            onClick={() => {
+              setRenamingPath(path);
+              setRenameValue(path);
+              setTreeError(null);
+            }}
+          >
+            ✎
+          </button>
+        )}
+        {allowMutate && filePaths.length > 1 && (
           <button
             type="button"
             className="cc-tree-action-btn"
@@ -248,10 +254,11 @@ export function FloatingEditor({
           </button>
           {folderTreeExpanded && (
             <div className="cc-tree-list">
+              {rootFiles.map((path) => renderFileRow(path, path !== 'Makefile'))}
               <div className="cc-tree-folder">▾ src/</div>
-              {srcFiles.map(renderFileRow)}
+              {srcFiles.map((path) => renderFileRow(path))}
               <div className="cc-tree-folder">▾ include/</div>
-              {includeFiles.map(renderFileRow)}
+              {includeFiles.map((path) => renderFileRow(path))}
 
               <button
                 type="button"
@@ -292,17 +299,21 @@ export function FloatingEditor({
                 </div>
               )}
 
-              <div className="cc-tree-divider" />
-              {LOCKED_WORKSPACE_SLOTS.map((slot) => (
-                <div
-                  key={slot.label}
-                  className="cc-tree-locked"
-                  title={`Ch 1 이후 해금 (${slot.unlockHint})`}
-                >
-                  <span>{slot.label}</span>
-                  <span className="cc-lock-badge">{slot.unlockHint}</span>
-                </div>
-              ))}
+              {showLockedMakefile && (
+                <>
+                  <div className="cc-tree-divider" />
+                  {LOCKED_WORKSPACE_SLOTS.map((slot) => (
+                    <div
+                      key={slot.label}
+                      className="cc-tree-locked"
+                      title={`Ch 3 (3-1) 해금`}
+                    >
+                      <span>{slot.label}</span>
+                      <span className="cc-lock-badge">{slot.unlockHint}</span>
+                    </div>
+                  ))}
+                </>
+              )}
             </div>
           )}
         </aside>
@@ -388,6 +399,7 @@ export function FloatingEditor({
             <CodeMirrorEditor
               value={code}
               onChange={onCodeChange}
+              isMakefile={activeFilePath === 'Makefile'}
               jumpToLocation={jumpToLocation}
               breakpoints={breakpoints}
               onToggleBreakpoint={onToggleBreakpoint}

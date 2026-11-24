@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { EditorState, RangeSet, StateEffect, StateField } from '@codemirror/state';
+import { Compartment, EditorState, RangeSet, StateEffect, StateField } from '@codemirror/state';
 import {
   Decoration,
   EditorView,
   GutterMarker,
   gutter,
+  highlightWhitespace,
   keymap,
   type DecorationSet,
 } from '@codemirror/view';
@@ -21,6 +22,7 @@ export interface EditorJumpLocation {
 interface CodeMirrorEditorProps {
   value: string;
   onChange: (nextValue: string) => void;
+  isMakefile?: boolean;
   jumpToLocation?: EditorJumpLocation | null;
   breakpoints?: readonly number[];
   onToggleBreakpoint?: (line: number) => void;
@@ -89,9 +91,30 @@ const executionLineField = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f),
 });
 
+const modeCompartment = new Compartment();
+
+function buildModeExtension(isMakefile: boolean) {
+  if (!isMakefile) {
+    return [cpp()];
+  }
+  return [
+    highlightWhitespace(),
+    keymap.of([
+      {
+        key: 'Tab',
+        run(view) {
+          view.dispatch(view.state.replaceSelection('\t'));
+          return true;
+        },
+      },
+    ]),
+  ];
+}
+
 export function CodeMirrorEditor({
   value,
   onChange,
+  isMakefile = false,
   jumpToLocation,
   breakpoints = [],
   onToggleBreakpoint,
@@ -143,7 +166,7 @@ export function CodeMirrorEditor({
         breakpointGutter,
         breakpointKeymap,
         basicSetup,
-        cpp(),
+        modeCompartment.of(buildModeExtension(isMakefile)),
         oneDark,
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
@@ -172,6 +195,16 @@ export function CodeMirrorEditor({
       viewRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) {
+      return;
+    }
+    view.dispatch({
+      effects: modeCompartment.reconfigure(buildModeExtension(isMakefile)),
+    });
+  }, [isMakefile]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -229,6 +262,7 @@ export function CodeMirrorEditor({
       ref={hostRef}
       className="cc-codemirror-host"
       data-testid="codemirror-editor"
+      data-tab-visualization={isMakefile ? 'true' : 'false'}
       data-cursor-line={String(cursorLine)}
       data-breakpoints={breakpoints.join(',')}
       data-execution-line={executionLine !== null && executionLine !== undefined ? String(executionLine) : ''}

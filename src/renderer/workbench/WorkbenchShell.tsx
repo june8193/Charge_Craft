@@ -3,7 +3,10 @@ import {
   addSourceToBuildConfig,
   applyStageStarterFiles,
   createDefaultBuildConfiguration,
+  ensureStage4Makefile,
+  getNextMtimeSeq,
   isBuildStage3Unlocked,
+  isBuildStage4Active,
   isO2OptimizationUnlocked,
   removeSourceFromBuildConfig,
   renameSourceInBuildConfig,
@@ -11,7 +14,7 @@ import {
   type BuildConfiguration,
 } from '../../core/build/BuildConfig';
 import type { BuildSuccessResult } from '../../core/build/BuildEngine';
-import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
+import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
 import {
   debugPathsMatch,
   type MemoryUsageSummary,
@@ -336,12 +339,25 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       if (!active) {
         return;
       }
-      setPlayerFiles(snapshot.playerFiles);
+      const loadedBuildConfig =
+        snapshot.buildConfig ?? createDefaultBuildConfiguration(snapshot.playerFiles);
+      const ensured = ensureStage4Makefile(
+        snapshot.playerFiles,
+        snapshot.layout.activeStageId,
+        loadedBuildConfig,
+      );
+      setPlayerFiles(ensured.playerFiles);
       setLayout(snapshot.layout);
       setStageProgress(snapshot.stageProgress);
-      setBuildConfig(
-        snapshot.buildConfig ?? createDefaultBuildConfiguration(snapshot.playerFiles),
-      );
+      setBuildConfig(loadedBuildConfig);
+      if (ensured.added) {
+        void bridge.saveWorkspace({
+          playerFiles: ensured.playerFiles,
+          layout: snapshot.layout,
+          stageProgress: snapshot.stageProgress,
+          buildConfig: loadedBuildConfig,
+        });
+      }
     });
 
     return () => {
@@ -441,10 +457,13 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       elfDirtyRef.current = true;
       cachedMainObjectRef.current = null;
       setPlayerFiles((prev) => {
+        const nextSeq = getNextMtimeSeq(prev);
         const exists = prev.some((f) => f.path === targetPath);
         const nextFiles = exists
-          ? prev.map((f) => (f.path === targetPath ? { ...f, content: nextCode } : f))
-          : [...prev, { path: targetPath, content: nextCode, mtimeSeq: 1 }];
+          ? prev.map((f) =>
+              f.path === targetPath ? { ...f, content: nextCode, mtimeSeq: nextSeq } : f,
+            )
+          : [...prev, { path: targetPath, content: nextCode, mtimeSeq: nextSeq }];
         schedulePersist({ playerFiles: nextFiles, layout, stageProgress, buildConfig });
         return nextFiles;
       });
@@ -504,7 +523,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       }
       const newPath = check.path;
       const starterContent = newPath.endsWith('.h') ? '#pragma once\n\n' : '\n';
-      const nextFiles = [...playerFiles, { path: newPath, content: starterContent, mtimeSeq: 1 }];
+      const nextSeq = getNextMtimeSeq(playerFiles);
+      const nextFiles = [
+        ...playerFiles,
+        { path: newPath, content: starterContent, mtimeSeq: nextSeq },
+      ];
       const nextBuildConfig = addSourceToBuildConfig(buildConfig, newPath);
 
       commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) => ({
@@ -768,6 +791,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   );
 
   const handleSelectDiagnostic = useCallback((diag: BuildDiagnostic) => {
+    if (diag.file) {
+      updateLayout((prev) => ({ ...prev, activeFilePath: diag.file! }), false);
+    }
     if (diag.line) {
       setJumpToLocation((prev) => ({
         line: diag.line!,
@@ -775,7 +801,40 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         seq: (prev?.seq ?? 0) + 1,
       }));
     }
-  }, []);
+  }, [updateLayout]);
+
+  const handleApplyQuickFix = useCallback(
+    (fix: DiagnosticQuickFix) => {
+      if (!layout) return;
+      const target = playerFiles.find((f) => f.path === fix.file);
+      if (!target) return;
+      const lines = target.content.split(/\r?\n/);
+      const lineIdx = Math.max(0, Math.min(fix.line - 1, lines.length - 1));
+      lines[lineIdx] = fix.replacementLine;
+      const nextContent = lines.join('\n');
+      const nextSeq = getNextMtimeSeq(playerFiles);
+      const nextFiles = playerFiles.map((f) =>
+        f.path === fix.file ? { ...f, content: nextContent, mtimeSeq: nextSeq } : f,
+      );
+      elfDirtyRef.current = true;
+      cachedMainObjectRef.current = null;
+      setPlayerFiles(nextFiles);
+      setDiagnostics((prev) => prev.filter((d) => d.quickFix !== fix));
+      updateLayout((prev) => ({ ...prev, activeFilePath: fix.file }));
+      persistNow({
+        playerFiles: nextFiles,
+        layout: { ...layout, activeFilePath: fix.file },
+        stageProgress,
+        buildConfig,
+      });
+      setJumpToLocation((prev) => ({
+        line: fix.line,
+        column: 1,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+    },
+    [buildConfig, layout, persistNow, playerFiles, stageProgress, updateLayout],
+  );
 
   const handleSelectStage = useCallback(
     (stageId: string) => {
@@ -784,8 +843,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         return;
       }
       const injected = applyStageStarterFiles(playerFiles, buildConfig, nextStage.starterFiles);
-      if (injected.addedPaths.length > 0) {
-        setPlayerFiles(injected.playerFiles);
+      const ensured = ensureStage4Makefile(injected.playerFiles, stageId, injected.buildConfig);
+      if (injected.addedPaths.length > 0 || ensured.added) {
+        setPlayerFiles(ensured.playerFiles);
         setBuildConfig(injected.buildConfig);
       }
       setManualSectionId(nextStage.defaultManualSectionId ?? 'mcu-gpio');
@@ -806,6 +866,10 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const buildPipelineUnlocked = useMemo(
     () => isBuildStage3Unlocked(activeStageId, stageProgress),
     [activeStageId, stageProgress],
+  );
+  const buildStage4Active = useMemo(
+    () => isBuildStage4Active(activeStageId),
+    [activeStageId],
   );
   const o2Unlocked = useMemo(
     () => isO2OptimizationUnlocked(activeStageId, stageProgress),
@@ -955,6 +1019,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           activeFilePath={layout.activeFilePath}
           code={activeFile?.content ?? ''}
           isBuilding={isBuilding}
+          buildStage4Active={buildStage4Active}
           memoryUsage={memoryUsage}
           hasPreprocessedSource={preprocessedSource !== null}
           jumpToLocation={jumpToLocation}
@@ -983,6 +1048,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               onSelectTab={setDrawerTab}
               onClose={() => setDrawerOpen(false)}
               onSelectDiagnostic={handleSelectDiagnostic}
+              onApplyQuickFix={handleApplyQuickFix}
               onOpenManualSection={openManualSection}
             />
           }
@@ -1119,6 +1185,8 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           lastBuild={lastBuildSuccess}
           isBuilding={isBuilding}
           o2Unlocked={o2Unlocked}
+          buildStage4Active={buildStage4Active}
+          makefileContent={playerFiles.find((f) => f.path === 'Makefile')?.content}
           onChangeBuildConfig={(nextConfig) =>
             commitWorkspaceMutation(playerFiles, nextConfig, (prev) => prev)
           }

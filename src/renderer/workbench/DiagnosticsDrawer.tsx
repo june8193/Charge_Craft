@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
+import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
 
 export type DrawerTab = 'diag' | 'raw' | 'preprocessed' | 'watch' | 'uart0';
 
@@ -16,6 +16,7 @@ interface DiagnosticsDrawerProps {
   onSelectTab: (tab: DrawerTab) => void;
   onClose: () => void;
   onSelectDiagnostic: (diagnostic: BuildDiagnostic) => void;
+  onApplyQuickFix?: (quickFix: DiagnosticQuickFix) => void;
   onOpenManualSection?: (manualSectionId: string) => void;
 }
 
@@ -32,6 +33,7 @@ export function DiagnosticsDrawer({
   onSelectTab,
   onClose,
   onSelectDiagnostic,
+  onApplyQuickFix,
   onOpenManualSection,
 }: DiagnosticsDrawerProps) {
   if (!isOpen) {
@@ -144,6 +146,21 @@ export function DiagnosticsDrawer({
                     </div>
                     <div className="cc-diag-msg">{diag.message}</div>
                     <div className="cc-diag-explain">{diag.explanation}</div>
+                    {diag.quickFix && onApplyQuickFix && (
+                      <div className="cc-diag-actions">
+                        <button
+                          type="button"
+                          className="cc-diag-quickfix-btn"
+                          data-testid={`diagnostic-quickfix-${idx}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onApplyQuickFix(diag.quickFix!);
+                          }}
+                        >
+                          ⚡ Quick Fix: {diag.quickFix.label}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })

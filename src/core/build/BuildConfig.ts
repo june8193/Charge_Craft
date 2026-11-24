@@ -139,6 +139,13 @@ export function removeSourceFromBuildConfig(
 }
 
 /**
+ * Returns the next monotonic mtimeSeq value for a player file collection.
+ */
+export function getNextMtimeSeq(files: readonly { mtimeSeq: number }[]): number {
+  return files.reduce((max, f) => Math.max(max, f.mtimeSeq), 0) + 1;
+}
+
+/**
  * Non-destructively injects stage starter files that do not yet exist in playerFiles,
  * and registers any newly added .c files into buildConfig without overwriting existing files.
  */
@@ -150,7 +157,7 @@ export function applyStageStarterFiles<
   starterFiles: Record<string, string>,
 ): { playerFiles: TFile[]; buildConfig: BuildConfiguration; addedPaths: string[] } {
   const existingPaths = new Set(playerFiles.map((f) => f.path));
-  let nextSeq = playerFiles.reduce((max, f) => Math.max(max, f.mtimeSeq), 0) + 1;
+  let nextSeq = getNextMtimeSeq(playerFiles);
   const nextFiles = [...playerFiles];
   let nextBuildConfig = buildConfig;
   const addedPaths: string[] = [];
@@ -172,10 +179,7 @@ export function applyStageStarterFiles<
   };
 }
 
-/**
- * Generates a deterministic, read-only GNU Makefile preview from the active BuildConfiguration.
- */
-export function generateReadOnlyMakefile(config: BuildConfiguration): string {
+function formatMakefileContent(config: BuildConfiguration, headerComment: string): string {
   const cflags = [
     '--target=riscv32-unknown-elf',
     '-march=rv32im',
@@ -190,7 +194,7 @@ export function generateReadOnlyMakefile(config: BuildConfiguration): string {
   ];
 
   const lines = [
-    '# Auto-generated read-only Makefile preview (Build Stage 3)',
+    headerComment,
     'CC := clang',
     'LD := ld.lld',
     `CFLAGS := ${cflags.join(' ')}`,
@@ -212,6 +216,23 @@ export function generateReadOnlyMakefile(config: BuildConfiguration): string {
   ];
 
   return `${lines.join('\n')}\n`;
+}
+
+/**
+ * Generates a deterministic, read-only GNU Makefile preview from the active BuildConfiguration.
+ */
+export function generateReadOnlyMakefile(config: BuildConfiguration): string {
+  return formatMakefileContent(config, '# Auto-generated read-only Makefile preview (Build Stage 3)');
+}
+
+/**
+ * Generates the initial editable Makefile template for Build Stage 4 (SSOT).
+ */
+export function createDefaultMakefile(config?: BuildConfiguration): string {
+  return formatMakefileContent(
+    config ?? createDefaultBuildConfiguration(),
+    '# Charge Craft Makefile (Build Stage 4 SSOT)',
+  );
 }
 
 const BUILD_STAGE_3_STAGES = new Set([
@@ -272,4 +293,43 @@ export function isO2OptimizationUnlocked(
     }
   }
   return false;
+}
+
+/**
+ * Returns true when Build Stage 4 (Makefile SSOT & read-only pipeline inspector) is active (stage 3-1+).
+ */
+export function isBuildStage4Active(stageId?: string): boolean {
+  if (!stageId) {
+    return false;
+  }
+  return /^(?:[3-9]|ch[3-9]|b[2-9])/.test(stageId);
+}
+
+/**
+ * Non-destructively injects a default root Makefile when entering Build Stage 4 (3-1+)
+ * if no Makefile exists yet in playerFiles.
+ */
+export function ensureStage4Makefile<
+  TFile extends { path: string; content: string; mtimeSeq: number },
+>(
+  playerFiles: readonly TFile[],
+  stageId?: string,
+  buildConfig?: BuildConfiguration,
+): { playerFiles: TFile[]; added: boolean } {
+  if (!isBuildStage4Active(stageId) || playerFiles.some((f) => f.path === 'Makefile')) {
+    return { playerFiles: [...playerFiles], added: false };
+  }
+  const nextSeq = getNextMtimeSeq(playerFiles);
+  const effectiveConfig = buildConfig ?? createDefaultBuildConfiguration(playerFiles);
+  return {
+    playerFiles: [
+      ...playerFiles,
+      {
+        path: 'Makefile',
+        content: createDefaultMakefile(effectiveConfig),
+        mtimeSeq: nextSeq,
+      } as TFile,
+    ],
+    added: true,
+  };
 }

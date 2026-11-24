@@ -21,6 +21,8 @@ interface BuildPipelineOverlayProps {
   lastBuild: BuildSuccessResult | null;
   isBuilding: boolean;
   o2Unlocked?: boolean;
+  buildStage4Active?: boolean;
+  makefileContent?: string;
   onChangeBuildConfig: (next: BuildConfiguration) => void;
   onBuild: () => void;
   onReturnToLab: () => void;
@@ -37,6 +39,7 @@ interface FlagTagEditorProps {
   placeholder: string;
   inputTestId: string;
   addBtnTestId: string;
+  disabled?: boolean;
   onChangeItems: (next: string[]) => void;
 }
 
@@ -47,6 +50,7 @@ function FlagTagEditor({
   placeholder,
   inputTestId,
   addBtnTestId,
+  disabled = false,
   onChangeItems,
 }: FlagTagEditorProps) {
   const [draft, setDraft] = useState('');
@@ -71,6 +75,7 @@ function FlagTagEditor({
             {item}
             <button
               type="button"
+              disabled={disabled}
               aria-label={`Remove ${flagPrefix}${item}`}
               onClick={() => onChangeItems(items.filter((entry) => entry !== item))}
             >
@@ -83,11 +88,12 @@ function FlagTagEditor({
         <input
           type="text"
           value={draft}
+          disabled={disabled}
           placeholder={placeholder}
           data-testid={inputTestId}
           onChange={(e) => setDraft(e.target.value)}
         />
-        <button type="button" data-testid={addBtnTestId} onClick={handleAdd}>
+        <button type="button" disabled={disabled} data-testid={addBtnTestId} onClick={handleAdd}>
           + {flagPrefix}
         </button>
       </div>
@@ -101,6 +107,8 @@ export function BuildPipelineOverlay({
   lastBuild,
   isBuilding,
   o2Unlocked = true,
+  buildStage4Active = false,
+  makefileContent,
   onChangeBuildConfig,
   onBuild,
   onReturnToLab,
@@ -108,9 +116,46 @@ export function BuildPipelineOverlay({
   const [inspected, setInspected] = useState<InspectedArtifact>(null);
 
   const makefilePreview = useMemo(
-    () => generateReadOnlyMakefile(buildConfig),
-    [buildConfig],
+    () =>
+      buildStage4Active
+        ? (makefileContent ?? lastBuild?.makefilePreview ?? '')
+        : generateReadOnlyMakefile(buildConfig),
+    [buildConfig, buildStage4Active, lastBuild?.makefilePreview, makefileContent],
   );
+
+  const pipelineNodes = useMemo(() => {
+    if (buildStage4Active && lastBuild?.makeGraph) {
+      const nodes: { src: string; objPath: string; ppPath: string }[] = [];
+      for (const node of Object.values(lastBuild.makeGraph.nodes)) {
+        if (node.phony || !node.target.endsWith('.o')) continue;
+        const src = node.prerequisites.find((p) => p.endsWith('.c'));
+        if (!src) continue;
+        nodes.push({
+          src,
+          objPath: node.target,
+          ppPath: sourceToPreprocessedPath(src),
+        });
+      }
+      if (nodes.length > 0) {
+        return nodes;
+      }
+    }
+    return buildConfig.compileSources.map((src) => ({
+      src,
+      objPath: sourceToObjectPath(src),
+      ppPath: sourceToPreprocessedPath(src),
+    }));
+  }, [buildConfig.compileSources, buildStage4Active, lastBuild?.makeGraph]);
+
+  const elfTargetPath = useMemo(() => {
+    if (buildStage4Active && lastBuild?.makeGraph) {
+      const elfNode = Object.values(lastBuild.makeGraph.nodes).find(
+        (n) => !n.phony && n.target.endsWith('.elf'),
+      );
+      if (elfNode) return elfNode.target;
+    }
+    return 'build/firmware.elf';
+  }, [buildStage4Active, lastBuild?.makeGraph]);
 
   const objectCandidates = useMemo(() => {
     const set = new Set<string>(buildConfig.compileSources.map(sourceToObjectPath));
@@ -135,9 +180,20 @@ export function BuildPipelineOverlay({
     >
       <header className="cc-pipeline-header">
         <div>
-          <h2 className="cc-tech-title">[2. Build Pipeline] — 분할 컴파일 · 링킹 &amp; 아티팩트 인스펙터</h2>
+          <h2 className="cc-tech-title">
+            {buildStage4Active
+              ? '[2. Build Pipeline] — Makefile SSOT & 증분 빌드 인스펙터'
+              : '[2. Build Pipeline] — 분할 컴파일 · 링킹 & 아티팩트 인스펙터'}
+          </h2>
+          {buildStage4Active && (
+            <span className="cc-pipeline-ssot-badge" data-testid="pipeline-ssot-badge">
+              Makefile SSOT · 읽기 전용 인스펙터
+            </span>
+          )}
           <p className="cc-tech-sub">
-            컴파일 대상(.c → .o), 플래그(-I/-D/-Wall/-O2), 링크 대상을 구성하고 생성된 Makefile과 .i/.o/.elf 아티팩트를 검사합니다.
+            {buildStage4Active
+              ? 'Build 4단계에서는 워크스페이스 Makefile이 빌드의 단일 진실의 원천(SSOT)입니다. 이 뷰에서 타겟별 Rebuilt/Cached 상태와 .i/.o/.elf 아티팩트를 검사할 수 있습니다.'
+              : '컴파일 대상(.c → .o), 플래그(-I/-D/-Wall/-O2), 링크 대상을 구성하고 생성된 Makefile과 .i/.o/.elf 아티팩트를 검사합니다.'}
           </p>
         </div>
         <div className="cc-pipeline-header-actions">
@@ -169,6 +225,7 @@ export function BuildPipelineOverlay({
                     <input
                       type="checkbox"
                       checked={checked}
+                      disabled={buildStage4Active}
                       data-testid={`toggle-compile-${src}`}
                       onChange={() => handleToggleSource(src)}
                     />
@@ -186,6 +243,7 @@ export function BuildPipelineOverlay({
                 <input
                   type="checkbox"
                   checked={buildConfig.wall}
+                  disabled={buildStage4Active}
                   data-testid="toggle-flag-wall"
                   onChange={() =>
                     onChangeBuildConfig({ ...buildConfig, wall: !buildConfig.wall })
@@ -200,7 +258,7 @@ export function BuildPipelineOverlay({
                 <input
                   type="checkbox"
                   checked={buildConfig.optLevel === '-O2'}
-                  disabled={!o2Unlocked}
+                  disabled={buildStage4Active || !o2Unlocked}
                   data-testid="toggle-flag-o2"
                   onChange={() =>
                     onChangeBuildConfig({
@@ -220,6 +278,7 @@ export function BuildPipelineOverlay({
               placeholder="include/hal"
               inputTestId="add-include-input"
               addBtnTestId="add-include-btn"
+              disabled={buildStage4Active}
               onChangeItems={(includeDirs) =>
                 onChangeBuildConfig({ ...buildConfig, includeDirs })
               }
@@ -232,6 +291,7 @@ export function BuildPipelineOverlay({
               placeholder="USE_HAL=1"
               inputTestId="add-define-input"
               addBtnTestId="add-define-btn"
+              disabled={buildStage4Active}
               onChangeItems={(defines) =>
                 onChangeBuildConfig({ ...buildConfig, defines })
               }
@@ -248,6 +308,7 @@ export function BuildPipelineOverlay({
                     <input
                       type="checkbox"
                       checked={checked}
+                      disabled={buildStage4Active}
                       data-testid={`toggle-link-${objPath}`}
                       onChange={() =>
                         onChangeBuildConfig({
@@ -269,11 +330,10 @@ export function BuildPipelineOverlay({
           <article className="cc-pipeline-card">
             <h3>4. Artifact Pipeline Nodes (.i / .o / .elf)</h3>
             <div className="cc-pipeline-nodes">
-              {buildConfig.compileSources.map((src) => {
-                const objPath = sourceToObjectPath(src);
-                const ppPath = sourceToPreprocessedPath(src);
+              {pipelineNodes.map(({ src, objPath, ppPath }) => {
                 const isIActive = inspected?.kind === 'i' && inspected.sourcePath === src;
                 const isOActive = inspected?.kind === 'o' && inspected.objectPath === objPath;
+                const objStatus = lastBuild?.targetStatuses?.[objPath];
                 return (
                   <div key={src} className="cc-pipeline-node-row">
                     <span className="cc-pipeline-node-src">{src}</span>
@@ -295,6 +355,14 @@ export function BuildPipelineOverlay({
                     >
                       {objPath} (.o)
                     </button>
+                    {objStatus && (
+                      <span
+                        className={`cc-build-status-badge is-${objStatus.toLowerCase()}`}
+                        data-testid={`target-status-${objPath}`}
+                      >
+                        {objStatus}
+                      </span>
+                    )}
                   </div>
                 );
               })}
@@ -305,8 +373,16 @@ export function BuildPipelineOverlay({
                   data-testid="artifact-node-elf"
                   onClick={() => setInspected({ kind: 'elf' })}
                 >
-                  build/firmware.elf (.elf Memory Map)
+                  {elfTargetPath} (.elf Memory Map)
                 </button>
+                {lastBuild?.targetStatuses?.[elfTargetPath] && (
+                  <span
+                    className={`cc-build-status-badge is-${lastBuild.targetStatuses[elfTargetPath].toLowerCase()}`}
+                    data-testid="target-status-elf"
+                  >
+                    {lastBuild.targetStatuses[elfTargetPath]}
+                  </span>
+                )}
               </div>
             </div>
           </article>
@@ -402,7 +478,7 @@ export function BuildPipelineOverlay({
           )}
 
           <article className="cc-pipeline-card">
-            <h3>5. Read-Only Makefile Preview</h3>
+            <h3>{buildStage4Active ? '5. Active Makefile (SSOT)' : '5. Read-Only Makefile Preview'}</h3>
             <pre className="cc-pipeline-pre" data-testid="build-makefile-preview">
               {makefilePreview}
             </pre>
