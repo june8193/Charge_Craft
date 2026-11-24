@@ -303,6 +303,33 @@ const STAGE_2_3_SCENARIOS: readonly ScenarioMeta[] = [
   },
 ];
 
+const STAGE_2_4_SCENARIOS: readonly ScenarioMeta[] = [
+  {
+    id: 1,
+    name: 'TIM0 TRGO 및 ADC0 하드웨어 트리거(TRIG_SRC, EOCIE) 설정',
+    summary: 'TIM0->CR.TRGO_MODE와 ADC0->CR(TRIG_SRC=01, EOCIE=1), IRQ_CTRL ADC0 인터럽트를 활성화해야 합니다.',
+    manualSectionId: 'mcu-adc0',
+  },
+  {
+    id: 2,
+    name: '소프트웨어 START 없는 ISR_ADC0 주기적 자동 변환 트리거',
+    summary: 'TIM0 TRGO 이벤트로 ADC0가 자동 변환(50 cycles) 후 ISR_ADC0를 주기적으로 실행하고 IRQ_CTRL->IPR bit 1을 W1C로 클리어해야 합니다.',
+    manualSectionId: 'mcu-adc0',
+  },
+  {
+    id: 3,
+    name: '+9V EV 상태 1 kHz PWM 양/음 피크 분리 캡처 (5µs 과도구간 회피)',
+    summary: '1 kHz 25% PWM 구동 중 5 µs 에지 정착 이후 양전압(+9000 mV ± 300 mV)과 음전압(-12000 mV ± 300 mV) 피크를 정확히 분리 측정해야 합니다.',
+    manualSectionId: 'mcu-adc0',
+  },
+  {
+    id: 4,
+    name: '+6V EV 상태 전환 시 동적 피크 추적 (+6V / -12V)',
+    summary: 'EV 상태가 +6V(50% 듀티)로 전환된 뒤에도 양전압(+6000 mV ± 300 mV)과 음전압(-12000 mV ± 300 mV)을 오차 범위 내로 분리 캡처해야 합니다.',
+    manualSectionId: 'mcu-adc0',
+  },
+];
+
 const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   '1-1': STAGE_1_1_SCENARIOS,
   '1-2': STAGE_1_2_SCENARIOS,
@@ -313,6 +340,7 @@ const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   '2-2': STAGE_2_2_SCENARIOS,
   b1: STAGE_B1_SCENARIOS,
   '2-3': STAGE_2_3_SCENARIOS,
+  '2-4': STAGE_2_4_SCENARIOS,
 };
 
 export const CH1_GENERAL_STAGE_IDS = ['1-1', '1-2', '1-3', '1-4'] as const;

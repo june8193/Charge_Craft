@@ -3,10 +3,15 @@ import {
   ADC0_CH_CP,
   ADC0_CH_PP,
   ADC0_CONVERSION_CYCLES,
+  ADC0_CR_EOCIE,
   ADC0_CR_OFFSET,
+  ADC0_CR_START,
+  ADC0_CR_TRIG_SRC_MASK,
+  ADC0_CR_TRIG_SRC_TIM0_TRGO,
   ADC0_DR_OFFSET,
   ADC0_SR_OFFSET,
   CP_LOW_VOLTAGE_MV,
+  CP_SETTLING_CYCLES,
   DEFAULT_CP_VOLTAGE_MV,
   DEFAULT_PP_VOLTAGE_MV,
   GPIO_BASE,
@@ -20,6 +25,7 @@ import {
   IRQ_CTRL_IER_OFFSET,
   IRQ_CTRL_IPR_OFFSET,
   IRQ_CTRL_PRIO0_OFFSET,
+  IRQ_NUM_ADC0,
   IRQ_NUM_TIM0,
   PERIPHERAL_WINDOW_SIZE,
   PIN_CONTACTOR_AUX,
@@ -38,6 +44,10 @@ import {
   TIM0_CR_EN,
   TIM0_CR_OFFSET,
   TIM0_CR_PWM_EN,
+  TIM0_CR_TRGO_BOTH,
+  TIM0_CR_TRGO_COMPARE,
+  TIM0_CR_TRGO_MASK,
+  TIM0_CR_TRGO_UPDATE,
   TIM0_IER_OFFSET,
   TIM0_PSC_OFFSET,
   TIM0_SR_CCIF,
@@ -265,14 +275,30 @@ export class Adc0Peripheral implements MmioDevice {
   private cpVoltageMv = DEFAULT_CP_VOLTAGE_MV;
   private ppVoltageMv = DEFAULT_PP_VOLTAGE_MV;
   private onEoc?: (cycle: number) => void;
+  private onIrqActive?: () => void;
   private cpVoltageProvider?: () => number;
 
   setOnEoc(cb?: (cycle: number) => void): void {
     this.onEoc = cb;
   }
 
+  setOnIrqActive(cb?: () => void): void {
+    this.onIrqActive = cb;
+  }
+
   setCpVoltageProvider(provider?: () => number): void {
     this.cpVoltageProvider = provider;
+  }
+
+  triggerFromTim0(triggerCycle: number): void {
+    if (
+      (this.cr & ADC0_CR_TRIG_SRC_MASK) === ADC0_CR_TRIG_SRC_TIM0_TRGO &&
+      !this.converting
+    ) {
+      this.eoc = false;
+      this.converting = true;
+      this.conversionDoneCycle = triggerCycle + ADC0_CONVERSION_CYCLES;
+    }
   }
 
   reset(): void {
@@ -323,13 +349,16 @@ export class Adc0Peripheral implements MmioDevice {
       this.eoc = true;
       this.dr = this.sampleChannel(this.cr & 0x0f);
       this.onEoc?.(this.currentCycle);
+      if ((this.cr & ADC0_CR_EOCIE) !== 0) {
+        this.onIrqActive?.();
+      }
     }
   }
 
   getRegisterSnapshot(): { cr: number; sr: number; dr: number } {
     this.evaluateConversion();
     return {
-      cr: this.cr & 0x0f,
+      cr: this.cr & 0xef,
       sr: this.eoc ? 1 : 0,
       dr: this.dr & 0x0fff,
     };
@@ -338,7 +367,7 @@ export class Adc0Peripheral implements MmioDevice {
   read(offset: number): MmioReadResult {
     switch (offset) {
       case ADC0_CR_OFFSET:
-        return { ok: true, value: this.cr & 0x0f };
+        return { ok: true, value: this.cr & 0xef };
       case ADC0_SR_OFFSET:
         this.evaluateConversion();
         return { ok: true, value: this.eoc ? 1 : 0 };
@@ -357,8 +386,8 @@ export class Adc0Peripheral implements MmioDevice {
     const uval = value >>> 0;
     switch (offset) {
       case ADC0_CR_OFFSET:
-        this.cr = uval & 0x0f;
-        if ((uval & (1 << 4)) !== 0) {
+        this.cr = uval & 0xef;
+        if ((uval & ADC0_CR_START) !== 0) {
           this.eoc = false;
           this.converting = true;
           this.conversionDoneCycle = this.currentCycle + ADC0_CONVERSION_CYCLES;
@@ -476,6 +505,32 @@ export class IrqCtrlPeripheral implements MmioDevice {
   }
 }
 
+function computeCpSettlingVoltageMv(fromMv: number, toMv: number, elapsedCycles: number): number {
+  if (elapsedCycles <= 0) {
+    return fromMv;
+  }
+  if (elapsedCycles >= CP_SETTLING_CYCLES) {
+    return toMv;
+  }
+  const delta = toMv - fromMv;
+  if (elapsedCycles < 20) {
+    return Math.round(fromMv + (delta * elapsedCycles) / 20);
+  }
+  // Deterministic damped ringing during 2..5 us (cycles 20..49)
+  let ringRatio = 0;
+  if (elapsedCycles < 30) {
+    const phase = 1 - Math.abs(elapsedCycles - 25) / 5;
+    ringRatio = 0.16 * phase;
+  } else if (elapsedCycles < 40) {
+    const phase = 1 - Math.abs(elapsedCycles - 35) / 5;
+    ringRatio = -0.1 * phase;
+  } else {
+    const phase = 1 - Math.abs(elapsedCycles - 45) / 5;
+    ringRatio = 0.05 * phase;
+  }
+  return Math.round(toMv + delta * ringRatio);
+}
+
 export class Tim0Peripheral implements MmioDevice {
   private cr = 0;
   private psc = 0;
@@ -486,8 +541,12 @@ export class Tim0Peripheral implements MmioDevice {
   private cnt = 0;
   private pscCounter = 0;
   private lastCycle = 0;
+  private lastEdgeCycle = -CP_SETTLING_CYCLES;
+  private lastEdgeFromHigh = true;
+  private hasEdgeTransition = false;
   private onIrqActive?: () => void;
   private onStateChange?: (cycle: number) => void;
+  private onTrgo?: (cycle: number) => void;
 
   setOnIrqActive(cb?: () => void): void {
     this.onIrqActive = cb;
@@ -495,6 +554,10 @@ export class Tim0Peripheral implements MmioDevice {
 
   setOnStateChange(cb?: (cycle: number) => void): void {
     this.onStateChange = cb;
+  }
+
+  setOnTrgo(cb?: (cycle: number) => void): void {
+    this.onTrgo = cb;
   }
 
   reset(): void {
@@ -507,6 +570,9 @@ export class Tim0Peripheral implements MmioDevice {
     this.cnt = 0;
     this.pscCounter = 0;
     this.lastCycle = 0;
+    this.lastEdgeCycle = -CP_SETTLING_CYCLES;
+    this.lastEdgeFromHigh = true;
+    this.hasEdgeTransition = false;
   }
 
   private checkIrq(): void {
@@ -519,17 +585,30 @@ export class Tim0Peripheral implements MmioDevice {
     const period = Math.max(1, this.arr);
     const prevHigh = this.isPwmHigh();
     const nextCnt = this.cnt + 1;
-    if (nextCnt >= period) {
+    const updateHit = nextCnt >= period;
+    if (updateHit) {
       this.cnt = 0;
       this.sr = (this.sr | TIM0_SR_UIF) & 0x03;
     } else {
       this.cnt = nextCnt;
     }
-    if (this.cnt === this.ccr) {
+    const compareHit = this.cnt === this.ccr;
+    if (compareHit) {
       this.sr = (this.sr | TIM0_SR_CCIF) & 0x03;
     }
     this.checkIrq();
+    const trgoMode = this.cr & TIM0_CR_TRGO_MASK;
+    const shouldTrgo =
+      (trgoMode === TIM0_CR_TRGO_UPDATE && updateHit) ||
+      (trgoMode === TIM0_CR_TRGO_COMPARE && compareHit) ||
+      (trgoMode === TIM0_CR_TRGO_BOTH && (updateHit || compareHit));
+    if (shouldTrgo) {
+      this.onTrgo?.(cycle);
+    }
     if ((this.cr & TIM0_CR_PWM_EN) !== 0 && this.isPwmHigh() !== prevHigh) {
+      this.lastEdgeCycle = cycle;
+      this.lastEdgeFromHigh = prevHigh;
+      this.hasEdgeTransition = true;
       this.onStateChange?.(cycle);
     }
   }
@@ -547,14 +626,25 @@ export class Tim0Peripheral implements MmioDevice {
     }
     const delta = cycles - this.lastCycle;
     const baseCycle = this.lastCycle;
-    this.lastCycle = cycles;
     for (let i = 1; i <= delta; i++) {
+      const current = baseCycle + i;
+      this.lastCycle = current;
       this.pscCounter++;
       if (this.pscCounter > this.psc) {
         this.pscCounter = 0;
-        this.stepOneTick(baseCycle + i);
+        this.stepOneTick(current);
       } else {
         this.checkIrq();
+      }
+      if ((this.cr & TIM0_CR_PWM_EN) !== 0 && this.hasEdgeTransition) {
+        const elapsed = current - this.lastEdgeCycle;
+        if (
+          elapsed > 0 &&
+          elapsed <= CP_SETTLING_CYCLES &&
+          (elapsed % 5 === 0 || elapsed === CP_SETTLING_CYCLES)
+        ) {
+          this.onStateChange?.(current);
+        }
       }
     }
   }
@@ -575,7 +665,15 @@ export class Tim0Peripheral implements MmioDevice {
       return (this.cr & TIM0_CR_DC_LOW) !== 0 ? CP_LOW_VOLTAGE_MV : baseCpMv;
     }
     const highMv = baseCpMv > 0 ? baseCpMv : DEFAULT_CP_VOLTAGE_MV;
-    return this.isPwmHigh() ? highMv : CP_LOW_VOLTAGE_MV;
+    const targetMv = this.isPwmHigh() ? highMv : CP_LOW_VOLTAGE_MV;
+    if (this.hasEdgeTransition) {
+      const elapsed = this.lastCycle - this.lastEdgeCycle;
+      if (elapsed >= 0 && elapsed < CP_SETTLING_CYCLES) {
+        const fromMv = this.lastEdgeFromHigh ? highMv : CP_LOW_VOLTAGE_MV;
+        return computeCpSettlingVoltageMv(fromMv, targetMv, elapsed);
+      }
+    }
+    return targetMv;
   }
 
   getRegisterSnapshot(): {
@@ -670,8 +768,10 @@ export class PeripheralBus {
 
   constructor() {
     this.adc0.setCpVoltageProvider(() => this.getCpVoltageMv());
+    this.adc0.setOnIrqActive(() => this.irqCtrl.raiseIrq(IRQ_NUM_ADC0));
     this.tim0.setOnIrqActive(() => this.irqCtrl.raiseIrq(IRQ_NUM_TIM0));
     this.tim0.setOnStateChange((cycle) => this.notifyIfCpChanged(cycle));
+    this.tim0.setOnTrgo((cycle) => this.adc0.triggerFromTim0(cycle));
   }
 
   private notifyIfCpChanged(cycle: number): void {

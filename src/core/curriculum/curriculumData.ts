@@ -3,6 +3,7 @@ import {
   STAGE_2_1_STARTER_FILES,
   STAGE_2_2_STARTER_FILES,
   STAGE_2_3_STARTER_FILES,
+  STAGE_2_4_STARTER_FILES,
   STAGE_B1_STARTER_FILES,
 } from '../starter/starterFiles';
 
@@ -344,12 +345,14 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
     unlockedFromStage: '1-4',
     unlockMilestone: '1-4 스테이지 진입 시 해금',
     summary:
-      '소프트웨어 트리거 단일 변환 12-bit ADC입니다. CR.START 쓰기 후 약 50 cycles(5 µs) 뒤 SR.EOC가 1이 되며 DR 읽기 시 EOC가 클리어됩니다.',
-    keywords: ['adc0', 'adc', 'cr', 'sr', 'dr', 'eoc', 'start', 'ch_sel', '0x4000_3000', 'cp', 'pp', 'mv'],
+      '소프트웨어 START 및 TIM0 TRGO 하드웨어 트리거 기반 12-bit ADC입니다. 트리거 후 약 50 cycles(5 µs) 뒤 SR.EOC가 1이 되며 EOCIE=1일 때 IRQ_CTRL ADC0 IRQ(ISR_ADC0)를 발생시킵니다. DR 읽기 시 EOC가 클리어됩니다.',
+    keywords: ['adc0', 'adc', 'cr', 'sr', 'dr', 'eoc', 'eocie', 'trig_src', 'trgo', 'start', 'ch_sel', '0x4000_3000', 'cp', 'pp', 'mv', '5us'],
     paragraphs: [
       'ADC0는 0x4000_3000 베이스 주소에 매핑되며, CH0(CP 양극성)과 CH1(PP 단극성) 전압을 12-bit(0~4095) 정수로 변환합니다.',
       'CH0 (CP 양극성): 0 V = 2048, 1 LSB = 8 mV → mV = ((int32_t)raw - 2048) * 8 (-16384 mV ~ +16376 mV).',
       'CH1 (PP 단극성): 0 V = 0, 1 LSB = 1 mV → mV = (int32_t)raw (0 mV ~ 4095 mV).',
+      'CP PWM 에지 정착 시간 특성: TIM0 PWM 전이 직후 약 ~5 µs(50 cycles) 동안 CP 아날로그 전압은 과도 슬루/링잉 구간을 거칩니다. 비동기 폴링이 에지 직후 5 µs 이내에 완료되면 과도기 오독이 발생합니다.',
+      'TIM0 TRGO 하드웨어 트리거(CR.TRIG_SRC = 01)와 CR.EOCIE = 1을 활성화하면 소프트웨어 START 없이 TIM0 위상(Update/Compare)에 맞춰 자동 변환(50 cycles)을 시작하고 완료 시 ISR_ADC0 인터럽트로 안정 구간 전압을 캡처합니다.',
       '미할당 채널(CH >= 2) 변환 결과는 0을 반환합니다. 부동소수점(float/double) 없이 정수 연산만 사용하세요.',
     ],
     registers: [
@@ -360,9 +363,11 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
         address: '0x4000_3000',
         access: 'RW',
         resetValue: '0x0000_0000',
-        summary: 'ADC0 제어 레지스터 (채널 선택 및 변환 시작 트리거)',
+        summary: 'ADC0 제어 레지스터 (채널 선택, 트리거 소스, EOCIE 및 변환 시작)',
         bitfields: [
-          { bits: '31:5', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '31:8', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '7:6', name: 'TRIG_SRC', access: 'RW', resetValue: '0', description: '변환 트리거 소스 (00: 소프트웨어 START, 01: TIM0_TRGO 하드웨어 트리거)' },
+          { bits: '5', name: 'EOCIE', access: 'RW', resetValue: '0', description: '변환 완료 인터럽트 활성화 (1: SR.EOC 시 IRQ_CTRL ADC0 IRQ 발생)' },
           { bits: '4', name: 'START', access: 'W', resetValue: '0', description: '1 쓰기로 단일 변환 시작 (자동 클리어, 읽기 시 0)' },
           { bits: '3:0', name: 'CH_SEL', access: 'RW', resetValue: '0', description: '채널 선택 (0=CP 양극성, 1=PP 단극성, 기타=0 반환)' },
         ],
@@ -447,7 +452,7 @@ void pwm_init_50pct(void) {
         summary: 'TIM0 제어 레지스터',
         bitfields: [
           { bits: '4', name: 'DC_LOW', access: 'RW', resetValue: '0', description: 'PWM_EN=0일 때 고정 DC 레벨 (0: +12V, 1: -12V)' },
-          { bits: '3:2', name: 'TRGO_MODE', access: 'RW', resetValue: '0', description: 'TRGO 트리거 출력 모드 (00: 비활성, 01: Update, 10: Compare)' },
+          { bits: '3:2', name: 'TRGO_MODE', access: 'RW', resetValue: '0', description: 'TRGO 트리거 출력 모드 (00: 비활성, 01: Update, 10: Compare, 11: Update+Compare)' },
           { bits: '1', name: 'PWM_EN', access: 'RW', resetValue: '0', description: 'CP PWM 출력 활성화 (0: 고정 DC, 1: 1 kHz PWM)' },
           { bits: '0', name: 'EN', access: 'RW', resetValue: '0', description: '타이머 카운터 활성화' },
         ],
@@ -1357,6 +1362,61 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
           'void ISR_TIM0(void) { if (TIM0->SR & 1u) { TIM0->SR = 1u; s_tim0_ticks++; } IRQ_CTRL->IPR = 1u; }',
           'void tim0_init_pwm_1khz(uint16_t d) { TIM0->PSC = 9u; TIM0->ARR = 1000u; tim0_set_duty_permille(d); TIM0->SR = 3u; TIM0->IER = 1u; IRQ_CTRL->IER |= 1u; TIM0->CR = 0x3u; __enable_irq(); }',
           'void tim0_set_dc_mode(bool low_level) { TIM0->CR = low_level ? (1u << 4) : 0u; }',
+        ].join('\n'),
+      },
+    ],
+  },
+  '2-4': {
+    id: '2-4',
+    chapterId: 'ch2',
+    title: '2-4. 5µs의 함정 (TIM0 TRGO ↔ ADC0 동기)',
+    starterFiles: STAGE_2_4_STARTER_FILES,
+    defaultManualSectionId: 'mcu-adc0',
+    functionStub: [
+      'void cp_adc_sync_init(uint16_t duty_permille);',
+      'int32_t cp_adc_get_pos_peak_mv(void);',
+      'int32_t cp_adc_get_neg_peak_mv(void);',
+      'uint32_t cp_adc_get_sample_count(void);',
+      'void ISR_ADC0(void);',
+    ].join('\n'),
+    briefing: {
+      context:
+        'CP PWM 파형은 High(+V_pos) ↔ Low(-12V) 전이 직후 약 ~5 µs(50 cycles) 동안 아날로그 슬루/링잉 과도구간을 거칩니다. 비동기 폴링 대신 TIM0 TRGO 하드웨어 트리거와 ISR_ADC0 인터럽트로 안정 구간의 양/음 피크를 분리 캡처하세요.',
+      summary:
+        'TIM0->CR.TRGO_MODE와 ADC0->CR(TRIG_SRC=TIM0_TRGO, EOCIE=1)을 연동해 소프트웨어 START 없이 자동 변환을 구동하고, ISR_ADC0에서 양전압 피크(+9V/+6V)와 음전압 피크(-12V)를 오차 없이 분리 기록하세요.',
+      constraints: [
+        'TIM0->CR.TRGO_MODE(bits 3:2)와 ADC0->CR.TRIG_SRC(bits 7:6 = 01), EOCIE(bit 5 = 1), IRQ_CTRL->IER bit 1을 모두 활성화해야 합니다.',
+        'ISR_ADC0 내부에서 ADC0->DR을 읽어 mV로 환산하고, 현재 위상(TIM0->CNT < TIM0->CCR)에 따라 양/음 피크를 갱신한 뒤 IRQ_CTRL->IPR bit 1을 W1C 클리어하세요.',
+        's_pos_peak_mv, s_neg_peak_mv, s_sample_count는 반드시 volatile로 선언하세요.',
+      ],
+    },
+    checklist: [
+      { id: 'trgo-adc-config', label: 'TIM0 TRGO_MODE 및 ADC0 TRIG_SRC=01, EOCIE=1 설정' },
+      { id: 'isr-adc0-phase', label: 'ISR_ADC0에서 양전압/음전압 위상 분리 캡처 및 IPR W1C' },
+      { id: 'scope-5us', label: '오실로스코프에서 5 µs 에지 과도구간 관찰 및 피크 검증' },
+      { id: 'verify-2-4', label: 'Verify 4개 시나리오(+9V/+6V/-12V 분리 캡처) 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'mcu-adc0',
+        body: 'Virtual MCU Datasheet -> 5. ADC0 섹션에서 CR.TRIG_SRC(bits 7:6), CR.EOCIE(bit 5), CP ~5 µs 정착 시간 특성과 6. TIM0 -> CR.TRGO_MODE(bits 3:2)를 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: TRGO + EOCIE + 위상 분리 원리',
+        penalty: 0,
+        body: 'TIM0->CR = (3u << 2) | 0x3u (Update+Compare TRGO, EN|PWM_EN), ADC0->CR = (1u << 6) | (1u << 5) | 0u (TRIG_SRC=TIM0_TRGO, EOCIE=1, CH0)로 설정하면 에지 시점에 50-cycle 변환이 시작되어 정확히 5 µs 정착 직후 완료됩니다. ISR_ADC0에서 TIM0->CNT < TIM0->CCR이면 양전압, 아니면 음전압 구간입니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 수정 스케치',
+        penalty: 0,
+        body: [
+          'void ISR_ADC0(void) { int32_t mv = ((int32_t)(ADC0->DR & 0x0FFFu) - 2048) * 8; if (TIM0->CNT < TIM0->CCR) s_pos_peak_mv = mv; else s_neg_peak_mv = mv; s_sample_count++; IRQ_CTRL->IPR = (1u << 1); }',
+          'void cp_adc_sync_init(uint16_t d) { TIM0->PSC = 9u; TIM0->ARR = 1000u; TIM0->CCR = (d > 1000u ? 1000u : d); TIM0->SR = 3u; ADC0->CR = (1u << 6) | (1u << 5); IRQ_CTRL->IER |= (1u << 1); TIM0->CR = (3u << 2) | 0x3u; __enable_irq(); }',
         ].join('\n'),
       },
     ],

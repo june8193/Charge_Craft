@@ -100,21 +100,23 @@ describe('TIM0 Peripheral, 1kHz PWM & Oscilloscope Integration', () => {
     }
     expect(bus.getCpVoltageMv()).toBe(9000);
 
-    // Cycle 2500 (CNT=250 >= CCR) -> -12V
-    bus.setCycleCount(2500);
+    // Cycle 2500 (CNT=250 >= CCR) starts falling edge; after 50-cycle (5us) settling -> -12V
+    for (let c = 2500; c <= 2550; c++) {
+      bus.setCycleCount(c);
+    }
     expect(bus.getCpVoltageMv()).toBe(-12000);
 
     // Verify ADC0 CH_CP samples the active PWM voltage (-12V)
     bus.write32(ADC0_BASE + ADC0_CR_OFFSET, ADC0_CH_CP | (1 << 4));
-    for (let c = 2501; c <= 2555; c++) {
+    for (let c = 2551; c <= 2605; c++) {
       bus.setCycleCount(c);
     }
     expect(bus.read32(ADC0_BASE + ADC0_SR_OFFSET).value).toBe(1);
     const rawNeg = bus.read32(ADC0_BASE + ADC0_DR_OFFSET).value;
     expect((rawNeg - 2048) * 8).toBe(-12000);
 
-    // Advance to next period (10000 cycles, CNT=0) -> +9V again
-    for (let c = 2556; c <= 10000; c++) {
+    // Advance to next period (10000 cycles, CNT=0) + 50-cycle settling -> +9V again
+    for (let c = 2606; c <= 10050; c++) {
       bus.setCycleCount(c);
     }
     expect(bus.getCpVoltageMv()).toBe(9000);

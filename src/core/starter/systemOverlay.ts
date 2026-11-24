@@ -1114,6 +1114,115 @@ int verify_main(void) {
 }
 `;
 
+const VERIFY_CONTRACT_2_4_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_2_4_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_2_4_H
+
+#include <stdint.h>
+
+void cp_adc_sync_init(uint16_t duty_permille);
+int32_t cp_adc_get_pos_peak_mv(void);
+int32_t cp_adc_get_neg_peak_mv(void);
+uint32_t cp_adc_get_sample_count(void);
+void ISR_ADC0(void);
+
+#endif
+`;
+
+const VERIFY_HARNESS_2_4_C = `#include <stdbool.h>
+#include <stdint.h>
+#include "verify_contract_2_4.h"
+
+#define SYS_CYCLE_LO  (*(volatile uint32_t *)0x40000004u)
+#define ADC0_CR       (*(volatile uint32_t *)0x40003000u)
+#define IRQ_CTRL_IER  (*(volatile uint32_t *)0x40004000u)
+#define IRQ_CTRL_GIE  (*(volatile uint32_t *)0x4000400Cu)
+#define TIM0_CR       (*(volatile uint32_t *)0x40005000u)
+#define TIM0_PSC      (*(volatile uint32_t *)0x40005004u)
+#define TIM0_ARR      (*(volatile uint32_t *)0x40005008u)
+#define TIM0_CCR      (*(volatile uint32_t *)0x4000500Cu)
+
+#define VERIFY_SYSCALL_SET_CP_MV 5u
+
+static inline void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  register uint32_t a0 __asm__("a0") = status;
+  register uint32_t a1 __asm__("a1") = scenario_id;
+  register uint32_t a2 __asm__("a2") = expected;
+  register uint32_t a3 __asm__("a3") = actual;
+  __asm__ volatile("ebreak" : : "r"(a0), "r"(a1), "r"(a2), "r"(a3) : "memory");
+  for (;;) {}
+}
+
+static inline void __verify_set_cp_mv(int32_t mv) {
+  register uint32_t a7 __asm__("a7") = VERIFY_SYSCALL_SET_CP_MV;
+  register uint32_t a0 __asm__("a0") = (uint32_t)mv;
+  __asm__ volatile("ecall" : : "r"(a7), "r"(a0) : "memory");
+}
+
+static void assert_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  if (expected != actual) {
+    __verify_report(1u, scenario_id, expected, actual);
+  }
+}
+
+static void wait_cycles(uint32_t cycles) {
+  uint32_t start = SYS_CYCLE_LO;
+  while ((uint32_t)(SYS_CYCLE_LO - start) < cycles) {
+  }
+}
+
+int verify_main(void) {
+  /* Scenario 1: TIM0 TRGO + ADC0 TRIG_SRC=01, EOCIE=1, IRQ_CTRL ADC0 enabled */
+  __verify_set_cp_mv(9000);
+  cp_adc_sync_init(250u);
+  assert_eq(1u, 9u, TIM0_PSC);
+  assert_eq(1u, 1000u, TIM0_ARR);
+  assert_eq(1u, 250u, TIM0_CCR);
+  assert_eq(1u, 0x3u, TIM0_CR & 0x3u);
+  if ((TIM0_CR & (0x3u << 2)) == 0u) {
+    __verify_report(1u, 1u, 1u, 0u);
+  }
+  assert_eq(1u, 1u, (ADC0_CR >> 6) & 0x3u);
+  assert_eq(1u, 1u, (ADC0_CR >> 5) & 0x1u);
+  assert_eq(1u, 1u, (IRQ_CTRL_IER >> 1) & 0x1u);
+  assert_eq(1u, 1u, IRQ_CTRL_GIE & 0x1u);
+
+  /* Scenario 2: Periodic ISR_ADC0 triggers without software START */
+  uint32_t c0 = cp_adc_get_sample_count();
+  wait_cycles(35000u); /* 3.5 ms -> multiple TRGO-driven ADC0 samples */
+  uint32_t c1 = cp_adc_get_sample_count();
+  uint32_t delta = c1 - c0;
+  if (delta < 3u || delta > 10u) {
+    __verify_report(1u, 2u, 6u, delta);
+  }
+
+  /* Scenario 3: +9V EV state (25% duty) peak separation (+9000mV / -12000mV) */
+  int32_t pos9 = cp_adc_get_pos_peak_mv();
+  int32_t neg9 = cp_adc_get_neg_peak_mv();
+  if (pos9 < 8700 || pos9 > 9300) {
+    __verify_report(1u, 3u, 9000u, (uint32_t)pos9);
+  }
+  if (neg9 < -12300 || neg9 > -11700) {
+    __verify_report(1u, 3u, (uint32_t)(-12000), (uint32_t)neg9);
+  }
+
+  /* Scenario 4: +6V EV state (50% duty) dynamic peak tracking (+6000mV / -12000mV) */
+  __verify_set_cp_mv(6000);
+  cp_adc_sync_init(500u);
+  wait_cycles(25000u); /* 2.5 ms */
+  int32_t pos6 = cp_adc_get_pos_peak_mv();
+  int32_t neg6 = cp_adc_get_neg_peak_mv();
+  if (pos6 < 5700 || pos6 > 6300) {
+    __verify_report(1u, 4u, 6000u, (uint32_t)pos6);
+  }
+  if (neg6 < -12300 || neg6 > -11700) {
+    __verify_report(1u, 4u, (uint32_t)(-12000), (uint32_t)neg6);
+  }
+
+  __verify_report(0u, 4u, 0u, 0u);
+  return 0;
+}
+`;
+
 const LINKER_LD = `ENTRY(_start)
 
 MEMORY
@@ -1181,6 +1290,8 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/verify_harness_b1.c': VERIFY_HARNESS_B1_C,
   'system/verify_contract_2_3.h': VERIFY_CONTRACT_2_3_H,
   'system/verify_harness_2_3.c': VERIFY_HARNESS_2_3_C,
+  'system/verify_contract_2_4.h': VERIFY_CONTRACT_2_4_H,
+  'system/verify_harness_2_4.c': VERIFY_HARNESS_2_4_C,
   'system/linker.ld': LINKER_LD,
 };
 

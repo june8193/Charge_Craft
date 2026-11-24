@@ -195,6 +195,50 @@ uint32_t tim0_get_tick_count(void) {
 `,
 };
 
+export const STAGE_2_4_STARTER_FILES: Record<string, string> = {
+  'include/cp_adc_sync.h': `#ifndef CP_ADC_SYNC_H
+#define CP_ADC_SYNC_H
+
+#include <stdint.h>
+
+void cp_adc_sync_init(uint16_t duty_permille);
+int32_t cp_adc_get_pos_peak_mv(void);
+int32_t cp_adc_get_neg_peak_mv(void);
+uint32_t cp_adc_get_sample_count(void);
+void ISR_ADC0(void);
+
+#endif
+`,
+  'src/cp_adc_sync.c': `#include "cp_adc_sync.h"
+#include <mcu.h>
+
+static volatile int32_t s_pos_peak_mv = 0;
+static volatile int32_t s_neg_peak_mv = 0;
+static volatile uint32_t s_sample_count = 0u;
+
+void ISR_ADC0(void) {
+  // TODO: Read ADC0->DR, convert to mV, store positive vs negative plateau peak, increment s_sample_count, and W1C IRQ_CTRL->IPR bit 1
+}
+
+void cp_adc_sync_init(uint16_t duty_permille) {
+  // TODO: Configure TIM0 1kHz PWM with TRGO_MODE, ADC0 TRIG_SRC=TIM0_TRGO | EOCIE, IRQ_CTRL->IER bit 1, and __enable_irq()
+  (void)duty_permille;
+}
+
+int32_t cp_adc_get_pos_peak_mv(void) {
+  return s_pos_peak_mv;
+}
+
+int32_t cp_adc_get_neg_peak_mv(void) {
+  return s_neg_peak_mv;
+}
+
+uint32_t cp_adc_get_sample_count(void) {
+  return s_sample_count;
+}
+`,
+};
+
 export {
   getSystemOverlayFilesForStage,
   isBuildStage2,

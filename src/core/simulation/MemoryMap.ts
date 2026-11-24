@@ -36,6 +36,12 @@ export const ADC0_DR_OFFSET = 0x08;
 export const ADC0_CONVERSION_CYCLES = 50;
 export const ADC0_CH_CP = 0;
 export const ADC0_CH_PP = 1;
+export const ADC0_CR_START = 1 << 4;
+export const ADC0_CR_EOCIE = 1 << 5;
+export const ADC0_CR_TRIG_SRC_SHIFT = 6;
+export const ADC0_CR_TRIG_SRC_MASK = 0x3 << ADC0_CR_TRIG_SRC_SHIFT;
+export const ADC0_CR_TRIG_SRC_SW = 0 << ADC0_CR_TRIG_SRC_SHIFT;
+export const ADC0_CR_TRIG_SRC_TIM0_TRGO = 1 << ADC0_CR_TRIG_SRC_SHIFT;
 export const DEFAULT_CP_VOLTAGE_MV = 12000;
 export const DEFAULT_PP_VOLTAGE_MV = 3300;
 
@@ -59,6 +65,12 @@ export const TIM0_CNT_OFFSET = 0x18;
 
 export const TIM0_CR_EN = 1 << 0;
 export const TIM0_CR_PWM_EN = 1 << 1;
+export const TIM0_CR_TRGO_SHIFT = 2;
+export const TIM0_CR_TRGO_MASK = 0x3 << TIM0_CR_TRGO_SHIFT;
+export const TIM0_CR_TRGO_DISABLED = 0 << TIM0_CR_TRGO_SHIFT;
+export const TIM0_CR_TRGO_UPDATE = 1 << TIM0_CR_TRGO_SHIFT;
+export const TIM0_CR_TRGO_COMPARE = 2 << TIM0_CR_TRGO_SHIFT;
+export const TIM0_CR_TRGO_BOTH = 3 << TIM0_CR_TRGO_SHIFT;
 export const TIM0_CR_DC_LOW = 1 << 4;
 export const TIM0_SR_UIF = 1 << 0;
 export const TIM0_SR_CCIF = 1 << 1;
@@ -66,6 +78,7 @@ export const TIM0_IER_UIE = 1 << 0;
 export const TIM0_IER_CCIE = 1 << 1;
 
 export const CP_LOW_VOLTAGE_MV = -12000;
+export const CP_SETTLING_CYCLES = 50;
 
 export const PERIPHERAL_WINDOW_SIZE = 0x100;
 
