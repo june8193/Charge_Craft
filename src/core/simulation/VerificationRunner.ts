@@ -395,6 +395,7 @@ export const CH1_GENERAL_STAGE_IDS = ['1-1', '1-2', '1-3', '1-4'] as const;
 export const CH2_GENERAL_STAGE_IDS = ['2-1', '2-2', '2-3', '2-4'] as const;
 export const CH3_GENERAL_STAGE_IDS = ['3-1', '3-2', '3-3'] as const;
 export const CH4_GENERAL_STAGE_IDS = ['4-1', '4-2', '4-3'] as const;
+export const CH5_GENERAL_STAGE_IDS = ['5-1'] as const;
 
 async function recheckChapterStages(
   chapterStageIds: readonly string[],

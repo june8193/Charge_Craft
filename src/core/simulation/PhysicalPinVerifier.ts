@@ -760,6 +760,221 @@ const STAGE_4_4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   id: idx + 1,
 }));
 
+const PERMANENT_STATE_F_OBSERVE: PhysicalPinObservation = {
+  contactorCoilOn: false,
+  contactorClosed: false,
+  faultLedOn: true,
+  tim0: { pwmEnabled: false, dcLow: true },
+};
+
+function tier1FaultThenRecoverSteps(faultInputs: PhysicalPinInputState): PhysicalPinStep[] {
+  return [
+    {
+      inputs: faultInputs,
+      runCycles: 60_000,
+      observe: { contactorCoilOn: false, faultLedOn: true },
+    },
+    {
+      inputs: { evState: 'A', ppState: '32A', diodeShort: false },
+      runCycles: 60_000,
+      observe: { contactorCoilOn: false, faultLedOn: false },
+    },
+    {
+      inputs: { evState: 'B', ppState: '32A' },
+      runCycles: 30_000,
+      observe: { contactorCoilOn: false, faultLedOn: false },
+    },
+    {
+      inputs: { evState: 'C', ppState: '32A' },
+      runCycles: 250_000,
+      observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
+    },
+  ];
+}
+
+function tier2LatchThroughReconnectSteps(
+  armInputs: PhysicalPinInputState,
+  faultInputs: PhysicalPinInputState,
+  faultRunCycles: number,
+  clearFaultInputs: PhysicalPinInputState,
+  faultObserve: PhysicalPinObservation = PERMANENT_STATE_F_OBSERVE,
+): PhysicalPinStep[] {
+  return [
+    {
+      inputs: armInputs,
+      runCycles: 250_000,
+      observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
+    },
+    {
+      inputs: faultInputs,
+      runCycles: faultRunCycles,
+      observe: faultObserve,
+    },
+    {
+      inputs: { ...clearFaultInputs, evState: 'A', ppState: '32A' },
+      runCycles: 220_000,
+      observe: PERMANENT_STATE_F_OBSERVE,
+    },
+    {
+      inputs: { evState: 'B', ppState: '32A' },
+      runCycles: 40_000,
+      observe: PERMANENT_STATE_F_OBSERVE,
+    },
+    {
+      inputs: { evState: 'C', ppState: '32A' },
+      runCycles: 250_000,
+      observe: PERMANENT_STATE_F_OBSERVE,
+    },
+  ];
+}
+
+const STAGE_5_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: '1단계 일시 오류(D1 단락, 비규격 PP, +3V) 차단 및 State A(+12V) 복귀 재충전',
+    summary:
+      'State A↔B↔C 정상 충전 중 D1 단락, 비규격 PP, +3V 일시 오류 발생 시 즉시 차단 후 State A(+12V) 복귀 시 오류가 해제되어 재충전이 허용되어야 합니다.',
+    manualSectionId: 'iec-fault-latch',
+    steps: [
+      {
+        inputs: { powerReset: true, evState: 'A', ppState: '32A', diodeShort: false },
+        runCycles: 30_000,
+        observe: { contactorCoilOn: false, faultLedOn: false },
+      },
+      {
+        inputs: { evState: 'B', ppState: '32A' },
+        runCycles: 30_000,
+        observe: { contactorCoilOn: false, faultLedOn: false },
+      },
+      {
+        inputs: { evState: 'C', ppState: '32A' },
+        runCycles: 250_000,
+        observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
+      },
+      ...tier1FaultThenRecoverSteps({ evState: 'C', ppState: '32A', diodeShort: true }),
+      ...tier1FaultThenRecoverSteps({ evState: 'C', ppMv: 1000 }),
+      ...tier1FaultThenRecoverSteps({ evState: 'invalid_3v', ppState: '32A' }),
+    ],
+  },
+  {
+    id: 2,
+    name: '2단계 치명적 결함(융착·RCD·과전류) 영구 State F(-12V) 래치 및 전원 리셋 해제',
+    summary:
+      '릴레이 융착, RCD 트립, 과전류 발생 시 케이블 분리·재연결(A→B→C)에도 영구 State F(-12V)를 유지하며 하드웨어 전원 리셋으로만 해제되어야 합니다.',
+    manualSectionId: 'iec-fault-latch',
+    steps: [
+      ...tier2LatchThroughReconnectSteps(
+        { powerReset: true, evState: 'C', ppState: '32A' },
+        { relayWelded: true, evState: 'B' },
+        400_000,
+        { relayWelded: false },
+        { contactorCoilOn: false, faultLedOn: true, tim0: { pwmEnabled: false, dcLow: true } },
+      ),
+      ...tier2LatchThroughReconnectSteps(
+        { powerReset: true, evState: 'C', ppState: '32A' },
+        { rcdTrip: true },
+        250_000,
+        { rcdTrip: false },
+      ),
+      ...tier2LatchThroughReconnectSteps(
+        { powerReset: true, evState: 'C', ppState: '32A', currentMa: 28_000, tempC: 30 },
+        { currentMa: 40_000 },
+        250_000,
+        { currentMa: 0 },
+      ),
+      {
+        inputs: { powerReset: true, evState: 'C', ppState: '32A' },
+        runCycles: 250_000,
+        observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
+      },
+    ],
+  },
+];
+
+const STAGE_5_2_FINAL_STRESS_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: '정상 충전 전 주기(A→B→C→B→A) 및 충전 중 전류 제한 동적 변경(32A→20A→13A→63A 클램프)',
+    summary:
+      '정상 충전 전 주기 동안 State C를 유지한 채 케이블 용량(32A→20A→13A→63A 클램프)이 동적 변경될 때 컨택터 차단 없이 1 kHz PWM 듀티가 즉시 갱신되어야 합니다.',
+    manualSectionId: 'iec-pp-table',
+    steps: [
+      {
+        inputs: { powerReset: true, evState: 'A', ppState: '32A', diodeShort: false },
+        runCycles: 30_000,
+        observe: { contactorCoilOn: false, faultLedOn: false },
+      },
+      {
+        inputs: { evState: 'B', ppState: '32A' },
+        runCycles: 30_000,
+        observe: { contactorCoilOn: false, faultLedOn: false, tim0: expect1kHzPwm(53.3) },
+      },
+      {
+        inputs: { evState: 'C', ppState: '32A' },
+        runCycles: 250_000,
+        observe: {
+          contactorCoilOn: true,
+          contactorClosed: true,
+          faultLedOn: false,
+          tim0: expect1kHzPwm(53.3),
+        },
+      },
+      {
+        inputs: { evState: 'C', ppState: '20A' },
+        runCycles: 50_000,
+        observeWindowCycles: 10_000,
+        observe: {
+          contactorCoilOn: true,
+          contactorClosed: true,
+          faultLedOn: false,
+          tim0: expect1kHzPwm(33.3),
+        },
+      },
+      {
+        inputs: { evState: 'C', ppState: '13A' },
+        runCycles: 50_000,
+        observeWindowCycles: 10_000,
+        observe: {
+          contactorCoilOn: true,
+          contactorClosed: true,
+          faultLedOn: false,
+          tim0: expect1kHzPwm(21.7),
+        },
+      },
+      {
+        inputs: { evState: 'C', ppState: '63A' },
+        runCycles: 50_000,
+        observeWindowCycles: 10_000,
+        observe: {
+          contactorCoilOn: true,
+          contactorClosed: true,
+          faultLedOn: false,
+          tim0: expect1kHzPwm(53.3),
+        },
+      },
+      {
+        inputs: { evState: 'B', ppState: '32A' },
+        runCycles: 250_000,
+        observe: { contactorCoilOn: false, contactorClosed: false, faultLedOn: false },
+      },
+      {
+        inputs: { evState: 'A', ppState: '32A' },
+        runCycles: 40_000,
+        observe: { contactorCoilOn: false, contactorClosed: false, faultLedOn: false },
+      },
+    ],
+  },
+];
+
+const STAGE_5_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  ...STAGE_4_4_PHYSICAL_SCENARIOS,
+  ...STAGE_5_1_PHYSICAL_SCENARIOS,
+  ...STAGE_5_2_FINAL_STRESS_SCENARIOS,
+].map((scenario, idx) => ({
+  ...scenario,
+  id: idx + 1,
+}));
+
 export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalPinScenario[] {
   const normalized = normalizeStageId(stageId);
   if (normalized === '3-1') {
@@ -788,6 +1003,12 @@ export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalP
   }
   if (normalized === 'ch4-cert') {
     return STAGE_4_4_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === '5-1') {
+    return STAGE_5_1_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === 'ch5-cert') {
+    return STAGE_5_2_PHYSICAL_SCENARIOS;
   }
   return DEFAULT_CH3_PHYSICAL_SCENARIOS;
 }

@@ -113,6 +113,7 @@ export function normalizeStageId(stageId: string): string {
   if (stageId === '2-5') return 'ch2-cert';
   if (stageId === '3-4') return 'ch3-cert';
   if (stageId === '4-4') return 'ch4-cert';
+  if (stageId === '5-2') return 'ch5-cert';
   return stageId;
 }
 
@@ -2012,6 +2013,110 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         penalty: 0,
         manualSectionId: 'mcu-sys',
         body: 'WDT 타임아웃(예: 50 ms)이 한 제어 루프 주기보다 충분히 길고, 매 루프마다 킥이 호출되도록 배치하세요.',
+      },
+    ],
+  },
+  '5-1': {
+    id: '5-1',
+    chapterId: 'ch5',
+    title: '5-1. 통합 EVSE 상태 머신 & 2단계 Fault Latch',
+    starterFiles: {},
+    defaultManualSectionId: 'iec-fault-latch',
+    functionStub: [
+      '// 5-1: State A <-> B <-> C <-> E <-> F 통합 EVSE 상태 머신을 완성하세요.',
+      '// 1단계 일시 오류(D1 단락, 비규격 PP, +3V)는 State A(+12V) 복귀 시 해제되어 재충전을 허용합니다.',
+      '// 2단계 치명적 결함(릴레이 융착, RCD 트립, 과전류/과온도)은 케이블 분리/재연결(A->B->C)에도',
+      '// 영구 State F(-12V, TIM0 DC_LOW)를 유지하며 하드웨어 전원 리셋으로만 해제됩니다.',
+    ].join('\n'),
+    briefing: {
+      context:
+        'Ch 4에서 구축한 개별 안전 보호 모듈(100 ms 차단·릴레이 융착, EXTI RCD, 과전류·과온도, WDT)을 하나의 일관된 IEC 61851-1 EVSE 상태 머신(State A ↔ B ↔ C ↔ E ↔ F)으로 통합할 차례입니다.',
+      summary:
+        '단일 정식 ELF에서 1단계 일시 오류(State A 복귀 시 해제·재충전 허용)와 2단계 치명적 결함(영구 State F -12V 래치, 전원 리셋 전까지 재충전 불허)을 엄격히 구분해 동작시키세요.',
+      constraints: [
+        '1단계 일시 오류(D1 다이오드 단락, 비규격 PP 저항, 비규격 +3V)는 즉시 컨택터를 차단하고 FAULT_LED를 켜되, State A(+12V) 및 정상 PP 복귀 시 오류를 해제해 B → C 재충전을 허용해야 합니다.',
+        '2단계 치명적 결함(릴레이 융착, EXTI RCD 트립, 과전류 > 35 A, 과온도 > 85 °C)은 즉시 코일 OFF + FAULT_LED ON + TIM0 DC_LOW(-12V State F)로 잠가야 합니다.',
+        '2단계 Fault Latch 상태에서는 케이블 분리·재연결(A → B → C)을 반복해도 재충전이 절대 허용되지 않으며, 오직 MCU 하드웨어 전원 리셋으로만 해제되어야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'sm-transitions', label: 'State A ↔ B ↔ C ↔ E ↔ F 통합 상태 전이 및 정상 충전 주기 동작' },
+      { id: 'tier1-recover', label: '1단계 일시 오류(D1 단락, 비규격 PP, +3V) State A(+12V) 복귀 시 자동 해제' },
+      { id: 'tier2-latch', label: '2단계 치명적 결함(융착/RCD/과전류) A→B→C 재연결 불허 및 전원 리셋 전용 해제' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 일시 오류와 영구 래치 상태 변수 분리',
+        penalty: 0,
+        manualSectionId: 'iec-fault-latch',
+        body: '1단계 일시 오류(g_transient_fault)와 2단계 영구 래치(g_permanent_fault)를 별도 상태로 관리하고, 2단계 래치가 1이면 상태 머신이 다른 상태로 전이하지 않도록 최상단에서 차단하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: State A(+12V) 복귀 시 1단계 오류 해제',
+        penalty: 0,
+        manualSectionId: 'iec-cp-states',
+        body: 'g_permanent_fault가 0인 상태에서 CP가 State A(+12V) 및 정상 PP 범위로 돌아오면 디바운스·일시 오류 플래그와 FAULT_LED를 클리어해 다음 B → C 핸드셰이크를 허용하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 영구 State F(-12V) 출력 고정',
+        penalty: 0,
+        manualSectionId: 'mcu-tim0',
+        body: '2단계 결함 발생 시 GPIO->BSRR로 코일을 끄고 FAULT_LED를 켠 뒤, TIM0->CR을 EN | DC_LOW(PWM_EN=0)로 고정해 매 루프에서 덮어써지지 않게 유지하세요.',
+      },
+    ],
+  },
+  'ch5-cert': {
+    id: 'ch5-cert',
+    chapterId: 'ch5',
+    title: '5-2. Final Certification — AC EVSE 마스터 인증',
+    starterFiles: {},
+    defaultManualSectionId: 'iec-fault-latch',
+    functionStub: [
+      '// Final EVSE Certification: Ch 3~5 전체 누적 스트레스 시나리오를 단일 정식 ELF로 통과하세요.',
+      '// - 정상 충전 전 주기(A->B->C->B->A) 및 충전 중 전류 제한 동적 변경(13A/20A/32A/63A 클램프)',
+      '// - D1 단락 후 State A 케이블 분리 복구 vs RCD/릴레이 융착 영구 State F 래치',
+      '// - 돌발 PP 개방 100 ms 차단 & WDT 행(Hang) 리셋 후 SYS->RST_SR 안전 상태 복구',
+    ].join('\n'),
+    briefing: {
+      context:
+        '드디어 Charge Craft의 최종 관문인 Final EVSE Certification입니다! 지금까지 쌓아 올린 HAL, Makefile SSOT 빌드, CP/PP 프로토콜, 안전 보호, 통합 상태 머신과 2단계 Fault Latch를 단일 펌웨어로 증명하세요.',
+      summary:
+        '단일 정식 ELF로 Ch 3~5의 모든 누적 시나리오와 최종 복합 스트레스 테스트(전 주기 충전, 충전 중 전류 제한 동적 변경, 1단계 복구 vs 2단계 영구 래치, PP 개방 100 ms 차단, WDT 행 복구)를 동시 통과하세요.',
+      constraints: [
+        '충전 중(State C) 케이블/전류 제한(PP 32A ↔ 20A ↔ 13A ↔ 63A 클램프)이 변경될 때 컨택터를 끄지 않고 1 kHz CP PWM 듀티를 즉시 갱신해야 합니다.',
+        '1단계 오류(D1 단락, 비규격 PP, +3V)는 State A 복귀 시 복구되어야 하며, 2단계 결함(릴레이 융착, RCD, 과전류, 과온도)은 전원 리셋 전까지 State F(-12V)를 영구 유지해야 합니다.',
+        'Ch 3~5의 모든 이전 스테이지(3-2, 3-3, ch3-cert, 4-1, 4-2, 4-3, ch4-cert, 5-1)를 단일 빌드로 회귀 없이 동시 만족해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'final-cycle', label: '정상 충전 전 주기(A→B→C→B→A) 및 충전 중 전류 제한 동적 변경 통과' },
+      { id: 'final-two-tier', label: 'D1 단락 State A 복구 vs RCD/융착/과전류/과온도 영구 State F 래치 통과' },
+      { id: 'final-safety', label: '돌발 PP 개방 100 ms 차단 및 WDT 행 리셋 복구 포함 Ch 3~5 전 구간 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 충전 중 PP 변경 시 비파괴 PWM 듀티 갱신',
+        penalty: 0,
+        manualSectionId: 'iec-pp-table',
+        body: 'State C 충전 중에도 매 루프마다 PP ADC0 CH1을 읽어 TIM0->CCR을 재계산하되, 유효 범위 내 변경에서는 코일을 끄지 않도록 유지하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 2단계 Fault Latch와 WDT 킥의 공존',
+        penalty: 0,
+        manualSectionId: 'mcu-sys',
+        body: '영구 폴트 래치 상태에서도 정상 제어 루프가 살아있다면 WDT->KR = 0xAAAA 킥을 계속 수행해 의도치 않은 재부팅 없이 State F(-12V)를 유지하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 단일 Makefile SSOT 회귀 점검',
+        penalty: 0,
+        manualSectionId: 'c-make-ssot',
+        body: 'Ch 3~5의 모든 모듈이 Makefile에 링크되어 있고, 하드웨어 초기화 순서(SYS->RST_SR 확인 → EXTI/WDT 설정 → TIM0/GPIO 초기화)가 충돌하지 않는지 확인하세요.',
       },
     ],
   },
