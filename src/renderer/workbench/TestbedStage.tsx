@@ -110,6 +110,10 @@ interface TestbedStageProps {
   onSetPpVoltage?: (mv: number) => void;
   onSetDiodeShort?: (shorted: boolean) => void;
   onInjectCpGlitch?: (mv: number, durationCycles: number) => void;
+  onSetRcdTrip?: (tripped: boolean) => void;
+  onSetRelayWelded?: (welded: boolean) => void;
+  onSetCurrentMa?: (ma: number) => void;
+  onSetTempC?: (tempC: number) => void;
 }
 
 export function TestbedStage({
@@ -128,10 +132,18 @@ export function TestbedStage({
   onSetPpVoltage,
   onSetDiodeShort,
   onInjectCpGlitch,
+  onSetRcdTrip,
+  onSetRelayWelded,
+  onSetCurrentMa,
+  onSetTempC,
 }: TestbedStageProps) {
   const isRunning = snapshot.status === 'running';
   const showAnalogPresets = hasAdc0AnalogStage(stageId);
   const showEvseFaultControls = isBuildStage4Active(stageId);
+  const currentMa = snapshot.currentMa ?? 0;
+  const tempC = snapshot.tempC ?? 25;
+  const isOvercurrent = currentMa > 32000;
+  const isOvertemp = tempC >= 85;
   const cpPresets = showEvseFaultControls ? CP_CH3_VOLTAGE_PRESETS : CP_VOLTAGE_PRESETS;
   const ppPresets = showEvseFaultControls ? PP_CH3_VOLTAGE_PRESETS : PP_VOLTAGE_PRESETS;
 
@@ -306,6 +318,42 @@ export function TestbedStage({
                   onClick={() => onInjectCpGlitch?.(0, 500)}
                 >
                   Inject CP Glitch (0V · 50µs)
+                </button>
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${snapshot.rcdTripped ? 'is-active' : ''}`}
+                  data-testid="testbed-rcd-trip-toggle"
+                  aria-pressed={Boolean(snapshot.rcdTripped)}
+                  onClick={() => onSetRcdTrip?.(!snapshot.rcdTripped)}
+                >
+                  RCD Trip: {snapshot.rcdTripped ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${snapshot.relayWelded ? 'is-active' : ''}`}
+                  data-testid="testbed-relay-weld-toggle"
+                  aria-pressed={Boolean(snapshot.relayWelded)}
+                  onClick={() => onSetRelayWelded?.(!snapshot.relayWelded)}
+                >
+                  Relay Weld: {snapshot.relayWelded ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${isOvercurrent ? 'is-active' : ''}`}
+                  data-testid="testbed-overcurrent-toggle"
+                  aria-pressed={isOvercurrent}
+                  onClick={() => onSetCurrentMa?.(isOvercurrent ? 0 : 40000)}
+                >
+                  Overcurrent: {isOvercurrent ? `${Math.round(currentMa / 1000)}A` : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${isOvertemp ? 'is-active' : ''}`}
+                  data-testid="testbed-overtemp-toggle"
+                  aria-pressed={isOvertemp}
+                  onClick={() => onSetTempC?.(isOvertemp ? 25 : 95)}
+                >
+                  Over-Temp: {isOvertemp ? `${tempC}°C` : '25°C'}
                 </button>
               </div>
             </div>

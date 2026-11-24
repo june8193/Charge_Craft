@@ -96,4 +96,56 @@ describe('TestbedStage EVSE CP/PP & Fault Injection Controls', () => {
     fireEvent.click(screen.getByTestId('testbed-cp-glitch-btn'));
     expect(onInjectCpGlitch).toHaveBeenCalledWith(0, 500);
   });
+
+  it('provides RCD trip, relay weld, overcurrent, and over-temperature fault injection controls and invokes callbacks', () => {
+    const onSetRcdTrip = vi.fn();
+    const onSetRelayWelded = vi.fn();
+    const onSetCurrentMa = vi.fn();
+    const onSetTempC = vi.fn();
+
+    render(
+      <TestbedStage
+        stageId="4-2"
+        snapshot={createSnapshot({
+          rcdTripped: false,
+          relayWelded: false,
+          currentMa: 0,
+          tempC: 25,
+        })}
+        speed={1}
+        isBuilding={false}
+        isVerifying={false}
+        onRun={vi.fn()}
+        onPause={vi.fn()}
+        onReset={vi.fn()}
+        onVerify={vi.fn()}
+        onChangeSpeed={vi.fn()}
+        onToggleAux={vi.fn()}
+        onSetRcdTrip={onSetRcdTrip}
+        onSetRelayWelded={onSetRelayWelded}
+        onSetCurrentMa={onSetCurrentMa}
+        onSetTempC={onSetTempC}
+      />,
+    );
+
+    const rcdBtn = screen.getByTestId('testbed-rcd-trip-toggle');
+    expect(rcdBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(rcdBtn);
+    expect(onSetRcdTrip).toHaveBeenCalledWith(true);
+
+    const weldBtn = screen.getByTestId('testbed-relay-weld-toggle');
+    expect(weldBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(weldBtn);
+    expect(onSetRelayWelded).toHaveBeenCalledWith(true);
+
+    const overcurrentBtn = screen.getByTestId('testbed-overcurrent-toggle');
+    expect(overcurrentBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(overcurrentBtn);
+    expect(onSetCurrentMa).toHaveBeenCalledWith(40000);
+
+    const overtempBtn = screen.getByTestId('testbed-overtemp-toggle');
+    expect(overtempBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(overtempBtn);
+    expect(onSetTempC).toHaveBeenCalledWith(95);
+  });
 });

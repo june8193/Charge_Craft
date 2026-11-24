@@ -54,5 +54,12 @@ export function buildLiveMmioRegisterMap(snapshot: SimulationSnapshot): Record<s
     '0x4000_5010': snapshot.tim0Sr >>> 0,
     '0x4000_5014': snapshot.tim0Ier >>> 0,
     '0x4000_5018': snapshot.tim0Cnt >>> 0,
+    '0x4000_6000': (snapshot.extiCr ?? 0) >>> 0,
+    '0x4000_6004': (snapshot.extiSr ?? 0) >>> 0,
+    '0x4000_6008': (snapshot.extiIer ?? 0) >>> 0,
+    '0x4000_7000': 0,
+    '0x4000_7004': (snapshot.wdtPr ?? 0) >>> 0,
+    '0x4000_7008': (snapshot.wdtRlr ?? 0) >>> 0,
+    '0x4000_700C': (snapshot.wdtSr ?? 0) >>> 0,
   };
 }

@@ -155,11 +155,15 @@ export class Rv32imCore {
   }
 
   reset(entryPoint = this.entryPoint): void {
+    this.hardwareReset(entryPoint);
+    this.cycleCount = 0;
+  }
+
+  hardwareReset(entryPoint = this.entryPoint): void {
     this.entryPoint = entryPoint >>> 0;
     this.regs.fill(0);
     this.sramBytes.fill(0);
     this.pc = this.entryPoint;
-    this.cycleCount = 0;
     this.halted = false;
     this.ebreakHit = false;
     this.ecallHit = false;

@@ -1,7 +1,9 @@
 import {
   ADC0_BASE,
   ADC0_CH_CP,
+  ADC0_CH_CURRENT,
   ADC0_CH_PP,
+  ADC0_CH_TEMP,
   ADC0_CONVERSION_CYCLES,
   ADC0_CR_EOCIE,
   ADC0_CR_OFFSET,
@@ -10,10 +12,21 @@ import {
   ADC0_CR_TRIG_SRC_TIM0_TRGO,
   ADC0_DR_OFFSET,
   ADC0_SR_OFFSET,
+  CONTACTOR_DELAY_CYCLES,
   CP_LOW_VOLTAGE_MV,
   CP_SETTLING_CYCLES,
   DEFAULT_CP_VOLTAGE_MV,
+  DEFAULT_CURRENT_MA,
   DEFAULT_PP_VOLTAGE_MV,
+  DEFAULT_TEMP_C,
+  EXTI_BASE,
+  EXTI_CR_EN,
+  EXTI_CR_FALLING,
+  EXTI_CR_OFFSET,
+  EXTI_CR_RISING,
+  EXTI_IER_OFFSET,
+  EXTI_SR_OFFSET,
+  EXTI_SR_RCD,
   GPIO_BASE,
   GPIO_BSRR_OFFSET,
   GPIO_DIR_OFFSET,
@@ -26,6 +39,7 @@ import {
   IRQ_CTRL_IPR_OFFSET,
   IRQ_CTRL_PRIO0_OFFSET,
   IRQ_NUM_ADC0,
+  IRQ_NUM_EXTI,
   IRQ_NUM_TIM0,
   PERIPHERAL_WINDOW_SIZE,
   PIN_CONTACTOR_AUX,
@@ -36,6 +50,8 @@ import {
   SYS_CYCLE_HI_OFFSET,
   SYS_CYCLE_LO_OFFSET,
   SYS_RST_SR_OFFSET,
+  SYS_RST_SR_POR,
+  SYS_RST_SR_WDT,
   TIM0_ARR_OFFSET,
   TIM0_BASE,
   TIM0_CCR_OFFSET,
@@ -57,6 +73,16 @@ import {
   UART0_SR_OFFSET,
   UART0_TX_BUSY_CYCLES,
   UART0_TXDR_OFFSET,
+  WDT_BASE,
+  WDT_KR_ENABLE,
+  WDT_KR_KICK,
+  WDT_KR_OFFSET,
+  WDT_KR_UNLOCK,
+  WDT_PR_OFFSET,
+  WDT_RLR_OFFSET,
+  WDT_SR_EN,
+  WDT_SR_OFFSET,
+  WDT_SR_UNLOCKED,
 } from './MemoryMap';
 
 export interface MmioReadResult {
@@ -70,14 +96,18 @@ interface MmioDevice {
 }
 
 export class SysPeripheral {
-  private rstSr = 1; // POR bit 0 = 1
+  private rstSr = SYS_RST_SR_POR; // POR bit 0 = 1
   private cycleLo = 0;
   private cycleHi = 0;
 
   reset(): void {
-    this.rstSr = 1;
+    this.rstSr = SYS_RST_SR_POR;
     this.cycleLo = 0;
     this.cycleHi = 0;
+  }
+
+  setWatchdogReset(): void {
+    this.rstSr = SYS_RST_SR_WDT;
   }
 
   setCycleCount(cycles: number): void {
@@ -274,6 +304,8 @@ export class Adc0Peripheral implements MmioDevice {
   private conversionDoneCycle = 0;
   private cpVoltageMv = DEFAULT_CP_VOLTAGE_MV;
   private ppVoltageMv = DEFAULT_PP_VOLTAGE_MV;
+  private currentMa = DEFAULT_CURRENT_MA;
+  private tempC = DEFAULT_TEMP_C;
   private onEoc?: (cycle: number) => void;
   private onIrqActive?: () => void;
   private cpVoltageProvider?: () => number;
@@ -332,6 +364,22 @@ export class Adc0Peripheral implements MmioDevice {
     return this.ppVoltageMv;
   }
 
+  setCurrentMa(ma: number): void {
+    this.currentMa = Math.max(0, Math.round(ma));
+  }
+
+  getCurrentMa(): number {
+    return this.currentMa;
+  }
+
+  setTempC(tempC: number): void {
+    this.tempC = Math.round(tempC);
+  }
+
+  getTempC(): number {
+    return this.tempC;
+  }
+
   private sampleChannel(ch: number): number {
     if (ch === ADC0_CH_CP) {
       const effectiveCp = this.cpVoltageProvider ? this.cpVoltageProvider() : this.cpVoltageMv;
@@ -339,6 +387,12 @@ export class Adc0Peripheral implements MmioDevice {
     }
     if (ch === ADC0_CH_PP) {
       return clamp12Bit(this.ppVoltageMv);
+    }
+    if (ch === ADC0_CH_CURRENT) {
+      return clamp12Bit(this.currentMa / 20);
+    }
+    if (ch === ADC0_CH_TEMP) {
+      return clamp12Bit(this.tempC * 20 + 500);
     }
     return 0;
   }
@@ -761,6 +815,199 @@ export class Tim0Peripheral implements MmioDevice {
   }
 }
 
+export class ExtiPeripheral implements MmioDevice {
+  private cr = 0;
+  private sr = 0;
+  private ier = 0;
+  private rcdInput = false;
+  private onIrqActive?: () => void;
+
+  setOnIrqActive(cb?: () => void): void {
+    this.onIrqActive = cb;
+  }
+
+  reset(): void {
+    this.cr = 0;
+    this.sr = 0;
+    this.ier = 0;
+    this.rcdInput = false;
+  }
+
+  private checkIrq(): void {
+    if ((this.sr & this.ier) !== 0) {
+      this.onIrqActive?.();
+    }
+  }
+
+  setRcdInput(tripped: boolean): void {
+    const prev = this.rcdInput;
+    this.rcdInput = tripped;
+    if (tripped === prev || (this.cr & EXTI_CR_EN) === 0) {
+      return;
+    }
+    const rising = !prev && tripped && (this.cr & EXTI_CR_RISING) !== 0;
+    const falling = prev && !tripped && (this.cr & EXTI_CR_FALLING) !== 0;
+    if (rising || falling) {
+      this.sr = (this.sr | EXTI_SR_RCD) & 0x01;
+      this.checkIrq();
+    }
+  }
+
+  isRcdTripped(): boolean {
+    return this.rcdInput;
+  }
+
+  getRegisterSnapshot(): { cr: number; sr: number; ier: number } {
+    return {
+      cr: this.cr >>> 0,
+      sr: this.sr >>> 0,
+      ier: this.ier >>> 0,
+    };
+  }
+
+  read(offset: number): MmioReadResult {
+    switch (offset) {
+      case EXTI_CR_OFFSET:
+        return { ok: true, value: this.cr >>> 0 };
+      case EXTI_SR_OFFSET:
+        return { ok: true, value: this.sr >>> 0 };
+      case EXTI_IER_OFFSET:
+        return { ok: true, value: this.ier >>> 0 };
+      default:
+        return { ok: false, value: 0 };
+    }
+  }
+
+  write(offset: number, value: number): boolean {
+    const uval = value >>> 0;
+    switch (offset) {
+      case EXTI_CR_OFFSET:
+        this.cr = uval & 0x07;
+        return true;
+      case EXTI_SR_OFFSET:
+        this.sr = (this.sr & ~uval) & 0x01;
+        return true;
+      case EXTI_IER_OFFSET:
+        this.ier = uval & 0x01;
+        this.checkIrq();
+        return true;
+      default:
+        return false;
+    }
+  }
+}
+
+export class WdtPeripheral implements MmioDevice {
+  private pr = 0;
+  private rlr = 0x0fff;
+  private enabled = false;
+  private unlocked = false;
+  private counter = 0x0fff;
+  private pscCounter = 0;
+  private lastCycle = 0;
+  private onTimeout?: () => void;
+
+  setOnTimeout(cb?: () => void): void {
+    this.onTimeout = cb;
+  }
+
+  reset(currentCycle = 0): void {
+    this.pr = 0;
+    this.rlr = 0x0fff;
+    this.enabled = false;
+    this.unlocked = false;
+    this.counter = 0x0fff;
+    this.pscCounter = 0;
+    this.lastCycle = currentCycle;
+  }
+
+  setCycleCount(cycles: number): void {
+    if (cycles <= this.lastCycle) {
+      this.lastCycle = cycles;
+      return;
+    }
+    if (!this.enabled) {
+      this.lastCycle = cycles;
+      return;
+    }
+    const delta = cycles - this.lastCycle;
+    this.lastCycle = cycles;
+    const div = this.pr + 1;
+    const totalPsc = this.pscCounter + delta;
+    const ticks = Math.floor(totalPsc / div);
+    this.pscCounter = totalPsc % div;
+    if (ticks <= 0) {
+      return;
+    }
+    if (ticks >= this.counter) {
+      this.counter = 0;
+      this.enabled = false;
+      this.onTimeout?.();
+    } else {
+      this.counter -= ticks;
+    }
+  }
+
+  getRegisterSnapshot(): { pr: number; rlr: number; sr: number } {
+    const sr = (this.enabled ? WDT_SR_EN : 0) | (this.unlocked ? WDT_SR_UNLOCKED : 0);
+    return {
+      pr: this.pr >>> 0,
+      rlr: this.rlr >>> 0,
+      sr: sr >>> 0,
+    };
+  }
+
+  read(offset: number): MmioReadResult {
+    switch (offset) {
+      case WDT_KR_OFFSET:
+        return { ok: true, value: 0 };
+      case WDT_PR_OFFSET:
+        return { ok: true, value: this.pr >>> 0 };
+      case WDT_RLR_OFFSET:
+        return { ok: true, value: this.rlr >>> 0 };
+      case WDT_SR_OFFSET:
+        return { ok: true, value: this.getRegisterSnapshot().sr };
+      default:
+        return { ok: false, value: 0 };
+    }
+  }
+
+  write(offset: number, value: number): boolean {
+    const uval = value >>> 0;
+    switch (offset) {
+      case WDT_KR_OFFSET: {
+        const key = uval & 0xffff;
+        if (key === WDT_KR_UNLOCK) {
+          this.unlocked = true;
+        } else if (key === WDT_KR_ENABLE) {
+          this.enabled = true;
+          this.unlocked = false;
+          this.counter = Math.max(1, this.rlr);
+          this.pscCounter = 0;
+        } else if (key === WDT_KR_KICK && this.enabled) {
+          this.counter = Math.max(1, this.rlr);
+          this.pscCounter = 0;
+        }
+        return true;
+      }
+      case WDT_PR_OFFSET:
+        if (this.unlocked || !this.enabled) {
+          this.pr = uval & 0xffff;
+        }
+        return true;
+      case WDT_RLR_OFFSET:
+        if (this.unlocked || !this.enabled) {
+          this.rlr = uval & 0xffff;
+        }
+        return true;
+      case WDT_SR_OFFSET:
+        return true;
+      default:
+        return false;
+    }
+  }
+}
+
 export class PeripheralBus {
   private readonly sys = new SysPeripheral();
   private readonly gpio = new GpioPeripheral();
@@ -768,7 +1015,11 @@ export class PeripheralBus {
   private readonly adc0 = new Adc0Peripheral();
   private readonly irqCtrl = new IrqCtrlPeripheral();
   private readonly tim0 = new Tim0Peripheral();
+  private readonly exti = new ExtiPeripheral();
+  private readonly wdt = new WdtPeripheral();
   private onGpioWrite?: () => void;
+  private onWatchdogTimeout?: () => void;
+  private onContactorStateChange?: () => void;
   private onCpVoltageChange?: (cycle: number, cpMv: number, ppMv: number) => void;
   private lastCycleCount = -1;
   private lastNotifiedCpMv = DEFAULT_CP_VOLTAGE_MV;
@@ -776,6 +1027,11 @@ export class PeripheralBus {
   private glitchStartCycle = -1;
   private glitchEndCycle = -1;
   private glitchMv = 0;
+  private contactorMainClosed = false;
+  private contactorTransitionActive = false;
+  private contactorTargetClosed = false;
+  private contactorTransitionDoneCycle = 0;
+  private relayWelded = false;
 
   constructor() {
     this.adc0.setCpVoltageProvider(() => this.getCpVoltageMv());
@@ -783,6 +1039,8 @@ export class PeripheralBus {
     this.tim0.setOnIrqActive(() => this.irqCtrl.raiseIrq(IRQ_NUM_TIM0));
     this.tim0.setOnStateChange((cycle) => this.notifyIfCpChanged(cycle));
     this.tim0.setOnTrgo((cycle) => this.adc0.triggerFromTim0(cycle));
+    this.exti.setOnIrqActive(() => this.irqCtrl.raiseIrq(IRQ_NUM_EXTI));
+    this.wdt.setOnTimeout(() => this.onWatchdogTimeout?.());
   }
 
   private notifyIfCpChanged(cycle: number): void {
@@ -809,16 +1067,67 @@ export class PeripheralBus {
     this.adc0.setOnEoc(cb);
   }
 
-  reset(): void {
-    this.sys.reset();
+  setOnWatchdogTimeout(cb?: () => void): void {
+    this.onWatchdogTimeout = cb;
+  }
+
+  setOnContactorStateChange(cb?: () => void): void {
+    this.onContactorStateChange = cb;
+  }
+
+  private scheduleContactorFromCoil(currentCycle: number): void {
+    const coilOn = this.gpio.isOutputPinHigh(PIN_CONTACTOR_COIL);
+    if (this.contactorTransitionActive) {
+      if (coilOn === this.contactorMainClosed) {
+        this.contactorTransitionActive = false;
+      } else if (coilOn !== this.contactorTargetClosed) {
+        this.contactorTargetClosed = coilOn;
+        this.contactorTransitionDoneCycle = Math.max(0, currentCycle) + CONTACTOR_DELAY_CYCLES;
+      }
+      return;
+    }
+    if (coilOn !== this.contactorMainClosed) {
+      this.contactorTargetClosed = coilOn;
+      this.contactorTransitionActive = true;
+      this.contactorTransitionDoneCycle = Math.max(0, currentCycle) + CONTACTOR_DELAY_CYCLES;
+    }
+  }
+
+  private applyEffectiveAux(): void {
+    const auxOn = this.relayWelded ? true : this.contactorMainClosed;
+    this.gpio.setExternalPin(PIN_CONTACTOR_AUX, auxOn);
+  }
+
+  private resetCorePeripherals(wdtCycle: number): void {
     this.gpio.reset();
     this.uart0.reset();
     this.adc0.reset();
     this.irqCtrl.reset();
     this.tim0.reset();
+    this.exti.reset();
+    this.wdt.reset(wdtCycle);
+  }
+
+  reset(): void {
+    this.sys.reset();
+    this.resetCorePeripherals(0);
     this.lastCycleCount = -1;
     this.glitchStartCycle = -1;
     this.glitchEndCycle = -1;
+    this.contactorMainClosed = false;
+    this.contactorTransitionActive = false;
+    this.contactorTargetClosed = false;
+    this.contactorTransitionDoneCycle = 0;
+    this.relayWelded = false;
+    this.lastNotifiedCpMv = this.getCpVoltageMv();
+  }
+
+  watchdogReset(currentCycle: number): void {
+    this.sys.setWatchdogReset();
+    this.sys.setCycleCount(currentCycle);
+    this.resetCorePeripherals(currentCycle);
+    this.lastCycleCount = currentCycle;
+    this.scheduleContactorFromCoil(currentCycle);
     this.lastNotifiedCpMv = this.getCpVoltageMv();
   }
 
@@ -839,11 +1148,32 @@ export class PeripheralBus {
     this.uart0.setCycleCount(cycles);
     this.tim0.setCycleCount(cycles);
     this.adc0.setCycleCount(cycles);
+    this.wdt.setCycleCount(cycles);
+    if (this.contactorTransitionActive && cycles >= this.contactorTransitionDoneCycle) {
+      this.contactorTransitionActive = false;
+      this.contactorMainClosed = this.contactorTargetClosed;
+      this.applyEffectiveAux();
+      this.onContactorStateChange?.();
+    }
     this.notifyIfCpChanged(cycles);
   }
 
   setAuxInput(on: boolean): void {
-    this.gpio.setExternalPin(PIN_CONTACTOR_AUX, on);
+    this.gpio.setExternalPin(PIN_CONTACTOR_AUX, this.relayWelded ? true : on);
+  }
+
+  setRelayWelded(welded: boolean): void {
+    this.relayWelded = welded;
+    this.applyEffectiveAux();
+    this.onContactorStateChange?.();
+  }
+
+  isRelayWelded(): boolean {
+    return this.relayWelded;
+  }
+
+  isContactorClosed(): boolean {
+    return this.contactorMainClosed;
   }
 
   setCpVoltageMv(mv: number): void {
@@ -853,6 +1183,22 @@ export class PeripheralBus {
 
   setPpVoltageMv(mv: number): void {
     this.adc0.setPpVoltageMv(mv);
+  }
+
+  setCurrentMa(ma: number): void {
+    this.adc0.setCurrentMa(ma);
+  }
+
+  getCurrentMa(): number {
+    return this.adc0.getCurrentMa();
+  }
+
+  setTempC(tempC: number): void {
+    this.adc0.setTempC(tempC);
+  }
+
+  getTempC(): number {
+    return this.adc0.getTempC();
   }
 
   setDiodeShort(shorted: boolean): void {
@@ -917,6 +1263,22 @@ export class PeripheralBus {
     return this.irqCtrl.getRegisterSnapshot();
   }
 
+  setRcdTrip(tripped: boolean): void {
+    this.exti.setRcdInput(tripped);
+  }
+
+  isRcdTripped(): boolean {
+    return this.exti.isRcdTripped();
+  }
+
+  getExtiRegisters(): { cr: number; sr: number; ier: number } {
+    return this.exti.getRegisterSnapshot();
+  }
+
+  getWdtRegisters(): { pr: number; rlr: number; sr: number } {
+    return this.wdt.getRegisterSnapshot();
+  }
+
   getTim0Registers(): {
     cr: number;
     psc: number;
@@ -931,15 +1293,19 @@ export class PeripheralBus {
 
   getTestbedPins(): {
     contactorCoilOn: boolean;
+    contactorClosed: boolean;
     statusLedOn: boolean;
     faultLedOn: boolean;
     auxInputOn: boolean;
+    relayWelded: boolean;
   } {
     return {
       contactorCoilOn: this.gpio.isOutputPinHigh(PIN_CONTACTOR_COIL),
+      contactorClosed: this.contactorMainClosed,
       statusLedOn: this.gpio.isOutputPinHigh(PIN_STATUS_LED),
       faultLedOn: this.gpio.isOutputPinHigh(PIN_FAULT_LED),
       auxInputOn: this.gpio.isExternalPinHigh(PIN_CONTACTOR_AUX),
+      relayWelded: this.relayWelded,
     };
   }
 
@@ -963,6 +1329,12 @@ export class PeripheralBus {
     if (uaddr >= TIM0_BASE && uaddr < TIM0_BASE + PERIPHERAL_WINDOW_SIZE) {
       return { device: this.tim0, offset: uaddr - TIM0_BASE };
     }
+    if (uaddr >= EXTI_BASE && uaddr < EXTI_BASE + PERIPHERAL_WINDOW_SIZE) {
+      return { device: this.exti, offset: uaddr - EXTI_BASE };
+    }
+    if (uaddr >= WDT_BASE && uaddr < WDT_BASE + PERIPHERAL_WINDOW_SIZE) {
+      return { device: this.wdt, offset: uaddr - WDT_BASE };
+    }
     return null;
   }
 
@@ -978,6 +1350,7 @@ export class PeripheralBus {
     }
     const ok = target.device.write(target.offset, value);
     if (ok && target.device === this.gpio) {
+      this.scheduleContactorFromCoil(Math.max(0, this.lastCycleCount));
       this.onGpioWrite?.();
     }
     return ok;

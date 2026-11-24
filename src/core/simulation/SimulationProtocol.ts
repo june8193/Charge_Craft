@@ -16,6 +16,9 @@ const FLAG_FAULT_LED = 1 << 2;
 const FLAG_AUX_INPUT = 1 << 3;
 const FLAG_DIODE_SHORT = 1 << 4;
 const FLAG_CP_GLITCH = 1 << 5;
+const FLAG_RCD_TRIPPED = 1 << 6;
+const FLAG_RELAY_WELDED = 1 << 7;
+const FLAG_CONTACTOR_CLOSED = 1 << 8;
 
 export interface SimulationFrameDelta {
   status: SimulationStatus;
@@ -41,9 +44,17 @@ export interface SimulationFrameDelta {
   tim0Sr: number;
   tim0Ier: number;
   tim0Cnt: number;
+  extiCr?: number;
+  extiSr?: number;
+  extiIer?: number;
+  wdtPr?: number;
+  wdtRlr?: number;
+  wdtSr?: number;
   cpVoltageMv: number;
   evCpVoltageMv?: number;
   ppVoltageMv: number;
+  currentMa?: number;
+  tempC?: number;
   uartTxText: string;
   hardFault: HardFaultInfo | null;
   watchVariables: WatchVariableEntry[];
@@ -78,6 +89,10 @@ export type SimulationWorkerCommand =
   | { type: 'set_pp_voltage'; mv: number }
   | { type: 'set_diode_short'; shorted: boolean }
   | { type: 'inject_cp_glitch'; mv: number; durationCycles: number }
+  | { type: 'set_rcd_trip'; tripped: boolean }
+  | { type: 'set_relay_welded'; welded: boolean }
+  | { type: 'set_current_ma'; ma: number }
+  | { type: 'set_temp_c'; tempC: number }
   | { type: 'set_breakpoints'; breakpoints: SourceBreakpoint[] }
   | { type: 'step_instruction' }
   | { type: 'step_into' }
@@ -123,7 +138,10 @@ export function packSimulationFrameDelta(
     (snapshot.faultLedOn ? FLAG_FAULT_LED : 0) |
     (snapshot.auxInputOn ? FLAG_AUX_INPUT : 0) |
     (snapshot.diodeShort ? FLAG_DIODE_SHORT : 0) |
-    (snapshot.cpGlitchActive ? FLAG_CP_GLITCH : 0);
+    (snapshot.cpGlitchActive ? FLAG_CP_GLITCH : 0) |
+    (snapshot.rcdTripped ? FLAG_RCD_TRIPPED : 0) |
+    (snapshot.relayWelded ? FLAG_RELAY_WELDED : 0) |
+    (snapshot.contactorClosed ? FLAG_CONTACTOR_CLOSED : 0);
 
   const effectiveStatus = statusOverride ?? snapshot.status;
   return {
@@ -150,9 +168,17 @@ export function packSimulationFrameDelta(
     tim0Sr: snapshot.tim0Sr >>> 0,
     tim0Ier: snapshot.tim0Ier >>> 0,
     tim0Cnt: snapshot.tim0Cnt >>> 0,
+    extiCr: (snapshot.extiCr ?? 0) >>> 0,
+    extiSr: (snapshot.extiSr ?? 0) >>> 0,
+    extiIer: (snapshot.extiIer ?? 0) >>> 0,
+    wdtPr: (snapshot.wdtPr ?? 0) >>> 0,
+    wdtRlr: (snapshot.wdtRlr ?? 0) >>> 0,
+    wdtSr: (snapshot.wdtSr ?? 0) >>> 0,
     cpVoltageMv: snapshot.cpVoltageMv,
     evCpVoltageMv: snapshot.evCpVoltageMv ?? snapshot.cpVoltageMv,
     ppVoltageMv: snapshot.ppVoltageMv,
+    currentMa: snapshot.currentMa ?? 0,
+    tempC: snapshot.tempC ?? 25,
     uartTxText,
     hardFault: snapshot.hardFault,
     watchVariables: effectiveStatus === 'running' ? [] : snapshot.watchVariables,
@@ -194,15 +220,26 @@ export function unpackSimulationFrameDelta(delta: SimulationFrameDelta): Simulat
     tim0Sr: delta.tim0Sr >>> 0,
     tim0Ier: delta.tim0Ier >>> 0,
     tim0Cnt: delta.tim0Cnt >>> 0,
+    extiCr: (delta.extiCr ?? 0) >>> 0,
+    extiSr: (delta.extiSr ?? 0) >>> 0,
+    extiIer: (delta.extiIer ?? 0) >>> 0,
+    wdtPr: (delta.wdtPr ?? 0) >>> 0,
+    wdtRlr: (delta.wdtRlr ?? 0) >>> 0,
+    wdtSr: (delta.wdtSr ?? 0) >>> 0,
     cpVoltageMv: delta.cpVoltageMv,
     evCpVoltageMv: delta.evCpVoltageMv ?? delta.cpVoltageMv,
     ppVoltageMv: delta.ppVoltageMv,
+    currentMa: delta.currentMa ?? 0,
+    tempC: delta.tempC ?? 25,
     contactorCoilOn: (flags & FLAG_CONTACTOR_COIL) !== 0,
+    contactorClosed: (flags & FLAG_CONTACTOR_CLOSED) !== 0,
     statusLedOn: (flags & FLAG_STATUS_LED) !== 0,
     faultLedOn: (flags & FLAG_FAULT_LED) !== 0,
     auxInputOn: (flags & FLAG_AUX_INPUT) !== 0,
     diodeShort: (flags & FLAG_DIODE_SHORT) !== 0,
     cpGlitchActive: (flags & FLAG_CP_GLITCH) !== 0,
+    rcdTripped: (flags & FLAG_RCD_TRIPPED) !== 0,
+    relayWelded: (flags & FLAG_RELAY_WELDED) !== 0,
     hardFault: delta.hardFault,
     watchVariables: delta.watchVariables,
   };

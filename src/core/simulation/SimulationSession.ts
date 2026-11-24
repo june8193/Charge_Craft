@@ -127,15 +127,26 @@ export interface SimulationSnapshot {
   tim0Sr: number;
   tim0Ier: number;
   tim0Cnt: number;
+  extiCr?: number;
+  extiSr?: number;
+  extiIer?: number;
+  wdtPr?: number;
+  wdtRlr?: number;
+  wdtSr?: number;
   cpVoltageMv: number;
   evCpVoltageMv?: number;
   ppVoltageMv: number;
+  currentMa?: number;
+  tempC?: number;
   contactorCoilOn: boolean;
+  contactorClosed?: boolean;
   statusLedOn: boolean;
   faultLedOn: boolean;
   auxInputOn: boolean;
   diodeShort: boolean;
   cpGlitchActive: boolean;
+  rcdTripped?: boolean;
+  relayWelded?: boolean;
   hardFault: HardFaultInfo | null;
   watchVariables: WatchVariableEntry[];
 }
@@ -239,6 +250,19 @@ export class SimulationSession {
     this.peripherals.setOnAdc0Eoc((cycle) => {
       this.recordRingSnapshot(cycle, this.readCurrentPinMask(), SNAPSHOT_REASON_ADC_EOC);
     });
+    this.peripherals.setOnWatchdogTimeout(() => {
+      this.handleWatchdogReset();
+    });
+    this.peripherals.setOnContactorStateChange(() => {
+      this.handleSignalChange(SNAPSHOT_REASON_AUX);
+    });
+  }
+
+  private handleWatchdogReset(): void {
+    const cycle = this.core.cycleCount;
+    this.peripherals.watchdogReset(cycle);
+    this.core.hardwareReset(this.loadedElf ? this.loadedElf.entryPoint : FLASH_BASE);
+    this.handleSignalChange(SNAPSHOT_REASON_GPIO);
   }
 
   loadElf(elf: ParsedElf): void {
@@ -339,6 +363,32 @@ export class SimulationSession {
     return this.peripherals.isCpGlitchActive();
   }
 
+  setRcdTrip(tripped: boolean): void {
+    this.peripherals.setRcdTrip(tripped);
+    this.recordAnalogPresetChange();
+  }
+
+  isRcdTripped(): boolean {
+    return this.peripherals.isRcdTripped();
+  }
+
+  setCurrentMa(ma: number): void {
+    this.peripherals.setCurrentMa(ma);
+  }
+
+  setTempC(tempC: number): void {
+    this.peripherals.setTempC(tempC);
+  }
+
+  setRelayWelded(welded: boolean): void {
+    this.peripherals.setRelayWelded(welded);
+    this.handleSignalChange(SNAPSHOT_REASON_AUX);
+  }
+
+  isRelayWelded(): boolean {
+    return this.peripherals.isRelayWelded();
+  }
+
   raiseIrq(irqNum: number): void {
     this.peripherals.raiseIrq(irqNum);
   }
@@ -422,12 +472,15 @@ export class SimulationSession {
       tim0Cnt: entry.tim0Cnt,
       cpVoltageMv: entry.cpVoltageMv,
       ppVoltageMv: entry.ppVoltageMv,
+      currentMa: this.peripherals.getCurrentMa(),
+      tempC: this.peripherals.getTempC(),
       contactorCoilOn: (entry.pinMask & SCOPE_CH_COIL) !== 0,
       statusLedOn: (entry.pinMask & SCOPE_CH_STATUS) !== 0,
       faultLedOn: (entry.pinMask & SCOPE_CH_FAULT) !== 0,
       auxInputOn: (entry.pinMask & SCOPE_CH_AUX) !== 0,
       diodeShort: this.peripherals.isDiodeShort(),
       cpGlitchActive: false,
+      rcdTripped: this.peripherals.isRcdTripped(),
       hardFault: null,
       watchVariables,
     };
@@ -798,6 +851,8 @@ export class SimulationSession {
     const adc0 = this.peripherals.getAdc0Registers();
     const irqCtrl = this.peripherals.getIrqCtrlRegisters();
     const tim0 = this.peripherals.getTim0Registers();
+    const exti = this.peripherals.getExtiRegisters();
+    const wdt = this.peripherals.getWdtRegisters();
     const pc = this.core.pc >>> 0;
     const location = this.loadedElf ? resolveAddressToLocation(this.lineTable, pc) : null;
     const watchVariables =
@@ -829,15 +884,26 @@ export class SimulationSession {
       tim0Sr: tim0.sr,
       tim0Ier: tim0.ier,
       tim0Cnt: tim0.cnt,
+      extiCr: exti.cr,
+      extiSr: exti.sr,
+      extiIer: exti.ier,
+      wdtPr: wdt.pr,
+      wdtRlr: wdt.rlr,
+      wdtSr: wdt.sr,
       cpVoltageMv: this.peripherals.getCpVoltageMv(),
       evCpVoltageMv: this.peripherals.getBaseCpVoltageMv(),
       ppVoltageMv: this.peripherals.getPpVoltageMv(),
+      currentMa: this.peripherals.getCurrentMa(),
+      tempC: this.peripherals.getTempC(),
       contactorCoilOn: pins.contactorCoilOn,
+      contactorClosed: pins.contactorClosed,
       statusLedOn: pins.statusLedOn,
       faultLedOn: pins.faultLedOn,
       auxInputOn: pins.auxInputOn,
       diodeShort: this.peripherals.isDiodeShort(),
       cpGlitchActive: this.peripherals.isCpGlitchActive(),
+      rcdTripped: this.peripherals.isRcdTripped(),
+      relayWelded: pins.relayWelded,
       hardFault: this.buildHardFaultInfo(),
       watchVariables,
     };

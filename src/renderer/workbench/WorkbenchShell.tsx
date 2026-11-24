@@ -963,6 +963,10 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         onInjectCpGlitch={(mv, durationCycles) =>
           simClientRef.current?.injectCpGlitch(mv, durationCycles)
         }
+        onSetRcdTrip={(tripped) => simClientRef.current?.setRcdTrip(tripped)}
+        onSetRelayWelded={(welded) => simClientRef.current?.setRelayWelded(welded)}
+        onSetCurrentMa={(ma) => simClientRef.current?.setCurrentMa(ma)}
+        onSetTempC={(tempC) => simClientRef.current?.setTempC(tempC)}
       />
 
       {/* Top HUD */}

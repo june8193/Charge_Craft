@@ -67,6 +67,18 @@ export class SimulationLoopController {
       case 'inject_cp_glitch':
         this.session.injectCpGlitch(command.mv, command.durationCycles);
         break;
+      case 'set_rcd_trip':
+        this.session.setRcdTrip(command.tripped);
+        break;
+      case 'set_relay_welded':
+        this.session.setRelayWelded(command.welded);
+        break;
+      case 'set_current_ma':
+        this.session.setCurrentMa(command.ma);
+        break;
+      case 'set_temp_c':
+        this.session.setTempC(command.tempC);
+        break;
       case 'set_breakpoints':
         this.session.setBreakpoints(command.breakpoints);
         break;

@@ -193,6 +193,22 @@ export class SimulationClient {
     this.transport.send({ type: 'inject_cp_glitch', mv, durationCycles });
   }
 
+  setRcdTrip(tripped: boolean): void {
+    this.transport.send({ type: 'set_rcd_trip', tripped });
+  }
+
+  setRelayWelded(welded: boolean): void {
+    this.transport.send({ type: 'set_relay_welded', welded });
+  }
+
+  setCurrentMa(ma: number): void {
+    this.transport.send({ type: 'set_current_ma', ma });
+  }
+
+  setTempC(tempC: number): void {
+    this.transport.send({ type: 'set_temp_c', tempC });
+  }
+
   setBreakpoints(breakpoints: SourceBreakpoint[]): void {
     this.transport.send({ type: 'set_breakpoints', breakpoints });
   }
