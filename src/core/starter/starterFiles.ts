@@ -239,6 +239,58 @@ uint32_t cp_adc_get_sample_count(void) {
 `,
 };
 
+export const STAGE_3_1_STARTER_FILES: Record<string, string> = {
+  'include/make_lab.h': `#ifndef MAKE_LAB_H
+#define MAKE_LAB_H
+
+#include <stdint.h>
+
+// TODO: 3-1에서 500u (50% 듀티, 30A)로 변경한 뒤 Makefile에 헤더 의존성을 추가하세요.
+#define MAKE_LAB_PWM_DUTY_PERMILLE 250u
+
+uint16_t make_lab_get_duty_permille(void);
+
+#endif
+`,
+  'src/make_lab.c': `#include "make_lab.h"
+
+uint16_t make_lab_get_duty_permille(void) {
+  return MAKE_LAB_PWM_DUTY_PERMILLE;
+}
+`,
+};
+
+export const STAGE_B2_STARTER_FILES: Record<string, string> = {
+  'include/b2_sram_lab.h': `#ifndef B2_SRAM_LAB_H
+#define B2_SRAM_LAB_H
+
+#include <stdint.h>
+
+// TODO: 64KB SRAM(.bss) 한계를 초과하지 않도록 버퍼 크기를 최적화하세요.
+#define B2_TRACE_CAP 20480u
+
+void b2_record_sample(uint32_t idx, uint32_t mv);
+uint32_t b2_get_sample(uint32_t idx);
+
+#endif
+`,
+  'src/b2_sram_lab.c': `#include "b2_sram_lab.h"
+
+// BUG: 20480 * 4 = 81,920 bytes > 64KB SRAM -> ld.lld RAM overflow!
+uint32_t g_b2_trace_buf[B2_TRACE_CAP];
+
+void b2_record_sample(uint32_t idx, uint32_t mv) {
+  if (idx < B2_TRACE_CAP) {
+    g_b2_trace_buf[idx] = mv;
+  }
+}
+
+uint32_t b2_get_sample(uint32_t idx) {
+  return (idx < B2_TRACE_CAP) ? g_b2_trace_buf[idx] : 0u;
+}
+`,
+};
+
 export {
   getSystemOverlayFilesForStage,
   isBuildStage2,

@@ -1,3 +1,4 @@
+import { normalizeStageId } from '../curriculum/curriculumData';
 import type { BuildDiagnostic } from '../build/DiagnosticsParser';
 import type { EvCpState, PpCableState } from './EvseTestbedModel';
 import {
@@ -92,7 +93,78 @@ const DEFAULT_CH3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   },
 ];
 
-export function getDefaultPhysicalScenarios(_stageId: string): readonly PhysicalPinScenario[] {
+const STAGE_3_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: 'TIM0 1 kHz 50% CP PWM 및 STATUS_LED 점등',
+    summary: '정식 ELF가 make_lab.h 설정(500‰)에 따라 TIM0 1 kHz 50% PWM과 STATUS_LED를 출력해야 합니다.',
+    manualSectionId: 'c-make-ssot',
+    steps: [
+      {
+        inputs: { evState: 'B', ppState: '32A' },
+        runCycles: 20_000,
+        observe: {
+          statusLedOn: true,
+          faultLedOn: false,
+          tim0: {
+            pwmEnabled: true,
+            frequencyHz: { target: 1000, toleranceHz: 25 },
+            dutyPercent: { target: 50, tolerancePercent: 2 },
+          },
+        },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: 'State C (+6V) & 유효 PP 시 CONTACTOR_COIL 여자',
+    summary: 'State C (+6V) 및 유효 PP 입력 시 CONTACTOR_COIL을 켜고 FAULT_LED는 꺼야 합니다.',
+    manualSectionId: 'mcu-tim0',
+    steps: [
+      {
+        inputs: { evState: 'C', ppState: '32A' },
+        runCycles: 20_000,
+        observe: {
+          contactorCoilOn: true,
+          statusLedOn: true,
+          faultLedOn: false,
+        },
+      },
+    ],
+  },
+];
+
+const STAGE_B2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: '64KB SRAM 이내 링크 및 TIM0 1 kHz PWM · STATUS_LED 정상 동작',
+    summary: '최적화된 정식 ELF가 64KB SRAM 이내로 링크되고 TIM0 1 kHz PWM 및 STATUS_LED를 정상 구동해야 합니다.',
+    manualSectionId: 'c-sram-overflow',
+    steps: [
+      {
+        inputs: { evState: 'B', ppState: '32A' },
+        runCycles: 20_000,
+        observe: {
+          statusLedOn: true,
+          faultLedOn: false,
+          tim0: {
+            pwmEnabled: true,
+            frequencyHz: { target: 1000, toleranceHz: 25 },
+          },
+        },
+      },
+    ],
+  },
+];
+
+export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalPinScenario[] {
+  const normalized = normalizeStageId(stageId);
+  if (normalized === '3-1') {
+    return STAGE_3_1_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === 'b2') {
+    return STAGE_B2_PHYSICAL_SCENARIOS;
+  }
   return DEFAULT_CH3_PHYSICAL_SCENARIOS;
 }
 

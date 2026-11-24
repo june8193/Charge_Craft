@@ -4,7 +4,9 @@ import {
   STAGE_2_2_STARTER_FILES,
   STAGE_2_3_STARTER_FILES,
   STAGE_2_4_STARTER_FILES,
+  STAGE_3_1_STARTER_FILES,
   STAGE_B1_STARTER_FILES,
+  STAGE_B2_STARTER_FILES,
 } from '../starter/starterFiles';
 
 export type ManualTabId = 'mcu' | 'iec' | 'c-guide';
@@ -109,6 +111,7 @@ export type StageId = typeof DEFAULT_STAGE_ID | (string & {});
 export function normalizeStageId(stageId: string): string {
   if (stageId === '1-5') return 'ch1-cert';
   if (stageId === '2-5') return 'ch2-cert';
+  if (stageId === '3-4') return 'ch3-cert';
   return stageId;
 }
 
@@ -829,6 +832,48 @@ int main(void) {
       },
     ],
   },
+  {
+    id: 'c-make-ssot',
+    tabId: 'c-guide',
+    title: '10. Makefile SSOT · Tab 규칙 & Stale .o 트러블슈팅',
+    unlocked: false,
+    unlockedFromStage: '3-1',
+    unlockMilestone: '3-1 스테이지 진입 시 해금',
+    summary: 'Build 4단계 Makefile 단일 진실의 원천(SSOT) 문법, 레시피 Tab 규칙, mtimeSeq 증분 빌드(Rebuilt/Cached) 및 .h 의존성 누락에 의한 stale .o 해결 가이드입니다.',
+    keywords: ['makefile', 'ssot', 'tab', 'missing separator', 'stale .o', 'incremental', 'mtimeSeq', 'phony', '%.o', '$@', '$<', '$^'],
+    paragraphs: [
+      'Build 4단계(3-1+)부터는 GUI 빌드 설정 대신 루트 Makefile이 컴파일·링킹의 단일 진실의 원천(SSOT)이 됩니다. 변수(=, :=, +=, $(VAR)), 명시적 규칙(target: prereqs), 패턴 규칙(%.o: %.c), 자동 변수($@, $<, $^), .PHONY를 지원합니다.',
+      '모든 레시피(명령어) 줄은 반드시 선행 Tab(\\t) 문자로 시작해야 합니다. 공백(Space)으로 들여쓰면 Make 표준 missing separator 오류가 발생하며, Quick Fix 버튼으로 즉시 Tab으로 교정할 수 있습니다.',
+      '증분 빌드는 VFS의 단조 증가 시퀀스 mtimeSeq를 기준으로 모든 선행 조건(prereqs)을 검사해 Rebuilt/Cached를 판정합니다. 패턴 규칙(build/%.o: %.c)만 있고 .h 의존성이 빠져 있으면 .h 수정 후에도 .o가 Cached로 남는 stale .o 버그가 발생하므로, build/src/모듈.o: include/헤더.h 규칙을 명시해야 합니다.',
+    ],
+    codeExamples: [
+      {
+        label: '패턴 규칙 + 헤더(.h) 의존성 명시',
+        code: `build/%.o: %.c\n\t$(CC) $(CFLAGS) -c $< -o $@\n\n# .h 수정 시 해당 .o가 Rebuilt되도록 헤더 의존성 추가\nbuild/src/make_lab.o: include/make_lab.h`,
+      },
+    ],
+  },
+  {
+    id: 'c-sram-overflow',
+    tabId: 'c-guide',
+    title: '11. 64KB SRAM 한계 & .elf 메모리 맵 (.text/.rodata/.data/.bss)',
+    unlocked: false,
+    unlockedFromStage: 'b2',
+    unlockMilestone: 'B2 스테이지 진입 시 해금',
+    summary: 'ld.lld RAM Overflow 링크 오류 원인 분석, .elf 섹션(.text/.rodata/.data/.bss) 점유율 확인 및 64KB SRAM 최적화 가이드입니다.',
+    keywords: ['sram', '64kb', 'ram overflow', 'ld.lld', '.text', '.rodata', '.data', '.bss', 'memory map', 'const'],
+    paragraphs: [
+      'Virtual MCU는 Flash 256 KB(0x0800_0000)와 SRAM 64 KB(0x2000_0000)를 가집니다. 코드(.text)와 const 읽기 전용 상수(.rodata)는 Flash에, 초기화된 전역/정적 변수(.data)와 0으로 초기화되는 전역/정적 변수(.bss)는 SRAM에 배치됩니다.',
+      '64 KB(65,536 B)를 초과하는 과대 전역/정적 배열을 선언하면 ld.lld가 section .bss will not fit in region RAM: overflowed 오류를 보고합니다.',
+      '[2. Build Pipeline] 인스펙터의 .elf 메모리 맵에서 .text/.rodata/.data/.bss 바이트 점유율을 확인하고, 불필요하게 큰 버퍼 크기를 줄이거나 읽기 전용 테이블에 const를 붙여 Flash(.rodata)로 이동해 64 KB 이내로 최적화하세요.',
+    ],
+    codeExamples: [
+      {
+        label: 'SRAM(.bss) 절약: 버퍼 축소 및 const(.rodata) 분리',
+        code: `/* BAD: 80KB -> 64KB SRAM 초과 */\nuint32_t g_trace_buf[20480];\n\n/* GOOD: 필요한 크기로 축소하고, 불변 테이블은 const로 Flash(.rodata) 배치 */\nuint32_t g_trace_buf[256];`,
+      },
+    ],
+  },
 ];
 
 export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
@@ -1472,6 +1517,106 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  '3-1': {
+    id: '3-1',
+    chapterId: 'ch3',
+    title: '3-1. Makefile 첫 출항 & Stale .o 버그',
+    starterFiles: STAGE_3_1_STARTER_FILES,
+    defaultManualSectionId: 'c-make-ssot',
+    functionStub: [
+      '#include "make_lab.h"',
+      '',
+      '// 1) include/make_lab.h의 MAKE_LAB_PWM_DUTY_PERMILLE를 500u(50% 듀티)로 갱신하고',
+      '// 2) Makefile에 build/src/make_lab.o: include/make_lab.h 의존성을 추가하세요.',
+      '// 3) main()에서 TIM0 1 kHz PWM (CCR = make_lab_get_duty_permille()) 및 State C CONTACTOR_COIL을 구동하세요.',
+    ].join('\n'),
+    briefing: {
+      context:
+        'Build 4단계에 진입했습니다! 이제 루트 Makefile이 컴파일·링킹의 단일 진실의 원천(SSOT)입니다. 기존 사용자 파일을 덮어쓰지 않고 추가된 include/make_lab.h와 src/make_lab.c를 통해, .h 의존성 누락 시 .o가 Cached로 남아 발생하는 stale .o 버그를 직접 진단하고 해결하세요.',
+      summary:
+        'Makefile에 패턴 규칙(build/%.o: %.c)과 헤더 의존성(build/src/make_lab.o: include/make_lab.h)을 올바르게 구성하고, 1 kHz 50% CP PWM 및 State C CONTACTOR_COIL 동작으로 Verify를 통과해 3-2와 3-3을 동시 해금하세요.',
+      constraints: [
+        'Makefile 레시피 줄은 반드시 Tab(\\t)으로 시작해야 합니다.',
+        '헤더(.h) 수정 시 해당 오브젝트(.o)가 Rebuilt되도록 Makefile에 헤더 선행 조건을 명시해야 합니다.',
+        '정식 _start -> main ELF가 TIM0 1 kHz 50% PWM(STATUS_LED ON) 및 State C CONTACTOR_COIL을 구동해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'make-tab', label: 'Makefile 문법 및 레시피 선행 Tab 규칙 준수' },
+      { id: 'make-stale-o', label: 'include/make_lab.h 수정 시 build/src/make_lab.o Rebuilt 되도록 .h 의존성 추가' },
+      { id: 'verify-3-1', label: 'TIM0 1 kHz 50% PWM 및 State C 물리 핀 검증 통과 (3-2, 3-3 동시 해금)' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'c-make-ssot',
+        body: 'C & Build Guide -> 10. Makefile SSOT · Tab 규칙 & Stale .o 트러블슈팅 섹션을 참조하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 왜 .h를 고쳐도 .o가 Cached로 남나요?',
+        penalty: 0,
+        body: '패턴 규칙 build/%.o: %.c는 .c 파일만 선행 조건(prereq)으로 봅니다. include/make_lab.h가 수정되었을 때 make_lab.o를 다시 빌드하려면 명시적 의존성 줄을 추가해야 합니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: Makefile 의존성 추가 스케치',
+        penalty: 0,
+        body: 'Makefile 하단에 build/src/make_lab.o: include/make_lab.h 를 추가하고, make_lab.h의 듀티 상수를 500u로 맞춰 TIM0->CCR = make_lab_get_duty_permille()로 설정하세요.',
+      },
+    ],
+  },
+  b2: {
+    id: 'b2',
+    chapterId: 'ch3',
+    title: '⭐ B2. 64KB SRAM의 한계 (Linker Overflow 진단)',
+    starterFiles: STAGE_B2_STARTER_FILES,
+    defaultManualSectionId: 'c-sram-overflow',
+    functionStub: [
+      '#include "b2_sram_lab.h"',
+      '',
+      '// 1) Makefile OBJS에 build/src/b2_sram_lab.o를 포함해 빌드 시 64KB SRAM Overflow를 관찰하세요.',
+      '// 2) B2_TRACE_CAP을 64KB SRAM 이내(예: 256u)로 최적화하고 .elf 메모리 맵을 확인하세요.',
+    ].join('\n'),
+    briefing: {
+      context:
+        '선택 보너스 B2에서는 64 KB SRAM을 초과하는 과대 전역/정적 배열(g_b2_trace_buf[20480], 80 KB)로 인해 ld.lld 링크가 실패하는 상황을 재현합니다. B2는 Ch 3 인증(ch3-cert)의 필수 선행 조건 및 누적 회귀 대상에서 제외됩니다.',
+      summary:
+        'ld.lld RAM Overflow 구조화 진단 카드와 [2. Build Pipeline]의 .elf 메모리 맵(.text/.rodata/.data/.bss)으로 원인을 파악한 뒤, SRAM 사용량을 64 KB 이내로 최적화하여 Verify를 통과하세요.',
+      constraints: [
+        '전역/정적 변수(.data + .bss) 합계가 Virtual MCU SRAM 용량(64 KB = 65,536 B)을 초과하지 않아야 합니다.',
+        '최적화된 정식 ELF가 TIM0 1 kHz PWM 및 STATUS_LED ON 상태로 정상 구동되어야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'b2-overflow', label: '과대 배열 링크 시 ld.lld RAM Overflow 진단 카드 확인' },
+      { id: 'b2-optimize', label: 'include/b2_sram_lab.h 버퍼 크기를 64KB SRAM 이내로 최적화' },
+      { id: 'b2-verify', label: '.elf 메모리 맵(.text/.rodata/.data/.bss) 확인 및 Verify 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'c-sram-overflow',
+        body: 'C & Build Guide -> 11. 64KB SRAM 한계 & .elf 메모리 맵 섹션을 참조하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 왜 링크 단계에서 실패하나요?',
+        penalty: 0,
+        body: '컴파일(.o)은 개별 파일 크기만 보지만, 링커(ld.lld)는 모든 .o의 .data와 .bss를 합쳐 64 KB SRAM 영역에 배치하므로 총합이 65,536 B를 넘으면 overflow 오류를 냅니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 최적화 방향',
+        penalty: 0,
+        body: 'include/b2_sram_lab.h의 B2_TRACE_CAP을 256u 등으로 줄여 .bss 점유율을 1 KB 수준으로 낮추고, 읽기 전용 상수 테이블은 const를 붙여 Flash(.rodata)에 배치하세요.',
+      },
+    ],
+  },
 };
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
@@ -1502,12 +1647,14 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
   },
   {
     id: 'ch3',
-    title: 'Chapter 3. EVSE 파일럿(CP/PP) & 빌드 파이프라인',
-    subtitle: 'IEC 61851-1 PWM/ADC 제어 및 다중 파일 분할 컴파일',
+    title: 'Chapter 3. Makefile SSOT · EVSE 파일럿(CP/PP)',
+    subtitle: 'Makefile SSOT(Build 4단계) 및 IEC 61851-1 Control/Proximity Pilot 프로토콜',
     nodes: [
-      { id: '3-1', title: '3-1. 🔒 CP 1kHz PWM & 듀티', chapterId: 'ch3', unlockMilestone: 'Ch 2 인증 시 해금', requires: ['ch2-cert'] },
-      { id: '3-2', title: '3-2. 🔒 State A~C & PP 케이블 전류', chapterId: 'ch3', unlockMilestone: '3-1 클리어 시 해금', requires: ['3-1'] },
-      { id: 'ch3-cert', title: 'Ch 3 Cert 🔒', chapterId: 'ch3', isCert: true, unlockMilestone: '3-2 클리어 시 해금', requires: ['3-2'] },
+      { id: '3-1', title: '3-1. 🔒 Makefile 첫 출항 & Stale .o 버그', chapterId: 'ch3', unlockMilestone: 'Ch 2 인증 시 해금', requires: ['ch2-cert'] },
+      { id: 'b2', title: '⭐ B2. 🔒 64KB SRAM의 한계 (Linker Overflow)', chapterId: 'ch3', unlockMilestone: '3-1 클리어 시 해금 (선택 보너스)', requires: ['3-1'] },
+      { id: '3-2', title: '3-2. 🔒 Control Pilot 프로토콜', chapterId: 'ch3', unlockMilestone: '3-1 클리어 시 해금', requires: ['3-1'] },
+      { id: '3-3', title: '3-3. 🔒 Proximity Pilot 케이블 용량 감지', chapterId: 'ch3', unlockMilestone: '3-1 클리어 시 해금', requires: ['3-1'] },
+      { id: 'ch3-cert', title: 'Ch 3 Cert 🔒', chapterId: 'ch3', isCert: true, unlockMilestone: '3-2 및 3-3 클리어 시 해금', requires: ['3-2', '3-3'] },
     ],
   },
   {

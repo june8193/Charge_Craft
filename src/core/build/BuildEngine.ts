@@ -330,6 +330,107 @@ export class BuildEngine {
     return result;
   }
 
+  /**
+   * Verifies that the player's Makefile tracks header (.h) dependencies so editing a header
+   * invalidates at least one .o target (preventing the Stage 3-1 stale .o bug).
+   */
+  verifyStage31IncrementalRules(vfs: WorkspaceVfs): BuildResult | null {
+    const makefileEntry = vfs.read('Makefile');
+    if (!makefileEntry) {
+      const failure = createMakefileFailure(
+        'Makefile',
+        1,
+        'No such file',
+        'Build Stage 4에서는 루트 Makefile이 필요합니다.',
+      );
+      return { ...failure, failedStage: 'makefile' };
+    }
+
+    const parsed = parseMakefile(makefileEntry.content, 'Makefile');
+    if (!parsed.ok) {
+      return { ok: false, failedStage: 'makefile', rawLog: parsed.rawLog, diagnostics: parsed.diagnostics };
+    }
+
+    const { files, mtimeSeqs: baseMtimeSeqs } = this.collectVfsFilesAndSeqs(vfs);
+    const plan = resolveMakePlan(parsed.ast, { availableFiles: Object.keys(files) });
+    if (!plan.ok) {
+      return { ok: false, failedStage: 'makefile', rawLog: plan.rawLog, diagnostics: plan.diagnostics };
+    }
+
+    const headerPaths = vfs
+      .getPlayerFiles()
+      .map((f) => f.path)
+      .filter((p) => p.endsWith('.h'));
+    if (headerPaths.length === 0) {
+      return null;
+    }
+
+    const targetHeaders = headerPaths.includes('include/make_lab.h')
+      ? ['include/make_lab.h']
+      : headerPaths;
+    const baselineCache: IncrementalBuildCache = { targets: {} };
+    const { statuses: baselineStatuses } = evaluateIncrementalPlan(
+      plan.steps,
+      baseMtimeSeqs,
+      baselineCache,
+    );
+    for (const step of plan.steps) {
+      if (baselineStatuses[step.target] === 'Rebuilt') {
+        const inputMtimeSeqs: Record<string, number> = {};
+        for (const prereq of step.prerequisites) {
+          if (baseMtimeSeqs[prereq] !== undefined) {
+            inputMtimeSeqs[prereq] = baseMtimeSeqs[prereq];
+          }
+        }
+        baselineCache.targets[step.target] = {
+          bytes: new Uint8Array(0),
+          inputMtimeSeqs,
+          commands: step.commands,
+        };
+      }
+    }
+
+    const bumpedMtimeSeqs = { ...baseMtimeSeqs };
+    for (const hPath of targetHeaders) {
+      bumpedMtimeSeqs[hPath] = (bumpedMtimeSeqs[hPath] ?? 0) + 1;
+    }
+    const { statuses: afterHeaderEdit } = evaluateIncrementalPlan(
+      plan.steps,
+      bumpedMtimeSeqs,
+      baselineCache,
+    );
+    const anyObjRebuilt = plan.steps.some(
+      (step) =>
+        !step.phony &&
+        step.target.endsWith('.o') &&
+        afterHeaderEdit[step.target] === 'Rebuilt',
+    );
+
+    if (!anyObjRebuilt) {
+      const targetHint = targetHeaders[0];
+      return {
+        ok: false,
+        failedStage: 'makefile',
+        rawLog: `Makefile:1: stale .o detected when ${targetHint} changes`,
+        diagnostics: [
+          {
+            stage: 'makefile',
+            stageLabel: 'Makefile',
+            severity: 'error',
+            message: `stale .o 감지: ${targetHint} 수정 시 오브젝트(.o)가 Rebuilt되지 않습니다.`,
+            explanation: `Makefile에 헤더(${targetHint}) 선행 조건이 누락되어 .h 수정 후에도 .o가 Cached로 남는 stale .o 버그가 발생합니다. 예: build/src/make_lab.o: ${targetHint}`,
+            file: 'Makefile',
+            line: 1,
+            column: 1,
+            manualSectionId: 'c-make-ssot',
+          },
+        ],
+      };
+    }
+
+    return null;
+  }
+
   private partitionCachedAndRebuiltObjects(
     objectSteps: readonly MakePlanStep[],
     statuses: Readonly<Record<string, TargetBuildStatus>>,

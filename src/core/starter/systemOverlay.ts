@@ -1476,6 +1476,12 @@ const STAGE_PROGRESS_RANK: Record<string, number> = {
   '2-4': 10,
   '2-5': 11,
   'ch2-cert': 11,
+  '3-1': 12,
+  b2: 13,
+  '3-2': 14,
+  '3-3': 15,
+  '3-4': 16,
+  'ch3-cert': 16,
 };
 
 export function getStageRank(stageId?: string): number {

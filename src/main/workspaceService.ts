@@ -1,6 +1,7 @@
 import { isBuildStage4Active, type BuildConfiguration } from '../core/build/BuildConfig';
 import { BuildEngine, type BuildResult, type ToolchainRunner } from '../core/build/BuildEngine';
 import type { IncrementalBuildCache } from '../core/build/MakeSubsetRunner';
+import { normalizeStageId } from '../core/curriculum/curriculumData';
 import {
   InMemoryStorage,
   WorkspacePersistence,
@@ -54,6 +55,21 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
   const makeCache: IncrementalBuildCache = { targets: {} };
   let activeVfs: WorkspaceVfs | null = null;
   let activeBuildConfig: BuildConfiguration | undefined;
+
+  async function runStage4MakefileBuild(
+    vfs: WorkspaceVfs,
+    stageId: string | undefined,
+    enforceStage31Rules: boolean,
+  ): Promise<BuildResult> {
+    const res = await buildEngine.buildFromMakefile(vfs, { cache: makeCache });
+    if (enforceStage31Rules && res.ok && stageId && normalizeStageId(stageId) === '3-1') {
+      const ruleFailure = buildEngine.verifyStage31IncrementalRules(vfs);
+      if (ruleFailure) {
+        return ruleFailure;
+      }
+    }
+    return res;
+  }
 
   return {
     async load(viewport: ViewportSize): Promise<WorkspaceSnapshotDto> {
@@ -124,7 +140,7 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
         playerFiles,
       });
       if (isBuildStage4Active(stageId)) {
-        return buildEngine.buildFromMakefile(vfs, { cache: makeCache });
+        return runStage4MakefileBuild(vfs, stageId, false);
       }
       return buildEngine.build(vfs, buildConfig);
     },
@@ -140,7 +156,7 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
         playerFiles,
       });
       if (isBuildStage4Active(stageId)) {
-        return buildEngine.buildFromMakefile(vfs, { cache: makeCache });
+        return runStage4MakefileBuild(vfs, stageId, true);
       }
       return buildEngine.buildVerify(vfs, stageId, cachedMainObjectBytes, buildConfig);
     },

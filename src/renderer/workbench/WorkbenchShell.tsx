@@ -30,8 +30,10 @@ import type {
 import {
   CH1_GENERAL_STAGE_IDS,
   CH2_GENERAL_STAGE_IDS,
+  CH3_GENERAL_STAGE_IDS,
   recheckCh1Stages,
   recheckCh2Stages,
+  recheckCh3Stages,
 } from '../../core/simulation/VerificationRunner';
 import { buildLiveMmioRegisterMap } from '../../core/simulation/MmioBitfields';
 import {
@@ -295,6 +297,10 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         .then(
           (recheckedCh1) =>
             recheckedCh1 ?? recheckCh2Stages(result.stageId, nextProgress, runRecheckBuild),
+        )
+        .then(
+          (recheckedCh1Or2) =>
+            recheckedCh1Or2 ?? recheckCh3Stages(result.stageId, nextProgress, runRecheckBuild),
         )
         .then((recheckedProgress) => {
           if (!disposed && recheckedProgress) {
@@ -888,7 +894,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   const regressedStages = useMemo(
     () =>
-      [...CH1_GENERAL_STAGE_IDS, ...CH2_GENERAL_STAGE_IDS].filter(
+      [...CH1_GENERAL_STAGE_IDS, ...CH2_GENERAL_STAGE_IDS, ...CH3_GENERAL_STAGE_IDS].filter(
         (id) => stageProgress[id]?.status === 'needs_reverify',
       ),
     [stageProgress],

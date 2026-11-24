@@ -393,6 +393,7 @@ const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
 
 export const CH1_GENERAL_STAGE_IDS = ['1-1', '1-2', '1-3', '1-4'] as const;
 export const CH2_GENERAL_STAGE_IDS = ['2-1', '2-2', '2-3', '2-4'] as const;
+export const CH3_GENERAL_STAGE_IDS = ['3-1', '3-2', '3-3'] as const;
 
 async function recheckChapterStages(
   chapterStageIds: readonly string[],
@@ -450,6 +451,19 @@ export async function recheckCh2Stages(
   buildStageVerify: (stageId: string) => Promise<BuildResult>,
 ): Promise<Record<string, StageProgressEntry> | null> {
   return recheckChapterStages(CH2_GENERAL_STAGE_IDS, activeStageId, progress, buildStageVerify);
+}
+
+/**
+ * Re-verifies previously cleared (or needs_reverify) Ch 3 general stages (3-1..3-3, excluding B2)
+ * after a Verify run on another general Ch 3 stage, returning updated progress
+ * or null if no rechecks were needed.
+ */
+export async function recheckCh3Stages(
+  activeStageId: string,
+  progress: Record<string, StageProgressEntry>,
+  buildStageVerify: (stageId: string) => Promise<BuildResult>,
+): Promise<Record<string, StageProgressEntry> | null> {
+  return recheckChapterStages(CH3_GENERAL_STAGE_IDS, activeStageId, progress, buildStageVerify);
 }
 
 const VERIFY_SYSCALL_SET_AUX = 1;
