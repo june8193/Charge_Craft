@@ -14,6 +14,7 @@ export {
   clampWorkbenchLayout,
   createDefaultWorkbenchLayout,
   toggleMainEditorSnapLeft,
+  toggleOscilloscopeSnapBottom,
   withFocusedWindow,
   type FloatingWindowState,
   type ViewportSize,

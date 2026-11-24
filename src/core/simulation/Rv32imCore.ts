@@ -133,6 +133,24 @@ export class Rv32imCore {
     return null;
   }
 
+  copyMemoryBytes(addr: number, dest: Uint8Array, destOffset: number, size: number): boolean {
+    if (size <= 0) {
+      return true;
+    }
+    const u = addr >>> 0;
+    if (u >= SRAM_BASE && u + size <= SRAM_END) {
+      const off = u - SRAM_BASE;
+      dest.set(this.sramBytes.subarray(off, off + size), destOffset);
+      return true;
+    }
+    if (u >= FLASH_BASE && u + size <= FLASH_END) {
+      const off = u - FLASH_BASE;
+      dest.set(this.flashBytes.subarray(off, off + size), destOffset);
+      return true;
+    }
+    return false;
+  }
+
   reset(entryPoint = this.entryPoint): void {
     this.entryPoint = entryPoint >>> 0;
     this.regs.fill(0);

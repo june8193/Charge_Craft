@@ -13,6 +13,24 @@ import {
   SRAM_BASE,
   SRAM_END,
 } from './MemoryMap';
+import {
+  OscilloscopeDecimator,
+  packPinMask,
+  SCOPE_CH_AUX,
+  SCOPE_CH_COIL,
+  SCOPE_CH_FAULT,
+  SCOPE_CH_STATUS,
+  SNAPSHOT_REASON_AUX,
+  SNAPSHOT_REASON_BREAKPOINT,
+  SNAPSHOT_REASON_FAULT,
+  SNAPSHOT_REASON_GPIO,
+  SNAPSHOT_REASON_HALTED,
+  SNAPSHOT_REASON_STEP,
+  SnapshotRingBuffer,
+  type SnapshotReason,
+  type SnapshotRecordInput,
+  type SnapshotRingSummary,
+} from './OscilloscopeTrace';
 import { PeripheralBus } from './Peripherals';
 import { Rv32imCore, type HardFaultKind } from './Rv32imCore';
 
@@ -133,12 +151,34 @@ const MAX_WATCH_DUMP_BYTES = 64;
 export class SimulationSession {
   private readonly peripherals = new PeripheralBus();
   private readonly core = new Rv32imCore(this.peripherals);
+  private readonly decimator = new OscilloscopeDecimator();
+  private readonly snapshotRing = new SnapshotRingBuffer();
   private loadedElf: ParsedElf | null = null;
   private lineTable: readonly LineTableEntry[] = [];
   private watchSymbols: ElfSymbol[] = [];
   private status: SimulationStatus = 'idle';
   private sourceBreakpoints: SourceBreakpoint[] = [];
   private breakpointAddresses = new Set<number>();
+  private frameInitialMask = 0;
+  private lastObservedMask = 0;
+  private readonly ringRecordInput: SnapshotRecordInput = {
+    cycleCount: 0,
+    pc: 0,
+    sysRstSr: 0,
+    sysCycleLo: 0,
+    sysCycleHi: 0,
+    gpioDir: 0,
+    gpioOut: 0,
+    gpioIn: 0,
+    pinMask: 0,
+    reason: SNAPSHOT_REASON_GPIO,
+  };
+
+  constructor() {
+    this.peripherals.setOnGpioWrite(() => {
+      this.handleSignalChange(SNAPSHOT_REASON_GPIO);
+    });
+  }
 
   loadElf(elf: ParsedElf): void {
     this.loadedElf = elf;
@@ -175,17 +215,71 @@ export class SimulationSession {
 
   reset(): void {
     this.peripherals.reset();
+    this.snapshotRing.clear();
     if (!this.loadedElf) {
       this.core.reset(FLASH_BASE);
       this.status = 'idle';
-      return;
+    } else {
+      this.core.reset(this.loadedElf.entryPoint);
+      this.status = 'paused';
     }
-    this.core.reset(this.loadedElf.entryPoint);
-    this.status = 'paused';
+    this.lastObservedMask = this.readCurrentPinMask();
+    this.frameInitialMask = this.lastObservedMask;
+    this.decimator.reset(this.lastObservedMask, this.core.cycleCount);
   }
 
   setAuxInput(on: boolean): void {
     this.peripherals.setAuxInput(on);
+    this.handleSignalChange(SNAPSHOT_REASON_AUX);
+  }
+
+  beginScopeFrame(): void {
+    this.frameInitialMask = this.readCurrentPinMask();
+    this.lastObservedMask = this.frameInitialMask;
+    this.decimator.beginFrame(this.core.cycleCount, this.frameInitialMask);
+  }
+
+  finishScopeFrame(): {
+    frameStartCycle: number;
+    frameEndCycle: number;
+    scopeBuffer: ArrayBuffer;
+  } {
+    return this.decimator.finishFrame(this.core.cycleCount, this.frameInitialMask);
+  }
+
+  getSnapshotHistoryMeta(): { minCycle: number; maxCycle: number; count: number } {
+    return this.snapshotRing.getMeta();
+  }
+
+  listSnapshotSummaries(): SnapshotRingSummary[] {
+    return this.snapshotRing.listSummaries();
+  }
+
+  getSnapshotAtCycle(targetCycle: number): SimulationSnapshot | null {
+    const entry = this.snapshotRing.findAtOrBeforeCycle(targetCycle);
+    if (!entry) {
+      return null;
+    }
+    const watchVariables = this.decodeWatchSlice(entry.watchSliceData);
+    return {
+      status: 'paused',
+      cycleCount: entry.cycleCount,
+      elapsedMs: entry.cycleCount / CYCLES_PER_MS,
+      pc: entry.pc,
+      location: this.loadedElf ? resolveAddressToLocation(this.lineTable, entry.pc) : null,
+      sysRstSr: entry.sysRstSr,
+      sysCycleLo: entry.sysCycleLo,
+      sysCycleHi: entry.sysCycleHi,
+      gpioDir: entry.gpioDir,
+      gpioOut: entry.gpioOut,
+      gpioIn: entry.gpioIn,
+      contactorCoilOn: (entry.pinMask & SCOPE_CH_COIL) !== 0,
+      statusLedOn: (entry.pinMask & SCOPE_CH_STATUS) !== 0,
+      faultLedOn: (entry.pinMask & SCOPE_CH_FAULT) !== 0,
+      auxInputOn: (entry.pinMask & SCOPE_CH_AUX) !== 0,
+      hardFault: null,
+      watchVariables,
+    };
   }
 
   hasLoadedElf(): boolean {
@@ -238,12 +332,99 @@ export class SimulationSession {
     stopReason: StopReason,
   ): StepResult {
     this.status = nextStatus;
+    if (nextStatus === 'paused' || nextStatus === 'halted' || nextStatus === 'fault') {
+      const reasonCode =
+        stopReason === 'breakpoint'
+          ? SNAPSHOT_REASON_BREAKPOINT
+          : stopReason === 'halted'
+            ? SNAPSHOT_REASON_HALTED
+            : stopReason === 'fault'
+              ? SNAPSHOT_REASON_FAULT
+              : SNAPSHOT_REASON_STEP;
+      this.recordRingSnapshot(this.core.cycleCount, this.readCurrentPinMask(), reasonCode);
+    }
     return {
       status: nextStatus,
       cyclesExecuted,
       hardFault: nextStatus === 'fault' ? this.buildHardFaultInfo() : null,
       stopReason,
     };
+  }
+
+  private readCurrentPinMask(): number {
+    const pins = this.peripherals.getTestbedPins();
+    return packPinMask(
+      pins.contactorCoilOn,
+      pins.statusLedOn,
+      pins.faultLedOn,
+      pins.auxInputOn,
+    );
+  }
+
+  private handleSignalChange(reason: SnapshotReason): void {
+    const nextMask = this.readCurrentPinMask();
+    if (nextMask === this.lastObservedMask) {
+      return;
+    }
+    const cycle = this.core.cycleCount;
+    this.decimator.recordTransition(cycle, nextMask);
+    this.lastObservedMask = nextMask;
+    this.recordRingSnapshot(cycle, nextMask, reason);
+  }
+
+  private recordRingSnapshot(cycle: number, pinMask: number, reason: SnapshotReason): void {
+    this.peripherals.setCycleCount(cycle);
+    const gpio = this.peripherals.getGpioRegisters();
+    const sys = this.peripherals.getSysRegisters();
+    const input = this.ringRecordInput;
+    input.cycleCount = cycle;
+    input.pc = this.core.pc >>> 0;
+    input.sysRstSr = sys.rstSr;
+    input.sysCycleLo = sys.cycleLo;
+    input.sysCycleHi = sys.cycleHi;
+    input.gpioDir = gpio.dir;
+    input.gpioOut = gpio.out;
+    input.gpioIn = gpio.in;
+    input.pinMask = pinMask;
+    input.reason = reason;
+    this.snapshotRing.record(input, (dest, destOffset, maxBytes) => {
+      let cursor = 0;
+      for (const sym of this.watchSymbols) {
+        const len = Math.min(sym.size, MAX_WATCH_DUMP_BYTES);
+        if (cursor + len > maxBytes) {
+          break;
+        }
+        this.core.copyMemoryBytes(sym.address, dest, destOffset + cursor, len);
+        cursor += len;
+      }
+    });
+  }
+
+  private buildWatchVariableEntry(sym: ElfSymbol, rawBytes: number[]): WatchVariableEntry {
+    return {
+      name: sym.name,
+      address: sym.address >>> 0,
+      size: sym.size,
+      rawBytes,
+      isScalar: sym.size === 1 || sym.size === 2 || sym.size === 4,
+    };
+  }
+
+  private decodeWatchSlice(slice: Uint8Array): WatchVariableEntry[] {
+    if (!this.loadedElf) {
+      return [];
+    }
+    const result: WatchVariableEntry[] = [];
+    let cursor = 0;
+    for (const sym of this.watchSymbols) {
+      const len = Math.min(sym.size, MAX_WATCH_DUMP_BYTES);
+      if (cursor + len > slice.length) {
+        break;
+      }
+      result.push(this.buildWatchVariableEntry(sym, Array.from(slice.subarray(cursor, cursor + len))));
+      cursor += len;
+    }
+    return result;
   }
 
   private stepSingleCycleAndCheckStop(cyclesExecuted: number): {
@@ -393,13 +574,7 @@ export class SimulationSession {
       if (!bytes) {
         continue;
       }
-      result.push({
-        name: sym.name,
-        address: sym.address >>> 0,
-        size: sym.size,
-        rawBytes: Array.from(bytes),
-        isScalar: sym.size === 1 || sym.size === 2 || sym.size === 4,
-      });
+      result.push(this.buildWatchVariableEntry(sym, Array.from(bytes)));
     }
     return result;
   }

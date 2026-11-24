@@ -32,6 +32,13 @@ export interface SimulationFrameDelta {
    * [3] = bitflags (bit 0: contactorCoil, bit 1: statusLed, bit 2: faultLed, bit 3: auxInput)
    */
   telemetryBuffer: ArrayBuffer;
+  scopeFrameStartCycle: number;
+  scopeFrameEndCycle: number;
+  /**
+   * Transferable Uint8Array buffer of interleaved [minMask, maxMask] pairs
+   * for 60Hz Min-Max peak-preserving oscilloscope rendering.
+   */
+  scopeBuffer: ArrayBuffer;
 }
 
 export type SimulationWorkerCommand =
@@ -45,6 +52,7 @@ export type SimulationWorkerCommand =
   | { type: 'step_instruction' }
   | { type: 'step_into' }
   | { type: 'step_over' }
+  | { type: 'query_snapshot'; cycle: number | null }
   | { type: 'verify_elf'; elf: ParsedElf; stageId: string };
 
 export type SimulationWorkerEvent =
@@ -53,13 +61,24 @@ export type SimulationWorkerEvent =
       delta: SimulationFrameDelta;
     }
   | {
+      type: 'snapshot_cursor';
+      snapshot: SimulationSnapshot | null;
+    }
+  | {
       type: 'verify_result';
       result: VerificationResult;
     };
 
+export interface ScopeFrameSlice {
+  frameStartCycle: number;
+  frameEndCycle: number;
+  scopeBuffer: ArrayBuffer;
+}
+
 export function packSimulationFrameDelta(
   snapshot: SimulationSnapshot,
   statusOverride?: SimulationStatus,
+  scopeSlice?: ScopeFrameSlice,
 ): SimulationFrameDelta {
   const telemetryBuffer = new ArrayBuffer(16);
   const view = new Uint32Array(telemetryBuffer);
@@ -85,6 +104,9 @@ export function packSimulationFrameDelta(
     hardFault: snapshot.hardFault,
     watchVariables: effectiveStatus === 'running' ? [] : snapshot.watchVariables,
     telemetryBuffer,
+    scopeFrameStartCycle: scopeSlice?.frameStartCycle ?? snapshot.cycleCount,
+    scopeFrameEndCycle: scopeSlice?.frameEndCycle ?? snapshot.cycleCount,
+    scopeBuffer: scopeSlice?.scopeBuffer ?? new ArrayBuffer(0),
   };
 }
 

@@ -11,6 +11,7 @@ export interface FloatingWindowState {
   isOpen: boolean;
   isMinimized: boolean;
   isSnappedLeft: boolean;
+  isSnappedBottom?: boolean;
   zIndex: number;
 }
 
@@ -20,6 +21,7 @@ export interface WorkbenchLayout {
   windows: {
     mainEditor: FloatingWindowState;
     datasheet: FloatingWindowState;
+    oscilloscope: FloatingWindowState;
   };
   peekActive: boolean;
   activeMode: WorkbenchMode;
@@ -63,13 +65,18 @@ export function clampWorkbenchLayout(
   layout: WorkbenchLayout,
   viewport: ViewportSize,
 ): WorkbenchLayout {
-  const defaults = createDefaultDatasheetWindow(viewport);
+  const defaultDatasheet = createDefaultDatasheetWindow(viewport);
+  const defaultOscilloscope = createDefaultOscilloscopeWindow(viewport);
   return {
     ...layout,
     activeStageId: layout.activeStageId ?? '1-1',
     windows: {
       mainEditor: clampWindowToViewport(layout.windows.mainEditor, viewport),
-      datasheet: clampWindowToViewport(layout.windows.datasheet ?? defaults, viewport),
+      datasheet: clampWindowToViewport(layout.windows.datasheet ?? defaultDatasheet, viewport),
+      oscilloscope: clampWindowToViewport(
+        layout.windows.oscilloscope ?? defaultOscilloscope,
+        viewport,
+      ),
     },
   };
 }
@@ -85,7 +92,24 @@ function createDefaultDatasheetWindow(viewport: ViewportSize): FloatingWindowSta
     isOpen: false,
     isMinimized: false,
     isSnappedLeft: false,
+    isSnappedBottom: false,
     zIndex: 15,
+  };
+}
+
+function createDefaultOscilloscopeWindow(viewport: ViewportSize): FloatingWindowState {
+  const width = Math.min(760, Math.max(400, Math.round(viewport.width * 0.56)));
+  const height = 260;
+  return {
+    x: Math.max(16, Math.round((viewport.width - width) / 2)),
+    y: Math.max(52, viewport.height - height - 56),
+    width,
+    height,
+    isOpen: false,
+    isMinimized: false,
+    isSnappedLeft: false,
+    isSnappedBottom: false,
+    zIndex: 18,
   };
 }
 
@@ -102,9 +126,11 @@ export function createDefaultWorkbenchLayout(viewport: ViewportSize): WorkbenchL
         isOpen: true,
         isMinimized: false,
         isSnappedLeft: false,
+        isSnappedBottom: false,
         zIndex: 10,
       },
       datasheet: createDefaultDatasheetWindow(viewport),
+      oscilloscope: createDefaultOscilloscopeWindow(viewport),
     },
     peekActive: false,
     activeMode: 'lab',
@@ -125,7 +151,35 @@ export function withFocusedWindow(
   return {
     mainEditor: { ...windows.mainEditor, zIndex: target === 'mainEditor' ? 25 : 15 },
     datasheet: { ...windows.datasheet, zIndex: target === 'datasheet' ? 25 : 15 },
+    oscilloscope: { ...windows.oscilloscope, zIndex: target === 'oscilloscope' ? 25 : 15 },
   };
+}
+
+export function toggleOscilloscopeSnapBottom(
+  layout: WorkbenchLayout,
+  viewport: ViewportSize,
+): WorkbenchLayout {
+  const win = layout.windows.oscilloscope;
+  const nextSnapped = !win.isSnappedBottom;
+  const snappedWidth = Math.min(840, Math.max(400, Math.round(viewport.width * 0.64)));
+  const snappedHeight = 250;
+  return clampWorkbenchLayout(
+    {
+      ...layout,
+      windows: {
+        ...layout.windows,
+        oscilloscope: {
+          ...win,
+          isSnappedBottom: nextSnapped,
+          width: nextSnapped ? snappedWidth : win.width,
+          height: nextSnapped ? snappedHeight : win.height,
+          x: nextSnapped ? Math.round((viewport.width - snappedWidth) / 2) : 48,
+          y: nextSnapped ? viewport.height - snappedHeight - 56 : Math.max(64, viewport.height - 360),
+        },
+      },
+    },
+    viewport,
+  );
 }
 
 export function toggleMainEditorSnapLeft(

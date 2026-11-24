@@ -13,9 +13,11 @@ import type {
   SourceBreakpoint,
 } from '../../core/simulation/SimulationSession';
 import { buildLiveMmioRegisterMap } from '../../core/simulation/MmioBitfields';
+import { unpackScopeBuffer } from '../../core/simulation/OscilloscopeTrace';
 import {
   clampWorkbenchLayout,
   toggleMainEditorSnapLeft,
+  toggleOscilloscopeSnapBottom,
   withFocusedWindow,
   type FloatingWindowState,
   type StageProgressEntry,
@@ -34,6 +36,7 @@ import { DiagnosticsDrawer, type DrawerTab } from './DiagnosticsDrawer';
 import { DebugWatchPanel } from './DebugWatchPanel';
 import { FloatingDatasheet } from './FloatingDatasheet';
 import { FloatingEditor } from './FloatingEditor';
+import { FloatingOscilloscope, type ScopeWaveformFrame } from './FloatingOscilloscope';
 import { MissionBriefingPanel } from './MissionBriefingPanel';
 import { TechTreeOverlay } from './TechTreeOverlay';
 import { TestbedStage } from './TestbedStage';
@@ -88,6 +91,8 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [preprocessedSource, setPreprocessedSource] = useState<string | null>(null);
   const [jumpToLocation, setJumpToLocation] = useState<EditorJumpLocation | null>(null);
   const [simSnapshot, setSimSnapshot] = useState<SimulationSnapshot>(INITIAL_SIM_SNAPSHOT);
+  const [cursorSnapshot, setCursorSnapshot] = useState<SimulationSnapshot | null>(null);
+  const [scopeFrames, setScopeFrames] = useState<ScopeWaveformFrame[]>([]);
   const [simSpeed, setSimSpeed] = useState(1);
   const [breakpoints, setBreakpoints] = useState<SourceBreakpoint[]>([]);
   const breakpointsRef = useRef<SourceBreakpoint[]>([]);
@@ -112,8 +117,26 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   useEffect(() => {
     const client = simClientRef.current!;
-    const unsubscribe = client.subscribe((snapshot) => {
+    const unsubscribe = client.subscribe((snapshot, delta) => {
       setSimSnapshot(snapshot);
+      if (delta.scopeBuffer.byteLength > 0) {
+        const unpacked = unpackScopeBuffer(delta.scopeBuffer);
+        if (unpacked.bucketCount > 0) {
+          setScopeFrames((prev) => {
+            const next = [
+              ...prev,
+              {
+                startCycle: delta.scopeFrameStartCycle,
+                endCycle: delta.scopeFrameEndCycle,
+                bucketCount: unpacked.bucketCount,
+                minMasks: unpacked.minMasks,
+                maxMasks: unpacked.maxMasks,
+              },
+            ];
+            return next.length > 32 ? next.slice(next.length - 32) : next;
+          });
+        }
+      }
       if (snapshot.status === 'paused' && snapshot.cycleCount > 0) {
         setDrawerTab((prev) => (prev === 'diag' ? 'watch' : prev));
         setDrawerOpen(true);
@@ -190,10 +213,14 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         }
       }
     });
+    const unsubCursor = client.subscribeSnapshotCursor((snap) => {
+      setCursorSnapshot(snap);
+    });
 
     return () => {
       unsubscribe();
       unsubVerify();
+      unsubCursor();
       client.dispose();
     };
   }, [bridge]);
@@ -350,6 +377,8 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         elfDirtyRef.current = false;
         cachedMainObjectRef.current = result.objectBytes;
         lastFaultCycleRef.current = null;
+        setCursorSnapshot(null);
+        setScopeFrames([]);
         simClientRef.current?.loadElf(result.elf);
         simClientRef.current?.setBreakpoints(breakpointsRef.current);
         return true;
@@ -367,6 +396,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   }, [bridge, playerFiles]);
 
   const handleSandboxRun = useCallback(async () => {
+    setCursorSnapshot(null);
     if (elfDirtyRef.current || simSnapshot.status === 'idle') {
       const built = await handleBuild();
       if (!built) {
@@ -374,6 +404,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       }
     } else if (simSnapshot.status === 'fault' || simSnapshot.status === 'halted') {
       lastFaultCycleRef.current = null;
+      setScopeFrames([]);
       simClientRef.current?.reset();
     }
     simClientRef.current?.run();
@@ -385,11 +416,15 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   const handleSandboxReset = useCallback(() => {
     lastFaultCycleRef.current = null;
+    setCursorSnapshot(null);
+    setScopeFrames([]);
     simClientRef.current?.reset();
   }, []);
 
   const handleVerify = useCallback(async () => {
     setIsVerifying(true);
+    setCursorSnapshot(null);
+    setScopeFrames([]);
     try {
       const result = await bridge.buildVerify(
         playerFiles,
@@ -439,20 +474,34 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   );
 
   const handleDebugContinue = useCallback(() => {
+    setCursorSnapshot(null);
     simClientRef.current?.run();
   }, []);
 
   const handleDebugStepOver = useCallback(() => {
+    setCursorSnapshot(null);
     simClientRef.current?.stepOver();
   }, []);
 
   const handleDebugStepInto = useCallback(() => {
+    setCursorSnapshot(null);
     simClientRef.current?.stepInto();
   }, []);
 
   const handleDebugStepInstruction = useCallback(() => {
+    setCursorSnapshot(null);
     simClientRef.current?.stepInstruction();
   }, []);
+
+  const handleSelectSnapshotCycle = useCallback((cycle: number | null) => {
+    if (cycle === null) {
+      setCursorSnapshot(null);
+      return;
+    }
+    simClientRef.current?.querySnapshotAtCycle(cycle);
+  }, []);
+
+  const displayedSnapshot = cursorSnapshot ?? simSnapshot;
 
   const activeFileBreakpoints = useMemo(
     () => breakpoints.filter((bp) => bp.file === activeFilePath).map((bp) => bp.line),
@@ -460,20 +509,20 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   );
 
   const executionLine = useMemo(() => {
-    if (simSnapshot.status !== 'paused' && simSnapshot.status !== 'fault') {
+    if (displayedSnapshot.status !== 'paused' && displayedSnapshot.status !== 'fault') {
       return null;
     }
-    if (!simSnapshot.location) {
+    if (!displayedSnapshot.location) {
       return null;
     }
-    return debugPathsMatch(simSnapshot.location.file, activeFilePath)
-      ? simSnapshot.location.line
+    return debugPathsMatch(displayedSnapshot.location.file, activeFilePath)
+      ? displayedSnapshot.location.line
       : null;
-  }, [activeFilePath, simSnapshot.location, simSnapshot.status]);
+  }, [activeFilePath, displayedSnapshot.location, displayedSnapshot.status]);
 
   const liveRegisters = useMemo(
-    () => buildLiveMmioRegisterMap(simSnapshot),
-    [simSnapshot],
+    () => buildLiveMmioRegisterMap(displayedSnapshot),
+    [displayedSnapshot],
   );
 
   const handleSelectDiagnostic = useCallback((diag: BuildDiagnostic) => {
@@ -591,7 +640,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               diagnostics={diagnostics}
               rawLog={rawLog}
               preprocessedSource={preprocessedSource}
-              watchPanelSlot={<DebugWatchPanel snapshot={simSnapshot} />}
+              watchPanelSlot={<DebugWatchPanel snapshot={displayedSnapshot} />}
               onSelectTab={setDrawerTab}
               onClose={() => setDrawerOpen(false)}
               onSelectDiagnostic={handleSelectDiagnostic}
@@ -658,6 +707,36 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         />
       )}
 
+      {/* Floating Oscilloscope (unlocked from stage 1-2) */}
+      {layout && activeStageId !== '1-1' && (
+        <FloatingOscilloscope
+          windowState={layout.windows.oscilloscope}
+          peekActive={layout.peekActive}
+          stageId={activeStageId}
+          simStatus={simSnapshot.status}
+          frames={scopeFrames}
+          cursorSnapshot={cursorSnapshot}
+          onSelectSnapshotCycle={handleSelectSnapshotCycle}
+          onMoveWindow={(nextX, nextY) =>
+            updateWindow(
+              'oscilloscope',
+              (win) => ({ ...win, x: nextX, y: nextY, isSnappedBottom: false }),
+              false,
+            )
+          }
+          onToggleSnapBottom={() =>
+            updateLayout((prev) => toggleOscilloscopeSnapBottom(prev, getViewportSize()))
+          }
+          onMinimize={() =>
+            updateWindow('oscilloscope', (win) => ({ ...win, isMinimized: true }))
+          }
+          onClose={() =>
+            updateWindow('oscilloscope', (win) => ({ ...win, isOpen: false }))
+          }
+          onFocusWindow={() => focusWindow('oscilloscope')}
+        />
+      )}
+
       {/* [3. Tech Tree & Cert] 5-Chapter Overview */}
       {layout && layout.activeMode === 'tech_tree' && (
         <TechTreeOverlay
@@ -688,14 +767,34 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         >
           Main Editor
         </button>
-        <button
-          type="button"
-          className="cc-launcher-btn is-locked"
-          disabled
-          title="M2(1-3)에서 해금됩니다"
-        >
-          🔒 Oscilloscope
-        </button>
+        {activeStageId === '1-1' ? (
+          <button
+            type="button"
+            className="cc-launcher-btn is-locked"
+            disabled
+            title="스테이지 1-2에서 해금됩니다"
+          >
+            🔒 Oscilloscope
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={`cc-launcher-btn ${
+              layout?.windows.oscilloscope.isOpen && !layout.windows.oscilloscope.isMinimized
+                ? 'is-active'
+                : ''
+            }`}
+            onClick={() =>
+              updateWindow('oscilloscope', (win) => ({
+                ...win,
+                isOpen: true,
+                isMinimized: !win.isMinimized ? win.isOpen : false,
+              }))
+            }
+          >
+            Oscilloscope
+          </button>
+        )}
         <button
           type="button"
           className={`cc-launcher-btn ${

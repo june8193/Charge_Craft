@@ -160,6 +160,11 @@ export class GpioPeripheral {
 export class PeripheralBus {
   private readonly sys = new SysPeripheral();
   private readonly gpio = new GpioPeripheral();
+  private onGpioWrite?: () => void;
+
+  setOnGpioWrite(cb?: () => void): void {
+    this.onGpioWrite = cb;
+  }
 
   reset(): void {
     this.sys.reset();
@@ -214,6 +219,13 @@ export class PeripheralBus {
 
   write32(addr: number, value: number): boolean {
     const target = this.resolveDevice(addr);
-    return target ? target.device.write(target.offset, value) : false;
+    if (!target) {
+      return false;
+    }
+    const ok = target.device.write(target.offset, value);
+    if (ok && target.device === this.gpio) {
+      this.onGpioWrite?.();
+    }
+    return ok;
   }
 }

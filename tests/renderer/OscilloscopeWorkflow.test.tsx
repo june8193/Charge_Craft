@@ -1,0 +1,130 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { BuildEngine } from '../../src/core/build/BuildEngine';
+import { createDefaultWorkbenchLayout } from '../../src/core/persistence/WorkspacePersistence';
+import { SYSTEM_OVERLAY_FILES } from '../../src/core/starter/systemOverlay';
+import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
+import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
+import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
+import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
+import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
+
+function createScopeTestBridge(initialCode: string): WorkspaceBridgeApi {
+  const base = createInMemoryWorkspaceBridge();
+  const buildEngine = new BuildEngine(new NativeCompilerToolchain());
+
+  return {
+    async loadWorkspace(viewport) {
+      const snap = await base.loadWorkspace(viewport);
+      const layout = createDefaultWorkbenchLayout(viewport);
+      layout.activeStageId = '1-2';
+      return {
+        ...snap,
+        layout,
+        playerFiles: [{ path: 'src/main.c', content: initialCode, mtimeSeq: 1 }],
+      };
+    },
+    saveWorkspace: (payload) => base.saveWorkspace(payload),
+    buildProject(playerFiles) {
+      const vfs = new WorkspaceVfs({
+        overlayFiles: SYSTEM_OVERLAY_FILES,
+        playerFiles,
+      });
+      return buildEngine.build(vfs);
+    },
+    buildVerify(playerFiles, stageId, cachedMainObjectBytes) {
+      const vfs = new WorkspaceVfs({
+        overlayFiles: SYSTEM_OVERLAY_FILES,
+        playerFiles,
+      });
+      return buildEngine.buildVerify(vfs, stageId, cachedMainObjectBytes);
+    },
+  };
+}
+
+describe('Floating Oscilloscope (Bottom Snap) & Read-Only Snapshot Cursor (Renderer)', () => {
+  it('unlocks Oscilloscope on stage 1-2, snaps to bottom, and inspects past snapshot cursor without mutating live head on resume', async () => {
+    const code = [
+      '#include <stdint.h>',
+      '#define GPIO_DIR (*(volatile uint32_t *)0x40001000u)',
+      '#define GPIO_OUT (*(volatile uint32_t *)0x40001004u)',
+      'volatile uint32_t g_phase = 1u;',
+      'int main(void) {',
+      '  GPIO_DIR = 0x7u;',
+      '  GPIO_OUT = 0x2u;', // line 7: STATUS_LED ON, g_phase=1
+      '  for (volatile int i = 0; i < 30; i++) {}',
+      '  g_phase = 2u;',
+      '  GPIO_OUT = 0x4u;', // line 10: FAULT_LED ON, g_phase=2
+      '  while (1) {}',     // line 11: breakpoint
+      '}',
+    ].join('\n');
+
+    const bridge = createScopeTestBridge(code);
+    render(<WorkbenchShell bridge={bridge} />);
+
+    // Oscilloscope launcher button is unlocked on stage 1-2
+    const scopeLauncher = await screen.findByRole('button', { name: 'Oscilloscope' });
+    expect(scopeLauncher).not.toBeDisabled();
+
+    // Open Oscilloscope and toggle bottom magnetic snap
+    fireEvent.click(scopeLauncher);
+    const scopeWin = await screen.findByTestId('floating-oscilloscope');
+    expect(scopeWin).toBeInTheDocument();
+    expect(scopeWin).toHaveTextContent('CONTACTOR_COIL');
+    expect(scopeWin).toHaveTextContent('STATUS_LED');
+    expect(scopeWin).toHaveTextContent('FAULT_LED');
+    expect(scopeWin).toHaveTextContent('CONTACTOR_AUX');
+
+    fireEvent.click(screen.getByTestId('oscilloscope-snap-bottom-btn'));
+    expect(scopeWin.getAttribute('data-snapped-bottom')).toBe('true');
+
+    // Set breakpoint on line 11 via F9
+    const editorHost = await screen.findByTestId('codemirror-editor');
+    const cmContent = editorHost.querySelector('.cm-content')!;
+    const targetOffset = code.indexOf('while (1) {}');
+    for (let i = 0; i < targetOffset; i++) {
+      fireEvent.keyDown(cmContent, { key: 'ArrowRight' });
+    }
+    fireEvent.keyDown(cmContent, { key: 'F9' });
+    await waitFor(() => {
+      expect(editorHost.getAttribute('data-breakpoints')).toContain('11');
+    });
+
+    // Run Sandbox -> pauses at line 11 with g_phase=2, GPIO_OUT=0x4
+    fireEvent.click(screen.getByTestId('sandbox-run-btn'));
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('testbed-status')).toHaveTextContent('PAUSED');
+        expect(editorHost.getAttribute('data-execution-line')).toBe('11');
+      },
+      { timeout: 5000 },
+    );
+    expect(screen.getByTestId('watch-var-g_phase')).toHaveTextContent('2');
+    expect(screen.getByTestId('mmio-reg-GPIO_OUT')).toHaveTextContent('0x00000004');
+
+    // Click on the left quarter of the Oscilloscope canvas to inspect past snapshot
+    const canvas = screen.getByTestId('oscilloscope-canvas');
+    Object.defineProperty(canvas, 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, width: 400, height: 120, right: 400, bottom: 120 }),
+    });
+    fireEvent.click(canvas, { clientX: 60, clientY: 40 });
+
+    // Read-only snapshot cursor activates and shows earlier state (g_phase=1, GPIO_OUT=0x2)
+    await waitFor(() => {
+      expect(screen.getByTestId('snapshot-cursor-banner')).toBeInTheDocument();
+      expect(screen.getByTestId('watch-var-g_phase')).toHaveTextContent('1');
+      expect(screen.getByTestId('mmio-reg-GPIO_OUT')).toHaveTextContent('0x00000002');
+      expect(editorHost.getAttribute('data-execution-line')).toBe('7');
+    });
+
+    // Stepping instruction resumes from live head (g_phase=2, line 11), NOT from past cursor
+    fireEvent.click(screen.getByTestId('debug-step-inst-btn'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('snapshot-cursor-banner')).not.toBeInTheDocument();
+      expect(screen.getByTestId('watch-var-g_phase')).toHaveTextContent('2');
+      expect(screen.getByTestId('mmio-reg-GPIO_OUT')).toHaveTextContent('0x00000004');
+      expect(editorHost.getAttribute('data-execution-line')).toBe('11');
+    });
+  }, 15_000);
+});

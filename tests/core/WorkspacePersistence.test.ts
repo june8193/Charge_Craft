@@ -4,6 +4,7 @@ import {
   InMemoryStorage,
   clampWorkbenchLayout,
   createDefaultWorkbenchLayout,
+  toggleOscilloscopeSnapBottom,
   type SaveEnvelopeV1,
 } from '../../src/core/persistence/WorkspacePersistence';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
@@ -118,8 +119,17 @@ describe('WorkspacePersistence', () => {
     // Persists activeStageId when switched to 1-2
     const nextLayout = createDefaultWorkbenchLayout({ width: 1440, height: 900 });
     nextLayout.activeStageId = '1-2';
-    await persistence.save({ vfs, layout: nextLayout, stageProgress: { '1-1': { status: 'cleared' } } });
+    nextLayout.windows.oscilloscope.isOpen = true;
+    nextLayout.windows.oscilloscope.isMinimized = false;
+    const snapped = toggleOscilloscopeSnapBottom(nextLayout, { width: 1440, height: 900 });
+    expect(snapped.windows.oscilloscope.isSnappedBottom).toBe(true);
+    expect(snapped.windows.oscilloscope.y + snapped.windows.oscilloscope.height).toBeGreaterThanOrEqual(800);
+
+    await persistence.save({ vfs, layout: snapped, stageProgress: { '1-1': { status: 'cleared' } } });
     const stage12Loaded = await persistence.load({ viewport: { width: 1440, height: 900 } });
     expect(stage12Loaded.layout.activeStageId).toBe('1-2');
+    expect(stage12Loaded.layout.windows.oscilloscope.isOpen).toBe(true);
+    expect(stage12Loaded.layout.windows.oscilloscope.isSnappedBottom).toBe(true);
+    expect(legacyLoaded.layout.windows.oscilloscope.isOpen).toBe(false);
   });
 });
