@@ -1226,3 +1226,88 @@ body,
   background: rgba(34, 211, 238, 0.18);
   color: #67e8f9;
 }
+
+.cc-tree-file-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cc-tree-file-row .cc-tree-file {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-tree-action-btn {
+  padding: 2px 4px;
+  font-size: 11px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.cc-tree-action-btn:hover {
+  background: rgba(148, 163, 184, 0.15);
+  color: #f1f5f9;
+}
+
+.cc-tree-new-btn {
+  margin-top: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  text-align: left;
+  border-radius: 5px;
+  border: 1px dashed rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.5);
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.cc-tree-new-btn:hover {
+  border-color: #38bdf8;
+  color: #f8fafc;
+}
+
+.cc-tree-inline-form {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.cc-tree-input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  border-radius: 4px;
+  color: #f8fafc;
+}
+
+.cc-tree-error {
+  margin-top: 4px;
+  padding: 4px 6px;
+  font-size: 11px;
+  border-radius: 4px;
+  background: rgba(239, 68, 68, 0.18);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+.cc-secondary-file-select {
+  padding: 3px 8px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 4px;
+  color: #e2e8f0;
+}

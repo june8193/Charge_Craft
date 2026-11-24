@@ -1,4 +1,8 @@
 import {
+  normalizeBuildConfiguration,
+  type BuildConfiguration,
+} from '../build/BuildConfig';
+import {
   WorkspaceVfs,
   type PlayerFileRecord,
 } from '../vfs/WorkspaceVfs';
@@ -52,12 +56,14 @@ export interface SaveEnvelopeV1 {
   playerFiles: PlayerFileRecord[];
   stageProgress: Record<string, StageProgressEntry>;
   workbenchLayout: WorkbenchLayout;
+  buildConfig?: BuildConfiguration;
 }
 
 export interface SaveWorkspaceInput {
   vfs: WorkspaceVfs;
   layout: WorkbenchLayout;
   stageProgress: Record<string, StageProgressEntry>;
+  buildConfig?: BuildConfiguration;
 }
 
 export interface LoadWorkspaceOptions {
@@ -70,6 +76,7 @@ export interface LoadedWorkspace {
   vfs: WorkspaceVfs;
   layout: WorkbenchLayout;
   stageProgress: Record<string, StageProgressEntry>;
+  buildConfig: BuildConfiguration;
 }
 
 const BINARY_ARTIFACT_EXTENSIONS = ['.i', '.o', '.elf'] as const;
@@ -102,6 +109,7 @@ export class WorkspacePersistence {
       playerFiles,
       stageProgress: input.stageProgress,
       workbenchLayout: input.layout,
+      ...(input.buildConfig ? { buildConfig: input.buildConfig } : {}),
     };
 
     await this.storage.writeTextAtomic(this.key, JSON.stringify(envelope, null, 2));
@@ -120,6 +128,7 @@ export class WorkspacePersistence {
           stageProgress: parsed.stageProgress ?? {},
           workbenchLayout:
             parsed.workbenchLayout ?? createDefaultWorkbenchLayout(options.viewport),
+          buildConfig: parsed.buildConfig,
         };
       }
     }
@@ -137,11 +146,13 @@ export class WorkspacePersistence {
 
     const rawLayout = envelope?.workbenchLayout ?? createDefaultWorkbenchLayout(options.viewport);
     const layout = clampWorkbenchLayout(rawLayout, options.viewport);
+    const buildConfig = normalizeBuildConfiguration(envelope?.buildConfig, vfs.getPlayerFiles());
 
     return {
       vfs,
       layout,
       stageProgress: envelope?.stageProgress ?? {},
+      buildConfig,
     };
   }
 }

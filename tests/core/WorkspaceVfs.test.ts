@@ -102,4 +102,36 @@ describe('WorkspaceVfs', () => {
     expect(vfs.read('src/new_stub.c')?.content).toBe('// new stub');
     expect(vfs.read('src/new_stub.c')?.mtimeSeq).toBe(4);
   });
+
+  it('renames and deletes player files with monotonic mtimeSeq and protects overlay paths', () => {
+    const vfs = new WorkspaceVfs({
+      overlayFiles: {
+        'system/crt0.s': '.globl _start\n',
+      },
+      playerFiles: [
+        { path: 'src/main.c', content: 'int main(void) { return 0; }\n', mtimeSeq: 2 },
+        { path: 'include/hal.h', content: '#pragma once\n', mtimeSeq: 3 },
+      ],
+    });
+
+    const renamed = vfs.rename('include/hal.h', 'include/hal_gpio.h');
+    expect(renamed).toEqual({
+      path: 'include/hal_gpio.h',
+      content: '#pragma once\n',
+      readonly: false,
+      mtimeSeq: 4,
+    });
+    expect(vfs.read('include/hal.h')).toBeNull();
+    expect(vfs.read('include/hal_gpio.h')?.content).toBe('#pragma once\n');
+
+    expect(() => vfs.rename('system/crt0.s', 'src/crt0.s')).toThrow(VfsError);
+    expect(() => vfs.rename('src/main.c', 'system/crt0.s')).toThrow(VfsError);
+    expect(() => vfs.rename('src/missing.c', 'src/other.c')).toThrow(VfsError);
+    expect(() => vfs.rename('src/main.c', 'include/hal_gpio.h')).toThrow(VfsError);
+
+    expect(vfs.delete('include/hal_gpio.h')).toBe(true);
+    expect(vfs.delete('include/hal_gpio.h')).toBe(false);
+    expect(vfs.read('include/hal_gpio.h')).toBeNull();
+    expect(() => vfs.delete('system/crt0.s')).toThrow(VfsError);
+  });
 });

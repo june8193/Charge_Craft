@@ -1,3 +1,4 @@
+import type { BuildConfiguration } from '../core/build/BuildConfig';
 import { BuildEngine, type BuildResult, type ToolchainRunner } from '../core/build/BuildEngine';
 import {
   InMemoryStorage,
@@ -39,9 +40,10 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
   return {
     loadWorkspace: (viewport) => service.load(viewport),
     saveWorkspace: (payload) => service.save(payload),
-    buildProject: (playerFiles, stageId) => service.build(playerFiles, stageId),
-    buildVerify: (playerFiles, stageId, cachedMainObjectBytes) =>
-      service.buildVerify(playerFiles, stageId, cachedMainObjectBytes),
+    buildProject: (playerFiles, stageId, buildConfig) =>
+      service.build(playerFiles, stageId, buildConfig),
+    buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
+      service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig),
   };
 }
 
@@ -49,6 +51,7 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
   const persistence = new WorkspacePersistence(storage);
   const buildEngine = new BuildEngine(toolchain ?? NOOP_TOOLCHAIN);
   let activeVfs: WorkspaceVfs | null = null;
+  let activeBuildConfig: BuildConfiguration | undefined;
 
   return {
     async load(viewport: ViewportSize): Promise<WorkspaceSnapshotDto> {
@@ -58,10 +61,12 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
         viewport,
       });
       activeVfs = loaded.vfs;
+      activeBuildConfig = loaded.buildConfig;
       return {
         playerFiles: activeVfs.getPlayerFiles(),
         layout: loaded.layout,
         stageProgress: loaded.stageProgress,
+        buildConfig: activeBuildConfig,
       };
     },
 
@@ -73,6 +78,13 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
         });
       }
 
+      const incomingPaths = new Set(payload.playerFiles.map((f) => f.path));
+      for (const existing of activeVfs.getPlayerFiles()) {
+        if (!incomingPaths.has(existing.path)) {
+          activeVfs.delete(existing.path);
+        }
+      }
+
       for (const file of payload.playerFiles) {
         const existing = activeVfs.read(file.path);
         if (!existing || existing.content !== file.content) {
@@ -80,37 +92,48 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
         }
       }
 
+      if (payload.buildConfig) {
+        activeBuildConfig = payload.buildConfig;
+      }
+
       await persistence.save({
         vfs: activeVfs,
         layout: payload.layout,
         stageProgress: payload.stageProgress,
+        buildConfig: activeBuildConfig,
       });
 
       return {
         playerFiles: activeVfs.getPlayerFiles(),
         layout: payload.layout,
         stageProgress: payload.stageProgress,
+        ...(activeBuildConfig ? { buildConfig: activeBuildConfig } : {}),
       };
     },
 
-    async build(playerFiles: PlayerFileRecord[], stageId?: string): Promise<BuildResult> {
+    async build(
+      playerFiles: PlayerFileRecord[],
+      stageId?: string,
+      buildConfig?: BuildConfiguration,
+    ): Promise<BuildResult> {
       const vfs = new WorkspaceVfs({
         overlayFiles: getSystemOverlayFilesForStage(stageId),
         playerFiles,
       });
-      return buildEngine.build(vfs);
+      return buildEngine.build(vfs, buildConfig);
     },
 
     async buildVerify(
       playerFiles: PlayerFileRecord[],
       stageId: string,
       cachedMainObjectBytes?: Uint8Array,
+      buildConfig?: BuildConfiguration,
     ): Promise<BuildResult> {
       const vfs = new WorkspaceVfs({
         overlayFiles: getSystemOverlayFilesForStage(stageId),
         playerFiles,
       });
-      return buildEngine.buildVerify(vfs, stageId, cachedMainObjectBytes);
+      return buildEngine.buildVerify(vfs, stageId, cachedMainObjectBytes, buildConfig);
     },
   };
 }

@@ -1,4 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  addSourceToBuildConfig,
+  createDefaultBuildConfiguration,
+  removeSourceFromBuildConfig,
+  renameSourceInBuildConfig,
+  validateEditableSourcePath,
+  type BuildConfiguration,
+} from '../../core/build/BuildConfig';
 import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
 import {
   debugPathsMatch,
@@ -32,6 +40,7 @@ import {
   type WorkbenchLayout,
   type WorkbenchWindowId,
 } from '../../core/persistence/WorkspacePersistence';
+import { SYSTEM_OVERLAY_FILES } from '../../core/starter/starterFiles';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
 import type {
   WorkspaceBridgeApi,
@@ -44,6 +53,7 @@ import { DebugWatchPanel } from './DebugWatchPanel';
 import { FloatingDatasheet } from './FloatingDatasheet';
 import { FloatingEditor } from './FloatingEditor';
 import { FloatingOscilloscope, type ScopeWaveformFrame } from './FloatingOscilloscope';
+import { FloatingSecondaryEditor } from './FloatingSecondaryEditor';
 import { MissionBriefingPanel } from './MissionBriefingPanel';
 import { TechTreeOverlay } from './TechTreeOverlay';
 import { TestbedStage } from './TestbedStage';
@@ -90,6 +100,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [playerFiles, setPlayerFiles] = useState<PlayerFileRecord[]>([]);
   const [layout, setLayout] = useState<WorkbenchLayout | null>(null);
   const [stageProgress, setStageProgress] = useState<Record<string, StageProgressEntry>>({});
+  const [buildConfig, setBuildConfig] = useState<BuildConfiguration>(() =>
+    createDefaultBuildConfiguration(),
+  );
   const registry = useMemo(() => new CurriculumRegistry(), []);
   const playableStageIds = useMemo(() => new Set(registry.getPlayableStageIds()), [registry]);
   const activeStageId = layout?.activeStageId ?? DEFAULT_STAGE_ID;
@@ -121,9 +134,15 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     playerFiles: PlayerFileRecord[];
     layout: WorkbenchLayout | null;
     stageProgress: Record<string, StageProgressEntry>;
-  }>({ playerFiles: [], layout: null, stageProgress: {} });
+    buildConfig: BuildConfiguration;
+  }>({
+    playerFiles: [],
+    layout: null,
+    stageProgress: {},
+    buildConfig: createDefaultBuildConfiguration(),
+  });
 
-  latestWorkspaceRef.current = { playerFiles, layout, stageProgress };
+  latestWorkspaceRef.current = { playerFiles, layout, stageProgress, buildConfig };
 
   if (simClientRef.current === null) {
     simClientRef.current = new SimulationClient();
@@ -232,6 +251,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             playerFiles: currentLatest.playerFiles,
             layout: currentLatest.layout,
             stageProgress: reconciled,
+            buildConfig: currentLatest.buildConfig,
           });
         }
       };
@@ -294,6 +314,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       setPlayerFiles(snapshot.playerFiles);
       setLayout(snapshot.layout);
       setStageProgress(snapshot.stageProgress);
+      setBuildConfig(
+        snapshot.buildConfig ?? createDefaultBuildConfiguration(snapshot.playerFiles),
+      );
     });
 
     return () => {
@@ -311,13 +334,13 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           return prev;
         }
         const clamped = clampWorkbenchLayout(prev, getViewportSize());
-        schedulePersist({ playerFiles, layout: clamped, stageProgress });
+        schedulePersist({ playerFiles, layout: clamped, stageProgress, buildConfig });
         return clamped;
       });
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
-  }, [playerFiles, schedulePersist, stageProgress]);
+  }, [buildConfig, playerFiles, schedulePersist, stageProgress]);
 
   const updateLayout = useCallback(
     (updater: (prev: WorkbenchLayout) => WorkbenchLayout, immediate = true) => {
@@ -326,7 +349,12 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           return prev;
         }
         const next = clampWorkbenchLayout(updater(prev), getViewportSize());
-        const payload: WorkspaceSavePayload = { playerFiles, layout: next, stageProgress };
+        const payload: WorkspaceSavePayload = {
+          playerFiles,
+          layout: next,
+          stageProgress,
+          buildConfig,
+        };
         if (immediate) {
           persistNow(payload);
         } else {
@@ -335,7 +363,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         return next;
       });
     },
-    [persistNow, playerFiles, schedulePersist, stageProgress],
+    [buildConfig, persistNow, playerFiles, schedulePersist, stageProgress],
   );
 
   const updateWindow = useCallback(
@@ -380,34 +408,177 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     toggleDatasheet,
   } = useDatasheetNavigation(registry, updateLayout);
 
-  const handleCodeChange = useCallback(
-    (nextCode: string) => {
+  const updateFileContent = useCallback(
+    (targetPath: string, nextCode: string) => {
       if (!layout) {
         return;
       }
       elfDirtyRef.current = true;
       cachedMainObjectRef.current = null;
-      const targetPath = layout.activeFilePath;
       setPlayerFiles((prev) => {
         const exists = prev.some((f) => f.path === targetPath);
         const nextFiles = exists
           ? prev.map((f) => (f.path === targetPath ? { ...f, content: nextCode } : f))
           : [...prev, { path: targetPath, content: nextCode, mtimeSeq: 1 }];
-        schedulePersist({ playerFiles: nextFiles, layout, stageProgress });
+        schedulePersist({ playerFiles: nextFiles, layout, stageProgress, buildConfig });
         return nextFiles;
       });
     },
-    [layout, schedulePersist, stageProgress],
+    [buildConfig, layout, schedulePersist, stageProgress],
+  );
+
+  const handleCodeChange = useCallback(
+    (nextCode: string) => {
+      if (!layout) return;
+      updateFileContent(layout.activeFilePath, nextCode);
+    },
+    [layout, updateFileContent],
+  );
+
+  const commitWorkspaceMutation = useCallback(
+    (
+      nextFiles: PlayerFileRecord[],
+      nextBuildConfig: BuildConfiguration,
+      updateLayoutFn: (prev: WorkbenchLayout) => WorkbenchLayout,
+    ) => {
+      elfDirtyRef.current = true;
+      cachedMainObjectRef.current = null;
+      setPlayerFiles(nextFiles);
+      setBuildConfig(nextBuildConfig);
+      setLayout((prev) => {
+        if (!prev) return prev;
+        const nextLayout = clampWorkbenchLayout(updateLayoutFn(prev), getViewportSize());
+        persistNow({
+          playerFiles: nextFiles,
+          layout: nextLayout,
+          stageProgress,
+          buildConfig: nextBuildConfig,
+        });
+        return nextLayout;
+      });
+    },
+    [persistNow, stageProgress],
+  );
+
+  const handleSelectFile = useCallback(
+    (path: string) => {
+      updateLayout((prev) => ({ ...prev, activeFilePath: path }));
+    },
+    [updateLayout],
+  );
+
+  const handleCreateFile = useCallback(
+    (rawPath: string): string | null => {
+      const check = validateEditableSourcePath(
+        rawPath,
+        playerFiles.map((f) => f.path),
+        SYSTEM_OVERLAY_FILES,
+      );
+      if (!check.ok) {
+        return check.error;
+      }
+      const newPath = check.path;
+      const starterContent = newPath.endsWith('.h') ? '#pragma once\n\n' : '\n';
+      const nextFiles = [...playerFiles, { path: newPath, content: starterContent, mtimeSeq: 1 }];
+      const nextBuildConfig = addSourceToBuildConfig(buildConfig, newPath);
+
+      commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) => ({
+        ...prev,
+        activeFilePath: newPath,
+      }));
+      return null;
+    },
+    [buildConfig, commitWorkspaceMutation, playerFiles],
+  );
+
+  const handleRenameFile = useCallback(
+    (oldPath: string, rawNewPath: string): string | null => {
+      if (oldPath === rawNewPath.trim()) {
+        return null;
+      }
+      const check = validateEditableSourcePath(
+        rawNewPath,
+        playerFiles.map((f) => f.path),
+        SYSTEM_OVERLAY_FILES,
+      );
+      if (!check.ok) {
+        return check.error;
+      }
+      const newPath = check.path;
+      const nextFiles = playerFiles.map((f) =>
+        f.path === oldPath ? { ...f, path: newPath } : f,
+      );
+      const nextBuildConfig = renameSourceInBuildConfig(buildConfig, oldPath, newPath);
+
+      commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) => ({
+        ...prev,
+        activeFilePath: prev.activeFilePath === oldPath ? newPath : prev.activeFilePath,
+        secondaryFilePath:
+          prev.secondaryFilePath === oldPath ? newPath : prev.secondaryFilePath,
+      }));
+      return null;
+    },
+    [buildConfig, commitWorkspaceMutation, playerFiles],
+  );
+
+  const handleDeleteFile = useCallback(
+    (targetPath: string) => {
+      const nextFiles = playerFiles.filter((f) => f.path !== targetPath);
+      if (nextFiles.length === 0) {
+        return;
+      }
+      const nextBuildConfig = removeSourceFromBuildConfig(buildConfig, targetPath);
+
+      const fallbackPath = nextFiles[0].path;
+      commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) => ({
+        ...prev,
+        activeFilePath: prev.activeFilePath === targetPath ? fallbackPath : prev.activeFilePath,
+        secondaryFilePath:
+          prev.secondaryFilePath === targetPath ? fallbackPath : prev.secondaryFilePath,
+      }));
+    },
+    [buildConfig, commitWorkspaceMutation, playerFiles],
+  );
+
+  const handleTearOff = useCallback(
+    (targetPath: string) => {
+      updateLayout((prev) => ({
+        ...prev,
+        secondaryFilePath: targetPath,
+        windows: {
+          ...withFocusedWindow(prev.windows, 'secondaryEditor'),
+          secondaryEditor: {
+            ...prev.windows.secondaryEditor,
+            isOpen: true,
+            isMinimized: false,
+            zIndex: 25,
+          },
+        },
+      }));
+    },
+    [updateLayout],
   );
 
   const activeFile = layout
     ? playerFiles.find((f) => f.path === layout.activeFilePath)
     : undefined;
 
+  const secondaryFilePath =
+    layout?.secondaryFilePath && playerFiles.some((f) => f.path === layout.secondaryFilePath)
+      ? layout.secondaryFilePath
+      : (playerFiles[0]?.path ?? 'src/main.c');
+
+  const secondaryFile = playerFiles.find((f) => f.path === secondaryFilePath);
+
+  const filePaths = useMemo(
+    () => playerFiles.map((f) => f.path).sort((a, b) => a.localeCompare(b)),
+    [playerFiles],
+  );
+
   const handleBuild = useCallback(async (): Promise<boolean> => {
     setIsBuilding(true);
     try {
-      const result = await bridge.buildProject(playerFiles, activeStageId);
+      const result = await bridge.buildProject(playerFiles, activeStageId, buildConfig);
       setRawLog(result.rawLog);
       if (result.ok) {
         setMemoryUsage(result.elf.memoryUsage);
@@ -434,7 +605,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     } finally {
       setIsBuilding(false);
     }
-  }, [activeStageId, bridge, playerFiles]);
+  }, [activeStageId, bridge, buildConfig, playerFiles]);
 
   const handleSandboxRun = useCallback(async () => {
     setCursorSnapshot(null);
@@ -473,6 +644,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         playerFiles,
         activeStageId,
         cachedMainObjectRef.current ?? undefined,
+        buildConfig,
       );
       setRawLog(result.rawLog);
       if (!result.ok) {
@@ -489,7 +661,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       setIsVerifying(false);
       throw err;
     }
-  }, [activeStageId, bridge, playerFiles]);
+  }, [activeStageId, bridge, buildConfig, playerFiles]);
 
   const handleChangeSpeed = useCallback((nextSpeed: number) => {
     setSimSpeed(nextSpeed);
@@ -703,6 +875,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           windowState={layout.windows.mainEditor}
           peekActive={layout.peekActive}
           folderTreeExpanded={layout.folderTreeExpanded}
+          filePaths={filePaths}
           activeFilePath={layout.activeFilePath}
           code={activeFile?.content ?? ''}
           isBuilding={isBuilding}
@@ -737,6 +910,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               onOpenManualSection={openManualSection}
             />
           }
+          onSelectFile={handleSelectFile}
+          onCreateFile={handleCreateFile}
+          onRenameFile={handleRenameFile}
+          onDeleteFile={handleDeleteFile}
+          onTearOff={handleTearOff}
           onCodeChange={handleCodeChange}
           onBuild={() => void handleBuild()}
           onTogglePreprocessedPreview={() => {
@@ -763,6 +941,35 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             }))
           }
           onFocusWindow={() => focusWindow('mainEditor')}
+        />
+      )}
+
+      {/* Floating Secondary Editor (Tear-off) */}
+      {layout && (
+        <FloatingSecondaryEditor
+          windowState={layout.windows.secondaryEditor}
+          peekActive={layout.peekActive}
+          filePaths={filePaths}
+          activeFilePath={secondaryFilePath}
+          code={secondaryFile?.content ?? ''}
+          onSelectFile={(path) =>
+            updateLayout((prev) => ({ ...prev, secondaryFilePath: path }))
+          }
+          onCodeChange={(nextCode) => updateFileContent(secondaryFilePath, nextCode)}
+          onMoveWindow={(nextX, nextY) =>
+            updateWindow(
+              'secondaryEditor',
+              (win) => ({ ...win, x: nextX, y: nextY }),
+              false,
+            )
+          }
+          onMinimize={() =>
+            updateWindow('secondaryEditor', (win) => ({ ...win, isMinimized: true }))
+          }
+          onClose={() =>
+            updateWindow('secondaryEditor', (win) => ({ ...win, isOpen: false }))
+          }
+          onFocusWindow={() => focusWindow('secondaryEditor')}
         />
       )}
 
@@ -858,6 +1065,23 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         >
           Main Editor
         </button>
+        {layout?.windows.secondaryEditor.isOpen && (
+          <button
+            type="button"
+            className={`cc-launcher-btn ${
+              !layout.windows.secondaryEditor.isMinimized ? 'is-active' : ''
+            }`}
+            onClick={() =>
+              updateWindow('secondaryEditor', (win) => ({
+                ...win,
+                isOpen: true,
+                isMinimized: !win.isMinimized ? win.isOpen : false,
+              }))
+            }
+          >
+            Secondary Editor
+          </button>
+        )}
         {activeStageId === '1-1' ? (
           <button
             type="button"

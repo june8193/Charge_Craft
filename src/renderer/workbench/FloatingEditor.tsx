@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { MemoryUsageSummary } from '../../core/build/ElfParser';
 import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
 import type { SimulationStatus } from '../../core/simulation/SimulationSession';
@@ -9,6 +9,7 @@ interface FloatingEditorProps {
   windowState: FloatingWindowState;
   peekActive: boolean;
   folderTreeExpanded: boolean;
+  filePaths: readonly string[];
   activeFilePath: string;
   code: string;
   isBuilding: boolean;
@@ -24,6 +25,11 @@ interface FloatingEditorProps {
   onStepInto?: () => void;
   onStepInstruction?: () => void;
   diagnosticsDrawerSlot?: ReactNode;
+  onSelectFile: (path: string) => void;
+  onCreateFile: (path: string) => string | null;
+  onRenameFile: (oldPath: string, newPath: string) => string | null;
+  onDeleteFile: (path: string) => void;
+  onTearOff: (path: string) => void;
   onCodeChange: (nextCode: string) => void;
   onBuild: () => void;
   onTogglePreprocessedPreview: () => void;
@@ -35,8 +41,6 @@ interface FloatingEditorProps {
 }
 
 const LOCKED_WORKSPACE_SLOTS = [
-  { label: '🔒 include/', unlockHint: '1-3 해금' },
-  { label: '🔒 + New File', unlockHint: 'Ch 3 해금' },
   { label: '🔒 Makefile', unlockHint: 'Ch 4 해금' },
 ] as const;
 
@@ -44,6 +48,7 @@ export function FloatingEditor({
   windowState,
   peekActive,
   folderTreeExpanded,
+  filePaths,
   activeFilePath,
   code,
   isBuilding,
@@ -59,6 +64,11 @@ export function FloatingEditor({
   onStepInto,
   onStepInstruction,
   diagnosticsDrawerSlot,
+  onSelectFile,
+  onCreateFile,
+  onRenameFile,
+  onDeleteFile,
+  onTearOff,
   onCodeChange,
   onBuild,
   onTogglePreprocessedPreview,
@@ -69,10 +79,118 @@ export function FloatingEditor({
   onFocusWindow,
 }: FloatingEditorProps) {
   const drag = useWindowDrag(windowState.x, windowState.y, onMoveWindow, onFocusWindow);
+  const [creatingFile, setCreatingFile] = useState(false);
+  const [newFilePath, setNewFilePath] = useState('');
+  const [renamingPath, setRenamingPath] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [treeError, setTreeError] = useState<string | null>(null);
 
   if (!windowState.isOpen || windowState.isMinimized) {
     return null;
   }
+
+  const srcFiles = filePaths.filter((p) => p.startsWith('src/'));
+  const includeFiles = filePaths.filter((p) => p.startsWith('include/'));
+
+  const handleConfirmCreate = () => {
+    const err = onCreateFile(newFilePath);
+    if (err) {
+      setTreeError(err);
+      return;
+    }
+    setTreeError(null);
+    setNewFilePath('');
+    setCreatingFile(false);
+  };
+
+  const handleConfirmRename = () => {
+    if (!renamingPath) return;
+    const err = onRenameFile(renamingPath, renameValue);
+    if (err) {
+      setTreeError(err);
+      return;
+    }
+    setTreeError(null);
+    setRenamingPath(null);
+    setRenameValue('');
+  };
+
+  const renderFileRow = (path: string) => {
+    const isRenaming = renamingPath === path;
+    if (isRenaming) {
+      return (
+        <div key={path} className="cc-tree-inline-form">
+          <input
+            type="text"
+            className="cc-tree-input"
+            data-testid="rename-file-input"
+            value={renameValue}
+            onChange={(e) => setRenameValue(e.target.value)}
+          />
+          <button
+            type="button"
+            className="cc-win-btn"
+            data-testid="rename-file-confirm"
+            onClick={handleConfirmRename}
+          >
+            OK
+          </button>
+          <button
+            type="button"
+            className="cc-win-btn"
+            onClick={() => {
+              setRenamingPath(null);
+              setTreeError(null);
+            }}
+          >
+            ×
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div key={path} className="cc-tree-file-row">
+        <button
+          type="button"
+          className={`cc-tree-file ${activeFilePath === path ? 'is-active' : ''}`}
+          data-testid={`tree-file-${path}`}
+          onClick={() => onSelectFile(path)}
+        >
+          {path}
+        </button>
+        <button
+          type="button"
+          className="cc-tree-action-btn"
+          data-testid={`rename-file-${path}`}
+          aria-label={`Rename ${path}`}
+          title="이름 변경"
+          onClick={() => {
+            setRenamingPath(path);
+            setRenameValue(path);
+            setTreeError(null);
+          }}
+        >
+          ✎
+        </button>
+        {filePaths.length > 1 && (
+          <button
+            type="button"
+            className="cc-tree-action-btn"
+            data-testid={`delete-file-${path}`}
+            aria-label={`Delete ${path}`}
+            title="삭제"
+            onClick={() => {
+              setTreeError(null);
+              onDeleteFile(path);
+            }}
+          >
+            🗑
+          </button>
+        )}
+      </div>
+    );
+  };
 
   return (
     <section
@@ -131,9 +249,49 @@ export function FloatingEditor({
           {folderTreeExpanded && (
             <div className="cc-tree-list">
               <div className="cc-tree-folder">▾ src/</div>
-              <button type="button" className="cc-tree-file is-active">
-                {activeFilePath}
+              {srcFiles.map(renderFileRow)}
+              <div className="cc-tree-folder">▾ include/</div>
+              {includeFiles.map(renderFileRow)}
+
+              <button
+                type="button"
+                className="cc-tree-new-btn"
+                data-testid="new-file-btn"
+                onClick={() => {
+                  setCreatingFile((prev) => !prev);
+                  setTreeError(null);
+                }}
+              >
+                + New File
               </button>
+
+              {creatingFile && (
+                <div className="cc-tree-inline-form" data-testid="new-file-form">
+                  <input
+                    type="text"
+                    className="cc-tree-input"
+                    data-testid="new-file-input"
+                    placeholder="src/hal.c or include/hal.h"
+                    value={newFilePath}
+                    onChange={(e) => setNewFilePath(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="cc-win-btn"
+                    data-testid="new-file-confirm"
+                    onClick={handleConfirmCreate}
+                  >
+                    Create
+                  </button>
+                </div>
+              )}
+
+              {treeError && (
+                <div className="cc-tree-error" data-testid="file-tree-error" role="alert">
+                  {treeError}
+                </div>
+              )}
+
               <div className="cc-tree-divider" />
               {LOCKED_WORKSPACE_SLOTS.map((slot) => (
                 <div
@@ -153,6 +311,16 @@ export function FloatingEditor({
           <div className="cc-tab-bar">
             <div className="cc-tab is-active">{activeFilePath}</div>
             <div className="cc-tab-actions">
+              <button
+                type="button"
+                className="cc-win-btn"
+                data-testid="tear-off-editor-btn"
+                aria-label="Tear off editor"
+                title="보조 에디터로 분리 (Tear-off)"
+                onClick={() => onTearOff(activeFilePath)}
+              >
+                Tear-off
+              </button>
               {memoryUsage && (
                 <span className="cc-memory-badge" data-testid="build-memory-usage">
                   Flash {memoryUsage.flashUsedBytes} B / 256 KB · SRAM {memoryUsage.sramUsedBytes} B / 64 KB

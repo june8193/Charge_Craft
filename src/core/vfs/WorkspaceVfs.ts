@@ -16,7 +16,7 @@ export interface WorkspaceVfsOptions {
   playerFiles?: readonly PlayerFileRecord[];
 }
 
-export type VfsErrorCode = 'INVALID_PATH' | 'READONLY_FILE';
+export type VfsErrorCode = 'INVALID_PATH' | 'READONLY_FILE' | 'NOT_FOUND' | 'FILE_EXISTS';
 
 export class VfsError extends Error {
   readonly code: VfsErrorCode;
@@ -143,6 +143,57 @@ export class WorkspaceVfs {
     }
     this.write(path, content);
     return true;
+  }
+
+  rename(oldRawPath: string, newRawPath: string): VfsFileEntry {
+    const oldPath = validateVfsPath(oldRawPath);
+    const newPath = validateVfsPath(newRawPath);
+
+    if (this.overlay.has(oldPath) || this.overlay.has(newPath)) {
+      throw new VfsError('READONLY_FILE', `Cannot rename read-only overlay file: "${oldPath}"`);
+    }
+
+    const existing = this.player.get(oldPath);
+    if (!existing) {
+      throw new VfsError('NOT_FOUND', `Source file not found: "${oldPath}"`);
+    }
+
+    if (oldPath === newPath) {
+      return {
+        path: existing.path,
+        content: existing.content,
+        readonly: false,
+        mtimeSeq: existing.mtimeSeq,
+      };
+    }
+
+    if (this.player.has(newPath)) {
+      throw new VfsError('FILE_EXISTS', `Destination file already exists: "${newPath}"`);
+    }
+
+    const mtimeSeq = this.nextMtimeSeq++;
+    const nextRecord: PlayerFileRecord = {
+      path: newPath,
+      content: existing.content,
+      mtimeSeq,
+    };
+    this.player.delete(oldPath);
+    this.player.set(newPath, nextRecord);
+
+    return {
+      path: nextRecord.path,
+      content: nextRecord.content,
+      readonly: false,
+      mtimeSeq,
+    };
+  }
+
+  delete(rawPath: string): boolean {
+    const path = validateVfsPath(rawPath);
+    if (this.overlay.has(path)) {
+      throw new VfsError('READONLY_FILE', `Cannot delete read-only overlay file: "${path}"`);
+    }
+    return this.player.delete(path);
   }
 
   list(): VfsFileEntry[] {

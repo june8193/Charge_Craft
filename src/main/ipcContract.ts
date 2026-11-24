@@ -1,3 +1,4 @@
+import type { BuildConfiguration } from '../core/build/BuildConfig';
 import type { BuildResult } from '../core/build/BuildEngine';
 import type {
   StageProgressEntry,
@@ -17,6 +18,7 @@ export interface WorkspaceSnapshotDto {
   playerFiles: PlayerFileRecord[];
   layout: WorkbenchLayout;
   stageProgress: Record<string, StageProgressEntry>;
+  buildConfig?: BuildConfiguration;
 }
 
 export type WorkspaceSavePayload = WorkspaceSnapshotDto;
@@ -24,10 +26,15 @@ export type WorkspaceSavePayload = WorkspaceSnapshotDto;
 export interface WorkspaceBridgeApi {
   loadWorkspace(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;
   saveWorkspace(payload: WorkspaceSavePayload): Promise<WorkspaceSnapshotDto>;
-  buildProject(playerFiles: PlayerFileRecord[], stageId?: string): Promise<BuildResult>;
+  buildProject(
+    playerFiles: PlayerFileRecord[],
+    stageId?: string,
+    buildConfig?: BuildConfiguration,
+  ): Promise<BuildResult>;
   buildVerify(
     playerFiles: PlayerFileRecord[],
     stageId: string,
     cachedMainObjectBytes?: Uint8Array,
+    buildConfig?: BuildConfiguration,
   ): Promise<BuildResult>;
 }

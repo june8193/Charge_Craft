@@ -26,6 +26,10 @@ function normalizeDiagnosticFile(rawPath: string): string {
   if (srcIdx !== -1) {
     return forward.slice(srcIdx + 1);
   }
+  const incIdx = forward.lastIndexOf('/include/');
+  if (incIdx !== -1) {
+    return forward.slice(incIdx + 1);
+  }
   const sysIdx = forward.lastIndexOf('/system/');
   if (sysIdx !== -1) {
     return forward.slice(sysIdx + 1);

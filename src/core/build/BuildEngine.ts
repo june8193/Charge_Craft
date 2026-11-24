@@ -1,41 +1,59 @@
 import { normalizeStageId } from '../curriculum/curriculumData';
 import type { WorkspaceVfs } from '../vfs/WorkspaceVfs';
 import {
+  createDefaultBuildConfiguration,
+  sourceToObjectPath,
+  type BuildConfiguration,
+} from './BuildConfig';
+import {
   parseBuildDiagnostics,
   type BuildDiagnostic,
   type BuildStage,
 } from './DiagnosticsParser';
 import { ElfParseError, parseElf32, type ParsedElf } from './ElfParser';
 
-export const RV32IM_TARGET_FLAGS = [
+export {
+  createDefaultBuildConfiguration,
+  normalizeBuildConfiguration,
+  sourceToObjectPath,
+  sourceToPreprocessedPath,
+  type BuildConfiguration,
+  type OptimizationLevel,
+} from './BuildConfig';
+
+export const RV32IM_BASE_FLAGS = [
   '--target=riscv32-unknown-elf',
   '-march=rv32im',
   '-mabi=ilp32',
   '-ffreestanding',
   '-nostdlib',
   '-g',
-  '-O0',
 ] as const;
 
-export interface ToolchainCompileRequest {
+export const RV32IM_TARGET_FLAGS = [...RV32IM_BASE_FLAGS, '-O0'] as const;
+
+export interface ToolchainRequestBase {
   files: Record<string, string>;
   entrySourcePath: string;
-  crt0Path: string;
+  sourcePaths?: readonly string[];
+  linkObjectPaths?: readonly string[];
+  includeDirs?: readonly string[];
+  defines?: readonly string[];
+  extraFlags?: readonly string[];
   linkerScriptPath: string;
   includeDir: string;
   targetFlags: readonly string[];
 }
 
-export interface ToolchainVerifyRequest {
-  files: Record<string, string>;
-  entrySourcePath: string;
+export interface ToolchainCompileRequest extends ToolchainRequestBase {
+  crt0Path: string;
+}
+
+export interface ToolchainVerifyRequest extends ToolchainRequestBase {
   crt0VerifyPath: string;
   harnessSourcePath: string;
   contractHeaderPath: string;
-  linkerScriptPath: string;
-  includeDir: string;
   entrySymbol: string;
-  targetFlags: readonly string[];
   cachedMainObjectBytes?: Uint8Array;
 }
 
@@ -43,7 +61,9 @@ export interface ToolchainBuildOutput {
   ok: boolean;
   failedStage?: BuildStage;
   preprocessedSource?: string;
+  preprocessedByFile?: Record<string, string>;
   objectBytes?: Uint8Array;
+  objectsByPath?: Record<string, Uint8Array>;
   elfBytes?: Uint8Array;
   rawLog: string;
 }
@@ -56,7 +76,9 @@ export interface ToolchainRunner {
 export interface BuildSuccessResult {
   ok: true;
   preprocessedSource: string;
+  preprocessedByFile?: Record<string, string>;
   objectBytes: Uint8Array;
+  objectsByPath?: Record<string, Uint8Array>;
   elfBytes: Uint8Array;
   elf: ParsedElf;
   rawLog: string;
@@ -109,16 +131,17 @@ export class BuildEngine {
     this.toolchain = toolchain;
   }
 
-  async build(vfs: WorkspaceVfs): Promise<BuildResult> {
+  async build(vfs: WorkspaceVfs, buildConfig?: BuildConfiguration): Promise<BuildResult> {
     const files = this.collectVfsFiles(vfs);
+    const requestOptions = this.resolveBuildRequestOptions(buildConfig);
 
     const output = await this.toolchain.runBuildPipeline({
       files,
-      entrySourcePath: 'src/main.c',
+      ...requestOptions,
       crt0Path: 'system/crt0.s',
       linkerScriptPath: 'system/linker.ld',
       includeDir: 'system/include',
-      targetFlags: RV32IM_TARGET_FLAGS,
+      targetFlags: RV32IM_BASE_FLAGS,
     });
 
     return this.toBuildResult(output);
@@ -128,6 +151,7 @@ export class BuildEngine {
     vfs: WorkspaceVfs,
     stageId: string,
     cachedMainObjectBytes?: Uint8Array,
+    buildConfig?: BuildConfiguration,
   ): Promise<BuildResult> {
     const harness = VERIFY_STAGE_HARNESS[normalizeStageId(stageId)];
     if (!harness) {
@@ -140,20 +164,38 @@ export class BuildEngine {
     }
 
     const files = this.collectVfsFiles(vfs);
+    const requestOptions = this.resolveBuildRequestOptions(buildConfig);
+
     const output = await this.toolchain.runVerifyPipeline({
       files,
-      entrySourcePath: 'src/main.c',
+      ...requestOptions,
       crt0VerifyPath: 'system/crt0_verify.s',
       harnessSourcePath: harness.harnessSourcePath,
       contractHeaderPath: harness.contractHeaderPath,
       linkerScriptPath: 'system/linker.ld',
       includeDir: 'system/include',
       entrySymbol: '__verify_main',
-      targetFlags: RV32IM_TARGET_FLAGS,
+      targetFlags: RV32IM_BASE_FLAGS,
       cachedMainObjectBytes,
     });
 
     return this.toBuildResult(output);
+  }
+
+  private resolveBuildRequestOptions(buildConfig?: BuildConfiguration) {
+    const config = buildConfig ?? createDefaultBuildConfiguration([{ path: 'src/main.c' }]);
+    const sourcePaths = config.compileSources.length > 0 ? config.compileSources : ['src/main.c'];
+    const linkObjectPaths =
+      buildConfig !== undefined ? config.linkObjects : sourcePaths.map(sourceToObjectPath);
+    const extraFlags = [config.optLevel, ...(config.wall ? ['-Wall'] : [])];
+    return {
+      entrySourcePath: sourcePaths[0],
+      sourcePaths,
+      linkObjectPaths,
+      includeDirs: config.includeDirs,
+      defines: config.defines,
+      extraFlags,
+    };
   }
 
   private collectVfsFiles(vfs: WorkspaceVfs): Record<string, string> {
@@ -180,7 +222,9 @@ export class BuildEngine {
       return {
         ok: true,
         preprocessedSource: output.preprocessedSource ?? '',
+        ...(output.preprocessedByFile ? { preprocessedByFile: output.preprocessedByFile } : {}),
         objectBytes: output.objectBytes ?? new Uint8Array(0),
+        ...(output.objectsByPath ? { objectsByPath: output.objectsByPath } : {}),
         elfBytes: output.elfBytes,
         elf,
         rawLog: output.rawLog,

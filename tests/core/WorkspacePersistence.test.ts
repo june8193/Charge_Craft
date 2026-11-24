@@ -132,4 +132,41 @@ describe('WorkspacePersistence', () => {
     expect(stage12Loaded.layout.windows.oscilloscope.isSnappedBottom).toBe(true);
     expect(legacyLoaded.layout.windows.oscilloscope.isOpen).toBe(false);
   });
+
+  it('persists secondaryEditor tear-off window, secondaryFilePath, and BuildConfiguration', async () => {
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    const vfs = new WorkspaceVfs();
+    vfs.write('src/main.c', 'int main(void) { return 0; }\n');
+    vfs.write('include/hal.h', '#pragma once\n');
+
+    const layout = createDefaultWorkbenchLayout({ width: 1440, height: 900 });
+    layout.windows.secondaryEditor.isOpen = true;
+    layout.windows.secondaryEditor.x = 1300;
+    layout.windows.secondaryEditor.y = 780;
+    layout.secondaryFilePath = 'include/hal.h';
+
+    const buildConfig = {
+      compileSources: ['src/main.c', 'src/hal.c'],
+      linkObjects: ['build/src/main.o', 'build/src/hal.o'],
+      includeDirs: ['include'],
+      defines: ['USE_HAL=1'],
+      wall: true,
+      optLevel: '-O2' as const,
+    };
+
+    await persistence.save({
+      vfs,
+      layout,
+      stageProgress: {},
+      buildConfig,
+    });
+
+    const restored = await persistence.load({ viewport: { width: 1000, height: 600 } });
+    expect(restored.layout.windows.secondaryEditor.isOpen).toBe(true);
+    expect(restored.layout.windows.secondaryEditor.x + restored.layout.windows.secondaryEditor.width).toBeLessThanOrEqual(1000);
+    expect(restored.layout.windows.secondaryEditor.y + restored.layout.windows.secondaryEditor.height).toBeLessThanOrEqual(600);
+    expect(restored.layout.secondaryFilePath).toBe('include/hal.h');
+    expect(restored.buildConfig).toEqual(buildConfig);
+  });
 });

@@ -20,12 +20,14 @@ export type WorkbenchMode = 'lab' | 'tech_tree';
 export interface WorkbenchLayout {
   windows: {
     mainEditor: FloatingWindowState;
+    secondaryEditor: FloatingWindowState;
     datasheet: FloatingWindowState;
     oscilloscope: FloatingWindowState;
   };
   peekActive: boolean;
   activeMode: WorkbenchMode;
   activeFilePath: string;
+  secondaryFilePath?: string | null;
   activeStageId?: string;
   folderTreeExpanded: boolean;
 }
@@ -65,19 +67,41 @@ export function clampWorkbenchLayout(
   layout: WorkbenchLayout,
   viewport: ViewportSize,
 ): WorkbenchLayout {
+  const defaultSecondary = createDefaultSecondaryEditorWindow(viewport);
   const defaultDatasheet = createDefaultDatasheetWindow(viewport);
   const defaultOscilloscope = createDefaultOscilloscopeWindow(viewport);
   return {
     ...layout,
     activeStageId: layout.activeStageId ?? '1-1',
+    secondaryFilePath: layout.secondaryFilePath ?? null,
     windows: {
       mainEditor: clampWindowToViewport(layout.windows.mainEditor, viewport),
+      secondaryEditor: clampWindowToViewport(
+        layout.windows.secondaryEditor ?? defaultSecondary,
+        viewport,
+      ),
       datasheet: clampWindowToViewport(layout.windows.datasheet ?? defaultDatasheet, viewport),
       oscilloscope: clampWindowToViewport(
         layout.windows.oscilloscope ?? defaultOscilloscope,
         viewport,
       ),
     },
+  };
+}
+
+function createDefaultSecondaryEditorWindow(viewport: ViewportSize): FloatingWindowState {
+  const width = Math.min(600, Math.max(340, Math.round(viewport.width * 0.42)));
+  const height = Math.min(540, Math.max(300, Math.round(viewport.height * 0.64)));
+  return {
+    x: Math.max(24, viewport.width - width - 32),
+    y: 84,
+    width,
+    height,
+    isOpen: false,
+    isMinimized: false,
+    isSnappedLeft: false,
+    isSnappedBottom: false,
+    zIndex: 14,
   };
 }
 
@@ -129,12 +153,14 @@ export function createDefaultWorkbenchLayout(viewport: ViewportSize): WorkbenchL
         isSnappedBottom: false,
         zIndex: 10,
       },
+      secondaryEditor: createDefaultSecondaryEditorWindow(viewport),
       datasheet: createDefaultDatasheetWindow(viewport),
       oscilloscope: createDefaultOscilloscopeWindow(viewport),
     },
     peekActive: false,
     activeMode: 'lab',
     activeFilePath: 'src/main.c',
+    secondaryFilePath: null,
     activeStageId: '1-1',
     folderTreeExpanded: true,
   };
@@ -150,6 +176,10 @@ export function withFocusedWindow(
 ): WorkbenchLayout['windows'] {
   return {
     mainEditor: { ...windows.mainEditor, zIndex: target === 'mainEditor' ? 25 : 15 },
+    secondaryEditor: {
+      ...windows.secondaryEditor,
+      zIndex: target === 'secondaryEditor' ? 25 : 15,
+    },
     datasheet: { ...windows.datasheet, zIndex: target === 'datasheet' ? 25 : 15 },
     oscilloscope: { ...windows.oscilloscope, zIndex: target === 'oscilloscope' ? 25 : 15 },
   };
