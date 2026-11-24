@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-ch4-safety-stages-and-certification
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `ch4-cert` 클리어 시 `5-1`이 해금되고 `5-1` 클리어 시 `ch5-cert`가 해금되도록 테크트리를 연결한다
 - [ ] `5-1`에서 1단계 일시 오류($D_1$ 단락, 비규격 PP, 비규격 `+3V`)는 `State A(+12V)` 복귀 시 해제되어 재충전을 허용하고, 2단계 치명적 결함(릴레이 융착, RCD 트립, 과전류)은 케이블 분리·재연결(`A→B→C`)에도 영구 `State F(-12V)`를 유지하며 하드웨어 전원 리셋으로만 해제됨을 검증한다

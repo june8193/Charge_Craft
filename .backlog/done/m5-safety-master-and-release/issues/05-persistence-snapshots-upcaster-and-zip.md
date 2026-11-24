@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `SaveEnvelope` v1 데이터를 손실 없이 v2로 변환하는 순수 함수 기반 순차 스키마 업캐스터를 구현한다
 - [ ] 스테이지의 현재 `scenarioRev`가 저장된 `verifiedScenarioRev`보다 높을 때 기존 해금·클리어 이력을 유지한 채 `needs_reverify` 배지로 전환하는 비차단 패치 마이그레이션을 구현한다

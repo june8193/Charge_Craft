@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-safety-peripherals-and-quasi-physical-contactor
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `Reference Manual`의 Virtual MCU Datasheet, IEC 61851-1 & Testbed Spec, C & Build Guide 탭에 Ch 4~5 모든 섹션과 32비트 비트필드 명세를 채워 잠금 슬롯(`🔒`)이 스테이지 진행에 따라 100% 해금되도록 완결한다
 - [ ] 모든 Ch 4~5 빌드/검증 진단 카드가 해당하는 신규 `Reference Manual` 섹션 ID로 정확히 딥링크된다

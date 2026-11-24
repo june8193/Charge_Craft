@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-safety-peripherals-and-quasi-physical-contactor
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `ch3-cert` 클리어 시 `4-1`, `4-2`, `4-3`이 병렬 해금되고 세 노드를 모두 통과해야 `ch4-cert`가 해금되는 다이아몬드 테크트리를 구성한다
 - [ ] `4-1` 검증 시나리오에서 S2/PP 개방 시 `~20 ms` 지연을 포함해 `100 ms` 이내 주 접점 차단(`t_ACoff1`)과 코일 `OFF` 후 `Aux` 고착 시 릴레이 융착 감지 및 영구 `State F` 래치를 판정한다

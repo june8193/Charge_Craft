@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `EXTI` MMIO 블록(`CR`, `SR` W1C, `IER`), `IRQ_NUM_EXTI` 슬롯 및 `crt0` 약한 심볼 `ISR_EXTI`를 추가해 RCD 트립 시 고우선순위로 메인 루프·저우선순위 ISR을 즉시 선점한다
 - [ ] `WDT` MMIO 블록(`KR`, `PR`, `RLR`, `SR`)을 추가해 주기적 킥 시 리셋을 방지하고, 타임아웃 시 하드웨어 리셋과 동시에 `GPIO` 출력을 `0`으로 복귀시키며 `SYS->RST_SR`의 워치독 리셋 비트를 세트한다(전원 리셋과 구분, W1C 클리어)
