@@ -13,7 +13,7 @@
 
 ## 마일스톤 현황
 
-- [ ] **M0+M1** [`m1-vertical-slice-blinky`](../.backlog/m1-vertical-slice-blinky/spec.md) — 데스크톱 기반 구축 & 스테이지 `1-1(비트와 LED)` 첫 플레이 슬라이스 *(티켓 발행 완료: `01`~`05`)*
+- [x] **M0+M1** [`m1-vertical-slice-blinky`](../.backlog/done/m1-vertical-slice-blinky/spec.md) — 데스크톱 기반 구축 & 스테이지 `1-1(비트와 LED)` 첫 플레이 슬라이스 *(완료 · 아카이브, `electron-builder` 패키징 기반 선행 구축)*
 - [ ] **M2** `m2-debugger-scope-and-ch1` — `UART0`·`ADC0`, 스텝 디버거, 플로팅 오실로스코프 & **Ch 1 완주**
 - [ ] **M3** `m3-hal-build-ui-and-ch2` — `IRQ_CTRL`·`TIM0` 위상 동기, Build 3단계 UI & **Ch 2 완주**
 - [ ] **M4** `m4-make-ssot-and-ch3` — 물리 핀 Seam 승계, `Make Subset Runner` SSOT & **Ch 3 완주**
@@ -23,9 +23,9 @@
 
 ## 마일스톤별 상세 범위
 
-### M0+M1. `m1-vertical-slice-blinky` (스펙 발행 완료)
+### M0+M1. `m1-vertical-slice-blinky` (완료)
 - **목표**: Electron 데스크톱 앱 실행 → `src/main.c` 편집·로컬 영속 저장 → 네이티브 `clang`/`ld.lld` 자동 빌드 → `10 MHz` `RV32IM` + `SYS`/`GPIO` 실시간 `Testbed` 구동 → 플로팅 `Datasheet` 열람 → `1-1` `Verify`(`-e __verify_main`) 통과까지 첫 E2E 플레이 개통.
-- **상세**: [spec.md](../.backlog/m1-vertical-slice-blinky/spec.md)
+- **상세**: [spec.md](../.backlog/done/m1-vertical-slice-blinky/spec.md)
 
 ### M2. `m2-debugger-scope-and-ch1`
 - **목표**: **Ch 1(`1-1` ~ `1-5 POST` 인증) 전체 플레이 가능** + 파형·스텝 디버깅 코어 완성.
