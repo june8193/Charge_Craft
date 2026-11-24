@@ -8,7 +8,7 @@ import {
   SCOPE_CH_STATUS,
   SCOPE_CH_UART_TX,
 } from '../../core/simulation/OscilloscopeTrace';
-import { isBuildStage2 } from '../../core/starter/systemOverlay';
+import { hasAdc0AnalogStage, isBuildStage2 } from '../../core/starter/systemOverlay';
 import type {
   SimulationSnapshot,
   SimulationStatus,
@@ -21,6 +21,10 @@ export interface ScopeWaveformFrame {
   bucketCount: number;
   minMasks: Uint8Array;
   maxMasks: Uint8Array;
+  cpMinMv?: Int16Array;
+  cpMaxMv?: Int16Array;
+  ppMinMv?: Int16Array;
+  ppMaxMv?: Int16Array;
 }
 
 interface FloatingOscilloscopeProps {
@@ -52,6 +56,11 @@ const UART_TX_CHANNEL = {
   color: '#a78bfa',
 } as const;
 
+const ANALOG_CHANNELS = [
+  { id: 'cp_volt', label: 'CP_VOLT', color: '#22d3ee', minMv: -13000, maxMv: 13000 },
+  { id: 'pp_volt', label: 'PP_VOLT', color: '#fb923c', minMv: -200, maxMv: 3500 },
+] as const;
+
 export function FloatingOscilloscope({
   windowState,
   peekActive,
@@ -74,9 +83,12 @@ export function FloatingOscilloscope({
     onFocusWindow,
   );
 
-  const activeChannels = isBuildStage2(stageId)
+  const digitalChannels = isBuildStage2(stageId)
     ? [...DIGITAL_CHANNELS, UART_TX_CHANNEL]
     : [...DIGITAL_CHANNELS];
+  const analogUnlocked = hasAdc0AnalogStage(stageId);
+  const analogChannels = analogUnlocked ? ANALOG_CHANNELS : [];
+  const totalRows = digitalChannels.length + analogChannels.length;
 
   const minCycle = frames.length > 0 ? frames[0]!.startCycle : 0;
   const maxCycle = frames.length > 0 ? frames[frames.length - 1]!.endCycle : 0;
@@ -98,10 +110,10 @@ export function FloatingOscilloscope({
     ctx.fillStyle = '#090d16';
     ctx.fillRect(0, 0, width, height);
 
-    const rowHeight = height / activeChannels.length;
+    const rowHeight = height / totalRows;
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
     ctx.lineWidth = 1;
-    for (let r = 1; r < activeChannels.length; r++) {
+    for (let r = 1; r < totalRows; r++) {
       const y = Math.round(r * rowHeight) + 0.5;
       ctx.beginPath();
       ctx.moveTo(0, y);
@@ -110,8 +122,8 @@ export function FloatingOscilloscope({
     }
 
     if (cycleSpan > 0 && frames.length > 0) {
-      for (let chIdx = 0; chIdx < activeChannels.length; chIdx++) {
-        const ch = activeChannels[chIdx]!;
+      for (let chIdx = 0; chIdx < digitalChannels.length; chIdx++) {
+        const ch = digitalChannels[chIdx]!;
         const yHigh = chIdx * rowHeight + 8;
         const yLow = (chIdx + 1) * rowHeight - 8;
 
@@ -146,6 +158,52 @@ export function FloatingOscilloscope({
               ctx.lineTo(x0, y);
             }
             ctx.lineTo(x1, y);
+          }
+        }
+        ctx.stroke();
+      }
+
+      for (let aIdx = 0; aIdx < analogChannels.length; aIdx++) {
+        const ch = analogChannels[aIdx]!;
+        const rowIdx = digitalChannels.length + aIdx;
+        const yTop = rowIdx * rowHeight + 4;
+        const yBottom = (rowIdx + 1) * rowHeight - 4;
+        const mvSpan = ch.maxMv - ch.minMv;
+        const toY = (mv: number) => {
+          const norm = Math.max(0, Math.min(1, (mv - ch.minMv) / mvSpan));
+          return yBottom - norm * (yBottom - yTop);
+        };
+
+        ctx.strokeStyle = ch.color;
+        ctx.fillStyle = `${ch.color}33`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        let started = false;
+
+        for (const frame of frames) {
+          const frameSpan = frame.endCycle - frame.startCycle;
+          const minArr = ch.id === 'cp_volt' ? frame.cpMinMv : frame.ppMinMv;
+          const maxArr = ch.id === 'cp_volt' ? frame.cpMaxMv : frame.ppMaxMv;
+          if (frameSpan <= 0 || frame.bucketCount === 0 || !minArr || !maxArr) {
+            continue;
+          }
+          for (let b = 0; b < frame.bucketCount; b++) {
+            const bStart = frame.startCycle + (b / frame.bucketCount) * frameSpan;
+            const bEnd = frame.startCycle + ((b + 1) / frame.bucketCount) * frameSpan;
+            const x0 = ((bStart - minCycle) / cycleSpan) * width;
+            const x1 = ((bEnd - minCycle) / cycleSpan) * width;
+            const yMin = toY(minArr[b]!);
+            const yMax = toY(maxArr[b]!);
+            if (Math.abs(yMin - yMax) > 1) {
+              ctx.fillRect(x0, Math.min(yMin, yMax), Math.max(1, x1 - x0), Math.abs(yMin - yMax));
+            }
+            if (!started) {
+              ctx.moveTo(x0, yMax);
+              started = true;
+            } else {
+              ctx.lineTo(x0, yMax);
+            }
+            ctx.lineTo(x1, yMax);
           }
         }
         ctx.stroke();
@@ -257,7 +315,12 @@ export function FloatingOscilloscope({
 
       <div className="cc-scope-body">
         <div className="cc-scope-channels">
-          {activeChannels.map((ch) => (
+          {digitalChannels.map((ch) => (
+            <div key={ch.id} className="cc-scope-ch-label" style={{ color: ch.color }}>
+              {ch.label}
+            </div>
+          ))}
+          {analogChannels.map((ch) => (
             <div key={ch.id} className="cc-scope-ch-label" style={{ color: ch.color }}>
               {ch.label}
             </div>

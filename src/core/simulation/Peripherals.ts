@@ -1,4 +1,13 @@
 import {
+  ADC0_BASE,
+  ADC0_CH_CP,
+  ADC0_CH_PP,
+  ADC0_CONVERSION_CYCLES,
+  ADC0_CR_OFFSET,
+  ADC0_DR_OFFSET,
+  ADC0_SR_OFFSET,
+  DEFAULT_CP_VOLTAGE_MV,
+  DEFAULT_PP_VOLTAGE_MV,
   GPIO_BASE,
   GPIO_BSRR_OFFSET,
   GPIO_DIR_OFFSET,
@@ -221,10 +230,128 @@ export class Uart0Peripheral implements MmioDevice {
   }
 }
 
+function clamp12Bit(value: number): number {
+  return Math.max(0, Math.min(4095, Math.round(value)));
+}
+
+export class Adc0Peripheral implements MmioDevice {
+  private cr = 0;
+  private eoc = false;
+  private dr = 0;
+  private currentCycle = 0;
+  private converting = false;
+  private conversionDoneCycle = 0;
+  private cpVoltageMv = DEFAULT_CP_VOLTAGE_MV;
+  private ppVoltageMv = DEFAULT_PP_VOLTAGE_MV;
+  private onEoc?: (cycle: number) => void;
+
+  setOnEoc(cb?: (cycle: number) => void): void {
+    this.onEoc = cb;
+  }
+
+  reset(): void {
+    this.cr = 0;
+    this.eoc = false;
+    this.dr = 0;
+    this.currentCycle = 0;
+    this.converting = false;
+    this.conversionDoneCycle = 0;
+    // Physical CP/PP voltages are preserved across MCU reset
+  }
+
+  setCycleCount(cycles: number): void {
+    this.currentCycle = cycles;
+    this.evaluateConversion();
+  }
+
+  setCpVoltageMv(mv: number): void {
+    this.cpVoltageMv = Math.round(mv);
+  }
+
+  setPpVoltageMv(mv: number): void {
+    this.ppVoltageMv = Math.round(mv);
+  }
+
+  getCpVoltageMv(): number {
+    return this.cpVoltageMv;
+  }
+
+  getPpVoltageMv(): number {
+    return this.ppVoltageMv;
+  }
+
+  private sampleChannel(ch: number): number {
+    if (ch === ADC0_CH_CP) {
+      return clamp12Bit(this.cpVoltageMv / 8 + 2048);
+    }
+    if (ch === ADC0_CH_PP) {
+      return clamp12Bit(this.ppVoltageMv);
+    }
+    return 0;
+  }
+
+  private evaluateConversion(): void {
+    if (this.converting && this.currentCycle >= this.conversionDoneCycle) {
+      this.converting = false;
+      this.eoc = true;
+      this.dr = this.sampleChannel(this.cr & 0x0f);
+      this.onEoc?.(this.currentCycle);
+    }
+  }
+
+  getRegisterSnapshot(): { cr: number; sr: number; dr: number } {
+    this.evaluateConversion();
+    return {
+      cr: this.cr & 0x0f,
+      sr: this.eoc ? 1 : 0,
+      dr: this.dr & 0x0fff,
+    };
+  }
+
+  read(offset: number): MmioReadResult {
+    switch (offset) {
+      case ADC0_CR_OFFSET:
+        return { ok: true, value: this.cr & 0x0f };
+      case ADC0_SR_OFFSET:
+        this.evaluateConversion();
+        return { ok: true, value: this.eoc ? 1 : 0 };
+      case ADC0_DR_OFFSET: {
+        this.evaluateConversion();
+        const value = this.dr & 0x0fff;
+        this.eoc = false;
+        return { ok: true, value };
+      }
+      default:
+        return { ok: false, value: 0 };
+    }
+  }
+
+  write(offset: number, value: number): boolean {
+    const uval = value >>> 0;
+    switch (offset) {
+      case ADC0_CR_OFFSET:
+        this.cr = uval & 0x0f;
+        if ((uval & (1 << 4)) !== 0) {
+          this.eoc = false;
+          this.converting = true;
+          this.conversionDoneCycle = this.currentCycle + ADC0_CONVERSION_CYCLES;
+        }
+        return true;
+      case ADC0_SR_OFFSET:
+      case ADC0_DR_OFFSET:
+        // SR and DR are read-only
+        return true;
+      default:
+        return false;
+    }
+  }
+}
+
 export class PeripheralBus {
   private readonly sys = new SysPeripheral();
   private readonly gpio = new GpioPeripheral();
   private readonly uart0 = new Uart0Peripheral();
+  private readonly adc0 = new Adc0Peripheral();
   private onGpioWrite?: () => void;
 
   setOnGpioWrite(cb?: () => void): void {
@@ -235,19 +362,41 @@ export class PeripheralBus {
     this.uart0.setOnTxByte(cb);
   }
 
+  setOnAdc0Eoc(cb?: (cycle: number) => void): void {
+    this.adc0.setOnEoc(cb);
+  }
+
   reset(): void {
     this.sys.reset();
     this.gpio.reset();
     this.uart0.reset();
+    this.adc0.reset();
   }
 
   setCycleCount(cycles: number): void {
     this.sys.setCycleCount(cycles);
     this.uart0.setCycleCount(cycles);
+    this.adc0.setCycleCount(cycles);
   }
 
   setAuxInput(on: boolean): void {
     this.gpio.setExternalPin(PIN_CONTACTOR_AUX, on);
+  }
+
+  setCpVoltageMv(mv: number): void {
+    this.adc0.setCpVoltageMv(mv);
+  }
+
+  setPpVoltageMv(mv: number): void {
+    this.adc0.setPpVoltageMv(mv);
+  }
+
+  getCpVoltageMv(): number {
+    return this.adc0.getCpVoltageMv();
+  }
+
+  getPpVoltageMv(): number {
+    return this.adc0.getPpVoltageMv();
   }
 
   getGpioRegisters(): { dir: number; out: number; in: number } {
@@ -260,6 +409,10 @@ export class PeripheralBus {
 
   getUart0Registers(): { sr: number } {
     return this.uart0.getRegisterSnapshot();
+  }
+
+  getAdc0Registers(): { cr: number; sr: number; dr: number } {
+    return this.adc0.getRegisterSnapshot();
   }
 
   getTestbedPins(): {
@@ -286,6 +439,9 @@ export class PeripheralBus {
     }
     if (uaddr >= UART0_BASE && uaddr < UART0_BASE + PERIPHERAL_WINDOW_SIZE) {
       return { device: this.uart0, offset: uaddr - UART0_BASE };
+    }
+    if (uaddr >= ADC0_BASE && uaddr < ADC0_BASE + PERIPHERAL_WINDOW_SIZE) {
+      return { device: this.adc0, offset: uaddr - ADC0_BASE };
     }
     return null;
   }

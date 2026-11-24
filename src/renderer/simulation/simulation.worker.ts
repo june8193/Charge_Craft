@@ -12,7 +12,7 @@ function emitDelta(delta: SimulationFrameDelta): void {
   const event: SimulationWorkerEvent = { type: 'frame', delta };
   (self as unknown as { postMessage: (msg: unknown, transfer?: Transferable[]) => void }).postMessage(
     event,
-    [delta.telemetryBuffer, delta.scopeBuffer],
+    [delta.telemetryBuffer, delta.scopeBuffer, delta.analogScopeBuffer],
   );
 }
 

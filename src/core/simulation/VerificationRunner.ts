@@ -144,16 +144,46 @@ const STAGE_1_3_SCENARIOS: readonly ScenarioMeta[] = [
   },
 ];
 
+const STAGE_1_4_SCENARIOS: readonly ScenarioMeta[] = [
+  {
+    id: 1,
+    name: 'ADC0->SR.EOC 폴링 및 12-bit 원시값 판독',
+    summary: 'adc0_read_raw()는 ADC0->CR에 CH_SEL과 START(bit 4)를 쓴 뒤 SR.EOC(bit 0 == 1)를 폴링해 DR[11:0]을 읽어야 합니다.',
+    manualSectionId: 'mcu-adc0',
+  },
+  {
+    id: 2,
+    name: 'CP 양극성(+12V/+9V/+6V/0V/-12V) 정수 mV 환산',
+    summary: 'adc0_read_cp_mv()는 CH0 원시값을 ((int32_t)raw - 2048) * 8 공식으로 부호 있는 mV로 환산해야 합니다.',
+    manualSectionId: 'mcu-adc0',
+  },
+  {
+    id: 3,
+    name: 'PP 단극성(0V~3.3V) 정수 mV 환산',
+    summary: 'adc0_read_pp_mv()는 CH1 원시값을 1 LSB = 1 mV 스케일로 정수 mV 환산해야 합니다.',
+    manualSectionId: 'mcu-adc0',
+  },
+  {
+    id: 4,
+    name: '미할당 채널 0 반환 및 CH0/CH1 채널 격리',
+    summary: '미할당 채널(2 이상) 조회 시 0을 반환하며 CH0/CH1 연속 전환 시 채널 간 오차가 없어야 합니다.',
+    manualSectionId: 'mcu-adc0',
+  },
+];
+
 const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   '1-1': STAGE_1_1_SCENARIOS,
   '1-2': STAGE_1_2_SCENARIOS,
   '1-3': STAGE_1_3_SCENARIOS,
+  '1-4': STAGE_1_4_SCENARIOS,
 };
 
 const VERIFY_SYSCALL_SET_AUX = 1;
 const VERIFY_SYSCALL_UART_GET_LEN = 2;
 const VERIFY_SYSCALL_UART_GET_BYTE = 3;
 const VERIFY_SYSCALL_UART_CLEAR = 4;
+const VERIFY_SYSCALL_SET_CP_MV = 5;
+const VERIFY_SYSCALL_SET_PP_MV = 6;
 
 const DEFAULT_MAX_VERIFY_CYCLES = 500_000;
 const VERIFY_STEP_CHUNK_CYCLES = 10_000;
@@ -224,6 +254,10 @@ export class VerificationRunner {
             session.setEcallReturn(session.getUartByteAt(ecall.arg0));
           } else if (ecall.syscallId === VERIFY_SYSCALL_UART_CLEAR) {
             session.clearUartOutput();
+          } else if (ecall.syscallId === VERIFY_SYSCALL_SET_CP_MV) {
+            session.setCpVoltageMv(ecall.arg0 | 0);
+          } else if (ecall.syscallId === VERIFY_SYSCALL_SET_PP_MV) {
+            session.setPpVoltageMv(ecall.arg0 | 0);
           }
           continue;
         }

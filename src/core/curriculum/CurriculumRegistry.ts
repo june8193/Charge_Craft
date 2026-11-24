@@ -1,5 +1,5 @@
 import type { StageProgressEntry } from '../persistence/WorkspacePersistence';
-import { isBuildStage2 } from '../starter/systemOverlay';
+import { hasAdc0AnalogStage, isBuildStage2 } from '../starter/systemOverlay';
 import {
   DEFAULT_STAGE_ID,
   MANUAL_SECTIONS,
@@ -55,7 +55,7 @@ export interface TechTreeSnapshot {
   chapters: readonly TechTreeChapterState[];
 }
 
-const ACTIVE_PLAYABLE_STAGES = new Set<StageId>([DEFAULT_STAGE_ID, '1-2', '1-3']);
+const ACTIVE_PLAYABLE_STAGES = new Set<StageId>([DEFAULT_STAGE_ID, '1-2', '1-3', '1-4']);
 
 function isRequirementSatisfied(
   requires: readonly string[],
@@ -99,7 +99,11 @@ function resolveSectionForStage(section: ManualSection, activeStageId?: string):
     return section;
   }
   const unlocked =
-    section.unlockedFromStage === '1-3' ? isBuildStage2(activeStageId) : false;
+    section.unlockedFromStage === '1-3'
+      ? isBuildStage2(activeStageId)
+      : section.unlockedFromStage === '1-4'
+        ? hasAdc0AnalogStage(activeStageId)
+        : false;
   if (!unlocked) {
     return {
       ...section,

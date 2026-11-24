@@ -1,5 +1,67 @@
 import { SIMULATION_SPEED_OPTIONS } from '../../core/simulation/SimulationProtocol';
 import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
+import { hasAdc0AnalogStage } from '../../core/starter/systemOverlay';
+
+interface VoltagePreset {
+  readonly label: string;
+  readonly mv: number;
+}
+
+const CP_VOLTAGE_PRESETS: readonly VoltagePreset[] = [
+  { label: '+12V', mv: 12000 },
+  { label: '+9V', mv: 9000 },
+  { label: '+6V', mv: 6000 },
+  { label: '0V', mv: 0 },
+  { label: '-12V', mv: -12000 },
+];
+
+const PP_VOLTAGE_PRESETS: readonly VoltagePreset[] = [
+  { label: 'Open (3.3V)', mv: 3300 },
+  { label: '13A (1.98V)', mv: 1980 },
+  { label: '20A (1.32V)', mv: 1320 },
+  { label: '32A (0.73V)', mv: 726 },
+  { label: '63A (0.40V)', mv: 396 },
+];
+
+function VoltagePresetGroup({
+  title,
+  currentMv,
+  readoutTestId,
+  presetTestIdPrefix,
+  presets,
+  onSelect,
+}: {
+  title: string;
+  currentMv: number;
+  readoutTestId: string;
+  presetTestIdPrefix: string;
+  presets: readonly VoltagePreset[];
+  onSelect?: (mv: number) => void;
+}) {
+  return (
+    <div className="cc-preset-group">
+      <div className="cc-preset-header">
+        <span>{title}</span>
+        <span className="cc-mono" data-testid={readoutTestId}>
+          {currentMv} mV
+        </span>
+      </div>
+      <div className="cc-preset-buttons">
+        {presets.map((preset) => (
+          <button
+            key={preset.mv}
+            type="button"
+            className={`cc-preset-btn ${currentMv === preset.mv ? 'is-active' : ''}`}
+            data-testid={`${presetTestIdPrefix}-${preset.mv}`}
+            onClick={() => onSelect?.(preset.mv)}
+          >
+            {preset.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 interface TestbedStageProps {
   stageId?: string;
@@ -13,6 +75,8 @@ interface TestbedStageProps {
   onVerify: () => void;
   onChangeSpeed: (speed: number) => void;
   onToggleAux: () => void;
+  onSetCpVoltage?: (mv: number) => void;
+  onSetPpVoltage?: (mv: number) => void;
 }
 
 export function TestbedStage({
@@ -27,8 +91,11 @@ export function TestbedStage({
   onVerify,
   onChangeSpeed,
   onToggleAux,
+  onSetCpVoltage,
+  onSetPpVoltage,
 }: TestbedStageProps) {
   const isRunning = snapshot.status === 'running';
+  const showAnalogPresets = hasAdc0AnalogStage(stageId);
 
   return (
     <main className="cc-testbed-stage" data-testid="testbed-stage">
@@ -143,6 +210,27 @@ export function TestbedStage({
             </button>
           </div>
         </div>
+
+        {showAnalogPresets && (
+          <div className="cc-analog-presets" data-testid="testbed-analog-presets">
+            <VoltagePresetGroup
+              title="CP VOLTAGE (CH0)"
+              currentMv={snapshot.cpVoltageMv}
+              readoutTestId="testbed-cp-readout"
+              presetTestIdPrefix="testbed-cp-preset"
+              presets={CP_VOLTAGE_PRESETS}
+              onSelect={onSetCpVoltage}
+            />
+            <VoltagePresetGroup
+              title="PP VOLTAGE (CH1)"
+              currentMv={snapshot.ppVoltageMv}
+              readoutTestId="testbed-pp-readout"
+              presetTestIdPrefix="testbed-pp-preset"
+              presets={PP_VOLTAGE_PRESETS}
+              onSelect={onSetPpVoltage}
+            />
+          </div>
+        )}
       </div>
     </main>
   );

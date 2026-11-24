@@ -325,9 +325,68 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
     ],
   },
   {
+    id: 'mcu-adc0',
+    tabId: 'mcu',
+    title: '5. ADC0 — 12-bit 아날로그 변환기 (0x4000_3000)',
+    unlocked: false,
+    unlockedFromStage: '1-4',
+    unlockMilestone: '1-4 스테이지 진입 시 해금',
+    summary:
+      '소프트웨어 트리거 단일 변환 12-bit ADC입니다. CR.START 쓰기 후 약 50 cycles(5 µs) 뒤 SR.EOC가 1이 되며 DR 읽기 시 EOC가 클리어됩니다.',
+    keywords: ['adc0', 'adc', 'cr', 'sr', 'dr', 'eoc', 'start', 'ch_sel', '0x4000_3000', 'cp', 'pp', 'mv'],
+    paragraphs: [
+      'ADC0는 0x4000_3000 베이스 주소에 매핑되며, CH0(CP 양극성)과 CH1(PP 단극성) 전압을 12-bit(0~4095) 정수로 변환합니다.',
+      'CH0 (CP 양극성): 0 V = 2048, 1 LSB = 8 mV → mV = ((int32_t)raw - 2048) * 8 (-16384 mV ~ +16376 mV).',
+      'CH1 (PP 단극성): 0 V = 0, 1 LSB = 1 mV → mV = (int32_t)raw (0 mV ~ 4095 mV).',
+      '미할당 채널(CH >= 2) 변환 결과는 0을 반환합니다. 부동소수점(float/double) 없이 정수 연산만 사용하세요.',
+    ],
+    registers: [
+      {
+        name: 'CR',
+        baseAddress: '0x4000_3000',
+        offset: '+0x00',
+        address: '0x4000_3000',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'ADC0 제어 레지스터 (채널 선택 및 변환 시작 트리거)',
+        bitfields: [
+          { bits: '31:5', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '4', name: 'START', access: 'W', resetValue: '0', description: '1 쓰기로 단일 변환 시작 (자동 클리어, 읽기 시 0)' },
+          { bits: '3:0', name: 'CH_SEL', access: 'RW', resetValue: '0', description: '채널 선택 (0=CP 양극성, 1=PP 단극성, 기타=0 반환)' },
+        ],
+      },
+      {
+        name: 'SR',
+        baseAddress: '0x4000_3000',
+        offset: '+0x04',
+        address: '0x4000_3004',
+        access: 'R',
+        resetValue: '0x0000_0000',
+        summary: 'ADC0 상태 레지스터 (bit 0 = EOC)',
+        bitfields: [
+          { bits: '31:1', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '0', name: 'EOC', access: 'R', resetValue: '0', description: '변환 완료 플래그 (START 시 0, ~50 cycles 후 1, DR 읽기 시 0으로 클리어)' },
+        ],
+      },
+      {
+        name: 'DR',
+        baseAddress: '0x4000_3000',
+        offset: '+0x08',
+        address: '0x4000_3008',
+        access: 'R',
+        resetValue: '0x0000_0000',
+        summary: 'ADC0 데이터 레지스터 (읽기 시 SR.EOC 클리어)',
+        bitfields: [
+          { bits: '31:12', name: 'RESERVED', access: 'R', resetValue: '0', description: '상위 비트 (항상 0)' },
+          { bits: '11:0', name: 'DATA', access: 'R', resetValue: '0', description: '12-bit 변환 결과 (0 ~ 4095)' },
+        ],
+      },
+    ],
+  },
+  {
     id: 'mcu-tim0',
     tabId: 'mcu',
-    title: '5. 🔒 TIM0 & PWM — 타이머/파일럿 (Ch 2 해금)',
+    title: '6. 🔒 TIM0 & PWM — 타이머/파일럿 (Ch 2 해금)',
     unlocked: false,
     unlockMilestone: 'Chapter 2',
     summary: '1 kHz CP PWM 및 정밀 주기 타이머 주변장치입니다.',
@@ -669,6 +728,71 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  '1-4': {
+    id: '1-4',
+    chapterId: 'ch1',
+    title: '1-4. 아날로그 세계',
+    starterFiles: {},
+    defaultManualSectionId: 'mcu-adc0',
+    functionStub: [
+      'uint16_t adc0_read_raw(uint8_t ch) {',
+      '  // TODO: ADC0->CR(CH_SEL | START) 쓰기 -> SR.EOC 폴링 -> DR[11:0] 반환',
+      '  return 0;',
+      '}',
+      '',
+      'int32_t adc0_read_cp_mv(void) {',
+      '  // TODO: CH0 양극성(0V=2048, 1 LSB=8mV) 정수 mV 환산',
+      '  return 0;',
+      '}',
+      '',
+      'int32_t adc0_read_pp_mv(void) {',
+      '  // TODO: CH1 단극성(0V=0, 1 LSB=1mV) 정수 mV 환산',
+      '  return 0;',
+      '}',
+    ].join('\n'),
+    briefing: {
+      context:
+        'EVSE는 제어 파일럿(CP: +12V/+9V/+6V/0V/-12V)과 근접 파일럿(PP: 케이블 저항 분압) 전압을 읽어 차량 연결과 충전 요청을 판별합니다. ADC0를 폴링해 부동소수점 없이 정수 밀리볼트(mV)로 환산하세요.',
+      summary:
+        'ADC0->CR/SR/DR 폴링으로 12-bit 원시값을 읽는 adc0_read_raw()와, 이를 정수 mV로 환산하는 adc0_read_cp_mv() 및 adc0_read_pp_mv()를 구현하세요.',
+      constraints: [
+        'CR에 채널(bits [3:0])과 START(bit 4)를 쓴 뒤 반드시 SR.EOC(bit 0 == 1) 폴링 (~50 cycles 지연)',
+        'CH0(CP 양극성): 0V = 2048, 1 LSB = 8 mV (부호 있는 int32_t 환산, float/double 금지)',
+        'CH1(PP 단극성): 0V = 0, 1 LSB = 1 mV',
+      ],
+    },
+    checklist: [
+      { id: 'adc-raw', label: 'adc0_read_raw(ch): CR 설정, SR.EOC 폴링 후 DR[11:0] 반환' },
+      { id: 'adc-cp', label: 'adc0_read_cp_mv(): +12V/+9V/+6V/0V/-12V CP 양극성 정수 mV 환산' },
+      { id: 'adc-pp', label: 'adc0_read_pp_mv(): PP 단극성 0~3.3V 정수 mV 환산' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 관련 매뉴얼 섹션',
+        penalty: 0,
+        manualSectionId: 'mcu-adc0',
+        body: 'Datasheet → Virtual MCU Datasheet의 "5. ADC0 — 12-bit 아날로그 변환기 (0x4000_3000)" 섹션에서 CR, SR, DR 비트필드와 CH0/CH1 선형 환산 공식을 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: EOC 폴링 및 부호 환산 원리',
+        penalty: 0,
+        manualSectionId: 'mcu-adc0',
+        body: 'uint16_t 원시값을 2048보다 작은 값(예: -12V일 때 548)에서 바로 뺄셈하면 부호 없는 언더플로가 발생합니다. 반드시 `(int32_t)raw`로 먼저 부호 있는 정수로 캐스팅한 뒤 2048을 빼고 8을 곱하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 의사코드 스케치',
+        penalty: 0,
+        body: [
+          '1) adc0_read_raw(ch): ADC0->CR = (ch & 0xF) | (1 << 4); while ((ADC0->SR & 1) == 0) {} return ADC0->DR & 0xFFF;',
+          '2) adc0_read_cp_mv(): raw = adc0_read_raw(0); return ((int32_t)raw - 2048) * 8;',
+          '3) adc0_read_pp_mv(): return (int32_t)adc0_read_raw(1);',
+        ].join('\n'),
+      },
+    ],
+  },
 };
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
@@ -680,7 +804,8 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
       { id: '1-1', title: '1-1. 비트와 LED', chapterId: 'ch1', unlockMilestone: '시작 스테이지', requires: [] },
       { id: '1-2', title: '1-2. 🔒 접점 읽기', chapterId: 'ch1', unlockMilestone: '1-1 클리어 시 해금', requires: ['1-1'] },
       { id: '1-3', title: '1-3. 🔒 시리얼 모니터 개통', chapterId: 'ch1', unlockMilestone: '1-2 클리어 시 해금', requires: ['1-2'] },
-      { id: 'ch1-cert', title: 'Ch 1 Cert 🔒', chapterId: 'ch1', isCert: true, unlockMilestone: '1-3 클리어 시 해금', requires: ['1-3'] },
+      { id: '1-4', title: '1-4. 🔒 아날로그 세계', chapterId: 'ch1', unlockMilestone: '1-3 클리어 시 해금', requires: ['1-3'] },
+      { id: 'ch1-cert', title: 'Ch 1 Cert 🔒', chapterId: 'ch1', isCert: true, unlockMilestone: '1-4 클리어 시 해금', requires: ['1-4'] },
     ],
   },
   {

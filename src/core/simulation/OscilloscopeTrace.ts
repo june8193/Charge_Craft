@@ -1,3 +1,5 @@
+import { DEFAULT_CP_VOLTAGE_MV, DEFAULT_PP_VOLTAGE_MV } from './MemoryMap';
+
 export const SCOPE_CH_COIL = 1 << 0;
 export const SCOPE_CH_STATUS = 1 << 1;
 export const SCOPE_CH_FAULT = 1 << 2;
@@ -11,6 +13,14 @@ export interface UnpackedScopeBuffer {
   bucketCount: number;
   minMasks: Uint8Array;
   maxMasks: Uint8Array;
+}
+
+export interface UnpackedAnalogScopeBuffer {
+  bucketCount: number;
+  cpMinMv: Int16Array;
+  cpMaxMv: Int16Array;
+  ppMinMv: Int16Array;
+  ppMaxMv: Int16Array;
 }
 
 export function packPinMask(
@@ -39,6 +49,23 @@ export function unpackScopeBuffer(buffer: ArrayBuffer): UnpackedScopeBuffer {
   return { bucketCount, minMasks, maxMasks };
 }
 
+export function unpackAnalogScopeBuffer(buffer: ArrayBuffer): UnpackedAnalogScopeBuffer {
+  const words = new Int16Array(buffer);
+  const bucketCount = Math.floor(words.length / 4);
+  const cpMinMv = new Int16Array(bucketCount);
+  const cpMaxMv = new Int16Array(bucketCount);
+  const ppMinMv = new Int16Array(bucketCount);
+  const ppMaxMv = new Int16Array(bucketCount);
+  for (let i = 0; i < bucketCount; i++) {
+    const base = i * 4;
+    cpMinMv[i] = words[base] ?? 0;
+    cpMaxMv[i] = words[base + 1] ?? 0;
+    ppMinMv[i] = words[base + 2] ?? 0;
+    ppMaxMv[i] = words[base + 3] ?? 0;
+  }
+  return { bucketCount, cpMinMv, cpMaxMv, ppMinMv, ppMaxMv };
+}
+
 /**
  * Zero-GC Min-Max peak-preserving decimator for 60Hz oscilloscope streaming.
  * Records exact cycle transitions within a frame into pre-allocated TypedArrays
@@ -50,18 +77,42 @@ export class OscilloscopeDecimator {
   private readonly transCycles = new Float64Array(MAX_FRAME_TRANSITIONS);
   private readonly transMasks = new Uint8Array(MAX_FRAME_TRANSITIONS);
 
+  private readonly cpMinMv = new Int16Array(OSCILLOSCOPE_BUCKETS_PER_FRAME);
+  private readonly cpMaxMv = new Int16Array(OSCILLOSCOPE_BUCKETS_PER_FRAME);
+  private readonly ppMinMv = new Int16Array(OSCILLOSCOPE_BUCKETS_PER_FRAME);
+  private readonly ppMaxMv = new Int16Array(OSCILLOSCOPE_BUCKETS_PER_FRAME);
+  private readonly analogCycles = new Float64Array(MAX_FRAME_TRANSITIONS);
+  private readonly analogCpMv = new Int16Array(MAX_FRAME_TRANSITIONS);
+  private readonly analogPpMv = new Int16Array(MAX_FRAME_TRANSITIONS);
+
   private frameStartCycle = 0;
   private currentMask = 0;
   private transCount = 0;
+  private currentCpMv = DEFAULT_CP_VOLTAGE_MV;
+  private currentPpMv = DEFAULT_PP_VOLTAGE_MV;
+  private analogTransCount = 0;
 
-  reset(initialMask = 0, startCycle = 0): void {
-    this.beginFrame(startCycle, initialMask);
+  reset(
+    initialMask = 0,
+    startCycle = 0,
+    initialCpMv = DEFAULT_CP_VOLTAGE_MV,
+    initialPpMv = DEFAULT_PP_VOLTAGE_MV,
+  ): void {
+    this.beginFrame(startCycle, initialMask, initialCpMv, initialPpMv);
   }
 
-  beginFrame(startCycle: number, initialMask: number): void {
+  beginFrame(
+    startCycle: number,
+    initialMask: number,
+    initialCpMv = this.currentCpMv,
+    initialPpMv = this.currentPpMv,
+  ): void {
     this.frameStartCycle = startCycle;
     this.currentMask = initialMask;
     this.transCount = 0;
+    this.currentCpMv = initialCpMv;
+    this.currentPpMv = initialPpMv;
+    this.analogTransCount = 0;
   }
 
   recordTransition(cycle: number, newMask: number): void {
@@ -79,26 +130,55 @@ export class OscilloscopeDecimator {
     this.currentMask = newMask;
   }
 
-  finishFrame(endCycle: number, initialMaskForFrame: number): {
+  recordAnalogChange(cycle: number, cpMv: number, ppMv: number): void {
+    if (cpMv === this.currentCpMv && ppMv === this.currentPpMv) {
+      return;
+    }
+    if (this.analogTransCount < MAX_FRAME_TRANSITIONS) {
+      this.analogCycles[this.analogTransCount] = cycle;
+      this.analogCpMv[this.analogTransCount] = cpMv;
+      this.analogPpMv[this.analogTransCount] = ppMv;
+      this.analogTransCount++;
+    } else {
+      this.analogCpMv[MAX_FRAME_TRANSITIONS - 1] = cpMv;
+      this.analogPpMv[MAX_FRAME_TRANSITIONS - 1] = ppMv;
+    }
+    this.currentCpMv = cpMv;
+    this.currentPpMv = ppMv;
+  }
+
+  finishFrame(
+    endCycle: number,
+    initialMaskForFrame: number,
+    initialCpMv = this.currentCpMv,
+    initialPpMv = this.currentPpMv,
+  ): {
     frameStartCycle: number;
     frameEndCycle: number;
     scopeBuffer: ArrayBuffer;
+    analogScopeBuffer: ArrayBuffer;
   } {
     const startCycle = this.frameStartCycle;
     const totalCycles = Math.max(0, Math.floor(endCycle - startCycle));
     if (totalCycles === 0) {
       this.frameStartCycle = endCycle;
       this.transCount = 0;
+      this.analogTransCount = 0;
       return {
         frameStartCycle: startCycle,
         frameEndCycle: endCycle,
         scopeBuffer: new ArrayBuffer(0),
+        analogScopeBuffer: new ArrayBuffer(0),
       };
     }
 
     const bucketCount = Math.min(OSCILLOSCOPE_BUCKETS_PER_FRAME, totalCycles);
     this.minMasks.fill(0xff, 0, bucketCount);
     this.maxMasks.fill(0, 0, bucketCount);
+    this.cpMinMv.fill(32767, 0, bucketCount);
+    this.cpMaxMv.fill(-32768, 0, bucketCount);
+    this.ppMinMv.fill(32767, 0, bucketCount);
+    this.ppMaxMv.fill(-32768, 0, bucketCount);
 
     let segStart = startCycle;
     let segMask = initialMaskForFrame;
@@ -133,6 +213,42 @@ export class OscilloscopeDecimator {
       }
     }
 
+    let aStart = startCycle;
+    let aCp = initialCpMv;
+    let aPp = initialPpMv;
+    for (let t = 0; t <= this.analogTransCount; t++) {
+      const aEnd = t < this.analogTransCount ? this.analogCycles[t]! : endCycle;
+      const clampedStart = Math.max(startCycle, Math.min(endCycle, aStart));
+      const clampedEnd = Math.max(clampedStart, Math.min(endCycle, aEnd));
+      if (clampedEnd > clampedStart) {
+        const b0 = Math.max(
+          0,
+          Math.min(
+            bucketCount - 1,
+            Math.floor(((clampedStart - startCycle) * bucketCount) / totalCycles),
+          ),
+        );
+        const b1 = Math.max(
+          b0,
+          Math.min(
+            bucketCount - 1,
+            Math.floor(((clampedEnd - 1 - startCycle) * bucketCount) / totalCycles),
+          ),
+        );
+        for (let b = b0; b <= b1; b++) {
+          if (aCp < this.cpMinMv[b]!) this.cpMinMv[b] = aCp;
+          if (aCp > this.cpMaxMv[b]!) this.cpMaxMv[b] = aCp;
+          if (aPp < this.ppMinMv[b]!) this.ppMinMv[b] = aPp;
+          if (aPp > this.ppMaxMv[b]!) this.ppMaxMv[b] = aPp;
+        }
+      }
+      if (t < this.analogTransCount) {
+        aStart = aEnd;
+        aCp = this.analogCpMv[t]!;
+        aPp = this.analogPpMv[t]!;
+      }
+    }
+
     const scopeBuffer = new ArrayBuffer(bucketCount * 2);
     const out = new Uint8Array(scopeBuffer);
     for (let i = 0; i < bucketCount; i++) {
@@ -140,12 +256,24 @@ export class OscilloscopeDecimator {
       out[i * 2 + 1] = this.maxMasks[i]!;
     }
 
+    const analogScopeBuffer = new ArrayBuffer(bucketCount * 8);
+    const analogOut = new Int16Array(analogScopeBuffer);
+    for (let i = 0; i < bucketCount; i++) {
+      const base = i * 4;
+      analogOut[base] = this.cpMinMv[i]!;
+      analogOut[base + 1] = this.cpMaxMv[i]!;
+      analogOut[base + 2] = this.ppMinMv[i]!;
+      analogOut[base + 3] = this.ppMaxMv[i]!;
+    }
+
     this.frameStartCycle = endCycle;
     this.transCount = 0;
+    this.analogTransCount = 0;
     return {
       frameStartCycle: startCycle,
       frameEndCycle: endCycle,
       scopeBuffer,
+      analogScopeBuffer,
     };
   }
 }
@@ -160,6 +288,7 @@ export const SNAPSHOT_REASON_HALTED = 3;
 export const SNAPSHOT_REASON_FAULT = 4;
 export const SNAPSHOT_REASON_AUX = 5;
 export const SNAPSHOT_REASON_UART_TX = 6;
+export const SNAPSHOT_REASON_ADC_EOC = 7;
 
 export type SnapshotReason =
   | typeof SNAPSHOT_REASON_GPIO
@@ -168,7 +297,8 @@ export type SnapshotReason =
   | typeof SNAPSHOT_REASON_HALTED
   | typeof SNAPSHOT_REASON_FAULT
   | typeof SNAPSHOT_REASON_AUX
-  | typeof SNAPSHOT_REASON_UART_TX;
+  | typeof SNAPSHOT_REASON_UART_TX
+  | typeof SNAPSHOT_REASON_ADC_EOC;
 
 export interface SnapshotRingSummary {
   cycleCount: number;
@@ -187,6 +317,11 @@ export interface SnapshotRecordInput {
   gpioOut: number;
   gpioIn: number;
   uart0Sr: number;
+  adc0Cr: number;
+  adc0Sr: number;
+  adc0Dr: number;
+  cpVoltageMv: number;
+  ppVoltageMv: number;
   pinMask: number;
   reason: SnapshotReason;
 }
@@ -201,6 +336,11 @@ export interface SnapshotRingEntry {
   gpioOut: number;
   gpioIn: number;
   uart0Sr: number;
+  adc0Cr: number;
+  adc0Sr: number;
+  adc0Dr: number;
+  cpVoltageMv: number;
+  ppVoltageMv: number;
   pinMask: number;
   reason: SnapshotReason;
   watchSliceData: Uint8Array;
@@ -220,6 +360,11 @@ export class SnapshotRingBuffer {
   private readonly gpioOut: Uint32Array;
   private readonly gpioIn: Uint32Array;
   private readonly uart0Sr: Uint32Array;
+  private readonly adc0Cr: Uint32Array;
+  private readonly adc0Sr: Uint32Array;
+  private readonly adc0Dr: Uint32Array;
+  private readonly cpVoltageMv: Int32Array;
+  private readonly ppVoltageMv: Int32Array;
   private readonly pinMasks: Uint8Array;
   private readonly reasons: Uint8Array;
   private readonly watchSlice: Uint8Array;
@@ -238,6 +383,11 @@ export class SnapshotRingBuffer {
     this.gpioOut = new Uint32Array(capacity);
     this.gpioIn = new Uint32Array(capacity);
     this.uart0Sr = new Uint32Array(capacity);
+    this.adc0Cr = new Uint32Array(capacity);
+    this.adc0Sr = new Uint32Array(capacity);
+    this.adc0Dr = new Uint32Array(capacity);
+    this.cpVoltageMv = new Int32Array(capacity);
+    this.ppVoltageMv = new Int32Array(capacity);
     this.pinMasks = new Uint8Array(capacity);
     this.reasons = new Uint8Array(capacity);
     this.watchSlice = new Uint8Array(capacity * SNAPSHOT_WATCH_SLICE_BYTES);
@@ -262,6 +412,11 @@ export class SnapshotRingBuffer {
     this.gpioOut[slot] = input.gpioOut >>> 0;
     this.gpioIn[slot] = input.gpioIn >>> 0;
     this.uart0Sr[slot] = input.uart0Sr >>> 0;
+    this.adc0Cr[slot] = input.adc0Cr >>> 0;
+    this.adc0Sr[slot] = input.adc0Sr >>> 0;
+    this.adc0Dr[slot] = input.adc0Dr >>> 0;
+    this.cpVoltageMv[slot] = input.cpVoltageMv | 0;
+    this.ppVoltageMv[slot] = input.ppVoltageMv | 0;
     this.pinMasks[slot] = input.pinMask & 0xff;
     this.reasons[slot] = input.reason & 0xff;
 
@@ -331,6 +486,11 @@ export class SnapshotRingBuffer {
       gpioOut: this.gpioOut[bestSlot]!,
       gpioIn: this.gpioIn[bestSlot]!,
       uart0Sr: this.uart0Sr[bestSlot]!,
+      adc0Cr: this.adc0Cr[bestSlot]!,
+      adc0Sr: this.adc0Sr[bestSlot]!,
+      adc0Dr: this.adc0Dr[bestSlot]!,
+      cpVoltageMv: this.cpVoltageMv[bestSlot]!,
+      ppVoltageMv: this.ppVoltageMv[bestSlot]!,
       pinMask: this.pinMasks[bestSlot]!,
       reason: this.reasons[bestSlot]! as SnapshotReason,
       watchSliceData: this.watchSlice.slice(sliceOffset, sliceOffset + SNAPSHOT_WATCH_SLICE_BYTES),

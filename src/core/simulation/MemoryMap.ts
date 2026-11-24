@@ -29,6 +29,16 @@ export const UART0_SR_OFFSET = 0x00;
 export const UART0_TXDR_OFFSET = 0x04;
 export const UART0_TX_BUSY_CYCLES = 100;
 
+export const ADC0_BASE = 0x40003000;
+export const ADC0_CR_OFFSET = 0x00;
+export const ADC0_SR_OFFSET = 0x04;
+export const ADC0_DR_OFFSET = 0x08;
+export const ADC0_CONVERSION_CYCLES = 50;
+export const ADC0_CH_CP = 0;
+export const ADC0_CH_PP = 1;
+export const DEFAULT_CP_VOLTAGE_MV = 12000;
+export const DEFAULT_PP_VOLTAGE_MV = 3300;
+
 export const PERIPHERAL_WINDOW_SIZE = 0x100;
 
 export const PIN_CONTACTOR_COIL = 0;

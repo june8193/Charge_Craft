@@ -228,6 +228,24 @@ __verify_uart_clear:
   ecall
   ret
 .size __verify_uart_clear, . - __verify_uart_clear
+
+.globl __verify_set_cp_mv
+.type __verify_set_cp_mv, @function
+__verify_set_cp_mv:
+  /* a0: CP voltage in mV (int32_t) */
+  li a7, 5
+  ecall
+  ret
+.size __verify_set_cp_mv, . - __verify_set_cp_mv
+
+.globl __verify_set_pp_mv
+.type __verify_set_pp_mv, @function
+__verify_set_pp_mv:
+  /* a0: PP voltage in mV (int32_t) */
+  li a7, 6
+  ecall
+  ret
+.size __verify_set_pp_mv, . - __verify_set_pp_mv
 `,
 );
 
@@ -514,6 +532,72 @@ int verify_main(void) {
 }
 `;
 
+const VERIFY_CONTRACT_1_4_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_1_4_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_1_4_H
+
+#include <stdint.h>
+
+uint16_t adc0_read_raw(uint8_t ch);
+int32_t adc0_read_cp_mv(void);
+int32_t adc0_read_pp_mv(void);
+
+#endif
+`;
+
+const VERIFY_HARNESS_1_4_C = `#include <stdint.h>
+#include "verify_contract_1_4.h"
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+extern void __verify_set_cp_mv(int32_t mv);
+extern void __verify_set_pp_mv(int32_t mv);
+
+static void assert_i32_eq(uint32_t scenario_id, int32_t expected, int32_t actual) {
+  if (actual != expected) {
+    __verify_report(1u, scenario_id, (uint32_t)expected, (uint32_t)actual);
+  }
+}
+
+int verify_main(void) {
+  /* Scenario 1: Raw CH0 (+12V = 3548) & EOC polling (back-to-back voltage change) */
+  __verify_set_cp_mv(12000);
+  assert_i32_eq(1u, 3548, (int32_t)adc0_read_raw(0u));
+  __verify_set_cp_mv(0);
+  assert_i32_eq(1u, 2048, (int32_t)adc0_read_raw(0u));
+
+  /* Scenario 2: CP bipolar mV scaling (+12V / +9V / +6V / 0V / -12V) */
+  __verify_set_cp_mv(12000);
+  assert_i32_eq(2u, 12000, adc0_read_cp_mv());
+  __verify_set_cp_mv(9000);
+  assert_i32_eq(2u, 9000, adc0_read_cp_mv());
+  __verify_set_cp_mv(6000);
+  assert_i32_eq(2u, 6000, adc0_read_cp_mv());
+  __verify_set_cp_mv(0);
+  assert_i32_eq(2u, 0, adc0_read_cp_mv());
+  __verify_set_cp_mv(-12000);
+  assert_i32_eq(2u, -12000, adc0_read_cp_mv());
+
+  /* Scenario 3: PP unipolar mV scaling (3300 mV, 1980 mV, 726 mV, 0 mV) */
+  __verify_set_pp_mv(3300);
+  assert_i32_eq(3u, 3300, adc0_read_pp_mv());
+  __verify_set_pp_mv(1980);
+  assert_i32_eq(3u, 1980, adc0_read_pp_mv());
+  __verify_set_pp_mv(726);
+  assert_i32_eq(3u, 726, adc0_read_pp_mv());
+  __verify_set_pp_mv(0);
+  assert_i32_eq(3u, 0, adc0_read_pp_mv());
+
+  /* Scenario 4: Unassigned channel returns 0 & CH0/CH1 isolation */
+  __verify_set_cp_mv(9000);
+  __verify_set_pp_mv(1320);
+  assert_i32_eq(4u, 0, (int32_t)adc0_read_raw(2u));
+  assert_i32_eq(4u, 9000, adc0_read_cp_mv());
+  assert_i32_eq(4u, 1320, adc0_read_pp_mv());
+
+  __verify_report(0u, 4u, 0u, 0u);
+  return 0;
+}
+`;
+
 const LINKER_LD = `ENTRY(_start)
 
 MEMORY
@@ -570,6 +654,8 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/verify_harness_1_2.c': VERIFY_HARNESS_1_2_C,
   'system/verify_contract_1_3.h': VERIFY_CONTRACT_1_3_H,
   'system/verify_harness_1_3.c': VERIFY_HARNESS_1_3_C,
+  'system/verify_contract_1_4.h': VERIFY_CONTRACT_1_4_H,
+  'system/verify_harness_1_4.c': VERIFY_HARNESS_1_4_C,
   'system/linker.ld': LINKER_LD,
 };
 
@@ -579,9 +665,14 @@ export const BUILD_STAGE_2_OVERLAY_FILES: Record<string, string> = {
 };
 
 const BUILD_STAGE_2_STAGES = new Set(['1-3', '1-4', '1-5', 'ch1-cert']);
+const ANALOG_SCOPE_STAGES = new Set(['1-4', '1-5', 'ch1-cert']);
 
 export function isBuildStage2(stageId?: string): boolean {
   return stageId !== undefined && BUILD_STAGE_2_STAGES.has(stageId);
+}
+
+export function hasAdc0AnalogStage(stageId?: string): boolean {
+  return stageId !== undefined && ANALOG_SCOPE_STAGES.has(stageId);
 }
 
 export function getSystemOverlayFilesForStage(stageId?: string): Record<string, string> {

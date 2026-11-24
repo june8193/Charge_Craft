@@ -8,6 +8,8 @@ import {
 } from '../build/ElfParser';
 import {
   CYCLES_PER_MS,
+  DEFAULT_CP_VOLTAGE_MV,
+  DEFAULT_PP_VOLTAGE_MV,
   FLASH_BASE,
   FLASH_END,
   SRAM_BASE,
@@ -21,6 +23,7 @@ import {
   SCOPE_CH_FAULT,
   SCOPE_CH_STATUS,
   SCOPE_CH_UART_TX,
+  SNAPSHOT_REASON_ADC_EOC,
   SNAPSHOT_REASON_AUX,
   SNAPSHOT_REASON_BREAKPOINT,
   SNAPSHOT_REASON_FAULT,
@@ -104,6 +107,11 @@ export interface SimulationSnapshot {
   gpioOut: number;
   gpioIn: number;
   uart0Sr: number;
+  adc0Cr: number;
+  adc0Sr: number;
+  adc0Dr: number;
+  cpVoltageMv: number;
+  ppVoltageMv: number;
   contactorCoilOn: boolean;
   statusLedOn: boolean;
   faultLedOn: boolean;
@@ -164,6 +172,8 @@ export class SimulationSession {
   private breakpointAddresses = new Set<number>();
   private frameInitialMask = 0;
   private lastObservedMask = 0;
+  private frameInitialCpMv = DEFAULT_CP_VOLTAGE_MV;
+  private frameInitialPpMv = DEFAULT_PP_VOLTAGE_MV;
   private uartTxBytes: number[] = [];
   private uartTxPendingCursor = 0;
   private readonly ringRecordInput: SnapshotRecordInput = {
@@ -176,6 +186,11 @@ export class SimulationSession {
     gpioOut: 0,
     gpioIn: 0,
     uart0Sr: 1,
+    adc0Cr: 0,
+    adc0Sr: 0,
+    adc0Dr: 0,
+    cpVoltageMv: DEFAULT_CP_VOLTAGE_MV,
+    ppVoltageMv: DEFAULT_PP_VOLTAGE_MV,
     pinMask: 0,
     reason: SNAPSHOT_REASON_GPIO,
   };
@@ -186,6 +201,9 @@ export class SimulationSession {
     });
     this.peripherals.setOnUartTx((byte, cycle) => {
       this.handleUartTx(byte, cycle);
+    });
+    this.peripherals.setOnAdc0Eoc((cycle) => {
+      this.recordRingSnapshot(cycle, this.readCurrentPinMask(), SNAPSHOT_REASON_ADC_EOC);
     });
   }
 
@@ -236,7 +254,14 @@ export class SimulationSession {
     }
     this.lastObservedMask = this.readCurrentPinMask();
     this.frameInitialMask = this.lastObservedMask;
-    this.decimator.reset(this.lastObservedMask, this.core.cycleCount);
+    this.frameInitialCpMv = this.peripherals.getCpVoltageMv();
+    this.frameInitialPpMv = this.peripherals.getPpVoltageMv();
+    this.decimator.reset(
+      this.lastObservedMask,
+      this.core.cycleCount,
+      this.frameInitialCpMv,
+      this.frameInitialPpMv,
+    );
   }
 
   setAuxInput(on: boolean): void {
@@ -244,18 +269,50 @@ export class SimulationSession {
     this.handleSignalChange(SNAPSHOT_REASON_AUX);
   }
 
+  setCpVoltageMv(mv: number): void {
+    this.peripherals.setCpVoltageMv(mv);
+    this.recordAnalogPresetChange();
+  }
+
+  setPpVoltageMv(mv: number): void {
+    this.peripherals.setPpVoltageMv(mv);
+    this.recordAnalogPresetChange();
+  }
+
+  private recordAnalogPresetChange(): void {
+    this.decimator.recordAnalogChange(
+      this.core.cycleCount,
+      this.peripherals.getCpVoltageMv(),
+      this.peripherals.getPpVoltageMv(),
+    );
+    this.recordRingSnapshot(this.core.cycleCount, this.readCurrentPinMask(), SNAPSHOT_REASON_AUX);
+  }
+
   beginScopeFrame(): void {
     this.frameInitialMask = this.readCurrentPinMask();
     this.lastObservedMask = this.frameInitialMask;
-    this.decimator.beginFrame(this.core.cycleCount, this.frameInitialMask);
+    this.frameInitialCpMv = this.peripherals.getCpVoltageMv();
+    this.frameInitialPpMv = this.peripherals.getPpVoltageMv();
+    this.decimator.beginFrame(
+      this.core.cycleCount,
+      this.frameInitialMask,
+      this.frameInitialCpMv,
+      this.frameInitialPpMv,
+    );
   }
 
   finishScopeFrame(): {
     frameStartCycle: number;
     frameEndCycle: number;
     scopeBuffer: ArrayBuffer;
+    analogScopeBuffer: ArrayBuffer;
   } {
-    return this.decimator.finishFrame(this.core.cycleCount, this.frameInitialMask);
+    return this.decimator.finishFrame(
+      this.core.cycleCount,
+      this.frameInitialMask,
+      this.frameInitialCpMv,
+      this.frameInitialPpMv,
+    );
   }
 
   getSnapshotHistoryMeta(): { minCycle: number; maxCycle: number; count: number } {
@@ -285,6 +342,11 @@ export class SimulationSession {
       gpioOut: entry.gpioOut,
       gpioIn: entry.gpioIn,
       uart0Sr: entry.uart0Sr,
+      adc0Cr: entry.adc0Cr,
+      adc0Sr: entry.adc0Sr,
+      adc0Dr: entry.adc0Dr,
+      cpVoltageMv: entry.cpVoltageMv,
+      ppVoltageMv: entry.ppVoltageMv,
       contactorCoilOn: (entry.pinMask & SCOPE_CH_COIL) !== 0,
       statusLedOn: (entry.pinMask & SCOPE_CH_STATUS) !== 0,
       faultLedOn: (entry.pinMask & SCOPE_CH_FAULT) !== 0,
@@ -427,6 +489,7 @@ export class SimulationSession {
     const gpio = this.peripherals.getGpioRegisters();
     const sys = this.peripherals.getSysRegisters();
     const uart0 = this.peripherals.getUart0Registers();
+    const adc0 = this.peripherals.getAdc0Registers();
     const input = this.ringRecordInput;
     input.cycleCount = cycle;
     input.pc = this.core.pc >>> 0;
@@ -437,6 +500,11 @@ export class SimulationSession {
     input.gpioOut = gpio.out;
     input.gpioIn = gpio.in;
     input.uart0Sr = uart0.sr;
+    input.adc0Cr = adc0.cr;
+    input.adc0Sr = adc0.sr;
+    input.adc0Dr = adc0.dr;
+    input.cpVoltageMv = this.peripherals.getCpVoltageMv();
+    input.ppVoltageMv = this.peripherals.getPpVoltageMv();
     input.pinMask = pinMask;
     input.reason = reason;
     this.snapshotRing.record(input, (dest, destOffset, maxBytes) => {
@@ -637,6 +705,7 @@ export class SimulationSession {
     const gpio = this.peripherals.getGpioRegisters();
     const sys = this.peripherals.getSysRegisters();
     const uart0 = this.peripherals.getUart0Registers();
+    const adc0 = this.peripherals.getAdc0Registers();
     const pc = this.core.pc >>> 0;
     const location = this.loadedElf ? resolveAddressToLocation(this.lineTable, pc) : null;
     const watchVariables =
@@ -654,6 +723,11 @@ export class SimulationSession {
       gpioOut: gpio.out,
       gpioIn: gpio.in,
       uart0Sr: uart0.sr,
+      adc0Cr: adc0.cr,
+      adc0Sr: adc0.sr,
+      adc0Dr: adc0.dr,
+      cpVoltageMv: this.peripherals.getCpVoltageMv(),
+      ppVoltageMv: this.peripherals.getPpVoltageMv(),
       contactorCoilOn: pins.contactorCoilOn,
       statusLedOn: pins.statusLedOn,
       faultLedOn: pins.faultLedOn,

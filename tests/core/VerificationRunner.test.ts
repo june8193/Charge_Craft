@@ -350,3 +350,93 @@ void uart0_put_dec(int32_t v) {
     expect(result.failedScenarioId).toBe(3);
   });
 });
+
+describe('VerificationRunner (Stage 1-4 E2E)', () => {
+  async function run14Verification(mainC: string) {
+    const { getSystemOverlayFilesForStage } = await import(
+      '../../src/core/starter/starterFiles'
+    );
+    const vfs = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('1-4'),
+      playerFiles: [{ path: 'src/main.c', content: mainC, mtimeSeq: 1 }],
+    });
+    const engine = new BuildEngine(new NativeCompilerToolchain());
+    const build = await engine.buildVerify(vfs, '1-4');
+    expect(build.ok).toBe(true);
+    if (!build.ok) {
+      throw new Error(build.rawLog);
+    }
+    const runner = new VerificationRunner();
+    return runner.runStage(new SimulationSession(), build.elf, '1-4');
+  }
+
+  it('passes all 1-4 scenarios for golden ADC0 polling and integer mV scaling firmware', async () => {
+    const golden14 = `#include <stdbool.h>
+#include <stdint.h>
+#include <mcu.h>
+#include <ch1_contract.h>
+
+uint16_t adc0_read_raw(uint8_t ch) {
+  ADC0->CR = (uint32_t)(ch & 0x0Fu) | (1u << 4);
+  while ((ADC0->SR & 1u) == 0u) {}
+  return (uint16_t)(ADC0->DR & 0x0FFFu);
+}
+
+int32_t adc0_read_cp_mv(void) {
+  uint16_t raw = adc0_read_raw(0u);
+  return ((int32_t)raw - 2048) * 8;
+}
+
+int32_t adc0_read_pp_mv(void) {
+  uint16_t raw = adc0_read_raw(1u);
+  return (int32_t)raw;
+}
+`;
+    const result = await run14Verification(golden14);
+    expect(result.passed).toBe(true);
+    expect(result.haltReason).toBe('ebreak_pass');
+    expect(result.scenarios.every((s) => s.status === 'passed')).toBe(true);
+  });
+
+  it('fails at scenario 1 when adc0_read_raw does not poll ADC0->SR.EOC', async () => {
+    const noEocPoll = `#include <stdint.h>
+#include <mcu.h>
+#include <ch1_contract.h>
+
+uint16_t adc0_read_raw(uint8_t ch) {
+  ADC0->CR = (uint32_t)(ch & 0x0Fu) | (1u << 4);
+  return (uint16_t)(ADC0->DR & 0x0FFFu);
+}
+int32_t adc0_read_cp_mv(void) { return ((int32_t)adc0_read_raw(0u) - 2048) * 8; }
+int32_t adc0_read_pp_mv(void) { return (int32_t)adc0_read_raw(1u); }
+`;
+    const result = await run14Verification(noEocPoll);
+    expect(result.passed).toBe(false);
+    expect(result.haltReason).toBe('ebreak_fail');
+    expect(result.failedScenarioId).toBe(1);
+    expect(result.failureDiagnostic?.manualSectionId).toBe('mcu-adc0');
+  });
+
+  it('fails when adc0_read_cp_mv has sign or offset scaling error', async () => {
+    const wrongCpScale = `#include <stdint.h>
+#include <mcu.h>
+#include <ch1_contract.h>
+
+uint16_t adc0_read_raw(uint8_t ch) {
+  ADC0->CR = (uint32_t)(ch & 0x0Fu) | (1u << 4);
+  while ((ADC0->SR & 1u) == 0u) {}
+  return (uint16_t)(ADC0->DR & 0x0FFFu);
+}
+int32_t adc0_read_cp_mv(void) {
+  // Bug: missing - 2048 bipolar offset
+  return (int32_t)adc0_read_raw(0u) * 8;
+}
+int32_t adc0_read_pp_mv(void) { return (int32_t)adc0_read_raw(1u); }
+`;
+    const result = await run14Verification(wrongCpScale);
+    expect(result.passed).toBe(false);
+    expect(result.haltReason).toBe('ebreak_fail');
+    expect(result.failedScenarioId).toBe(2);
+    expect(result.failureDiagnostic?.manualSectionId).toBe('mcu-adc0');
+  });
+});

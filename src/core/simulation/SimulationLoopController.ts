@@ -55,6 +55,12 @@ export class SimulationLoopController {
       case 'set_aux_input':
         this.session.setAuxInput(command.on);
         break;
+      case 'set_cp_voltage':
+        this.session.setCpVoltageMv(command.mv);
+        break;
+      case 'set_pp_voltage':
+        this.session.setPpVoltageMv(command.mv);
+        break;
       case 'set_breakpoints':
         this.session.setBreakpoints(command.breakpoints);
         break;

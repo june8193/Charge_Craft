@@ -13,7 +13,10 @@ import type {
   SourceBreakpoint,
 } from '../../core/simulation/SimulationSession';
 import { buildLiveMmioRegisterMap } from '../../core/simulation/MmioBitfields';
-import { unpackScopeBuffer } from '../../core/simulation/OscilloscopeTrace';
+import {
+  unpackAnalogScopeBuffer,
+  unpackScopeBuffer,
+} from '../../core/simulation/OscilloscopeTrace';
 import {
   clampWorkbenchLayout,
   toggleMainEditorSnapLeft,
@@ -55,6 +58,11 @@ const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   gpioOut: 0,
   gpioIn: 0,
   uart0Sr: 1,
+  adc0Cr: 0,
+  adc0Sr: 0,
+  adc0Dr: 0,
+  cpVoltageMv: 12000,
+  ppVoltageMv: 3300,
   contactorCoilOn: false,
   statusLedOn: false,
   faultLedOn: false,
@@ -126,6 +134,10 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       }
       if (delta.scopeBuffer.byteLength > 0) {
         const unpacked = unpackScopeBuffer(delta.scopeBuffer);
+        const analog =
+          delta.analogScopeBuffer.byteLength > 0
+            ? unpackAnalogScopeBuffer(delta.analogScopeBuffer)
+            : null;
         if (unpacked.bucketCount > 0) {
           setScopeFrames((prev) => {
             const next = [
@@ -136,6 +148,10 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
                 bucketCount: unpacked.bucketCount,
                 minMasks: unpacked.minMasks,
                 maxMasks: unpacked.maxMasks,
+                cpMinMv: analog?.cpMinMv,
+                cpMaxMv: analog?.cpMaxMv,
+                ppMinMv: analog?.ppMinMv,
+                ppMaxMv: analog?.ppMaxMv,
               },
             ];
             return next.length > 32 ? next.slice(next.length - 32) : next;
@@ -580,6 +596,8 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         onVerify={() => void handleVerify()}
         onChangeSpeed={handleChangeSpeed}
         onToggleAux={handleToggleAux}
+        onSetCpVoltage={(mv) => simClientRef.current?.setCpVoltageMv(mv)}
+        onSetPpVoltage={(mv) => simClientRef.current?.setPpVoltageMv(mv)}
       />
 
       {/* Top HUD */}

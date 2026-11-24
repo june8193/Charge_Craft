@@ -177,6 +177,14 @@ export class SimulationClient {
     this.transport.send({ type: 'set_aux_input', on });
   }
 
+  setCpVoltageMv(mv: number): void {
+    this.transport.send({ type: 'set_cp_voltage', mv });
+  }
+
+  setPpVoltageMv(mv: number): void {
+    this.transport.send({ type: 'set_pp_voltage', mv });
+  }
+
   setBreakpoints(breakpoints: SourceBreakpoint[]): void {
     this.transport.send({ type: 'set_breakpoints', breakpoints });
   }

@@ -25,6 +25,11 @@ export interface SimulationFrameDelta {
   sysCycleLo: number;
   sysCycleHi: number;
   uart0Sr: number;
+  adc0Cr: number;
+  adc0Sr: number;
+  adc0Dr: number;
+  cpVoltageMv: number;
+  ppVoltageMv: number;
   uartTxText: string;
   hardFault: HardFaultInfo | null;
   watchVariables: WatchVariableEntry[];
@@ -41,6 +46,11 @@ export interface SimulationFrameDelta {
    * for 60Hz Min-Max peak-preserving oscilloscope rendering.
    */
   scopeBuffer: ArrayBuffer;
+  /**
+   * Transferable Int16Array buffer of interleaved [cpMinMv, cpMaxMv, ppMinMv, ppMaxMv]
+   * for 60Hz Min-Max peak-preserving analog oscilloscope rendering.
+   */
+  analogScopeBuffer: ArrayBuffer;
 }
 
 export type SimulationWorkerCommand =
@@ -50,6 +60,8 @@ export type SimulationWorkerCommand =
   | { type: 'reset' }
   | { type: 'set_speed'; speed: number }
   | { type: 'set_aux_input'; on: boolean }
+  | { type: 'set_cp_voltage'; mv: number }
+  | { type: 'set_pp_voltage'; mv: number }
   | { type: 'set_breakpoints'; breakpoints: SourceBreakpoint[] }
   | { type: 'step_instruction' }
   | { type: 'step_into' }
@@ -75,6 +87,7 @@ export interface ScopeFrameSlice {
   frameStartCycle: number;
   frameEndCycle: number;
   scopeBuffer: ArrayBuffer;
+  analogScopeBuffer?: ArrayBuffer;
 }
 
 export function packSimulationFrameDelta(
@@ -105,6 +118,11 @@ export function packSimulationFrameDelta(
     sysCycleLo: snapshot.sysCycleLo >>> 0,
     sysCycleHi: snapshot.sysCycleHi >>> 0,
     uart0Sr: snapshot.uart0Sr >>> 0,
+    adc0Cr: snapshot.adc0Cr >>> 0,
+    adc0Sr: snapshot.adc0Sr >>> 0,
+    adc0Dr: snapshot.adc0Dr >>> 0,
+    cpVoltageMv: snapshot.cpVoltageMv,
+    ppVoltageMv: snapshot.ppVoltageMv,
     uartTxText,
     hardFault: snapshot.hardFault,
     watchVariables: effectiveStatus === 'running' ? [] : snapshot.watchVariables,
@@ -112,6 +130,7 @@ export function packSimulationFrameDelta(
     scopeFrameStartCycle: scopeSlice?.frameStartCycle ?? snapshot.cycleCount,
     scopeFrameEndCycle: scopeSlice?.frameEndCycle ?? snapshot.cycleCount,
     scopeBuffer: scopeSlice?.scopeBuffer ?? new ArrayBuffer(0),
+    analogScopeBuffer: scopeSlice?.analogScopeBuffer ?? new ArrayBuffer(0),
   };
 }
 
@@ -131,6 +150,11 @@ export function unpackSimulationFrameDelta(delta: SimulationFrameDelta): Simulat
     gpioOut: view[1] ?? 0,
     gpioIn: view[2] ?? 0,
     uart0Sr: delta.uart0Sr >>> 0,
+    adc0Cr: delta.adc0Cr >>> 0,
+    adc0Sr: delta.adc0Sr >>> 0,
+    adc0Dr: delta.adc0Dr >>> 0,
+    cpVoltageMv: delta.cpVoltageMv,
+    ppVoltageMv: delta.ppVoltageMv,
     contactorCoilOn: (flags & FLAG_CONTACTOR_COIL) !== 0,
     statusLedOn: (flags & FLAG_STATUS_LED) !== 0,
     faultLedOn: (flags & FLAG_FAULT_LED) !== 0,

@@ -167,4 +167,30 @@ describe('CurriculumRegistry', () => {
       true,
     );
   });
+
+  it('unlocks stage 1-4 definition, ADC0 Datasheet bitfields, and Tech Tree node 1-4 after 1-3 clear', () => {
+    const stage14 = registry.getStage('1-4');
+    expect(stage14).toBeDefined();
+    expect(stage14!.title).toContain('1-4');
+    expect(stage14!.functionStub).toContain('adc0_read_raw');
+    expect(stage14!.functionStub).toContain('adc0_read_cp_mv');
+    expect(stage14!.functionStub).toContain('adc0_read_pp_mv');
+    expect(registry.getHints('1-4')).toHaveLength(3);
+
+    // ADC0 manual locked in 1-3, unlocked in 1-4
+    expect(registry.getManualSection('mcu-adc0', '1-3')?.unlocked).toBe(false);
+    const adcSec = registry.getManualSection('mcu-adc0', '1-4');
+    expect(adcSec?.unlocked).toBe(true);
+    expect(adcSec?.registers?.map((r) => r.name)).toEqual(['CR', 'SR', 'DR']);
+    expect(adcSec?.registers?.[1]?.bitfields.some((b) => b.name === 'EOC')).toBe(true);
+
+    const tree = registry.getTechTree({
+      '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
+      '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
+      '1-3': { status: 'cleared', clearedAt: '2026-11-23T00:02:00Z' },
+    });
+    const node14 = tree.chapters[0].nodes.find((n) => n.id === '1-4');
+    expect(node14).toBeDefined();
+    expect(node14!.status).toBe('active');
+  });
 });

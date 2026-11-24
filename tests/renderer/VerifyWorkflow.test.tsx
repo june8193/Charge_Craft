@@ -377,3 +377,112 @@ describe('Stage 1-3 Serial Monitor Unlock, Persistence & Oscilloscope UART_TX', 
     );
   });
 });
+
+const GOLDEN_1_4_FIRMWARE = `#include <stdbool.h>
+#include <stdint.h>
+#include <mcu.h>
+#include <ch1_contract.h>
+
+void gpio_init_outputs(void) { GPIO->DIR |= 0x7u; }
+void gpio_set_status_led(bool on) { GPIO->BSRR = on ? (1u << 1) : (1u << 17); }
+void gpio_set_fault_led(bool on) { GPIO->BSRR = on ? (1u << 2) : (1u << 18); }
+void gpio_set_contactor_coil(bool on) { GPIO->BSRR = on ? (1u << 0) : (1u << 16); }
+bool gpio_read_aux(void) { return (GPIO->IN & (1u << 8)) != 0u; }
+
+void uart0_putc(char c) {
+  while ((UART0->SR & 1u) == 0u) {}
+  UART0->TXDR = (uint8_t)c;
+}
+void uart0_puts(const char *s) { if (s) while (*s) uart0_putc(*s++); }
+void uart0_put_dec(int32_t v) { (void)v; }
+
+uint16_t adc0_read_raw(uint8_t ch) {
+  ADC0->CR = (uint32_t)(ch & 0x0Fu) | (1u << 4);
+  while ((ADC0->SR & 1u) == 0u) {}
+  return (uint16_t)(ADC0->DR & 0x0FFFu);
+}
+
+int32_t adc0_read_cp_mv(void) {
+  return ((int32_t)adc0_read_raw(0u) - 2048) * 8;
+}
+
+int32_t adc0_read_pp_mv(void) {
+  return (int32_t)adc0_read_raw(1u);
+}
+
+int main(void) {
+  while (1) {
+    (void)adc0_read_cp_mv();
+    (void)adc0_read_pp_mv();
+  }
+  return 0;
+}
+`;
+
+describe('Stage 1-4 Testbed CP/PP Presets, Oscilloscope Analog Channels & Verify E2E', () => {
+  it('supports manual CP/PP voltage presets, unlocks CP_VOLT/PP_VOLT scope channels & ADC0 Datasheet, and clears 1-4', async () => {
+    const storage = new InMemoryStorage();
+    const bridge = createPersistentRealBridge(storage);
+
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: { ...initial.layout, activeStageId: '1-4' },
+      playerFiles: [{ path: 'src/main.c', content: GOLDEN_1_4_FIRMWARE, mtimeSeq: 2 }],
+      stageProgress: {
+        '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
+        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
+        '1-3': { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
+      },
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-4. 아날로그 세계');
+    });
+
+    // Testbed CP & PP presets
+    expect(screen.getByTestId('testbed-cp-readout')).toHaveTextContent('12000 mV');
+    fireEvent.click(screen.getByTestId('testbed-cp-preset--12000'));
+    await waitFor(() => {
+      expect(screen.getByTestId('testbed-cp-readout')).toHaveTextContent('-12000 mV');
+    });
+
+    fireEvent.click(screen.getByTestId('testbed-pp-preset-1980'));
+    await waitFor(() => {
+      expect(screen.getByTestId('testbed-pp-readout')).toHaveTextContent('1980 mV');
+    });
+
+    // Oscilloscope shows CP_VOLT and PP_VOLT channels
+    fireEvent.click(screen.getByText('Oscilloscope'));
+    await waitFor(() => {
+      expect(screen.getByTestId('floating-oscilloscope')).toBeInTheDocument();
+    });
+    const scope = screen.getByTestId('floating-oscilloscope');
+    expect(scope).toHaveTextContent('CP_VOLT');
+    expect(scope).toHaveTextContent('PP_VOLT');
+    expect(scope).not.toHaveTextContent('🔒 CP/PP');
+
+    // Datasheet unlocks ADC0 section with live bitfield registers
+    fireEvent.click(screen.getByText('Datasheet'));
+    await waitFor(() => {
+      expect(screen.getByTestId('floating-datasheet')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText(/5\. ADC0/));
+    await waitFor(() => {
+      expect(screen.getByTestId('ds-live-CR')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('ds-live-SR')).toBeInTheDocument();
+    expect(screen.getByTestId('ds-live-DR')).toBeInTheDocument();
+
+    // Verify 1-4 passes
+    fireEvent.click(screen.getByTestId('verify-btn'));
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
+      },
+      { timeout: 5000 },
+    );
+  });
+});
