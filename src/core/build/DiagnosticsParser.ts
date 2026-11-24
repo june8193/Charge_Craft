@@ -1,5 +1,12 @@
-export type BuildStage = 'preprocess' | 'compile' | 'link' | 'runtime';
+export type BuildStage = 'makefile' | 'preprocess' | 'compile' | 'link' | 'runtime';
 export type DiagnosticSeverity = 'error' | 'warning';
+
+export interface DiagnosticQuickFix {
+  label: string;
+  file: string;
+  line: number;
+  replacementLine: string;
+}
 
 export interface BuildDiagnostic {
   stage: BuildStage;
@@ -11,9 +18,11 @@ export interface BuildDiagnostic {
   line: number | null;
   column: number | null;
   manualSectionId: string;
+  quickFix?: DiagnosticQuickFix;
 }
 
 const STAGE_LABELS: Record<BuildStage, string> = {
+  makefile: 'Makefile',
   preprocess: '전처리',
   compile: '컴파일',
   link: '링크',

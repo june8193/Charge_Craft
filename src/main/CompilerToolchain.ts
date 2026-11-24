@@ -177,6 +177,20 @@ export class NativeCompilerToolchain implements ToolchainRunner {
       let firstPreprocessed = '';
       let firstObjectBytes: Uint8Array | undefined;
 
+      if (request.cachedObjectsByPath) {
+        for (const [rawObjPath, objBytes] of Object.entries(request.cachedObjectsByPath)) {
+          const safeObjPath = validateVfsPath(rawObjPath);
+          const fullObjPath = join(workDir, safeObjPath);
+          mkdirSync(dirname(fullObjPath), { recursive: true });
+          writeFileSync(fullObjPath, objBytes);
+          const copy = new Uint8Array(objBytes);
+          objectsByPath[safeObjPath] = copy;
+          if (!firstObjectBytes) {
+            firstObjectBytes = copy;
+          }
+        }
+      }
+
       for (const srcPath of sources) {
         const safeSrc = validateVfsPath(srcPath);
         const ppRel = sourceToPreprocessedPath(safeSrc);
@@ -407,9 +421,7 @@ export class NativeCompilerToolchain implements ToolchainRunner {
     >,
   ) {
     const sources =
-      request.sourcePaths && request.sourcePaths.length > 0
-        ? request.sourcePaths
-        : [request.entrySourcePath];
+      request.sourcePaths !== undefined ? request.sourcePaths : [request.entrySourcePath];
     const linkObjects =
       request.linkObjectPaths ?? sources.map((src) => sourceToObjectPath(src));
     const compileFlags = this.buildCompileFlags(request);

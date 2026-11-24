@@ -20,6 +20,17 @@ import {
   type ObjectSymbol,
   type ParsedElf,
 } from './ElfParser';
+import {
+  createMakefileFailure,
+  evaluateIncrementalPlan,
+  extractCompileFlagsFromCommand,
+  parseMakefile,
+  resolveMakePlan,
+  type IncrementalBuildCache,
+  type MakeDependencyGraph,
+  type MakePlanStep,
+  type TargetBuildStatus,
+} from './MakeSubsetRunner';
 
 export {
   createDefaultBuildConfiguration,
@@ -57,6 +68,7 @@ export interface ToolchainRequestBase {
 
 export interface ToolchainCompileRequest extends ToolchainRequestBase {
   crt0Path: string;
+  cachedObjectsByPath?: Record<string, Uint8Array>;
 }
 
 export interface ToolchainVerifyRequest extends ToolchainRequestBase {
@@ -95,6 +107,14 @@ export interface BuildSuccessResult {
   memoryMap: ElfMemoryMapSummary;
   makefilePreview: string;
   rawLog: string;
+  targetStatuses?: Record<string, TargetBuildStatus>;
+  makeGraph?: MakeDependencyGraph;
+}
+
+export interface MakefileBuildOptions {
+  makefilePath?: string;
+  target?: string;
+  cache?: IncrementalBuildCache;
 }
 
 export interface BuildFailureResult {
@@ -184,6 +204,190 @@ export class BuildEngine {
     return this.toBuildResult(output, effectiveConfig);
   }
 
+  async buildFromMakefile(
+    vfs: WorkspaceVfs,
+    options: MakefileBuildOptions = {},
+  ): Promise<BuildResult> {
+    const makefilePath = options.makefilePath ?? 'Makefile';
+    const makefileEntry = vfs.read(makefilePath);
+    if (!makefileEntry) {
+      const failure = createMakefileFailure(
+        makefilePath,
+        1,
+        'No such file',
+        `${makefilePath} 파일을 찾을 수 없습니다.`,
+      );
+      return { ...failure, failedStage: 'makefile' };
+    }
+
+    const parsed = parseMakefile(makefileEntry.content, makefilePath);
+    if (!parsed.ok) {
+      return { ok: false, failedStage: 'makefile', rawLog: parsed.rawLog, diagnostics: parsed.diagnostics };
+    }
+
+    const { files, mtimeSeqs } = this.collectVfsFilesAndSeqs(vfs);
+    const plan = resolveMakePlan(parsed.ast, {
+      target: options.target,
+      availableFiles: Object.keys(files),
+    });
+    if (!plan.ok) {
+      return { ok: false, failedStage: 'makefile', rawLog: plan.rawLog, diagnostics: plan.diagnostics };
+    }
+
+    const cache: IncrementalBuildCache = options.cache ?? { targets: {} };
+    const { statuses } = evaluateIncrementalPlan(plan.steps, mtimeSeqs, cache);
+    const objectSteps = plan.steps.filter((s) => !s.phony && s.target.endsWith('.o'));
+    const elfStep = plan.steps.find((s) => !s.phony && s.target.endsWith('.elf'));
+
+    if (!elfStep) {
+      const failure = createMakefileFailure(
+        makefilePath,
+        1,
+        'No .elf link target found in build plan',
+        'Makefile에 최종 .elf 링크 타겟 규칙이 필요합니다.',
+      );
+      return { ...failure, failedStage: 'makefile' };
+    }
+
+    const compileFlags = this.mergeMakeCompileFlags(objectSteps);
+    const linkObjectPaths = elfStep.prerequisites.filter(
+      (p) => p.endsWith('.o') && p !== 'build/crt0.o',
+    );
+    const sourcePathsAll = objectSteps
+      .map((s) => s.prerequisites.find((p) => p.endsWith('.c')))
+      .filter((p): p is string => Boolean(p));
+
+    const { rebuiltSources, cachedObjectsByPath, cachedPreprocessedByFile } =
+      this.partitionCachedAndRebuiltObjects(objectSteps, statuses, cache);
+
+    const effectiveConfig: BuildConfiguration = {
+      compileSources: sourcePathsAll.length > 0 ? sourcePathsAll : ['src/main.c'],
+      linkObjects: linkObjectPaths,
+      includeDirs: compileFlags.includeDirs,
+      defines: compileFlags.defines,
+      wall: compileFlags.extraFlags.includes('-Wall'),
+      optLevel: compileFlags.extraFlags.includes('-O2') ? '-O2' : '-O0',
+    };
+
+    const cachedElf = cache.targets[elfStep.target];
+    if (statuses[elfStep.target] === 'Cached' && cachedElf) {
+      const firstSrc = effectiveConfig.compileSources[0];
+      return this.toBuildResult(
+        {
+          ok: true,
+          preprocessedSource: cachedPreprocessedByFile[firstSrc] ?? '',
+          preprocessedByFile: cachedPreprocessedByFile,
+          objectBytes: cachedObjectsByPath[linkObjectPaths[0]] ?? new Uint8Array(0),
+          objectsByPath: cachedObjectsByPath,
+          elfBytes: cachedElf.bytes,
+          rawLog: '',
+        },
+        effectiveConfig,
+        {
+          makefilePreview: makefileEntry.content,
+          targetStatuses: statuses,
+          makeGraph: plan.graph,
+        },
+      );
+    }
+
+    const output = await this.toolchain.runBuildPipeline({
+      files,
+      entrySourcePath: effectiveConfig.compileSources[0],
+      sourcePaths: rebuiltSources,
+      linkObjectPaths,
+      cachedObjectsByPath,
+      includeDirs: compileFlags.includeDirs,
+      defines: compileFlags.defines,
+      extraFlags: compileFlags.extraFlags,
+      crt0Path: 'system/crt0.s',
+      linkerScriptPath: 'system/linker.ld',
+      includeDir: 'system/include',
+      targetFlags: RV32IM_BASE_FLAGS,
+    });
+
+    const mergedOutput: ToolchainBuildOutput = output.ok
+      ? {
+          ...output,
+          preprocessedByFile: {
+            ...cachedPreprocessedByFile,
+            ...(output.preprocessedByFile ?? {}),
+          },
+        }
+      : output;
+
+    const result = this.toBuildResult(mergedOutput, effectiveConfig, {
+      makefilePreview: makefileEntry.content,
+      targetStatuses: statuses,
+      makeGraph: plan.graph,
+    });
+
+    if (result.ok) {
+      this.updateMakefileBuildCache(cache, objectSteps, elfStep, statuses, mtimeSeqs, result);
+    }
+
+    return result;
+  }
+
+  private partitionCachedAndRebuiltObjects(
+    objectSteps: readonly MakePlanStep[],
+    statuses: Readonly<Record<string, TargetBuildStatus>>,
+    cache: IncrementalBuildCache,
+  ) {
+    const rebuiltSources: string[] = [];
+    const cachedObjectsByPath: Record<string, Uint8Array> = {};
+    const cachedPreprocessedByFile: Record<string, string> = {};
+
+    for (const step of objectSteps) {
+      const src = step.prerequisites.find((p) => p.endsWith('.c'));
+      if (!src) continue;
+
+      if (statuses[step.target] === 'Cached' && cache.targets[step.target]) {
+        const cached = cache.targets[step.target];
+        cachedObjectsByPath[step.target] = cached.bytes;
+        if (cached.preprocessedSource !== undefined) {
+          cachedPreprocessedByFile[src] = cached.preprocessedSource;
+        }
+      } else {
+        rebuiltSources.push(src);
+      }
+    }
+
+    return { rebuiltSources, cachedObjectsByPath, cachedPreprocessedByFile };
+  }
+
+  private updateMakefileBuildCache(
+    cache: IncrementalBuildCache,
+    objectSteps: readonly MakePlanStep[],
+    elfStep: MakePlanStep,
+    statuses: Readonly<Record<string, TargetBuildStatus>>,
+    mtimeSeqs: Readonly<Record<string, number>>,
+    result: BuildSuccessResult,
+  ): void {
+    for (const step of objectSteps) {
+      const objBytes = result.objectsByPath?.[step.target];
+      if (!objBytes || statuses[step.target] !== 'Rebuilt') continue;
+      const src = step.prerequisites.find((p) => p.endsWith('.c'));
+      const inputMtimeSeqs: Record<string, number> = {};
+      for (const prereq of step.prerequisites) {
+        if (mtimeSeqs[prereq] !== undefined) {
+          inputMtimeSeqs[prereq] = mtimeSeqs[prereq];
+        }
+      }
+      cache.targets[step.target] = {
+        bytes: objBytes,
+        preprocessedSource: src ? result.preprocessedByFile[src] : undefined,
+        inputMtimeSeqs,
+        commands: step.commands,
+      };
+    }
+    cache.targets[elfStep.target] = {
+      bytes: result.elfBytes,
+      inputMtimeSeqs: {},
+      commands: elfStep.commands,
+    };
+  }
+
   async buildVerify(
     vfs: WorkspaceVfs,
     stageId: string,
@@ -254,16 +458,51 @@ export class BuildEngine {
   }
 
   private collectVfsFiles(vfs: WorkspaceVfs): Record<string, string> {
+    return this.collectVfsFilesAndSeqs(vfs).files;
+  }
+
+  private collectVfsFilesAndSeqs(vfs: WorkspaceVfs): {
+    files: Record<string, string>;
+    mtimeSeqs: Record<string, number>;
+  } {
     const files: Record<string, string> = {};
+    const mtimeSeqs: Record<string, number> = {};
     for (const entry of vfs.list()) {
       files[entry.path] = entry.content;
+      mtimeSeqs[entry.path] = entry.mtimeSeq;
     }
-    return files;
+    return { files, mtimeSeqs };
+  }
+
+  private mergeMakeCompileFlags(objectSteps: readonly MakePlanStep[]) {
+    const includeDirs = new Set<string>();
+    const defines = new Set<string>();
+    const extraFlags = new Set<string>();
+
+    for (const step of objectSteps) {
+      for (const cmd of step.commands) {
+        const extracted = extractCompileFlagsFromCommand(cmd);
+        extracted.includeDirs.forEach((d) => includeDirs.add(d));
+        extracted.defines.forEach((def) => defines.add(def));
+        extracted.extraFlags.forEach((flag) => extraFlags.add(flag));
+      }
+    }
+
+    return {
+      includeDirs: [...includeDirs],
+      defines: [...defines],
+      extraFlags: [...extraFlags],
+    };
   }
 
   private toBuildResult(
     output: ToolchainBuildOutput,
     effectiveConfig: BuildConfiguration,
+    extras: {
+      makefilePreview?: string;
+      targetStatuses?: Record<string, TargetBuildStatus>;
+      makeGraph?: MakeDependencyGraph;
+    } = {},
   ): BuildResult {
     if (!output.ok || !output.elfBytes) {
       const failedStage = output.failedStage ?? 'compile';
@@ -300,8 +539,10 @@ export class BuildEngine {
         elfBytes: output.elfBytes,
         elf,
         memoryMap: summarizeElfMemoryMap(elf),
-        makefilePreview: generateReadOnlyMakefile(effectiveConfig),
+        makefilePreview: extras.makefilePreview ?? generateReadOnlyMakefile(effectiveConfig),
         rawLog: output.rawLog,
+        ...(extras.targetStatuses ? { targetStatuses: extras.targetStatuses } : {}),
+        ...(extras.makeGraph ? { makeGraph: extras.makeGraph } : {}),
       };
     } catch (err) {
       const message = err instanceof ElfParseError ? err.message : String(err);
