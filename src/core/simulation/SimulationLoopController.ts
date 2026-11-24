@@ -50,6 +50,21 @@ export class SimulationLoopController {
       case 'set_aux_input':
         this.session.setAuxInput(command.on);
         break;
+      case 'set_breakpoints':
+        this.session.setBreakpoints(command.breakpoints);
+        break;
+      case 'step_instruction':
+        this.running = false;
+        this.session.stepInstruction();
+        break;
+      case 'step_into':
+        this.running = false;
+        this.session.stepInto();
+        break;
+      case 'step_over':
+        this.running = false;
+        this.session.stepOver();
+        break;
       case 'verify_elf':
         return this.handleVerifyCommand(command).delta;
     }
@@ -76,7 +91,11 @@ export class SimulationLoopController {
         Math.round(CYCLES_PER_MS * frameIntervalMs * this.speedMultiplier),
       );
       const outcome = this.session.step(cyclesToRun);
-      if (outcome.status === 'halted' || outcome.status === 'fault') {
+      if (
+        outcome.status === 'halted' ||
+        outcome.status === 'fault' ||
+        outcome.status === 'paused'
+      ) {
         this.running = false;
       }
     }

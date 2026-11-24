@@ -1,16 +1,29 @@
 import {
   resolveAddressToLocation,
+  resolveLocationToAddresses,
+  type ElfSymbol,
   type LineTableEntry,
   type ParsedElf,
+  type SourceLocation,
 } from '../build/ElfParser';
 import {
   CYCLES_PER_MS,
   FLASH_BASE,
+  FLASH_END,
+  SRAM_BASE,
+  SRAM_END,
 } from './MemoryMap';
 import { PeripheralBus } from './Peripherals';
 import { Rv32imCore, type HardFaultKind } from './Rv32imCore';
 
 export type SimulationStatus = 'idle' | 'running' | 'paused' | 'halted' | 'fault';
+
+export type StopReason = 'none' | 'breakpoint' | 'step' | 'halted' | 'fault';
+
+export interface SourceBreakpoint {
+  file: string;
+  line: number;
+}
 
 export interface HardFaultInfo {
   kind: HardFaultKind;
@@ -22,10 +35,51 @@ export interface HardFaultInfo {
   column: number | null;
 }
 
+export type WatchVariableFormat = 'uint' | 'int' | 'hex';
+
+export interface WatchVariableEntry {
+  name: string;
+  address: number;
+  size: number;
+  rawBytes: number[];
+  isScalar: boolean;
+}
+
+export function formatWatchValue(
+  entry: WatchVariableEntry,
+  format: WatchVariableFormat,
+): string {
+  const bytes = entry.rawBytes;
+  if (!entry.isScalar || (entry.size !== 1 && entry.size !== 2 && entry.size !== 4)) {
+    return bytes.map((b) => (b & 0xff).toString(16).padStart(2, '0')).join(' ');
+  }
+
+  let u = 0;
+  for (let i = 0; i < entry.size; i++) {
+    u |= ((bytes[i] ?? 0) & 0xff) << (i * 8);
+  }
+  u = u >>> 0;
+
+  if (format === 'uint') {
+    return String(u);
+  }
+  if (format === 'int') {
+    const shift = 32 - entry.size * 8;
+    const signed = (u << shift) >> shift;
+    return String(signed);
+  }
+  return `0x${u.toString(16).padStart(entry.size * 2, '0')}`;
+}
+
 export interface SimulationSnapshot {
   status: SimulationStatus;
   cycleCount: number;
   elapsedMs: number;
+  pc: number;
+  location: SourceLocation | null;
+  sysRstSr: number;
+  sysCycleLo: number;
+  sysCycleHi: number;
   gpioDir: number;
   gpioOut: number;
   gpioIn: number;
@@ -34,6 +88,7 @@ export interface SimulationSnapshot {
   faultLedOn: boolean;
   auxInputOn: boolean;
   hardFault: HardFaultInfo | null;
+  watchVariables: WatchVariableEntry[];
 }
 
 export interface VerifyReportRegisters {
@@ -47,6 +102,7 @@ export interface StepResult {
   status: SimulationStatus;
   cyclesExecuted: number;
   hardFault: HardFaultInfo | null;
+  stopReason?: StopReason;
 }
 
 function formatFaultReason(kind: HardFaultKind, faultAddress: number): string {
@@ -71,23 +127,50 @@ function formatFaultReason(kind: HardFaultKind, faultAddress: number): string {
   }
 }
 
+const STT_OBJECT = 1;
+const MAX_WATCH_DUMP_BYTES = 64;
+
 export class SimulationSession {
   private readonly peripherals = new PeripheralBus();
   private readonly core = new Rv32imCore(this.peripherals);
   private loadedElf: ParsedElf | null = null;
   private lineTable: readonly LineTableEntry[] = [];
+  private watchSymbols: ElfSymbol[] = [];
   private status: SimulationStatus = 'idle';
+  private sourceBreakpoints: SourceBreakpoint[] = [];
+  private breakpointAddresses = new Set<number>();
 
   loadElf(elf: ParsedElf): void {
     this.loadedElf = elf;
     this.lineTable = elf.lineTable;
+    this.watchSymbols = this.extractWatchSymbols(elf.symbols);
     this.core.clearMemory();
 
     for (const seg of elf.segments) {
       this.core.loadSegment(seg.paddr, seg.data);
     }
 
+    this.resolveBreakpoints();
     this.reset();
+  }
+
+  setBreakpoints(breakpoints: readonly SourceBreakpoint[]): void {
+    this.sourceBreakpoints = breakpoints.map((bp) => ({ file: bp.file, line: bp.line }));
+    this.resolveBreakpoints();
+  }
+
+  getBreakpoints(): readonly SourceBreakpoint[] {
+    return this.sourceBreakpoints;
+  }
+
+  private resolveBreakpoints(): void {
+    this.breakpointAddresses.clear();
+    for (const bp of this.sourceBreakpoints) {
+      const addrs = resolveLocationToAddresses(this.lineTable, bp.file, bp.line);
+      for (const addr of addrs) {
+        this.breakpointAddresses.add(addr >>> 0);
+      }
+    }
   }
 
   reset(): void {
@@ -134,35 +217,211 @@ export class SimulationSession {
     return { syscallId, arg0, arg1 };
   }
 
-  step(maxCycles: number): StepResult {
+  private guardSteppable(): StepResult | null {
     if (!this.loadedElf) {
-      return { status: 'idle', cyclesExecuted: 0, hardFault: null };
+      return { status: 'idle', cyclesExecuted: 0, hardFault: null, stopReason: 'none' };
     }
     if (this.status === 'halted' || this.status === 'fault') {
       return {
         status: this.status,
         cyclesExecuted: 0,
         hardFault: this.buildHardFaultInfo(),
+        stopReason: this.status,
       };
     }
+    return null;
+  }
 
-    const outcome = this.core.step(maxCycles);
-    this.status = outcome.status;
-    const hardFault = outcome.status === 'fault' ? this.buildHardFaultInfo() : null;
+  private finishStep(
+    nextStatus: SimulationStatus,
+    cyclesExecuted: number,
+    stopReason: StopReason,
+  ): StepResult {
+    this.status = nextStatus;
     return {
-      status: this.status,
-      cyclesExecuted: outcome.cyclesExecuted,
-      hardFault,
+      status: nextStatus,
+      cyclesExecuted,
+      hardFault: nextStatus === 'fault' ? this.buildHardFaultInfo() : null,
+      stopReason,
     };
   }
 
+  private stepSingleCycleAndCheckStop(cyclesExecuted: number): {
+    cyclesExecuted: number;
+    stopResult: StepResult | null;
+  } {
+    const outcome = this.core.step(1);
+    const nextCycles = cyclesExecuted + outcome.cyclesExecuted;
+    if (outcome.status === 'fault' || outcome.status === 'halted') {
+      return {
+        cyclesExecuted: nextCycles,
+        stopResult: this.finishStep(outcome.status, nextCycles, outcome.status),
+      };
+    }
+    if (this.breakpointAddresses.has(this.core.pc >>> 0)) {
+      return {
+        cyclesExecuted: nextCycles,
+        stopResult: this.finishStep('paused', nextCycles, 'breakpoint'),
+      };
+    }
+    return { cyclesExecuted: nextCycles, stopResult: null };
+  }
+
+  step(maxCycles: number): StepResult {
+    const guard = this.guardSteppable();
+    if (guard) {
+      return guard;
+    }
+
+    if (this.breakpointAddresses.size === 0) {
+      const outcome = this.core.step(maxCycles);
+      const stopReason: StopReason =
+        outcome.status === 'halted' || outcome.status === 'fault' ? outcome.status : 'none';
+      return this.finishStep(outcome.status, outcome.cyclesExecuted, stopReason);
+    }
+
+    let cyclesExecuted = 0;
+    while (cyclesExecuted < maxCycles) {
+      const res = this.stepSingleCycleAndCheckStop(cyclesExecuted);
+      cyclesExecuted = res.cyclesExecuted;
+      if (res.stopResult) {
+        return res.stopResult;
+      }
+    }
+
+    return this.finishStep('running', cyclesExecuted, 'none');
+  }
+
+  stepInstruction(): StepResult {
+    const guard = this.guardSteppable();
+    if (guard) {
+      return guard;
+    }
+
+    const outcome = this.core.step(1);
+    if (outcome.status === 'fault' || outcome.status === 'halted') {
+      return this.finishStep(outcome.status, outcome.cyclesExecuted, outcome.status);
+    }
+
+    return this.finishStep('paused', outcome.cyclesExecuted, 'step');
+  }
+
+  stepInto(maxCycles = 100_000): StepResult {
+    return this.runSourceStep(false, maxCycles);
+  }
+
+  stepOver(maxCycles = 100_000): StepResult {
+    return this.runSourceStep(true, maxCycles);
+  }
+
+  private runSourceStep(trackCallDepth: boolean, maxCycles: number): StepResult {
+    const guard = this.guardSteppable();
+    if (guard) {
+      return guard;
+    }
+
+    const startLoc = resolveAddressToLocation(this.lineTable, this.core.pc >>> 0);
+    let callDepth = 0;
+    let cyclesExecuted = 0;
+
+    while (cyclesExecuted < maxCycles) {
+      if (trackCallDepth) {
+        const insn = this.core.peekInstruction(this.core.pc);
+        if (insn !== null) {
+          const opcode = insn & 0x7f;
+          const rd = (insn >>> 7) & 0x1f;
+          const rs1 = (insn >>> 15) & 0x1f;
+          if ((opcode === 0x6f || opcode === 0x67) && (rd === 1 || rd === 5)) {
+            callDepth++;
+          } else if (opcode === 0x67 && rd === 0 && (rs1 === 1 || rs1 === 5)) {
+            callDepth--;
+          }
+        }
+      }
+
+      const res = this.stepSingleCycleAndCheckStop(cyclesExecuted);
+      cyclesExecuted = res.cyclesExecuted;
+      if (res.stopResult) {
+        return res.stopResult;
+      }
+
+      if (!trackCallDepth || callDepth <= 0) {
+        const nextLoc = resolveAddressToLocation(this.lineTable, this.core.pc >>> 0);
+        if (
+          nextLoc !== null &&
+          (!startLoc || nextLoc.file !== startLoc.file || nextLoc.line !== startLoc.line)
+        ) {
+          return this.finishStep('paused', cyclesExecuted, 'step');
+        }
+      }
+    }
+
+    return this.finishStep('paused', cyclesExecuted, 'step');
+  }
+
+  private extractWatchSymbols(symbols: readonly ElfSymbol[]): ElfSymbol[] {
+    const seen = new Set<string>();
+    const out: ElfSymbol[] = [];
+    for (const sym of symbols) {
+      if (sym.type !== STT_OBJECT || sym.size <= 0 || sym.name.startsWith('__')) {
+        continue;
+      }
+      const addr = sym.address >>> 0;
+      const inSram = addr >= SRAM_BASE && addr < SRAM_END;
+      const inFlash = addr >= FLASH_BASE && addr < FLASH_END;
+      if (!inSram && !inFlash) {
+        continue;
+      }
+      if (seen.has(sym.name)) {
+        continue;
+      }
+      seen.add(sym.name);
+      out.push(sym);
+    }
+    out.sort((a, b) => a.address - b.address);
+    return out;
+  }
+
+  getWatchVariables(): WatchVariableEntry[] {
+    if (!this.loadedElf) {
+      return [];
+    }
+    const result: WatchVariableEntry[] = [];
+    for (const sym of this.watchSymbols) {
+      const readLen = Math.min(sym.size, MAX_WATCH_DUMP_BYTES);
+      const bytes = this.core.readMemoryBytes(sym.address, readLen);
+      if (!bytes) {
+        continue;
+      }
+      result.push({
+        name: sym.name,
+        address: sym.address >>> 0,
+        size: sym.size,
+        rawBytes: Array.from(bytes),
+        isScalar: sym.size === 1 || sym.size === 2 || sym.size === 4,
+      });
+    }
+    return result;
+  }
+
   getSnapshot(): SimulationSnapshot {
+    this.peripherals.setCycleCount(this.core.cycleCount);
     const pins = this.peripherals.getTestbedPins();
     const gpio = this.peripherals.getGpioRegisters();
+    const sys = this.peripherals.getSysRegisters();
+    const pc = this.core.pc >>> 0;
+    const location = this.loadedElf ? resolveAddressToLocation(this.lineTable, pc) : null;
+    const watchVariables =
+      this.status !== 'running' ? this.getWatchVariables() : [];
     return {
       status: this.status,
       cycleCount: this.core.cycleCount,
       elapsedMs: this.core.cycleCount / CYCLES_PER_MS,
+      pc,
+      location,
+      sysRstSr: sys.rstSr,
+      sysCycleLo: sys.cycleLo,
+      sysCycleHi: sys.cycleHi,
       gpioDir: gpio.dir,
       gpioOut: gpio.out,
       gpioIn: gpio.in,
@@ -171,6 +430,7 @@ export class SimulationSession {
       faultLedOn: pins.faultLedOn,
       auxInputOn: pins.auxInputOn,
       hardFault: this.buildHardFaultInfo(),
+      watchVariables,
     };
   }
 

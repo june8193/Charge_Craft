@@ -681,3 +681,45 @@ export function resolveAddressToLocation(
     column: match.column,
   };
 }
+
+function normalizeDebugPath(filePath: string): string {
+  return filePath.replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+export function debugPathsMatch(entryFile: string, targetFile: string): boolean {
+  const normEntry = normalizeDebugPath(entryFile);
+  const normTarget = normalizeDebugPath(targetFile);
+  if (!normEntry || !normTarget) {
+    return false;
+  }
+  return (
+    normEntry === normTarget ||
+    normEntry.endsWith(`/${normTarget}`) ||
+    normTarget.endsWith(`/${normEntry}`)
+  );
+}
+
+export function resolveLocationToAddresses(
+  lineTable: readonly LineTableEntry[],
+  file: string,
+  line: number,
+): number[] {
+  const stmtAddrs: number[] = [];
+  const fallbackAddrs: number[] = [];
+
+  for (const entry of lineTable) {
+    if (entry.endSequence || entry.line !== line || !debugPathsMatch(entry.file, file)) {
+      continue;
+    }
+    const addr = entry.address >>> 0;
+    if (entry.isStmt) {
+      if (!stmtAddrs.includes(addr)) {
+        stmtAddrs.push(addr);
+      }
+    } else if (!fallbackAddrs.includes(addr)) {
+      fallbackAddrs.push(addr);
+    }
+  }
+
+  return stmtAddrs.length > 0 ? stmtAddrs : fallbackAddrs;
+}

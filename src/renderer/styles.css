@@ -941,3 +941,132 @@ body,
   font-size: 11px;
   cursor: pointer;
 }
+
+.cc-debug-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  background: #0f172a;
+  border-bottom: 1px solid #1e293b;
+}
+
+.cm-breakpoint-gutter {
+  width: 16px;
+  cursor: pointer;
+  background: #111827;
+}
+
+.cm-breakpoint-dot {
+  color: #ef4444;
+  font-size: 11px;
+  line-height: 1;
+  display: inline-block;
+  padding: 0 2px;
+}
+
+.cm-active-debug-line {
+  background-color: rgba(234, 179, 8, 0.22) !important;
+}
+
+.cc-watch-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 10px;
+}
+
+.cc-watch-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cc-watch-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.cc-mmio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px;
+}
+
+.cc-mmio-card {
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 11px;
+}
+
+.cc-mmio-card-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.cc-mmio-hex {
+  color: #38bdf8;
+}
+
+.cc-mmio-bits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cc-mmio-bit {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #1e293b;
+  color: #64748b;
+  font-size: 10px;
+}
+
+.cc-mmio-bit.is-active {
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.4);
+}
+
+.cc-watch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cc-watch-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.cc-watch-addr {
+  color: #64748b;
+  font-size: 11px;
+}
+
+.cc-watch-val {
+  color: #facc15;
+}
+
+.cc-ds-live-val {
+  color: #4ade80;
+  font-weight: 600;
+}
+
+.cc-ds-table tr.is-bitfield-active {
+  background: rgba(34, 197, 94, 0.14);
+}

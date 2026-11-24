@@ -43,6 +43,14 @@ export class SysPeripheral {
     this.cycleHi = hi;
   }
 
+  getRegisterSnapshot(): { rstSr: number; cycleLo: number; cycleHi: number } {
+    return {
+      rstSr: this.rstSr >>> 0,
+      cycleLo: this.cycleLo >>> 0,
+      cycleHi: this.cycleHi >>> 0,
+    };
+  }
+
   read(offset: number): MmioReadResult {
     switch (offset) {
       case SYS_RST_SR_OFFSET:
@@ -168,6 +176,10 @@ export class PeripheralBus {
 
   getGpioRegisters(): { dir: number; out: number; in: number } {
     return this.gpio.getRegisterSnapshot();
+  }
+
+  getSysRegisters(): { rstSr: number; cycleLo: number; cycleHi: number } {
+    return this.sys.getRegisterSnapshot();
   }
 
   getTestbedPins(): {

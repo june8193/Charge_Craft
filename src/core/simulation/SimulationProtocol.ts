@@ -1,8 +1,10 @@
-import type { ParsedElf } from '../build/ElfParser';
+import type { ParsedElf, SourceLocation } from '../build/ElfParser';
 import type {
   HardFaultInfo,
   SimulationSnapshot,
   SimulationStatus,
+  SourceBreakpoint,
+  WatchVariableEntry,
 } from './SimulationSession';
 import type { VerificationResult } from './VerificationRunner';
 
@@ -17,7 +19,13 @@ export interface SimulationFrameDelta {
   status: SimulationStatus;
   cycleCount: number;
   elapsedMs: number;
+  pc: number;
+  location: SourceLocation | null;
+  sysRstSr: number;
+  sysCycleLo: number;
+  sysCycleHi: number;
   hardFault: HardFaultInfo | null;
+  watchVariables: WatchVariableEntry[];
   /**
    * Transferable 16-byte Uint32Array buffer:
    * [0] = gpioDir, [1] = gpioOut, [2] = gpioIn,
@@ -33,6 +41,10 @@ export type SimulationWorkerCommand =
   | { type: 'reset' }
   | { type: 'set_speed'; speed: number }
   | { type: 'set_aux_input'; on: boolean }
+  | { type: 'set_breakpoints'; breakpoints: SourceBreakpoint[] }
+  | { type: 'step_instruction' }
+  | { type: 'step_into' }
+  | { type: 'step_over' }
   | { type: 'verify_elf'; elf: ParsedElf; stageId: string };
 
 export type SimulationWorkerEvent =
@@ -60,11 +72,18 @@ export function packSimulationFrameDelta(
     (snapshot.faultLedOn ? FLAG_FAULT_LED : 0) |
     (snapshot.auxInputOn ? FLAG_AUX_INPUT : 0);
 
+  const effectiveStatus = statusOverride ?? snapshot.status;
   return {
-    status: statusOverride ?? snapshot.status,
+    status: effectiveStatus,
     cycleCount: snapshot.cycleCount,
     elapsedMs: snapshot.elapsedMs,
+    pc: snapshot.pc >>> 0,
+    location: snapshot.location,
+    sysRstSr: snapshot.sysRstSr >>> 0,
+    sysCycleLo: snapshot.sysCycleLo >>> 0,
+    sysCycleHi: snapshot.sysCycleHi >>> 0,
     hardFault: snapshot.hardFault,
+    watchVariables: effectiveStatus === 'running' ? [] : snapshot.watchVariables,
     telemetryBuffer,
   };
 }
@@ -76,6 +95,11 @@ export function unpackSimulationFrameDelta(delta: SimulationFrameDelta): Simulat
     status: delta.status,
     cycleCount: delta.cycleCount,
     elapsedMs: delta.elapsedMs,
+    pc: delta.pc >>> 0,
+    location: delta.location,
+    sysRstSr: delta.sysRstSr >>> 0,
+    sysCycleLo: delta.sysCycleLo >>> 0,
+    sysCycleHi: delta.sysCycleHi >>> 0,
     gpioDir: view[0] ?? 0,
     gpioOut: view[1] ?? 0,
     gpioIn: view[2] ?? 0,
@@ -84,5 +108,6 @@ export function unpackSimulationFrameDelta(delta: SimulationFrameDelta): Simulat
     faultLedOn: (flags & FLAG_FAULT_LED) !== 0,
     auxInputOn: (flags & FLAG_AUX_INPUT) !== 0,
     hardFault: delta.hardFault,
+    watchVariables: delta.watchVariables,
   };
 }

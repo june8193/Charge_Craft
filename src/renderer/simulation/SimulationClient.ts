@@ -6,7 +6,10 @@ import {
   type SimulationWorkerCommand,
   type SimulationWorkerEvent,
 } from '../../core/simulation/SimulationProtocol';
-import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
+import type {
+  SimulationSnapshot,
+  SourceBreakpoint,
+} from '../../core/simulation/SimulationSession';
 import type { VerificationResult } from '../../core/simulation/VerificationRunner';
 
 export type SimulationFrameListener = (snapshot: SimulationSnapshot) => void;
@@ -143,6 +146,22 @@ export class SimulationClient {
 
   setAuxInput(on: boolean): void {
     this.transport.send({ type: 'set_aux_input', on });
+  }
+
+  setBreakpoints(breakpoints: SourceBreakpoint[]): void {
+    this.transport.send({ type: 'set_breakpoints', breakpoints });
+  }
+
+  stepInstruction(): void {
+    this.transport.send({ type: 'step_instruction' });
+  }
+
+  stepInto(): void {
+    this.transport.send({ type: 'step_into' });
+  }
+
+  stepOver(): void {
+    this.transport.send({ type: 'step_over' });
   }
 
   verifyElf(elf: ParsedElf, stageId: string): void {

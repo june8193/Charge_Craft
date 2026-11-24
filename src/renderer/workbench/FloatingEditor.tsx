@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { MemoryUsageSummary } from '../../core/build/ElfParser';
 import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
+import type { SimulationStatus } from '../../core/simulation/SimulationSession';
 import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
 import { useWindowDrag } from './useWindowDrag';
 
@@ -14,6 +15,14 @@ interface FloatingEditorProps {
   memoryUsage: MemoryUsageSummary | null;
   hasPreprocessedSource: boolean;
   jumpToLocation: EditorJumpLocation | null;
+  simStatus?: SimulationStatus;
+  breakpoints?: readonly number[];
+  executionLine?: number | null;
+  onToggleBreakpoint?: (line: number) => void;
+  onContinue?: () => void;
+  onStepOver?: () => void;
+  onStepInto?: () => void;
+  onStepInstruction?: () => void;
   diagnosticsDrawerSlot?: ReactNode;
   onCodeChange: (nextCode: string) => void;
   onBuild: () => void;
@@ -41,6 +50,14 @@ export function FloatingEditor({
   memoryUsage,
   hasPreprocessedSource,
   jumpToLocation,
+  simStatus = 'idle',
+  breakpoints = [],
+  executionLine = null,
+  onToggleBreakpoint,
+  onContinue,
+  onStepOver,
+  onStepInto,
+  onStepInstruction,
   diagnosticsDrawerSlot,
   onCodeChange,
   onBuild,
@@ -161,11 +178,52 @@ export function FloatingEditor({
               </button>
             </div>
           </div>
+          <div className="cc-debug-toolbar" data-testid="debug-toolbar">
+            <button
+              type="button"
+              className="cc-win-btn"
+              data-testid="debug-continue-btn"
+              disabled={simStatus !== 'paused'}
+              onClick={onContinue}
+            >
+              Continue
+            </button>
+            <button
+              type="button"
+              className="cc-win-btn"
+              data-testid="debug-step-over-btn"
+              disabled={simStatus !== 'paused'}
+              onClick={onStepOver}
+            >
+              Step Over
+            </button>
+            <button
+              type="button"
+              className="cc-win-btn"
+              data-testid="debug-step-into-btn"
+              disabled={simStatus !== 'paused'}
+              onClick={onStepInto}
+            >
+              Step Into
+            </button>
+            <button
+              type="button"
+              className="cc-win-btn"
+              data-testid="debug-step-inst-btn"
+              disabled={simStatus !== 'paused'}
+              onClick={onStepInstruction}
+            >
+              Inst Step (1 cyc)
+            </button>
+          </div>
           <div className="cc-editor-surface">
             <CodeMirrorEditor
               value={code}
               onChange={onCodeChange}
               jumpToLocation={jumpToLocation}
+              breakpoints={breakpoints}
+              onToggleBreakpoint={onToggleBreakpoint}
+              executionLine={executionLine}
             />
           </div>
           {diagnosticsDrawerSlot}

@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
-import type { MemoryUsageSummary } from '../../core/build/ElfParser';
+import {
+  debugPathsMatch,
+  type MemoryUsageSummary,
+} from '../../core/build/ElfParser';
 import {
   CurriculumRegistry,
   DEFAULT_STAGE_ID,
 } from '../../core/curriculum/CurriculumRegistry';
-import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
+import type {
+  SimulationSnapshot,
+  SourceBreakpoint,
+} from '../../core/simulation/SimulationSession';
+import { buildLiveMmioRegisterMap } from '../../core/simulation/MmioBitfields';
 import {
   clampWorkbenchLayout,
   toggleMainEditorSnapLeft,
@@ -24,6 +31,7 @@ import type {
 import { SimulationClient } from '../simulation/SimulationClient';
 import type { EditorJumpLocation } from './CodeMirrorEditor';
 import { DiagnosticsDrawer, type DrawerTab } from './DiagnosticsDrawer';
+import { DebugWatchPanel } from './DebugWatchPanel';
 import { FloatingDatasheet } from './FloatingDatasheet';
 import { FloatingEditor } from './FloatingEditor';
 import { MissionBriefingPanel } from './MissionBriefingPanel';
@@ -35,6 +43,11 @@ const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   status: 'idle',
   cycleCount: 0,
   elapsedMs: 0,
+  pc: 0,
+  location: null,
+  sysRstSr: 1,
+  sysCycleLo: 0,
+  sysCycleHi: 0,
   gpioDir: 0,
   gpioOut: 0,
   gpioIn: 0,
@@ -43,6 +56,7 @@ const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   faultLedOn: false,
   auxInputOn: false,
   hardFault: null,
+  watchVariables: [],
 };
 
 interface WorkbenchShellProps {
@@ -75,6 +89,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [jumpToLocation, setJumpToLocation] = useState<EditorJumpLocation | null>(null);
   const [simSnapshot, setSimSnapshot] = useState<SimulationSnapshot>(INITIAL_SIM_SNAPSHOT);
   const [simSpeed, setSimSpeed] = useState(1);
+  const [breakpoints, setBreakpoints] = useState<SourceBreakpoint[]>([]);
+  const breakpointsRef = useRef<SourceBreakpoint[]>([]);
+  breakpointsRef.current = breakpoints;
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const simClientRef = useRef<SimulationClient | null>(null);
@@ -97,6 +114,10 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     const client = simClientRef.current!;
     const unsubscribe = client.subscribe((snapshot) => {
       setSimSnapshot(snapshot);
+      if (snapshot.status === 'paused' && snapshot.cycleCount > 0) {
+        setDrawerTab((prev) => (prev === 'diag' ? 'watch' : prev));
+        setDrawerOpen(true);
+      }
       if (snapshot.hardFault && lastFaultCycleRef.current !== snapshot.cycleCount) {
         lastFaultCycleRef.current = snapshot.cycleCount;
         const fault = snapshot.hardFault;
@@ -330,6 +351,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         cachedMainObjectRef.current = result.objectBytes;
         lastFaultCycleRef.current = null;
         simClientRef.current?.loadElf(result.elf);
+        simClientRef.current?.setBreakpoints(breakpointsRef.current);
         return true;
       }
       cachedMainObjectRef.current = null;
@@ -399,6 +421,60 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const handleToggleAux = useCallback(() => {
     simClientRef.current?.setAuxInput(!simSnapshot.auxInputOn);
   }, [simSnapshot.auxInputOn]);
+
+  const activeFilePath = layout?.activeFilePath ?? 'src/main.c';
+
+  const handleToggleBreakpoint = useCallback(
+    (line: number) => {
+      setBreakpoints((prev) => {
+        const exists = prev.some((bp) => bp.file === activeFilePath && bp.line === line);
+        const next = exists
+          ? prev.filter((bp) => !(bp.file === activeFilePath && bp.line === line))
+          : [...prev, { file: activeFilePath, line }];
+        simClientRef.current?.setBreakpoints(next);
+        return next;
+      });
+    },
+    [activeFilePath],
+  );
+
+  const handleDebugContinue = useCallback(() => {
+    simClientRef.current?.run();
+  }, []);
+
+  const handleDebugStepOver = useCallback(() => {
+    simClientRef.current?.stepOver();
+  }, []);
+
+  const handleDebugStepInto = useCallback(() => {
+    simClientRef.current?.stepInto();
+  }, []);
+
+  const handleDebugStepInstruction = useCallback(() => {
+    simClientRef.current?.stepInstruction();
+  }, []);
+
+  const activeFileBreakpoints = useMemo(
+    () => breakpoints.filter((bp) => bp.file === activeFilePath).map((bp) => bp.line),
+    [activeFilePath, breakpoints],
+  );
+
+  const executionLine = useMemo(() => {
+    if (simSnapshot.status !== 'paused' && simSnapshot.status !== 'fault') {
+      return null;
+    }
+    if (!simSnapshot.location) {
+      return null;
+    }
+    return debugPathsMatch(simSnapshot.location.file, activeFilePath)
+      ? simSnapshot.location.line
+      : null;
+  }, [activeFilePath, simSnapshot.location, simSnapshot.status]);
+
+  const liveRegisters = useMemo(
+    () => buildLiveMmioRegisterMap(simSnapshot),
+    [simSnapshot],
+  );
 
   const handleSelectDiagnostic = useCallback((diag: BuildDiagnostic) => {
     if (diag.line) {
@@ -500,6 +576,14 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           memoryUsage={memoryUsage}
           hasPreprocessedSource={preprocessedSource !== null}
           jumpToLocation={jumpToLocation}
+          simStatus={simSnapshot.status}
+          breakpoints={activeFileBreakpoints}
+          executionLine={executionLine}
+          onToggleBreakpoint={handleToggleBreakpoint}
+          onContinue={handleDebugContinue}
+          onStepOver={handleDebugStepOver}
+          onStepInto={handleDebugStepInto}
+          onStepInstruction={handleDebugStepInstruction}
           diagnosticsDrawerSlot={
             <DiagnosticsDrawer
               isOpen={drawerOpen}
@@ -507,6 +591,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               diagnostics={diagnostics}
               rawLog={rawLog}
               preprocessedSource={preprocessedSource}
+              watchPanelSlot={<DebugWatchPanel snapshot={simSnapshot} />}
               onSelectTab={setDrawerTab}
               onClose={() => setDrawerOpen(false)}
               onSelectDiagnostic={handleSelectDiagnostic}
@@ -560,6 +645,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           peekActive={layout.peekActive}
           activeTab={manualTab}
           activeSectionId={manualSectionId}
+          liveRegisters={liveRegisters}
           onSelectTab={selectManualTab}
           onSelectSection={setManualSectionId}
           onMoveWindow={(nextX, nextY) =>

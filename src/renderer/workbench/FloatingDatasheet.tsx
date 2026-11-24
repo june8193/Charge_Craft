@@ -5,6 +5,11 @@ import type {
   ManualTabId,
 } from '../../core/curriculum/CurriculumRegistry';
 import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
+import {
+  extractBitfieldValue,
+  formatHex32,
+  isBitfieldActive,
+} from '../../core/simulation/MmioBitfields';
 import { useWindowDrag } from './useWindowDrag';
 
 interface FloatingDatasheetProps {
@@ -13,6 +18,7 @@ interface FloatingDatasheetProps {
   peekActive: boolean;
   activeTab: ManualTabId;
   activeSectionId: string;
+  liveRegisters?: Record<string, number>;
   onSelectTab: (tabId: ManualTabId) => void;
   onSelectSection: (sectionId: string) => void;
   onMoveWindow: (nextX: number, nextY: number) => void;
@@ -20,7 +26,13 @@ interface FloatingDatasheetProps {
   onFocusWindow: () => void;
 }
 
-function SectionDetailView({ section }: { section: ManualSection }) {
+function SectionDetailView({
+  section,
+  liveRegisters,
+}: {
+  section: ManualSection;
+  liveRegisters?: Record<string, number>;
+}) {
   if (!section.unlocked) {
     return (
       <div className="cc-ds-locked-panel">
@@ -77,39 +89,58 @@ function SectionDetailView({ section }: { section: ManualSection }) {
         </div>
       )}
 
-      {section.registers?.map((reg) => (
-        <section key={reg.name} className="cc-ds-reg-card">
-          <header className="cc-ds-reg-head">
-            <span className="cc-ds-reg-name">{reg.name}</span>
-            <span className="cc-mono">{reg.address} ({reg.offset})</span>
-            <span className="cc-ds-attr">{reg.access}</span>
-            <span className="cc-mono">Reset: {reg.resetValue}</span>
-          </header>
-          <p className="cc-ds-reg-summary">{reg.summary}</p>
-          <table className="cc-ds-table">
-            <thead>
-              <tr>
-                <th>Bits (31..0)</th>
-                <th>Field</th>
-                <th>Access</th>
-                <th>Reset</th>
-                <th>Description</th>
-              </tr>
-            </thead>
-            <tbody>
-              {reg.bitfields.map((bf) => (
-                <tr key={`${reg.name}-${bf.bits}`}>
-                  <td className="cc-mono">{bf.bits}</td>
-                  <td className="cc-mono">{bf.name}</td>
-                  <td className="cc-mono">{bf.access}</td>
-                  <td className="cc-mono">{bf.resetValue}</td>
-                  <td>{bf.description}</td>
+      {section.registers?.map((reg) => {
+        const liveVal = liveRegisters?.[reg.address];
+        const hasLive = liveVal !== undefined;
+        return (
+          <section key={reg.name} className="cc-ds-reg-card">
+            <header className="cc-ds-reg-head">
+              <span className="cc-ds-reg-name">{reg.name}</span>
+              <span className="cc-mono">{reg.address} ({reg.offset})</span>
+              <span className="cc-ds-attr">{reg.access}</span>
+              <span className="cc-mono">Reset: {reg.resetValue}</span>
+              {hasLive && (
+                <span className="cc-mono cc-ds-live-val" data-testid={`ds-live-${reg.name}`}>
+                  Live: {formatHex32(liveVal)}
+                </span>
+              )}
+            </header>
+            <p className="cc-ds-reg-summary">{reg.summary}</p>
+            <table className="cc-ds-table">
+              <thead>
+                <tr>
+                  <th>Bits (31..0)</th>
+                  <th>Field</th>
+                  <th>Access</th>
+                  <th>Reset</th>
+                  {hasLive && <th>Live</th>}
+                  <th>Description</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      ))}
+              </thead>
+              <tbody>
+                {reg.bitfields.map((bf) => {
+                  const bfLive = hasLive ? extractBitfieldValue(liveVal, bf.bits) : null;
+                  const isActive = bfLive !== null && isBitfieldActive(bfLive, bf.resetValue);
+                  return (
+                    <tr
+                      key={`${reg.name}-${bf.bits}`}
+                      className={isActive ? 'is-bitfield-active' : undefined}
+                      data-bitfield-active={hasLive ? String(isActive) : undefined}
+                    >
+                      <td className="cc-mono">{bf.bits}</td>
+                      <td className="cc-mono">{bf.name}</td>
+                      <td className="cc-mono">{bf.access}</td>
+                      <td className="cc-mono">{bf.resetValue}</td>
+                      {hasLive && <td className="cc-mono">{bfLive}</td>}
+                      <td>{bf.description}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
+        );
+      })}
     </article>
   );
 }
@@ -120,6 +151,7 @@ export function FloatingDatasheet({
   peekActive,
   activeTab,
   activeSectionId,
+  liveRegisters,
   onSelectTab,
   onSelectSection,
   onMoveWindow,
@@ -239,7 +271,7 @@ export function FloatingDatasheet({
 
         <div className="cc-ds-content">
           {activeSection ? (
-            <SectionDetailView section={activeSection} />
+            <SectionDetailView section={activeSection} liveRegisters={liveRegisters} />
           ) : (
             <div className="cc-ds-empty">섹션을 선택하세요.</div>
           )}

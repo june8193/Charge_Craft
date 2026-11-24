@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { EditorState } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { EditorState, RangeSet, StateEffect, StateField } from '@codemirror/state';
+import {
+  Decoration,
+  EditorView,
+  GutterMarker,
+  gutter,
+  keymap,
+  type DecorationSet,
+} from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { cpp } from '@codemirror/lang-cpp';
 import { oneDark } from '@codemirror/theme-one-dark';
@@ -15,13 +22,87 @@ interface CodeMirrorEditorProps {
   value: string;
   onChange: (nextValue: string) => void;
   jumpToLocation?: EditorJumpLocation | null;
+  breakpoints?: readonly number[];
+  onToggleBreakpoint?: (line: number) => void;
+  executionLine?: number | null;
 }
 
-export function CodeMirrorEditor({ value, onChange, jumpToLocation }: CodeMirrorEditorProps) {
+class BreakpointMarker extends GutterMarker {
+  toDOM(): HTMLElement {
+    const el = document.createElement('span');
+    el.className = 'cm-breakpoint-dot';
+    el.textContent = '●';
+    el.title = 'Breakpoint';
+    return el;
+  }
+}
+
+const breakpointMarker = new BreakpointMarker();
+const setBreakpointsEffect = StateEffect.define<readonly number[]>();
+const setExecutionLineEffect = StateEffect.define<number | null>();
+
+const breakpointField = StateField.define<RangeSet<GutterMarker>>({
+  create() {
+    return RangeSet.empty;
+  },
+  update(markers, tr) {
+    let next = markers.map(tr.changes);
+    for (const effect of tr.effects) {
+      if (effect.is(setBreakpointsEffect)) {
+        const sorted = [...effect.value]
+          .filter((line) => line >= 1 && line <= tr.state.doc.lines)
+          .sort((a, b) => a - b);
+        const ranges = sorted.map((line) =>
+          breakpointMarker.range(tr.state.doc.line(line).from),
+        );
+        next = RangeSet.of(ranges, true);
+      }
+    }
+    return next;
+  },
+});
+
+const executionLineDecoration = Decoration.line({ class: 'cm-active-debug-line' });
+
+const executionLineField = StateField.define<DecorationSet>({
+  create() {
+    return Decoration.none;
+  },
+  update(decos, tr) {
+    let next = decos.map(tr.changes);
+    for (const effect of tr.effects) {
+      if (effect.is(setExecutionLineEffect)) {
+        if (
+          effect.value !== null &&
+          effect.value >= 1 &&
+          effect.value <= tr.state.doc.lines
+        ) {
+          const lineFrom = tr.state.doc.line(effect.value).from;
+          next = Decoration.set([executionLineDecoration.range(lineFrom)]);
+        } else {
+          next = Decoration.none;
+        }
+      }
+    }
+    return next;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+export function CodeMirrorEditor({
+  value,
+  onChange,
+  jumpToLocation,
+  breakpoints = [],
+  onToggleBreakpoint,
+  executionLine = null,
+}: CodeMirrorEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onToggleBreakpointRef = useRef(onToggleBreakpoint);
+  onToggleBreakpointRef.current = onToggleBreakpoint;
   const [cursorLine, setCursorLine] = useState(1);
 
   useEffect(() => {
@@ -30,9 +111,37 @@ export function CodeMirrorEditor({ value, onChange, jumpToLocation }: CodeMirror
       return;
     }
 
+    const breakpointGutter = gutter({
+      class: 'cm-breakpoint-gutter',
+      markers: (v) => v.state.field(breakpointField),
+      initialSpacer: () => breakpointMarker,
+      domEventHandlers: {
+        mousedown(view, line) {
+          const lineNo = view.state.doc.lineAt(line.from).number;
+          onToggleBreakpointRef.current?.(lineNo);
+          return true;
+        },
+      },
+    });
+
+    const breakpointKeymap = keymap.of([
+      {
+        key: 'F9',
+        run(view) {
+          const lineNo = view.state.doc.lineAt(view.state.selection.main.head).number;
+          onToggleBreakpointRef.current?.(lineNo);
+          return true;
+        },
+      },
+    ]);
+
     const state = EditorState.create({
       doc: value,
       extensions: [
+        breakpointField,
+        executionLineField,
+        breakpointGutter,
+        breakpointKeymap,
         basicSetup,
         cpp(),
         oneDark,
@@ -79,6 +188,26 @@ export function CodeMirrorEditor({ value, onChange, jumpToLocation }: CodeMirror
 
   useEffect(() => {
     const view = viewRef.current;
+    if (!view) {
+      return;
+    }
+    view.dispatch({
+      effects: setBreakpointsEffect.of(breakpoints),
+    });
+  }, [breakpoints]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) {
+      return;
+    }
+    view.dispatch({
+      effects: setExecutionLineEffect.of(executionLine),
+    });
+  }, [executionLine]);
+
+  useEffect(() => {
+    const view = viewRef.current;
     if (!view || !jumpToLocation) {
       return;
     }
@@ -101,6 +230,8 @@ export function CodeMirrorEditor({ value, onChange, jumpToLocation }: CodeMirror
       className="cc-codemirror-host"
       data-testid="codemirror-editor"
       data-cursor-line={String(cursorLine)}
+      data-breakpoints={breakpoints.join(',')}
+      data-execution-line={executionLine !== null && executionLine !== undefined ? String(executionLine) : ''}
     />
   );
 }

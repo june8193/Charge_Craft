@@ -1,6 +1,7 @@
+import type { ReactNode } from 'react';
 import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
 
-export type DrawerTab = 'diag' | 'raw' | 'preprocessed';
+export type DrawerTab = 'diag' | 'raw' | 'preprocessed' | 'watch';
 
 interface DiagnosticsDrawerProps {
   isOpen: boolean;
@@ -8,6 +9,7 @@ interface DiagnosticsDrawerProps {
   diagnostics: readonly BuildDiagnostic[];
   rawLog: string;
   preprocessedSource: string | null;
+  watchPanelSlot?: ReactNode;
   onSelectTab: (tab: DrawerTab) => void;
   onClose: () => void;
   onSelectDiagnostic: (diagnostic: BuildDiagnostic) => void;
@@ -20,6 +22,7 @@ export function DiagnosticsDrawer({
   diagnostics,
   rawLog,
   preprocessedSource,
+  watchPanelSlot,
   onSelectTab,
   onClose,
   onSelectDiagnostic,
@@ -53,6 +56,14 @@ export function DiagnosticsDrawer({
             onClick={() => onSelectTab('preprocessed')}
           >
             .i Preview
+          </button>
+          <button
+            type="button"
+            className={`cc-diag-tab ${activeTab === 'watch' ? 'is-active' : ''}`}
+            data-testid="drawer-tab-watch"
+            onClick={() => onSelectTab('watch')}
+          >
+            Watch &amp; MMIO
           </button>
           <button
             type="button"
@@ -134,6 +145,8 @@ export function DiagnosticsDrawer({
             {preprocessedSource ?? '(성공한 빌드의 .i 전처리 결과가 여기에 표시됩니다)'}
           </pre>
         )}
+
+        {activeTab === 'watch' && watchPanelSlot}
       </div>
     </section>
   );

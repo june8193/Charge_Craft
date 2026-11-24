@@ -109,6 +109,30 @@ export class Rv32imCore {
     };
   }
 
+  peekInstruction(addr: number): number | null {
+    const pc = addr >>> 0;
+    if ((pc & 3) !== 0 || pc < FLASH_BASE || pc + 4 > FLASH_END) {
+      return null;
+    }
+    return this.flashView.getUint32(pc - FLASH_BASE, true);
+  }
+
+  readMemoryBytes(addr: number, size: number): Uint8Array | null {
+    if (size <= 0) {
+      return new Uint8Array(0);
+    }
+    const u = addr >>> 0;
+    if (u >= SRAM_BASE && u + size <= SRAM_END) {
+      const off = u - SRAM_BASE;
+      return this.sramBytes.slice(off, off + size);
+    }
+    if (u >= FLASH_BASE && u + size <= FLASH_END) {
+      const off = u - FLASH_BASE;
+      return this.flashBytes.slice(off, off + size);
+    }
+    return null;
+  }
+
   reset(entryPoint = this.entryPoint): void {
     this.entryPoint = entryPoint >>> 0;
     this.regs.fill(0);
