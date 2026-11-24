@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-multi-file-build-and-tear-off-editor
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `ElfParser`가 `.o` 오브젝트 파일의 심볼 테이블(`T` 전역 정의, `U` 미정의 참조, `t` 정적 심볼)과 `.elf`의 `.text`/`.rodata`/`.data`/`.bss` 섹션 크기 및 Flash/SRAM 점유량을 파싱해 반환한다.
 - [ ] `BuildEngine`이 빌드 결과에 각 파일별 `.i` 전처리 텍스트, `.o` 심볼 목록, `.elf` 메모리 맵 요약 및 현재 `BuildConfiguration`으로부터 결정론적으로 생성된 **읽기 전용 `Makefile` 미리보기** 문자열을 포함한다.

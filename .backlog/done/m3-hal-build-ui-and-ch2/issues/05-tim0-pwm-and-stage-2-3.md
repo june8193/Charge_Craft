@@ -6,7 +6,7 @@
 
 **Blocked by:** 03-stage-2-1-2-2-and-bonus-b1, 04-irq-ctrl-and-preemptive-c-vectors
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `PeripheralBus`에 `TIM0`(`0x4000_5000`: `CR`, `PSC`, `ARR`, `CCR`, `SR` RW1C, `IER`, `CNT`)이 구현되어 `PSC=9`, `ARR=1000` 설정 시 정확히 `1000 µs`(`1 kHz`) 주기로 `UIF`/`CCIF` 플래그 및 `IRQ_CTRL` `TIM0` IRQ를 발생시킨다.
 - [ ] `TIM0->CR`의 `PWM_EN` 및 `CCR` 설정에 따라 `Testbed`의 CP 출력이 고정 DC(`+12V`/`-12V`)와 `1 kHz` 가변 듀티 PWM(`+12V`/`+9V`/`+6V` ↔ `-12V`) 사이에서 결정론적으로 전환되며, `Oscilloscope`가 60Hz 피크 보존 데시메이션으로 `1 kHz` PWM 파형을 왜곡 없이 표시한다.

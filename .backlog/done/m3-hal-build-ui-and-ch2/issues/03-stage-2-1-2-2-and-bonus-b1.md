@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-build-pipeline-overlay-and-artifact-inspector
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `CurriculumRegistry`의 Ch 2 테크트리가 `2-1` → `2-2` → (`b1` 선택 분기) / `2-3` → `2-4` → `2-5(ch2-cert)`로 구성되며, `b1`은 `2-2` 클리어 시 해금되나 `ch2-cert`의 필수 선행 조건에서는 제외된다.
 - [ ] `2-1` 및 `2-2` 최초 진입 시 비파괴 추가 배포(Additive Injection)가 아직 존재하지 않는 트러블슈팅용 스타터 `.h`/`.c` 파일만 추가하며, 플레이어가 기존에 작성한 `src/main.c` 등은 절대 덮어쓰지 않는다.

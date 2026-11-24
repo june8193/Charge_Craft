@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `WorkspaceVfs` 및 폴더 트리 UI에서 플레이어가 `src/`·`include/` 하위 `.c`/`.h` 파일을 생성·이름변경·삭제할 수 있으며, 읽기 전용 시스템 오버레이 경로는 보호되고 `mtimeSeq`가 단조 증가하며 `WorkspacePersistence`에 영속 저장된다.
 - [ ] 메인 에디터 탭에서 Tear-off 액션을 통해 보조 플로팅 에디터(`secondaryEditor`)를 열거나 닫고 드래그·최소화할 수 있으며, 열린 파일과 창 좌표가 `WorkbenchLayout`에 영속화된다.

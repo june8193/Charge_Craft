@@ -6,7 +6,7 @@
 
 **Blocked by:** 05-tim0-pwm-and-stage-2-3
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `Testbed` CP PWM 파형이 에지 전이 직후 `~50 cycles`(`5 µs`) 동안 결정론적 과도 슬루/정착 구간을 거쳐 목표 `+V_pos` 또는 `-12V` 레벨에 도달하며, 이 과도 구간은 오실로스코프에서도 관찰 가능하다.
 - [ ] `TIM0->CR.TRGO_MODE`에 따라 안정 구간(예: 양전압 평탄부 중앙 / 음전압 평탄부 중앙)에서 `TRGO` 하드웨어 트리거가 발생하며, `ADC0->CR`(`TRIG_SRC`, `EOCIE`) 설정 시 소프트웨어 `START` 없이 자동 변환(`50 cycles`) 후 `SR.EOC` 및 `IRQ_CTRL` `ADC0` IRQ(`ISR_ADC0`)를 발생시킨다.

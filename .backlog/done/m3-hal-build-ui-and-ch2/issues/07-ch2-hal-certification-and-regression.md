@@ -6,7 +6,7 @@
 
 **Blocked by:** 06-tim0-trgo-adc0-settling-and-stage-2-4
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 읽기 전용 시스템 오버레이에 `include/ch2_contract.h`가 마운트되고, `2-5`(`ch2-cert`) `Verify` 시 플레이어의 다중 파일 HAL 코드베이스가 `TIM0` `1 kHz` PWM 제어(`2-3`), `TIM0 TRGO ↔ ADC0` + `ISR_ADC0` 양/음 피크 정밀 측정(`2-4`), 및 Ch 2 HAL 계약 전체를 누적 시나리오로 동시 검증한다.
 - [ ] 선택 보너스 `B1`은 `ch2-cert` 필수 검증 및 누적 회귀 대상에서 제외된다.

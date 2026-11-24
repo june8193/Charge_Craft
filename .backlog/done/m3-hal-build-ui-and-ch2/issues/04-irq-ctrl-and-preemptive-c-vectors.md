@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `PeripheralBus`에 `IRQ_CTRL`(`0x4000_4000`: `IER`, `IPR` RW1C, `PRIO0`, `GIE`)이 등록되고 스냅샷·MMIO 비트필드 명세(`MmioBitfields`)가 연결된다.
 - [ ] `Rv32imCore`가 매 명령어 경계에서 `GIE == 1` 및 활성·펜딩 IRQ의 우선순위를 평가하여, 현재 실행 우선순위보다 높은 IRQ 발생 시 컨텍스트를 보존하고 `crt0` 벡터 테이블로 선점 점프하며 ISR 완료 후 중단 지점(`PC`·레지스터)으로 정확히 복귀한다(고우선순위 인터럽트 중첩 포함).
