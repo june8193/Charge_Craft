@@ -26,7 +26,9 @@ import type {
 } from '../../core/simulation/SimulationSession';
 import {
   CH1_GENERAL_STAGE_IDS,
+  CH2_GENERAL_STAGE_IDS,
   recheckCh1Stages,
+  recheckCh2Stages,
 } from '../../core/simulation/VerificationRunner';
 import { buildLiveMmioRegisterMap } from '../../core/simulation/MmioBitfields';
 import {
@@ -277,17 +279,23 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         commitProgress(nextProgress);
       }
 
-      void recheckCh1Stages(result.stageId, nextProgress, (prevStageId) =>
+      const runRecheckBuild = (prevStageId: string) =>
         bridge.buildVerify(
           latest.playerFiles,
           prevStageId,
           cachedMainObjectRef.current ?? undefined,
-        ),
-      ).then((recheckedProgress) => {
-        if (!disposed && recheckedProgress) {
-          commitProgress(recheckedProgress);
-        }
-      });
+          latest.buildConfig,
+        );
+      void recheckCh1Stages(result.stageId, nextProgress, runRecheckBuild)
+        .then(
+          (recheckedCh1) =>
+            recheckedCh1 ?? recheckCh2Stages(result.stageId, nextProgress, runRecheckBuild),
+        )
+        .then((recheckedProgress) => {
+          if (!disposed && recheckedProgress) {
+            commitProgress(recheckedProgress);
+          }
+        });
     });
     const unsubCursor = client.subscribeSnapshotCursor((snap) => {
       setCursorSnapshot(snap);
@@ -812,9 +820,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     [playerFiles],
   );
 
-  const regressedCh1Stages = useMemo(
+  const regressedStages = useMemo(
     () =>
-      CH1_GENERAL_STAGE_IDS.filter((id) => stageProgress[id]?.status === 'needs_reverify'),
+      [...CH1_GENERAL_STAGE_IDS, ...CH2_GENERAL_STAGE_IDS].filter(
+        (id) => stageProgress[id]?.status === 'needs_reverify',
+      ),
     [stageProgress],
   );
 
@@ -823,7 +833,13 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     [stageProgress],
   );
 
+  const hasClearedCh2General = useMemo(
+    () => CH2_GENERAL_STAGE_IDS.some((id) => stageProgress[id]?.status === 'cleared'),
+    [stageProgress],
+  );
+
   const isCh1Certified = stageProgress['ch1-cert']?.status === 'cleared';
+  const isCh2Certified = stageProgress['ch2-cert']?.status === 'cleared';
 
   return (
     <div className="cc-workbench-root">
@@ -892,24 +908,29 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               Ch 1 Certified
             </span>
           )}
-          {regressedCh1Stages.length > 0 ? (
+          {isCh2Certified && (
+            <span className="cc-hud-badge is-cert" data-testid="hud-ch2-cert-badge">
+              Ch 2 Certified
+            </span>
+          )}
+          {regressedStages.length > 0 ? (
             <button
               type="button"
               className="cc-hud-badge is-warning"
               data-testid="hud-regression-badge"
               onClick={() => updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }))}
             >
-              회귀 경고: {regressedCh1Stages.join(', ')}
+              회귀 경고: {regressedStages.join(', ')}
             </button>
           ) : (
-            hasClearedCh1General && (
+            (hasClearedCh2General || hasClearedCh1General) && (
               <button
                 type="button"
                 className="cc-hud-badge is-ok"
                 data-testid="hud-regression-badge"
                 onClick={() => updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }))}
               >
-                Ch 1 회귀: 통과
+                {hasClearedCh2General ? 'Ch 2 회귀: 통과' : 'Ch 1 회귀: 통과'}
               </button>
             )
           )}

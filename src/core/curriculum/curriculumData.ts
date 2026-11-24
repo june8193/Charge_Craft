@@ -1421,6 +1421,57 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  'ch2-cert': {
+    id: 'ch2-cert',
+    chapterId: 'ch2',
+    title: '2-5. Ch 2 Certification — 나만의 HAL 팩 완성',
+    starterFiles: {},
+    defaultManualSectionId: 'mcu-adc0',
+    functionStub: [
+      '#include <ch2_contract.h>',
+      '',
+      '// 2-3(TIM0 PWM/ISR_TIM0) 및 2-4(TIM0 TRGO <-> ADC0/ISR_ADC0) 모듈을',
+      '// 다중 .h/.c 파일로 분할 구성해 단일 코드베이스로 Ch 2 계약을 동시 검증합니다.',
+    ].join('\n'),
+    briefing: {
+      context:
+        'Chapter 2의 모든 핵심 HAL 모듈(TIM0 1 kHz PWM & ISR_TIM0, TIM0 TRGO ↔ ADC0 위상 동기 양/음 피크 측정 & ISR_ADC0)을 다중 파일(.h/.c) 프로젝트로 통합해 Ch 2 Certification을 통과하세요. (선택 보너스 B1은 인증 필수 대상에서 제외됩니다.)',
+      summary:
+        '읽기 전용 <ch2_contract.h> 계약을 준수하는 다중 파일 HAL 코드베이스로 2-3 및 2-4 누적 시나리오를 동시 통과해 Ch 3(3-1)을 해금하세요.',
+      constraints: [
+        'TIM0 1 kHz PWM(PSC=9, ARR=1000), 듀티 제어, DC(+12V/-12V)↔PWM 전환, 및 ISR_TIM0 주기 틱 카운트가 정상 동작해야 합니다.',
+        'TIM0 TRGO ↔ ADC0(TRIG_SRC=01, EOCIE=1) 및 ISR_ADC0가 5 µs 에지 과도구간을 회피해 양/음 피크(+9V/+6V, -12V)를 정확히 분리 캡처해야 합니다.',
+        '[2. Build Pipeline]에서 분할된 모든 HAL .c 모듈이 컴파일·링크 대상에 포함되어 있어야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'ch2-cert-tim0', label: 'TIM0 1 kHz PWM · 듀티 · DC 전환 및 ISR_TIM0 틱 누적 통과' },
+      { id: 'ch2-cert-adc-sync', label: 'TIM0 TRGO ↔ ADC0 및 ISR_ADC0 양/음 피크 분리 캡처 통과' },
+      { id: 'ch2-cert-multifile', label: '다중 파일 HAL 코드베이스 단일 빌드·링크로 Ch 2 계약 동시 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: <ch2_contract.h> 및 Build Pipeline 확인',
+        penalty: 0,
+        manualSectionId: 'c-hal-headers',
+        body: '시스템 오버레이의 <ch2_contract.h>에 선언된 tim0_* 및 cp_adc_* 함수와 ISR_TIM0, ISR_ADC0 시그니처가 분할한 .c/.h 파일과 정확히 일치하고 모두 링크 대상에 포함되어 있는지 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 공유 상태 volatile 및 IRQ W1C 점검',
+        penalty: 0,
+        manualSectionId: 'mcu-irq-ctrl',
+        body: 'ISR_TIM0과 ISR_ADC0가 갱신하는 틱/피크 변수는 반드시 volatile로 선언하고, 각 ISR 끝에서 IRQ_CTRL->IPR의 해당 비트(TIM0=bit 0, ADC0=bit 1)를 W1C로 클리어하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 모듈 분할 구성 가이드',
+        penalty: 0,
+        body: 'include/tim0.h + src/tim0.c(2-3)와 include/cp_adc.h + src/cp_adc.c(2-4)를 각각 구현하고 [2. Build Pipeline]에서 두 .c 파일 모두 컴파일 및 링크에 포함하세요.',
+      },
+    ],
+  },
 };
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [

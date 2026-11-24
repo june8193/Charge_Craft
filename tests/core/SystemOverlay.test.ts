@@ -75,4 +75,29 @@ describe('System Overlay (Stage 1-1)', () => {
     expect(() => vfs.write('system/include/mcu.h', 'hacked')).toThrow(VfsError);
     expect(() => vfs.write('system/include/ch1_contract.h', 'hacked')).toThrow(VfsError);
   });
+
+  it('mounts read-only include/ch2_contract.h on Ch 2+ stages without exposing it in Ch 1', () => {
+    const stage15Overlay = getSystemOverlayFilesForStage('ch1-cert');
+    expect(stage15Overlay['system/include/ch2_contract.h']).toBeUndefined();
+
+    const ch2CertOverlay = getSystemOverlayFilesForStage('ch2-cert');
+    const ch2ContractH = ch2CertOverlay['system/include/ch2_contract.h'];
+
+    expect(ch2ContractH).toBeDefined();
+    expect(ch2ContractH).toContain('tim0_init_pwm_1khz');
+    expect(ch2ContractH).toContain('tim0_set_duty_permille');
+    expect(ch2ContractH).toContain('tim0_set_dc_mode');
+    expect(ch2ContractH).toContain('tim0_get_tick_count');
+    expect(ch2ContractH).toContain('ISR_TIM0');
+    expect(ch2ContractH).toContain('cp_adc_sync_init');
+    expect(ch2ContractH).toContain('cp_adc_get_pos_peak_mv');
+    expect(ch2ContractH).toContain('cp_adc_get_neg_peak_mv');
+    expect(ch2ContractH).toContain('cp_adc_get_sample_count');
+    expect(ch2ContractH).toContain('ISR_ADC0');
+    expect(ch2ContractH).not.toContain('b1_wait_sys_cycle_delta');
+
+    const vfs = new WorkspaceVfs({ overlayFiles: ch2CertOverlay });
+    expect(vfs.read('system/include/ch2_contract.h')?.readonly).toBe(true);
+    expect(() => vfs.write('system/include/ch2_contract.h', 'hacked')).toThrow(VfsError);
+  });
 });

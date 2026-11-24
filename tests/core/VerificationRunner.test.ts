@@ -6,9 +6,20 @@ import {
   SYSTEM_OVERLAY_FILES,
 } from '../../src/core/starter/starterFiles';
 import { SimulationSession } from '../../src/core/simulation/SimulationSession';
-import { VerificationRunner } from '../../src/core/simulation/VerificationRunner';
+import {
+  CH2_GENERAL_STAGE_IDS,
+  recheckCh2Stages,
+  VerificationRunner,
+} from '../../src/core/simulation/VerificationRunner';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
+import {
+  GOLDEN_CH2_MAIN_C,
+  GOLDEN_CP_ADC_C,
+  GOLDEN_CP_ADC_H,
+  GOLDEN_TIM0_C,
+  GOLDEN_TIM0_H,
+} from '../fixtures/ch2GoldenHal';
 
 const GOLDEN_BITMASK_MAIN_C = `#include <stdint.h>
 #include <stdbool.h>
@@ -858,5 +869,103 @@ describe('VerificationRunner (Stages 2-1, 2-2, B1 E2E)', () => {
       expect(res.passed).toBe(true);
       expect(res.haltReason).toBe('ebreak_pass');
     }
+  });
+});
+
+describe('Stage 2-5 / Ch 2 Certification E2E', () => {
+  async function runCh2Cert(files: Array<{ path: string; content: string; mtimeSeq: number }>) {
+    const engine = new BuildEngine(new NativeCompilerToolchain());
+    const vfs = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('ch2-cert'),
+      playerFiles: files,
+    });
+    const build = await engine.buildVerify(
+      vfs,
+      'ch2-cert',
+      undefined,
+      createDefaultBuildConfiguration(vfs.getPlayerFiles()),
+    );
+    return {
+      build,
+      result: build.ok
+        ? new VerificationRunner().runStage(new SimulationSession(), build.elf, 'ch2-cert')
+        : null,
+    };
+  }
+
+  it('passes all cumulative Ch 2 HAL scenarios (2-3 TIM0 + 2-4 TRGO/ADC0) for multi-file HAL firmware without requiring B1', async () => {
+    const { build, result } = await runCh2Cert([
+      { path: 'include/tim0.h', content: GOLDEN_TIM0_H, mtimeSeq: 1 },
+      { path: 'src/tim0.c', content: GOLDEN_TIM0_C, mtimeSeq: 2 },
+      { path: 'include/cp_adc_sync.h', content: GOLDEN_CP_ADC_H, mtimeSeq: 3 },
+      { path: 'src/cp_adc_sync.c', content: GOLDEN_CP_ADC_C, mtimeSeq: 4 },
+      { path: 'src/main.c', content: GOLDEN_CH2_MAIN_C, mtimeSeq: 5 },
+    ]);
+
+    expect(build.ok ? '' : build.rawLog).toBe('');
+    expect(build.ok).toBe(true);
+    expect(result).not.toBeNull();
+    expect(result!.passed).toBe(true);
+    expect(result!.stageId).toBe('ch2-cert');
+    expect(result!.haltReason).toBe('ebreak_pass');
+    expect(result!.scenarios.length).toBeGreaterThanOrEqual(4);
+    expect(result!.scenarios.every((s) => s.status === 'passed')).toBe(true);
+  });
+
+  it('fails ch2-cert when a partial Ch 2 HAL contract (e.g. TIM0 DC mode or ADC0 peak tracking) is broken', async () => {
+    const brokenCpAdcC = GOLDEN_CP_ADC_C.replace(
+      'return s_pos_peak_mv;',
+      'return 0; /* broken pos peak */',
+    );
+    const { build, result } = await runCh2Cert([
+      { path: 'include/tim0.h', content: GOLDEN_TIM0_H, mtimeSeq: 1 },
+      { path: 'src/tim0.c', content: GOLDEN_TIM0_C, mtimeSeq: 2 },
+      { path: 'include/cp_adc_sync.h', content: GOLDEN_CP_ADC_H, mtimeSeq: 3 },
+      { path: 'src/cp_adc_sync.c', content: brokenCpAdcC, mtimeSeq: 4 },
+      { path: 'src/main.c', content: GOLDEN_CH2_MAIN_C, mtimeSeq: 5 },
+    ]);
+
+    expect(build.ok).toBe(true);
+    expect(result!.passed).toBe(false);
+    expect(result!.haltReason).toBe('ebreak_fail');
+    expect(result!.failedScenarioId).toBe(4);
+  });
+
+  it('recheckCh2Stages marks regressed cleared Ch 2 stages as needs_reverify while excluding B1', async () => {
+    expect(CH2_GENERAL_STAGE_IDS).toEqual(['2-1', '2-2', '2-3', '2-4']);
+
+    const engine = new BuildEngine(new NativeCompilerToolchain());
+    const regressedTim0C = GOLDEN_TIM0_C.replace('TIM0->PSC = 9u;', 'TIM0->PSC = 0u; /* regressed */');
+    const vfs = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('2-4'),
+      playerFiles: [
+        { path: 'include/tim0.h', content: GOLDEN_TIM0_H, mtimeSeq: 1 },
+        { path: 'src/tim0.c', content: regressedTim0C, mtimeSeq: 2 },
+        { path: 'include/cp_adc_sync.h', content: GOLDEN_CP_ADC_H, mtimeSeq: 3 },
+        { path: 'src/cp_adc_sync.c', content: GOLDEN_CP_ADC_C, mtimeSeq: 4 },
+        { path: 'src/main.c', content: GOLDEN_CH2_MAIN_C, mtimeSeq: 5 },
+      ],
+    });
+    const buildConfig = createDefaultBuildConfiguration(vfs.getPlayerFiles());
+    const checkedStages: string[] = [];
+
+    const rechecked = await recheckCh2Stages(
+      '2-4',
+      {
+        '2-3': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
+        b1: { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
+        '2-4': { status: 'cleared', clearedAt: '2026-11-24T00:03:00Z' },
+      },
+      (stageId) => {
+        checkedStages.push(stageId);
+        return engine.buildVerify(vfs, stageId, undefined, buildConfig);
+      },
+    );
+
+    expect(checkedStages).toEqual(['2-3']);
+    expect(rechecked).not.toBeNull();
+    expect(rechecked!['2-3']?.status).toBe('needs_reverify');
+    expect(rechecked!.b1?.status).toBe('cleared');
+    expect(rechecked!['2-4']?.status).toBe('cleared');
   });
 });

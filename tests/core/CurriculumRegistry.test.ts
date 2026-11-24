@@ -302,4 +302,33 @@ describe('CurriculumRegistry', () => {
     expect(codeText).toContain('__enable_irq');
     expect(codeText).toContain('__disable_irq');
   });
+
+  it('provides playable ch2-cert (2-5) definition, unlocks 3-1 after ch2-cert clear without requiring b1', () => {
+    const cert2 = registry.getStage('ch2-cert');
+    expect(cert2).toBeDefined();
+    expect(cert2!.id).toBe('ch2-cert');
+    expect(cert2!.title).toContain('2-5');
+    expect(registry.getStage('2-5')?.id).toBe('ch2-cert');
+    expect(registry.getHints('ch2-cert')).toHaveLength(3);
+    expect(registry.getPlayableStageIds()).toContain('ch2-cert');
+
+    const treeAfterCert2 = registry.getTechTree({
+      '1-1': { status: 'cleared' },
+      '1-2': { status: 'cleared' },
+      '1-3': { status: 'cleared' },
+      '1-4': { status: 'cleared' },
+      'ch1-cert': { status: 'cleared' },
+      '2-1': { status: 'cleared' },
+      '2-2': { status: 'cleared' },
+      '2-3': { status: 'cleared' },
+      '2-4': { status: 'cleared' },
+      'ch2-cert': { status: 'cleared' },
+    });
+
+    const nodeCh2Cert = treeAfterCert2.chapters[1].nodes.find((n) => n.id === 'ch2-cert');
+    const node31 = treeAfterCert2.chapters[2].nodes.find((n) => n.id === '3-1');
+    expect(nodeCh2Cert?.status).toBe('cleared');
+    expect(nodeCh2Cert?.isCert).toBe(true);
+    expect(node31?.requires).toEqual(['ch2-cert']);
+  });
 });

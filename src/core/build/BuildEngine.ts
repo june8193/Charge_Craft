@@ -150,6 +150,10 @@ const VERIFY_STAGE_HARNESS: Record<
     harnessSourcePath: 'system/verify_harness_2_4.c',
     contractHeaderPath: 'system/verify_contract_2_4.h',
   },
+  'ch2-cert': {
+    harnessSourcePath: 'system/verify_harness_2_5.c',
+    contractHeaderPath: 'system/include/ch2_contract.h',
+  },
 };
 
 /**

@@ -330,6 +330,39 @@ const STAGE_2_4_SCENARIOS: readonly ScenarioMeta[] = [
   },
 ];
 
+const STAGE_2_5_SCENARIOS: readonly ScenarioMeta[] = [
+  {
+    id: 1,
+    name: '[누적 2-3] TIM0 1 kHz PWM 설정 및 ISR_TIM0 주기 틱',
+    summary: 'PSC=9, ARR=1000으로 1 kHz PWM을 초기화하고 ISR_TIM0이 3 ms 동안 2~4회 주기로 실행되어야 합니다.',
+    manualSectionId: 'mcu-tim0',
+  },
+  {
+    id: 2,
+    name: '[누적 2-3] TIM0 듀티 정밀도 및 DC(+12V/-12V) ↔ PWM 전환',
+    summary: 'tim0_set_duty_permille()과 tim0_set_dc_mode()가 PWM/DC 출력을 정확히 전환해야 합니다.',
+    manualSectionId: 'mcu-tim0',
+  },
+  {
+    id: 3,
+    name: '[누적 2-4] TIM0 TRGO ↔ ADC0 하드웨어 트리거 및 ISR_ADC0',
+    summary: '소프트웨어 START 없이 TIM0 TRGO로 ADC0 변환 및 ISR_ADC0 인터럽트가 주기적으로 동작해야 합니다.',
+    manualSectionId: 'mcu-adc0',
+  },
+  {
+    id: 4,
+    name: '[누적 2-4] +9V EV 상태 5 µs 과도구간 회피 양/음 피크 분리 캡처',
+    summary: '+9V 25% PWM에서 양전압(+9000 mV ± 300 mV)과 음전압(-12000 mV ± 300 mV) 피크를 정확히 분리 캡처해야 합니다.',
+    manualSectionId: 'mcu-adc0',
+  },
+  {
+    id: 5,
+    name: '[2-5 통합] +6V 동적 피크 추적 및 다중 파일 HAL 동시 동작',
+    summary: '+6V 50% PWM 전환 후 피크 추적(+6000 mV / -12000 mV)과 듀티 갱신이 단일 HAL 코드베이스에서 동시 통과해야 합니다.',
+    manualSectionId: 'mcu-adc0',
+  },
+];
+
 const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   '1-1': STAGE_1_1_SCENARIOS,
   '1-2': STAGE_1_2_SCENARIOS,
@@ -341,24 +374,22 @@ const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   b1: STAGE_B1_SCENARIOS,
   '2-3': STAGE_2_3_SCENARIOS,
   '2-4': STAGE_2_4_SCENARIOS,
+  'ch2-cert': STAGE_2_5_SCENARIOS,
 };
 
 export const CH1_GENERAL_STAGE_IDS = ['1-1', '1-2', '1-3', '1-4'] as const;
+export const CH2_GENERAL_STAGE_IDS = ['2-1', '2-2', '2-3', '2-4'] as const;
 
-/**
- * Re-verifies previously cleared (or needs_reverify) Ch 1 general stages
- * after a Verify run on another general Ch 1 stage, returning updated progress
- * or null if no rechecks were needed.
- */
-export async function recheckCh1Stages(
+async function recheckChapterStages(
+  chapterStageIds: readonly string[],
   activeStageId: string,
   progress: Record<string, StageProgressEntry>,
   buildStageVerify: (stageId: string) => Promise<BuildResult>,
 ): Promise<Record<string, StageProgressEntry> | null> {
-  if (!(CH1_GENERAL_STAGE_IDS as readonly string[]).includes(activeStageId)) {
+  if (!chapterStageIds.includes(activeStageId)) {
     return null;
   }
-  const stagesToRecheck = CH1_GENERAL_STAGE_IDS.filter(
+  const stagesToRecheck = chapterStageIds.filter(
     (id) =>
       id !== activeStageId &&
       (progress[id]?.status === 'cleared' || progress[id]?.status === 'needs_reverify'),
@@ -379,6 +410,32 @@ export async function recheckCh1Stages(
       : { ...prevEntry, status: 'needs_reverify' };
   }
   return nextProgress;
+}
+
+/**
+ * Re-verifies previously cleared (or needs_reverify) Ch 1 general stages
+ * after a Verify run on another general Ch 1 stage, returning updated progress
+ * or null if no rechecks were needed.
+ */
+export async function recheckCh1Stages(
+  activeStageId: string,
+  progress: Record<string, StageProgressEntry>,
+  buildStageVerify: (stageId: string) => Promise<BuildResult>,
+): Promise<Record<string, StageProgressEntry> | null> {
+  return recheckChapterStages(CH1_GENERAL_STAGE_IDS, activeStageId, progress, buildStageVerify);
+}
+
+/**
+ * Re-verifies previously cleared (or needs_reverify) Ch 2 general stages (2-1..2-4, excluding B1)
+ * after a Verify run on another general Ch 2 stage, returning updated progress
+ * or null if no rechecks were needed.
+ */
+export async function recheckCh2Stages(
+  activeStageId: string,
+  progress: Record<string, StageProgressEntry>,
+  buildStageVerify: (stageId: string) => Promise<BuildResult>,
+): Promise<Record<string, StageProgressEntry> | null> {
+  return recheckChapterStages(CH2_GENERAL_STAGE_IDS, activeStageId, progress, buildStageVerify);
 }
 
 const VERIFY_SYSCALL_SET_AUX = 1;

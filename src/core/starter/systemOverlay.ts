@@ -579,6 +579,27 @@ bool post_run(void);
 #endif
 `;
 
+const CH2_CONTRACT_H = `#ifndef _CHARGECRAFT_CH2_CONTRACT_H
+#define _CHARGECRAFT_CH2_CONTRACT_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+void tim0_init_pwm_1khz(uint16_t duty_permille);
+void tim0_set_duty_permille(uint16_t duty_permille);
+void tim0_set_dc_mode(bool low_level);
+uint32_t tim0_get_tick_count(void);
+void ISR_TIM0(void);
+
+void cp_adc_sync_init(uint16_t duty_permille);
+int32_t cp_adc_get_pos_peak_mv(void);
+int32_t cp_adc_get_neg_peak_mv(void);
+uint32_t cp_adc_get_sample_count(void);
+void ISR_ADC0(void);
+
+#endif
+`;
+
 const VERIFY_CONTRACT_1_3_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_1_3_H
 #define _CHARGECRAFT_VERIFY_CONTRACT_1_3_H
 
@@ -1223,6 +1244,142 @@ int verify_main(void) {
 }
 `;
 
+const VERIFY_HARNESS_2_5_C = `#include <stdbool.h>
+#include <stdint.h>
+#include "ch2_contract.h"
+
+#define SYS_CYCLE_LO  (*(volatile uint32_t *)0x40000004u)
+#define ADC0_CR       (*(volatile uint32_t *)0x40003000u)
+#define ADC0_SR       (*(volatile uint32_t *)0x40003004u)
+#define ADC0_DR       (*(volatile uint32_t *)0x40003008u)
+#define IRQ_CTRL_IER  (*(volatile uint32_t *)0x40004000u)
+#define IRQ_CTRL_GIE  (*(volatile uint32_t *)0x4000400Cu)
+#define TIM0_CR       (*(volatile uint32_t *)0x40005000u)
+#define TIM0_PSC      (*(volatile uint32_t *)0x40005004u)
+#define TIM0_ARR      (*(volatile uint32_t *)0x40005008u)
+#define TIM0_CCR      (*(volatile uint32_t *)0x4000500Cu)
+
+#define VERIFY_SYSCALL_SET_CP_MV 5u
+
+static inline void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  register uint32_t a0 __asm__("a0") = status;
+  register uint32_t a1 __asm__("a1") = scenario_id;
+  register uint32_t a2 __asm__("a2") = expected;
+  register uint32_t a3 __asm__("a3") = actual;
+  __asm__ volatile("ebreak" : : "r"(a0), "r"(a1), "r"(a2), "r"(a3) : "memory");
+  for (;;) {}
+}
+
+static inline void __verify_set_cp_mv(int32_t mv) {
+  register uint32_t a7 __asm__("a7") = VERIFY_SYSCALL_SET_CP_MV;
+  register uint32_t a0 __asm__("a0") = (uint32_t)mv;
+  __asm__ volatile("ecall" : : "r"(a7), "r"(a0) : "memory");
+}
+
+static void assert_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  if (expected != actual) {
+    __verify_report(1u, scenario_id, expected, actual);
+  }
+}
+
+static void wait_cycles(uint32_t cycles) {
+  uint32_t start = SYS_CYCLE_LO;
+  while ((uint32_t)(SYS_CYCLE_LO - start) < cycles) {
+  }
+}
+
+static int32_t sample_cp_mv_sync(void) {
+  ADC0_CR = (1u << 4); /* START=1, CH=0 */
+  while ((ADC0_SR & 1u) == 0u) {
+  }
+  uint32_t raw = ADC0_DR & 0x0FFFu;
+  return ((int32_t)raw - 2048) * 8;
+}
+
+int verify_main(void) {
+  /* Scenario 1 (2-3 cumulative): TIM0 1 kHz PWM & ISR_TIM0 periodic ticks */
+  __verify_set_cp_mv(12000);
+  tim0_init_pwm_1khz(500u);
+  assert_eq(1u, 9u, TIM0_PSC);
+  assert_eq(1u, 1000u, TIM0_ARR);
+  assert_eq(1u, 500u, TIM0_CCR);
+  assert_eq(1u, 0x3u, TIM0_CR & 0x3u);
+  assert_eq(1u, 1u, IRQ_CTRL_IER & 0x1u);
+  assert_eq(1u, 1u, IRQ_CTRL_GIE & 0x1u);
+
+  uint32_t t0 = tim0_get_tick_count();
+  wait_cycles(30000u);
+  uint32_t t1 = tim0_get_tick_count();
+  uint32_t tick_delta = t1 - t0;
+  if (tick_delta < 2u || tick_delta > 4u) {
+    __verify_report(1u, 1u, 3u, tick_delta);
+  }
+
+  /* Scenario 2 (2-3 cumulative): Duty precision & DC (+12V/-12V) mode switching */
+  tim0_set_duty_permille(250u);
+  assert_eq(2u, 250u, TIM0_CCR);
+  tim0_set_dc_mode(false);
+  assert_eq(2u, 0u, TIM0_CR & 0x2u);
+  int32_t dc_pos = sample_cp_mv_sync();
+  if (dc_pos < 11000) {
+    __verify_report(1u, 2u, 12000u, (uint32_t)dc_pos);
+  }
+  tim0_set_dc_mode(true);
+  assert_eq(2u, 0u, TIM0_CR & 0x2u);
+  int32_t dc_neg = sample_cp_mv_sync();
+  if (dc_neg > -11000) {
+    __verify_report(1u, 2u, (uint32_t)(-12000), (uint32_t)dc_neg);
+  }
+
+  /* Scenario 3 (2-4 cumulative): TIM0 TRGO -> ADC0 hardware trigger & ISR_ADC0 */
+  __verify_set_cp_mv(9000);
+  cp_adc_sync_init(250u);
+  if ((TIM0_CR & (0x3u << 2)) == 0u) {
+    __verify_report(1u, 3u, 1u, 0u);
+  }
+  assert_eq(3u, 1u, (ADC0_CR >> 6) & 0x3u);
+  assert_eq(3u, 1u, (ADC0_CR >> 5) & 0x1u);
+  assert_eq(3u, 1u, (IRQ_CTRL_IER >> 1) & 0x1u);
+  assert_eq(3u, 1u, IRQ_CTRL_GIE & 0x1u);
+
+  uint32_t c0 = cp_adc_get_sample_count();
+  wait_cycles(35000u);
+  uint32_t c1 = cp_adc_get_sample_count();
+  uint32_t sample_delta = c1 - c0;
+  if (sample_delta < 3u || sample_delta > 10u) {
+    __verify_report(1u, 3u, 6u, sample_delta);
+  }
+
+  /* Scenario 4 (2-4 cumulative): +9V EV state peak separation (5us settling avoided) */
+  int32_t pos9 = cp_adc_get_pos_peak_mv();
+  int32_t neg9 = cp_adc_get_neg_peak_mv();
+  if (pos9 < 8700 || pos9 > 9300) {
+    __verify_report(1u, 4u, 9000u, (uint32_t)pos9);
+  }
+  if (neg9 < -12300 || neg9 > -11700) {
+    __verify_report(1u, 4u, (uint32_t)(-12000), (uint32_t)neg9);
+  }
+
+  /* Scenario 5 (2-5 integrated): +6V dynamic tracking + live duty update */
+  __verify_set_cp_mv(6000);
+  cp_adc_sync_init(500u);
+  wait_cycles(25000u);
+  int32_t pos6 = cp_adc_get_pos_peak_mv();
+  int32_t neg6 = cp_adc_get_neg_peak_mv();
+  if (pos6 < 5700 || pos6 > 6300) {
+    __verify_report(1u, 5u, 6000u, (uint32_t)pos6);
+  }
+  if (neg6 < -12300 || neg6 > -11700) {
+    __verify_report(1u, 5u, (uint32_t)(-12000), (uint32_t)neg6);
+  }
+  tim0_set_duty_permille(800u);
+  assert_eq(5u, 800u, TIM0_CCR);
+
+  __verify_report(0u, 5u, 0u, 0u);
+  return 0;
+}
+`;
+
 const LINKER_LD = `ENTRY(_start)
 
 MEMORY
@@ -1292,12 +1449,17 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/verify_harness_2_3.c': VERIFY_HARNESS_2_3_C,
   'system/verify_contract_2_4.h': VERIFY_CONTRACT_2_4_H,
   'system/verify_harness_2_4.c': VERIFY_HARNESS_2_4_C,
+  'system/verify_harness_2_5.c': VERIFY_HARNESS_2_5_C,
   'system/linker.ld': LINKER_LD,
 };
 
 export const BUILD_STAGE_2_OVERLAY_FILES: Record<string, string> = {
   'system/include/mcu.h': MCU_H,
   'system/include/ch1_contract.h': CH1_CONTRACT_H,
+};
+
+export const CH2_OVERLAY_FILES: Record<string, string> = {
+  'system/include/ch2_contract.h': CH2_CONTRACT_H,
 };
 
 const STAGE_PROGRESS_RANK: Record<string, number> = {
@@ -1337,7 +1499,18 @@ export function hasAdc0AnalogStage(stageId?: string): boolean {
   return getStageRank(stageId) >= STAGE_PROGRESS_RANK['1-4'];
 }
 
+export function hasCh2ContractStage(stageId?: string): boolean {
+  return getStageRank(stageId) >= STAGE_PROGRESS_RANK['2-1'];
+}
+
 export function getSystemOverlayFilesForStage(stageId?: string): Record<string, string> {
+  if (hasCh2ContractStage(stageId)) {
+    return {
+      ...SYSTEM_OVERLAY_FILES,
+      ...BUILD_STAGE_2_OVERLAY_FILES,
+      ...CH2_OVERLAY_FILES,
+    };
+  }
   if (isBuildStage2(stageId)) {
     return {
       ...SYSTEM_OVERLAY_FILES,

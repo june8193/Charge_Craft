@@ -1,20 +1,29 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createDefaultBuildConfiguration } from '../../src/core/build/BuildConfig';
 import { InMemoryStorage } from '../../src/core/persistence/WorkspacePersistence';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 import { createWorkspaceService } from '../../src/main/workspaceService';
 import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
+import {
+  GOLDEN_CH2_MAIN_C,
+  GOLDEN_CP_ADC_C,
+  GOLDEN_CP_ADC_H,
+  GOLDEN_TIM0_C,
+  GOLDEN_TIM0_H,
+} from '../fixtures/ch2GoldenHal';
 
 function createPersistentRealBridge(storage: InMemoryStorage): WorkspaceBridgeApi {
   const service = createWorkspaceService(storage, new NativeCompilerToolchain());
   return {
     loadWorkspace: (viewport) => service.load(viewport),
     saveWorkspace: (payload) => service.save(payload),
-    buildProject: (playerFiles, stageId) => service.build(playerFiles, stageId),
-    buildVerify: (playerFiles, stageId, cachedMainObjectBytes) =>
-      service.buildVerify(playerFiles, stageId, cachedMainObjectBytes),
+    buildProject: (playerFiles, stageId, buildConfig) =>
+      service.build(playerFiles, stageId, buildConfig),
+    buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
+      service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig),
   };
 }
 
@@ -771,4 +780,134 @@ bool gpio_read_aux(void) {
       expect(screen.getByTestId('codemirror-editor')).toHaveTextContent('player-preserved-marker');
     });
   });
+});
+
+describe('Stage 2-5 Ch 2 Certification & Non-Blocking Regression Badge E2E', () => {
+  it('completes Ch 2 Certification on ch2-cert Verify with multi-file HAL firmware (without B1), persists it, and activates Tech Tree & HUD cert badges', async () => {
+    const storage = new InMemoryStorage();
+    const bridge = createPersistentRealBridge(storage);
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    const playerFiles = [
+      { path: 'include/tim0.h', content: GOLDEN_TIM0_H, mtimeSeq: 1 },
+      { path: 'src/tim0.c', content: GOLDEN_TIM0_C, mtimeSeq: 2 },
+      { path: 'include/cp_adc_sync.h', content: GOLDEN_CP_ADC_H, mtimeSeq: 3 },
+      { path: 'src/cp_adc_sync.c', content: GOLDEN_CP_ADC_C, mtimeSeq: 4 },
+      { path: 'src/main.c', content: GOLDEN_CH2_MAIN_C, mtimeSeq: 5 },
+    ];
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: { ...initial.layout, activeStageId: 'ch2-cert', activeFilePath: 'src/main.c' },
+      stageProgress: {
+        '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
+        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
+        '1-3': { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
+        '1-4': { status: 'cleared', clearedAt: '2026-11-24T00:03:00Z' },
+        'ch1-cert': { status: 'cleared', clearedAt: '2026-11-24T00:04:00Z' },
+        '2-1': { status: 'cleared', clearedAt: '2026-11-24T00:05:00Z' },
+        '2-2': { status: 'cleared', clearedAt: '2026-11-24T00:06:00Z' },
+        '2-3': { status: 'cleared', clearedAt: '2026-11-24T00:07:00Z' },
+        '2-4': { status: 'cleared', clearedAt: '2026-11-24T00:08:00Z' },
+      },
+      playerFiles,
+      buildConfig: createDefaultBuildConfiguration(playerFiles),
+    });
+
+    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('2-5. Ch 2 Certification');
+    });
+
+    fireEvent.click(screen.getByTestId('verify-btn'));
+
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('hud-ch2-cert-badge')).toBeInTheDocument();
+      },
+      { timeout: 6000 },
+    );
+
+    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-node-ch2-cert')).toHaveTextContent('CERTIFIED');
+    });
+
+    unmount();
+
+    const reloaded = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    expect(reloaded.stageProgress['ch2-cert']?.status).toBe('cleared');
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('hud-ch2-cert-badge')).toHaveTextContent('Ch 2 Certified');
+    });
+  }, 15_000);
+
+  it('auto-rechecks previously cleared Ch 2 stages after 2-4 Verify, updates non-blocking regression badges in HUD & Tech Tree, and persists', async () => {
+    const storage = new InMemoryStorage();
+    const bridge = createPersistentRealBridge(storage);
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+
+    const regressedTim0C = GOLDEN_TIM0_C.replace('TIM0->PSC = 9u;', 'TIM0->PSC = 0u; /* regressed */');
+    const playerFiles = [
+      { path: 'include/tim0.h', content: GOLDEN_TIM0_H, mtimeSeq: 1 },
+      { path: 'src/tim0.c', content: regressedTim0C, mtimeSeq: 2 },
+      { path: 'include/cp_adc_sync.h', content: GOLDEN_CP_ADC_H, mtimeSeq: 3 },
+      { path: 'src/cp_adc_sync.c', content: GOLDEN_CP_ADC_C, mtimeSeq: 4 },
+      { path: 'src/main.c', content: GOLDEN_CH2_MAIN_C, mtimeSeq: 5 },
+    ];
+
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: { ...initial.layout, activeStageId: '2-4', activeFilePath: 'src/cp_adc_sync.c' },
+      stageProgress: {
+        '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
+        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
+        '1-3': { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
+        '1-4': { status: 'cleared', clearedAt: '2026-11-24T00:03:00Z' },
+        'ch1-cert': { status: 'cleared', clearedAt: '2026-11-24T00:04:00Z' },
+        '2-1': { status: 'cleared', clearedAt: '2026-11-24T00:05:00Z' },
+        '2-2': { status: 'cleared', clearedAt: '2026-11-24T00:06:00Z' },
+        '2-3': { status: 'cleared', clearedAt: '2026-11-24T00:07:00Z' },
+        '2-4': { status: 'not_started' },
+      },
+      playerFiles,
+      buildConfig: createDefaultBuildConfiguration(playerFiles),
+    });
+
+    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('verify-btn')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('verify-btn'));
+
+    // 2-4 passes AND non-blocking regression badge warns about 2-3
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('hud-regression-badge')).toHaveTextContent('회귀 경고:');
+        expect(screen.getByTestId('hud-regression-badge')).toHaveTextContent('2-3');
+      },
+      { timeout: 6000 },
+    );
+
+    expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
+
+    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-node-2-3')).toHaveTextContent('회귀 경고');
+    });
+    expect(screen.getByTestId('tech-node-2-3')).not.toBeDisabled();
+    expect(screen.getByTestId('tech-node-2-4')).toHaveTextContent('CLEARED');
+    expect(screen.getByTestId('tech-node-ch2-cert')).not.toBeDisabled();
+
+    unmount();
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('hud-regression-badge')).toHaveTextContent('회귀 경고:');
+      expect(screen.getByTestId('hud-regression-badge')).toHaveTextContent('2-3');
+    });
+  }, 15_000);
 });
