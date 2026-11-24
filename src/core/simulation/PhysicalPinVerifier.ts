@@ -157,6 +157,211 @@ const STAGE_B2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   },
 ];
 
+function expect1kHzPwm(dutyTargetPercent: number, tolerancePercent = 2): PhysicalPinTim0Expectation {
+  return {
+    pwmEnabled: true,
+    frequencyHz: { target: 1000, toleranceHz: 25 },
+    dutyPercent: { target: dutyTargetPercent, tolerancePercent },
+  };
+}
+
+const STAGE_3_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: 'CP State A(+12V) → B(+9V) → C(+6V) 핸드셰이크 및 1 kHz 53.3% PWM',
+    summary: 'State A 대기, State B 1 kHz 53.3% PWM(32A), State C에서 CONTACTOR_COIL ON을 검증합니다.',
+    manualSectionId: 'iec-cp-states',
+    steps: [
+      {
+        inputs: { evState: 'A', ppState: '32A', diodeShort: false },
+        runCycles: 30_000,
+        observe: {
+          contactorCoilOn: false,
+          faultLedOn: false,
+        },
+      },
+      {
+        inputs: { evState: 'B', ppState: '32A', diodeShort: false },
+        runCycles: 30_000,
+        observe: {
+          contactorCoilOn: false,
+          faultLedOn: false,
+          tim0: expect1kHzPwm(53.3),
+        },
+      },
+      {
+        inputs: { evState: 'C', ppState: '32A', diodeShort: false },
+        runCycles: 50_000,
+        observeWindowCycles: 10_000,
+        observe: {
+          contactorCoilOn: true,
+          faultLedOn: false,
+          tim0: expect1kHzPwm(53.3),
+        },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: 'CP 스파이크 글리치 디바운싱 (200 µs 단발 글리치 무시)',
+    summary: '충전 중 200 µs 단기 CP 스파이크 글리치 인가 시 디바운싱으로 오트립 없이 충전을 유지해야 합니다.',
+    manualSectionId: 'iec-cp-states',
+    steps: [
+      {
+        inputs: { evState: 'C', ppState: '32A', diodeShort: false },
+        runCycles: 30_000,
+        observe: {
+          contactorCoilOn: true,
+          faultLedOn: false,
+        },
+      },
+      {
+        inputs: {
+          evState: 'C',
+          ppState: '32A',
+          glitch: { mv: 0, durationCycles: 2_000 },
+        },
+        runCycles: 20_000,
+        observeWindowCycles: 18_000,
+        observe: {
+          contactorCoilOn: true,
+          faultLedOn: false,
+        },
+      },
+    ],
+  },
+  {
+    id: 3,
+    name: 'D1 다이오드 단락 (-12V 음피크 소실) 시 충전 거부',
+    summary: '차량 D1 다이오드 단락으로 PWM 음피크가 -12V에 도달하지 않으면 CONTACTOR_COIL을 차단하고 FAULT_LED를 점등해야 합니다.',
+    manualSectionId: 'iec-cp-states',
+    steps: [
+      {
+        inputs: { evState: 'C', ppState: '32A', diodeShort: true },
+        runCycles: 60_000,
+        observe: {
+          contactorCoilOn: false,
+          faultLedOn: true,
+        },
+      },
+    ],
+  },
+  {
+    id: 4,
+    name: '비규격 +3V · State E(0V) · State F(-12V) 결함 차단',
+    summary: '비규격 +3V, State E(0V), State F(-12V) 인가 시 충전을 차단하고 FAULT_LED를 점등해야 합니다.',
+    manualSectionId: 'iec-cp-states',
+    steps: [
+      {
+        inputs: { evState: 'invalid_3v', ppState: '32A', diodeShort: false },
+        runCycles: 60_000,
+        observe: {
+          contactorCoilOn: false,
+          faultLedOn: true,
+        },
+      },
+      {
+        inputs: { evState: 'E', ppState: '32A', diodeShort: false },
+        runCycles: 60_000,
+        observe: {
+          contactorCoilOn: false,
+          faultLedOn: true,
+        },
+      },
+      {
+        inputs: { evState: 'F', ppState: '32A', diodeShort: false },
+        runCycles: 60_000,
+        observe: {
+          contactorCoilOn: false,
+          faultLedOn: true,
+        },
+      },
+    ],
+  },
+];
+
+const STAGE_3_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: 'Type 2 PP 13A(1500 Ω) · 20A(680 Ω) 케이블 전류 제한',
+    summary: '13A(21.7%) 및 20A(33.3%) PP 케이블에 맞춰 1 kHz CP PWM 듀티가 제한되고 State C에서 충전이 허가되어야 합니다.',
+    manualSectionId: 'iec-pp-table',
+    steps: [
+      {
+        inputs: { evState: 'C', ppState: '13A', diodeShort: false },
+        runCycles: 40_000,
+        observeWindowCycles: 10_000,
+        observe: {
+          contactorCoilOn: true,
+          faultLedOn: false,
+          tim0: expect1kHzPwm(21.7),
+        },
+      },
+      {
+        inputs: { evState: 'C', ppState: '20A', diodeShort: false },
+        runCycles: 40_000,
+        observeWindowCycles: 10_000,
+        observe: {
+          contactorCoilOn: true,
+          faultLedOn: false,
+          tim0: expect1kHzPwm(33.3),
+        },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: 'Type 2 PP 32A(220 Ω) · 63A(100 Ω) 및 min(I_EVSE_rated=32A, I_PP_cable) 제한',
+    summary: '32A 및 63A PP 케이블에서 EVSE 정격 전류(32A)를 초과하지 않도록 듀티가 53.3%로 제한되어야 합니다.',
+    manualSectionId: 'iec-pp-table',
+    steps: [
+      {
+        inputs: { evState: 'C', ppState: '32A', diodeShort: false },
+        runCycles: 40_000,
+        observeWindowCycles: 10_000,
+        observe: {
+          contactorCoilOn: true,
+          faultLedOn: false,
+          tim0: expect1kHzPwm(53.3),
+        },
+      },
+      {
+        inputs: { evState: 'C', ppState: '63A', diodeShort: false },
+        runCycles: 40_000,
+        observeWindowCycles: 10_000,
+        observe: {
+          contactorCoilOn: true,
+          faultLedOn: false,
+          tim0: expect1kHzPwm(53.3),
+        },
+      },
+    ],
+  },
+  {
+    id: 3,
+    name: 'PP 케이블 단선(Open) 및 비규격 저항(Invalid) 충전 거부',
+    summary: 'PP Open(3.3V) 또는 비규격 저항(Invalid) 입력 시 CONTACTOR_COIL을 차단(Invalid 시 FAULT_LED 점등)해야 합니다.',
+    manualSectionId: 'iec-pp-table',
+    steps: [
+      {
+        inputs: { evState: 'C', ppState: 'open', diodeShort: false },
+        runCycles: 40_000,
+        observe: {
+          contactorCoilOn: false,
+        },
+      },
+      {
+        inputs: { evState: 'C', ppState: 'invalid', diodeShort: false },
+        runCycles: 40_000,
+        observe: {
+          contactorCoilOn: false,
+          faultLedOn: true,
+        },
+      },
+    ],
+  },
+];
+
 export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalPinScenario[] {
   const normalized = normalizeStageId(stageId);
   if (normalized === '3-1') {
@@ -164,6 +369,12 @@ export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalP
   }
   if (normalized === 'b2') {
     return STAGE_B2_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === '3-2') {
+    return STAGE_3_2_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === '3-3') {
+    return STAGE_3_3_PHYSICAL_SCENARIOS;
   }
   return DEFAULT_CH3_PHYSICAL_SCENARIOS;
 }

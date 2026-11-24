@@ -123,6 +123,7 @@ export const MANUAL_TABS: readonly ManualTabMeta[] = [
 
 export const MANUAL_SECTION_ALIASES: Record<string, string> = {
   'memory-map': 'mcu-memory-map',
+  'iec-cp-pp': 'iec-cp-states',
 };
 
 export const MANUAL_SECTIONS: readonly ManualSection[] = [
@@ -655,17 +656,50 @@ int main(void) {
   {
     id: 'iec-cp-states',
     tabId: 'iec',
-    title: '2. 🔒 IEC 61851-1 Control Pilot (State A~F)',
+    title: '2. IEC 61851-1 Control Pilot (State A~F · 듀티 · 다이오드)',
     unlocked: false,
-    unlockMilestone: 'Chapter 3',
-    summary: '+12V / +9V / +6V / -12V CP 전압 상태 천이 및 1 kHz PWM 듀티 규격입니다.',
-    keywords: [],
-    paragraphs: ['이 섹션은 Chapter 3에서 해금됩니다.'],
+    unlockedFromStage: '3-2',
+    unlockMilestone: '3-2 / 3-3 스테이지 진입 시 해금',
+    summary: 'EVSE 내부 1 kΩ(R1) 분압 기반 CP 상태(A~F/+3V), 1 kHz PWM 듀티 공식(6A~80A), 글리치 디바운싱 및 D1 다이오드 -12V 음피크 감시 규격입니다.',
+    keywords: ['iec 61851-1', 'cp', 'control pilot', 'state a', 'state b', 'state c', 'state e', 'state f', '+3v', 'pwm', 'duty', 'diode', '-12v', 'debounce', 'glitch'],
+    paragraphs: [
+      'CP 양의 반주기(또는 DC) 전압 분압 레벨: State A(미연결) +12V(12000 mV), State B(차량 연결, S2 개방) +9V(9000 mV), State C(충전 요청, S2 닫힘) +6V(6000 mV), State E(단락/오류) 0V(0 mV), State F(EVSE 폴트) -12V(-12000 mV). 비규격 +3V(3000 mV) 인가 시 반드시 충전을 차단하고 FAULT_LED를 점등해야 합니다.',
+      'IEC 61851-1 1 kHz PWM 듀티 공식(±12V): 10% <= D <= 85% 구간은 I_max = D * 0.6 (6A~51A, 즉 D = I_max / 0.6), 85% < D <= 96% 구간은 I_max = (D - 64) * 2.5 (51A~80A, 즉 D = I_max / 2.5 + 64)입니다. 본 보드의 EVSE 정격 전류 I_EVSE_rated = 32A이므로 표준 듀티는 53.3%(CCR = 533, ARR = 1000)입니다.',
+      '스파이크 글리치 디바운싱: 단발/단기(예: 200 µs) CP 스파이크에 오트립하지 않도록 최소 3회 연속 1 kHz PWM 주기(>= 3 ms) 동안 동일 결함이 유지될 때만 결함으로 확정하세요.',
+      '차량 다이오드(D1) 감시: PWM 음의 반주기(TIM0 Compare 이후 정착 구간)가 정상적인 -12V(-8000 mV 미만)로 떨어지지 않고 양전압(D1 단락)으로 유지되면 즉시 충전을 거부(CONTACTOR_COIL OFF, FAULT_LED ON)해야 합니다.',
+    ],
+    codeExamples: [
+      {
+        label: 'IEC 61851-1 전류 -> PWM CCR(1000분율) 변환',
+        code: `// I_EVSE_rated = 32A -> 32 * 100 / 6 = 533 (53.3%)\n// 6A~51A: ccr = (amps * 1000u) / 60u;\n// 51A~80A: ccr = 640u + (amps * 10u) / 25u;`,
+      },
+    ],
+  },
+  {
+    id: 'iec-pp-table',
+    tabId: 'iec',
+    title: '3. Type 2 Proximity Pilot (PP) 케이블 용량 테이블',
+    unlocked: false,
+    unlockedFromStage: '3-2',
+    unlockMilestone: '3-2 / 3-3 스테이지 진입 시 해금',
+    summary: 'ADC0_CH_PP(CH 1) 분압으로 Type 2 케이블 코딩 저항(13A/20A/32A/63A/Open/Invalid)을 판독하고 min(I_EVSE_rated, I_PP_cable)로 전류를 제한하는 규격입니다.',
+    keywords: ['pp', 'proximity pilot', 'type 2', '1500', '680', '220', '100', '13a', '20a', '32a', '63a', 'open', 'invalid', 'adc0_ch_pp'],
+    paragraphs: [
+      'Type 2 PP 코딩 저항(Rc) 테이블 및 ADC0_CH_PP(CH 1, 1 mV/LSB) 기준 전압: 1500 Ω -> 13A (1980 mV, 허용 듀티 21.7%), 680 Ω -> 20A (1320 mV, 허용 듀티 33.3%), 220 Ω -> 32A (726 mV, 허용 듀티 53.3%), 100 Ω -> 63A (396 mV).',
+      'Open(미연결/단선, ~3300 mV) 또는 Invalid(비규격 중간 저항, 예: 470 Ω / 1050 mV) 판독 시에는 케이블 용량을 0A로 취급해 CONTACTOR_COIL을 반드시 차단(Invalid 시 FAULT_LED ON)해야 합니다.',
+      '최종 허용 전류는 min(I_EVSE_rated, I_PP_cable) 규칙을 따릅니다. 본 보드의 I_EVSE_rated = 32A이므로 63A 케이블(100 Ω) 연결 시에도 CP PWM은 32A(53.3%)를 초과하지 않도록 제한해야 합니다.',
+    ],
+    codeExamples: [
+      {
+        label: 'ADC0_CH_PP 판독 및 min(32A, I_PP_cable) 전류 제한',
+        code: `// 100 Ω (63A): 396 mV, 220 Ω (32A): 726 mV, 680 Ω (20A): 1320 mV, 1500 Ω (13A): 1980 mV\nuint32_t target_amps = (pp_amps < 32u) ? pp_amps : 32u;`,
+      },
+    ],
   },
   {
     id: 'iec-fault-latch',
     tabId: 'iec',
-    title: '3. 🔒 Fault Latch & 100ms 안전 차단 규격',
+    title: '4. 🔒 Fault Latch & 100ms 안전 차단 규격',
     unlocked: false,
     unlockMilestone: 'Chapter 4',
     summary: '릴레이 융착 및 누전 감지 시 컨택터 차단 및 영구 폴트 래치 규격입니다.',
@@ -1614,6 +1648,107 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         title: '3단계: 최적화 방향',
         penalty: 0,
         body: 'include/b2_sram_lab.h의 B2_TRACE_CAP을 256u 등으로 줄여 .bss 점유율을 1 KB 수준으로 낮추고, 읽기 전용 상수 테이블은 const를 붙여 Flash(.rodata)에 배치하세요.',
+      },
+    ],
+  },
+  '3-2': {
+    id: '3-2',
+    chapterId: 'ch3',
+    title: '3-2. Control Pilot 프로토콜',
+    starterFiles: {},
+    defaultManualSectionId: 'iec-cp-states',
+    functionStub: [
+      '// Ch 3부터는 내부 .h/.c 시그니처를 자유롭게 설계·리팩토링할 수 있습니다.',
+      '// 정식 _start -> main ELF가 Virtual MCU 물리 핀으로 채점됩니다.',
+      '// 1) CP 상태 판별: A(+12V), B(+9V), C(+6V), E(0V), F(-12V), 비규격(+3V)',
+      '// 2) 스파이크 글리치 디바운싱 (>= 3 ms / 3 PWM 주기 연속 확인)',
+      '// 3) I_EVSE_rated = 32A 기준 1 kHz PWM (53.3%, CCR = 533) 및 D1(-12V) 감시',
+    ].join('\n'),
+    briefing: {
+      context:
+        '3-1 클리어로 3-2와 3-3이 병렬 해금되었습니다! 이제 규격 헤더 계약 없이 여러분이 직접 설계한 .h/.c 모듈과 Makefile로 IEC 61851-1 Control Pilot(CP) 프로토콜을 구현하세요.',
+      summary:
+        'CP 전압 상태(A/B/C/E/F/+3V) 판별, 3 ms 이상 스파이크 글리치 디바운싱, 1 kHz PWM 듀티 제어(EVSE 정격 32A → 53.3%), 및 D1 다이오드 -12V 음피크 감시를 구현해 물리 핀 검증을 통과하세요.',
+      constraints: [
+        'State A(+12V)에서는 대기(COIL OFF, FAULT OFF), State B(+9V)에서는 1 kHz 53.3% PWM 출력(COIL OFF), State C(+6V) 및 정상 D1(-12V)에서는 CONTACTOR_COIL ON을 유지해야 합니다.',
+        '200 µs 수준의 단기 스파이크 글리치에는 오트립하지 않아야 하며, 지속적인 State E(0V), State F(-12V), 비규격 +3V 또는 D1 다이오드 단락(-12V 미도달) 시 COIL OFF 및 FAULT_LED ON으로 차단해야 합니다.',
+        'Ch 3에서는 영구 폴트 래치(Ch 4) 없이 정상 CP 복귀 시 상태를 재평가합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'cp-states', label: 'CP State A(+12V) → B(+9V) → C(+6V) 핸드셰이크 및 1 kHz 53.3% PWM' },
+      { id: 'cp-debounce', label: '단기 스파이크 글리치(200 µs) 디바운싱 유지' },
+      { id: 'cp-diode-fault', label: 'D1 다이오드 단락(-12V 미도달) 및 State E/F/+3V 차단' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'iec-cp-states',
+        body: 'IEC 61851-1 & Testbed Spec -> 2. IEC 61851-1 Control Pilot 섹션에서 CP 분압, 듀티 공식, D1 다이오드 규격을 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 양/음 피크 분리 샘플링과 디바운싱',
+        penalty: 0,
+        body: 'TIM0 PWM 주기(ARR=1000, 1 ms) 내에서 0~CCR 구간은 양의 반주기(+12/+9/+6/+3/0V), CCR+50~ARR 구간은 음의 반주기(-12V 또는 D1 단락 시 양전압)입니다. 글리치 디바운싱은 SYS->CYCLE_LO(30,000 cycles = 3 ms) 또는 TIM0 주기 카운트로 연속 3회 이상 확인하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 판정 로직 스케치',
+        penalty: 0,
+        body: '음피크가 -8000 mV 이상이거나 양피크가 0V/3V/-12V로 3 ms 이상 지속되면 FAULT_LED ON & COIL OFF, 정상 D1 + State C(+6V)면 COIL ON & FAULT_LED OFF로 구동하세요.',
+      },
+    ],
+  },
+  '3-3': {
+    id: '3-3',
+    chapterId: 'ch3',
+    title: '3-3. Proximity Pilot 케이블 용량 감지',
+    starterFiles: {},
+    defaultManualSectionId: 'iec-pp-table',
+    functionStub: [
+      '// Ch 3부터는 내부 .h/.c 시그니처를 자유롭게 설계·리팩토링할 수 있습니다.',
+      '// 1) ADC0_CH_PP(CH 1)에서 Type 2 코딩 저항 분압(mV)을 판독해 13A/20A/32A/63A/Open/Invalid 구분',
+      '// 2) min(I_EVSE_rated=32A, I_PP_cable) 전류로 1 kHz CP PWM 듀티(CCR) 제한',
+      '// 3) Open(단선) 또는 Invalid(비규격 저항) 시 CONTACTOR_COIL 차단',
+    ].join('\n'),
+    briefing: {
+      context:
+        '3-1 클리어로 3-2와 3-3이 병렬 해금되었습니다! Type 2 충전 케이블은 커넥터 내부의 Proximity Pilot(PP) 코딩 저항을 통해 허용 전류(13A/20A/32A/63A)를 충전기에 알립니다.',
+      summary:
+        'ADC0_CH_PP(CH 1) 분압으로 Type 2 케이블 정격을 판독하고, min(I_EVSE_rated=32A, I_PP_cable) 규칙으로 CP PWM 듀티를 제한하며, 케이블 단선(Open) 및 비규격(Invalid) 저항 시 충전을 거부하세요.',
+      constraints: [
+        'Type 2 저항 테이블: 1500 Ω(1980 mV) → 13A(21.7%), 680 Ω(1320 mV) → 20A(33.3%), 220 Ω(726 mV) → 32A(53.3%), 100 Ω(396 mV) → 63A 케이블.',
+        '본 보드의 EVSE 정격 전류 I_EVSE_rated = 32A이므로 63A 케이블 연결 시에도 출력 PWM은 min(32A, 63A) = 32A(53.3%)로 제한되어야 합니다.',
+        'Open(~3300 mV) 및 Invalid(예: 1050 mV) 저항 입력 시 CONTACTOR_COIL을 OFF(Invalid 시 FAULT_LED ON) 해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'pp-13-20', label: '13A(1500 Ω → 21.7%) 및 20A(680 Ω → 33.3%) PP 전류 제한' },
+      { id: 'pp-32-63', label: '32A(220 Ω) 및 63A(100 Ω)에서 min(32A, I_PP) = 32A(53.3%) 제한' },
+      { id: 'pp-open-invalid', label: 'Open(단선) 및 Invalid(비규격 저항) 시 충전 거부' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'iec-pp-table',
+        body: 'IEC 61851-1 & Testbed Spec -> 3. Type 2 Proximity Pilot(PP) 테이블 섹션을 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: ADC0_CH_PP 스케일링 및 허용 오차 대역',
+        penalty: 0,
+        body: 'ADC0->CR에 채널 1(CH_PP)과 START(1<<4)를 써서 읽은 DR(0~4095)은 그대로 mV 값입니다. 각 공칭 mV(396, 726, 1320, 1980) 주변 ±80~120 mV 허용 대역으로 케이블 정격을 판정하고, 어느 대역에도 속하지 않으면 Open/Invalid(0A)로 처리하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 전류 -> PWM 듀티(CCR) 변환',
+        penalty: 0,
+        body: 'target_amps = (pp_amps < 32u) ? pp_amps : 32u; 로 제한한 뒤 ARR=1000 기준 CCR = (target_amps * 1000u) / 60u (13A→217, 20A→333, 32A→533)로 설정하세요.',
       },
     ],
   },
