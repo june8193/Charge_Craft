@@ -1,6 +1,7 @@
 import type { BuildConfiguration } from '../core/build/BuildConfig';
 import type { BuildResult } from '../core/build/BuildEngine';
 import type {
+  MilestoneSnapshotRecord,
   StageProgressEntry,
   ViewportSize,
   WorkbenchLayout,
@@ -18,6 +19,7 @@ export interface WorkspaceSnapshotDto {
   playerFiles: PlayerFileRecord[];
   layout: WorkbenchLayout;
   stageProgress: Record<string, StageProgressEntry>;
+  milestoneSnapshots?: Record<string, MilestoneSnapshotRecord>;
   buildConfig?: BuildConfiguration;
 }
 

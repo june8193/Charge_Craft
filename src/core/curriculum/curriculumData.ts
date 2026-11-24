@@ -77,6 +77,7 @@ export interface StageDefinition {
   id: string;
   chapterId: string;
   title: string;
+  scenarioRev?: number;
   starterFiles: Record<string, string>;
   functionStub: string;
   defaultManualSectionId?: string;

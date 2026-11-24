@@ -1,0 +1,156 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  InMemoryStorage,
+  WorkspacePersistence,
+  createDefaultWorkbenchLayout,
+} from '../../src/core/persistence/WorkspacePersistence';
+import { createMilestoneSnapshot } from '../../src/core/persistence/MilestoneSnapshots';
+import { exportWorkspaceZip } from '../../src/core/persistence/ZipArchive';
+import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
+import { createWorkspaceService } from '../../src/main/workspaceService';
+import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
+import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
+
+function createPersistentBridge(storage: InMemoryStorage): WorkspaceBridgeApi {
+  const service = createWorkspaceService(storage);
+  return {
+    loadWorkspace: (viewport) => service.load(viewport),
+    saveWorkspace: (payload) => service.save(payload),
+    buildProject: (playerFiles, stageId, buildConfig) =>
+      service.build(playerFiles, stageId, buildConfig),
+    buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
+      service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig),
+  };
+}
+
+describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
+  it('displays captured Chapter Certification snapshot diff and selectively restores a file', async () => {
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    const vfs = new WorkspaceVfs();
+    vfs.write('include/hal.h', '#pragma once\nvoid hal_init(void);\n');
+    vfs.write('src/main.c', 'int main(void) {\n  return 0;\n}\n');
+
+    const snapshot = createMilestoneSnapshot(
+      'ch1-cert',
+      vfs.getPlayerFiles(),
+      '2026-11-25T00:00:00Z',
+    );
+
+    // Modify src/main.c after certification
+    vfs.write('src/main.c', 'int main(void) {\n  int broken = 1;\n  return broken;\n}\n');
+    vfs.write('include/hal.h', '#pragma once\nvoid hal_init(int v);\n');
+
+    const layout = createDefaultWorkbenchLayout({ width: 1280, height: 720 });
+    layout.activeMode = 'tech_tree';
+
+    await persistence.save({
+      vfs,
+      layout,
+      stageProgress: {
+        '1-1': { status: 'cleared', verifiedScenarioRev: 1 },
+        '1-2': { status: 'cleared', verifiedScenarioRev: 1 },
+        '1-3': { status: 'cleared', verifiedScenarioRev: 1 },
+        '1-4': { status: 'cleared', verifiedScenarioRev: 1 },
+        'ch1-cert': { status: 'cleared', clearedAt: '2026-11-25T00:00:00Z', verifiedScenarioRev: 1 },
+      },
+      milestoneSnapshots: { 'ch1-cert': snapshot },
+    });
+
+    const bridge = createPersistentBridge(storage);
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('milestone-snapshots-panel')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('snapshot-item-ch1-cert'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('snapshot-diff-viewer')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('snapshot-diff-viewer')).toHaveTextContent('int broken = 1;');
+    expect(screen.getByTestId('snapshot-diff-viewer')).toHaveTextContent('return 0;');
+
+    // Selectively restore only src/main.c
+    fireEvent.click(screen.getByTestId('snapshot-restore-file-src/main.c'));
+
+    await waitFor(async () => {
+      const reloaded = await persistence.load({ viewport: { width: 1280, height: 720 } });
+      expect(reloaded.vfs.read('src/main.c')?.content).toBe('int main(void) {\n  return 0;\n}\n');
+      expect(reloaded.vfs.read('include/hal.h')?.content).toBe('#pragma once\nvoid hal_init(int v);\n');
+    });
+  });
+
+  it('exports a .zip backup and imports a .zip backup via UI controls', async () => {
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    const vfs = new WorkspaceVfs();
+    vfs.write('src/main.c', 'int main(void) { return 1; }\n');
+
+    const layout = createDefaultWorkbenchLayout({ width: 1280, height: 720 });
+    layout.activeMode = 'tech_tree';
+
+    await persistence.save({
+      vfs,
+      layout,
+      stageProgress: { '1-1': { status: 'cleared', verifiedScenarioRev: 1 } },
+    });
+
+    const originalCreateObjectUrl = URL.createObjectURL;
+    const originalRevokeObjectUrl = URL.revokeObjectURL;
+    const createObjectUrlMock = vi.fn().mockReturnValue('blob:chargecraft-backup');
+    const revokeObjectUrlMock = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectUrlMock, configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectUrlMock, configurable: true });
+
+    const bridge = createPersistentBridge(storage);
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('backup-export-zip-btn')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('backup-export-zip-btn'));
+    expect(createObjectUrlMock).toHaveBeenCalledTimes(1);
+
+    // Prepare an external .zip backup to import
+    const importVfs = new WorkspaceVfs();
+    importVfs.write('include/imported.h', '#pragma once\n');
+    importVfs.write('src/main.c', 'int main(void) { return 99; }\n');
+    importVfs.write('Makefile', 'all:\n');
+    const zipBytes = exportWorkspaceZip({
+      playerFiles: importVfs.getPlayerFiles(),
+      layout,
+      stageProgress: {
+        '1-1': { status: 'cleared', verifiedScenarioRev: 1 },
+        '1-2': { status: 'cleared', verifiedScenarioRev: 1 },
+      },
+    });
+    const file = new File([new Uint8Array(zipBytes)], 'backup.zip', { type: 'application/zip' });
+    Object.defineProperty(file, 'arrayBuffer', {
+      value: async () => zipBytes.buffer.slice(zipBytes.byteOffset, zipBytes.byteOffset + zipBytes.byteLength),
+    });
+
+    const input = screen.getByTestId('backup-import-zip-input') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [file] } });
+
+    await waitFor(async () => {
+      const reloaded = await persistence.load({ viewport: { width: 1280, height: 720 } });
+      expect(reloaded.vfs.read('src/main.c')?.content).toBe('int main(void) { return 99; }\n');
+      expect(reloaded.vfs.read('include/imported.h')?.content).toBe('#pragma once\n');
+      expect(reloaded.stageProgress['1-2']?.status).toBe('cleared');
+    });
+
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: originalCreateObjectUrl,
+      configurable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: originalRevokeObjectUrl,
+      configurable: true,
+    });
+  });
+});

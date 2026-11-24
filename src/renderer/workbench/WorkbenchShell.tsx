@@ -49,11 +49,21 @@ import {
   toggleOscilloscopeSnapBottom,
   withFocusedWindow,
   type FloatingWindowState,
+  type MilestoneSnapshotRecord,
   type StageProgressEntry,
   type ViewportSize,
   type WorkbenchLayout,
   type WorkbenchWindowId,
 } from '../../core/persistence/WorkspacePersistence';
+import {
+  createMilestoneSnapshot,
+  isCertStageId,
+  restoreSnapshotFiles,
+} from '../../core/persistence/MilestoneSnapshots';
+import {
+  exportWorkspaceZip,
+  importWorkspaceZip,
+} from '../../core/persistence/ZipArchive';
 import { SYSTEM_OVERLAY_FILES } from '../../core/starter/starterFiles';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
 import type {
@@ -128,6 +138,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [playerFiles, setPlayerFiles] = useState<PlayerFileRecord[]>([]);
   const [layout, setLayout] = useState<WorkbenchLayout | null>(null);
   const [stageProgress, setStageProgress] = useState<Record<string, StageProgressEntry>>({});
+  const [milestoneSnapshots, setMilestoneSnapshots] = useState<
+    Record<string, MilestoneSnapshotRecord>
+  >({});
   const [buildConfig, setBuildConfig] = useState<BuildConfiguration>(() =>
     createDefaultBuildConfiguration(),
   );
@@ -163,15 +176,23 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     playerFiles: PlayerFileRecord[];
     layout: WorkbenchLayout | null;
     stageProgress: Record<string, StageProgressEntry>;
+    milestoneSnapshots: Record<string, MilestoneSnapshotRecord>;
     buildConfig: BuildConfiguration;
   }>({
     playerFiles: [],
     layout: null,
     stageProgress: {},
+    milestoneSnapshots: {},
     buildConfig: createDefaultBuildConfiguration(),
   });
 
-  latestWorkspaceRef.current = { playerFiles, layout, stageProgress, buildConfig };
+  latestWorkspaceRef.current = {
+    playerFiles,
+    layout,
+    stageProgress,
+    milestoneSnapshots,
+    buildConfig,
+  };
 
   if (simClientRef.current === null) {
     simClientRef.current = new SimulationClient();
@@ -268,25 +289,39 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         nextProgress[result.stageId] = {
           status: 'cleared',
           clearedAt: new Date().toISOString(),
+          verifiedScenarioRev: registry.getScenarioRev(result.stageId),
         };
       }
 
-      const commitProgress = (progress: Record<string, StageProgressEntry>) => {
+      const nextSnapshots =
+        result.passed && isCertStageId(result.stageId)
+          ? {
+              ...latest.milestoneSnapshots,
+              [result.stageId]: createMilestoneSnapshot(result.stageId, latest.playerFiles),
+            }
+          : latest.milestoneSnapshots;
+
+      const commitProgress = (
+        progress: Record<string, StageProgressEntry>,
+        snapshots: Record<string, MilestoneSnapshotRecord>,
+      ) => {
         const reconciled = registry.withUnlockedDefaults(progress);
         setStageProgress(reconciled);
+        setMilestoneSnapshots(snapshots);
         const currentLatest = latestWorkspaceRef.current;
         if (currentLatest.layout) {
           void bridge.saveWorkspace({
             playerFiles: currentLatest.playerFiles,
             layout: currentLatest.layout,
             stageProgress: reconciled,
+            milestoneSnapshots: snapshots,
             buildConfig: currentLatest.buildConfig,
           });
         }
       };
 
       if (result.passed) {
-        commitProgress(nextProgress);
+        commitProgress(nextProgress, nextSnapshots);
       }
 
       const runRecheckBuild = (prevStageId: string) =>
@@ -311,7 +346,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         )
         .then((recheckedProgress) => {
           if (!disposed && recheckedProgress) {
-            commitProgress(recheckedProgress);
+            commitProgress(recheckedProgress, nextSnapshots);
           }
         });
     });
@@ -364,12 +399,14 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       setPlayerFiles(ensured.playerFiles);
       setLayout(snapshot.layout);
       setStageProgress(snapshot.stageProgress);
+      setMilestoneSnapshots(snapshot.milestoneSnapshots ?? {});
       setBuildConfig(loadedBuildConfig);
       if (ensured.added) {
         void bridge.saveWorkspace({
           playerFiles: ensured.playerFiles,
           layout: snapshot.layout,
           stageProgress: snapshot.stageProgress,
+          milestoneSnapshots: snapshot.milestoneSnapshots ?? {},
           buildConfig: loadedBuildConfig,
         });
       }
@@ -409,6 +446,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           playerFiles,
           layout: next,
           stageProgress,
+          milestoneSnapshots,
           buildConfig,
         };
         if (immediate) {
@@ -419,7 +457,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         return next;
       });
     },
-    [buildConfig, persistNow, playerFiles, schedulePersist, stageProgress],
+    [buildConfig, milestoneSnapshots, persistNow, playerFiles, schedulePersist, stageProgress],
   );
 
   const updateWindow = useCallback(
@@ -479,11 +517,17 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               f.path === targetPath ? { ...f, content: nextCode, mtimeSeq: nextSeq } : f,
             )
           : [...prev, { path: targetPath, content: nextCode, mtimeSeq: nextSeq }];
-        schedulePersist({ playerFiles: nextFiles, layout, stageProgress, buildConfig });
+        schedulePersist({
+          playerFiles: nextFiles,
+          layout,
+          stageProgress,
+          milestoneSnapshots,
+          buildConfig,
+        });
         return nextFiles;
       });
     },
-    [buildConfig, layout, schedulePersist, stageProgress],
+    [buildConfig, layout, milestoneSnapshots, schedulePersist, stageProgress],
   );
 
   const handleCodeChange = useCallback(
@@ -511,12 +555,13 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           playerFiles: nextFiles,
           layout: nextLayout,
           stageProgress,
+          milestoneSnapshots,
           buildConfig: nextBuildConfig,
         });
         return nextLayout;
       });
     },
-    [persistNow, stageProgress],
+    [milestoneSnapshots, persistNow, stageProgress],
   );
 
   const handleSelectFile = useCallback(
@@ -1267,7 +1312,54 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           tree={techTree}
           activeStageId={activeStageId}
           playableStageIds={playableStageIds}
+          playerFiles={playerFiles}
+          milestoneSnapshots={milestoneSnapshots}
           onSelectStage={handleSelectStage}
+          onRestoreSnapshotFiles={(certId, selectedPaths) => {
+            const snap = milestoneSnapshots[certId];
+            if (!snap) return;
+            const restored = restoreSnapshotFiles(playerFiles, snap, selectedPaths);
+            commitWorkspaceMutation(restored, buildConfig, (prev) => prev);
+          }}
+          onExportZip={() => {
+            const zipBytes = exportWorkspaceZip({
+              playerFiles,
+              layout,
+              stageProgress,
+              milestoneSnapshots,
+              buildConfig,
+            });
+            const blobBytes = new Uint8Array(zipBytes);
+            const blob = new Blob([blobBytes], { type: 'application/zip' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'charge-craft-backup.zip';
+            link.click();
+            URL.revokeObjectURL(url);
+          }}
+          onImportZip={async (zipBytes) => {
+            const imported = await importWorkspaceZip(zipBytes, {
+              viewport: getViewportSize(),
+              overlayFiles: SYSTEM_OVERLAY_FILES,
+              stageScenarioRevs: registry.getAllScenarioRevs(),
+            });
+            const importedFiles = imported.vfs.getPlayerFiles();
+            elfDirtyRef.current = true;
+            cachedMainObjectRef.current = null;
+            setPlayerFiles(importedFiles);
+            setLayout(imported.layout);
+            setStageProgress(imported.stageProgress);
+            setMilestoneSnapshots(imported.milestoneSnapshots);
+            setBuildConfig(imported.buildConfig);
+            await bridge.saveWorkspace({
+              playerFiles: importedFiles,
+              layout: imported.layout,
+              stageProgress: imported.stageProgress,
+              milestoneSnapshots: imported.milestoneSnapshots,
+              buildConfig: imported.buildConfig,
+            });
+          }}
           onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
         />
       )}

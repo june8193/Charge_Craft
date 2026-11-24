@@ -1,6 +1,7 @@
 import { isBuildStage4Active, type BuildConfiguration } from '../core/build/BuildConfig';
 import { BuildEngine, type BuildResult, type ToolchainRunner } from '../core/build/BuildEngine';
 import type { IncrementalBuildCache } from '../core/build/MakeSubsetRunner';
+import { CurriculumRegistry } from '../core/curriculum/CurriculumRegistry';
 import { normalizeStageId } from '../core/curriculum/curriculumData';
 import {
   InMemoryStorage,
@@ -52,6 +53,7 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
 export function createWorkspaceService(storage: StorageBackend, toolchain?: ToolchainRunner) {
   const persistence = new WorkspacePersistence(storage);
   const buildEngine = new BuildEngine(toolchain ?? NOOP_TOOLCHAIN);
+  const registry = new CurriculumRegistry();
   const makeCache: IncrementalBuildCache = { targets: {} };
   let activeVfs: WorkspaceVfs | null = null;
   let activeBuildConfig: BuildConfiguration | undefined;
@@ -78,6 +80,7 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
         overlayFiles: SYSTEM_OVERLAY_FILES,
         starterFiles: STARTER_FILES,
         viewport,
+        stageScenarioRevs: registry.getAllScenarioRevs(),
       });
       activeVfs = loaded.vfs;
       activeBuildConfig = loaded.buildConfig;
@@ -85,6 +88,7 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
         playerFiles: activeVfs.getPlayerFiles(),
         layout: loaded.layout,
         stageProgress: loaded.stageProgress,
+        milestoneSnapshots: loaded.milestoneSnapshots,
         buildConfig: activeBuildConfig,
       };
     },
@@ -119,6 +123,7 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
         vfs: activeVfs,
         layout: payload.layout,
         stageProgress: payload.stageProgress,
+        milestoneSnapshots: payload.milestoneSnapshots,
         buildConfig: activeBuildConfig,
       });
 
@@ -126,6 +131,7 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
         playerFiles: activeVfs.getPlayerFiles(),
         layout: payload.layout,
         stageProgress: payload.stageProgress,
+        ...(payload.milestoneSnapshots ? { milestoneSnapshots: payload.milestoneSnapshots } : {}),
         ...(activeBuildConfig ? { buildConfig: activeBuildConfig } : {}),
       };
     },

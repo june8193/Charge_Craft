@@ -165,6 +165,18 @@ export class CurriculumRegistry {
     return STAGE_DEFINITIONS[normalizeStageId(stageId)];
   }
 
+  getScenarioRev(stageId: string): number {
+    return STAGE_DEFINITIONS[normalizeStageId(stageId)]?.scenarioRev ?? 1;
+  }
+
+  getAllScenarioRevs(): Record<string, number> {
+    const revs: Record<string, number> = {};
+    for (const [id, def] of Object.entries(STAGE_DEFINITIONS)) {
+      revs[id] = def.scenarioRev ?? 1;
+    }
+    return revs;
+  }
+
   getPlayableStageIds(): string[] {
     return Object.keys(STAGE_DEFINITIONS);
   }

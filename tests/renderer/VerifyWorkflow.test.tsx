@@ -637,6 +637,7 @@ describe('Stage 1-5 Ch 1 Certification & Non-Blocking Regression Badge E2E', () 
     fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-ch1-cert')).toHaveTextContent('CERTIFIED');
+      expect(screen.getByTestId('snapshot-item-ch1-cert')).toBeInTheDocument();
     });
 
     unmount();
