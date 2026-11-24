@@ -3,7 +3,10 @@ import {
   WorkspacePersistence,
   InMemoryStorage,
   clampWorkbenchLayout,
+  computeResizedBounds,
   createDefaultWorkbenchLayout,
+  toggleWindowMaximize,
+  withFocusedWindow,
   type SaveEnvelopeV1,
 } from '../../src/core/persistence/WorkspacePersistence';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
@@ -113,5 +116,81 @@ describe('WorkspacePersistence', () => {
     const legacyLoaded = await persistence.load({ viewport: { width: 1440, height: 900 } });
     expect(legacyLoaded.layout.windows.datasheet.isOpen).toBe(false);
     expect(legacyLoaded.layout.windows.datasheet.width).toBeGreaterThanOrEqual(320);
+    expect(legacyLoaded.layout.windows.testbed.isOpen).toBe(true);
+    expect(legacyLoaded.layout.windows.testbed.isMinimized).toBe(false);
+    expect(legacyLoaded.layout.windows.testbed.isMaximized).toBe(false);
+    expect(legacyLoaded.layout.windows.mainEditor.isMaximized).toBe(false);
+  });
+
+  it('creates default testbed window within viewport and supports maximize/restore toggle', () => {
+    const viewport = { width: 1440, height: 900 };
+    const layout = createDefaultWorkbenchLayout(viewport);
+
+    expect(layout.windows.testbed.isOpen).toBe(true);
+    expect(layout.windows.testbed.isMinimized).toBe(false);
+    expect(layout.windows.testbed.isMaximized).toBe(false);
+    expect(layout.windows.testbed.x + layout.windows.testbed.width).toBeLessThanOrEqual(viewport.width);
+    expect(layout.windows.testbed.y + layout.windows.testbed.height).toBeLessThanOrEqual(viewport.height);
+
+    const prevBounds = {
+      x: layout.windows.mainEditor.x,
+      y: layout.windows.mainEditor.y,
+      width: layout.windows.mainEditor.width,
+      height: layout.windows.mainEditor.height,
+    };
+
+    const maximized = toggleWindowMaximize(layout, 'mainEditor', viewport);
+    const maxWin = maximized.windows.mainEditor;
+    expect(maxWin.isMaximized).toBe(true);
+    expect(maxWin.isSnappedLeft).toBe(false);
+    expect(maxWin.restoreBounds).toEqual(prevBounds);
+    expect(maxWin.x).toBe(0);
+    expect(maxWin.y).toBe(44);
+    expect(maxWin.width).toBe(viewport.width);
+    expect(maxWin.height).toBe(viewport.height - 96);
+
+    const restored = toggleWindowMaximize(maximized, 'mainEditor', viewport);
+    const restWin = restored.windows.mainEditor;
+    expect(restWin.isMaximized).toBe(false);
+    expect(restWin.restoreBounds).toBeUndefined();
+    expect(restWin.x).toBe(prevBounds.x);
+    expect(restWin.y).toBe(prevBounds.y);
+    expect(restWin.width).toBe(prevBounds.width);
+    expect(restWin.height).toBe(prevBounds.height);
+  });
+
+  it('normalizes zIndex across all three windows without exceeding HUD zIndex (40)', () => {
+    const layout = createDefaultWorkbenchLayout({ width: 1440, height: 900 });
+    const focusedTestbed = withFocusedWindow(layout.windows, 'testbed');
+
+    expect(focusedTestbed.testbed.zIndex).toBe(25);
+    expect(focusedTestbed.testbed.zIndex).toBeGreaterThan(focusedTestbed.mainEditor.zIndex);
+    expect(focusedTestbed.testbed.zIndex).toBeGreaterThan(focusedTestbed.datasheet.zIndex);
+    expect(focusedTestbed.testbed.zIndex).toBeLessThan(40);
+  });
+
+  it('computes 8-direction resized bounds respecting minimum size and anchored opposite edges', () => {
+    const viewport = { width: 1440, height: 900 };
+    const origin = { x: 200, y: 120, width: 500, height: 400 };
+
+    // Southeast growth
+    const se = computeResizedBounds(origin, 'se', 80, 60, viewport);
+    expect(se).toEqual({ x: 200, y: 120, width: 580, height: 460 });
+
+    // West shrink past minWidth (320): right edge (200 + 500 = 700) must stay anchored
+    const wClamped = computeResizedBounds(origin, 'w', 300, 0, viewport);
+    expect(wClamped.width).toBe(320);
+    expect(wClamped.x).toBe(700 - 320);
+    expect(wClamped.x + wClamped.width).toBe(700);
+
+    // North shrink past minHeight (220): bottom edge (120 + 400 = 520) must stay anchored
+    const nClamped = computeResizedBounds(origin, 'n', 0, 300, viewport);
+    expect(nClamped.height).toBe(220);
+    expect(nClamped.y).toBe(520 - 220);
+    expect(nClamped.y + nClamped.height).toBe(520);
+
+    // Northwest resize
+    const nw = computeResizedBounds(origin, 'nw', -40, -30, viewport);
+    expect(nw).toEqual({ x: 160, y: 90, width: 540, height: 430 });
   });
 });

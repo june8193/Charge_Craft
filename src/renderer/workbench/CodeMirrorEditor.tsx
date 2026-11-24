@@ -45,10 +45,39 @@ export function CodeMirrorEditor({ value, onChange, jumpToLocation }: CodeMirror
             setCursorLine(update.state.doc.lineAt(head).number);
           }
         }),
-        EditorView.theme({
-          '&': { height: '100%', fontSize: '13px' },
-          '.cm-scroller': { overflow: 'auto', fontFamily: 'Consolas, "Courier New", monospace' },
-        }),
+        EditorView.theme(
+          {
+            '&': {
+              height: '100%',
+              fontSize: '13px',
+              backgroundColor: '#1a1a1e',
+              color: '#d4d4d8',
+            },
+            '.cm-scroller': {
+              overflow: 'auto',
+              fontFamily: "'JetBrains Mono', Consolas, 'Courier New', monospace",
+            },
+            '.cm-gutters': {
+              backgroundColor: '#1f1f23',
+              color: '#71717a',
+              borderRight: '1px solid #2b2b31',
+            },
+            '.cm-activeLine': {
+              backgroundColor: 'rgba(255, 255, 255, 0.04)',
+            },
+            '.cm-activeLineGutter': {
+              backgroundColor: '#27272a',
+              color: '#d4d4d8',
+            },
+            '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': {
+              backgroundColor: 'rgba(78, 139, 201, 0.28)',
+            },
+            '.cm-cursor': {
+              borderLeftColor: '#f4f4f5',
+            },
+          },
+          { dark: true },
+        ),
       ],
     });
 

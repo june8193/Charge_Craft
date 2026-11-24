@@ -3,14 +3,21 @@ export interface ViewportSize {
   height: number;
 }
 
-export interface FloatingWindowState {
+export interface WindowBounds {
   x: number;
   y: number;
   width: number;
   height: number;
+}
+
+export type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+
+export interface FloatingWindowState extends WindowBounds {
   isOpen: boolean;
   isMinimized: boolean;
   isSnappedLeft: boolean;
+  isMaximized?: boolean;
+  restoreBounds?: WindowBounds;
   zIndex: number;
 }
 
@@ -20,12 +27,18 @@ export interface WorkbenchLayout {
   windows: {
     mainEditor: FloatingWindowState;
     datasheet: FloatingWindowState;
+    testbed: FloatingWindowState;
   };
   peekActive: boolean;
   activeMode: WorkbenchMode;
   activeFilePath: string;
   folderTreeExpanded: boolean;
 }
+
+const MIN_WINDOW_WIDTH = 320;
+const MIN_WINDOW_HEIGHT = 220;
+const MAXIMIZED_TOP_INSET = 44;
+const MAXIMIZED_BOTTOM_RESERVE = 52; // 44px top HUD + 52px bottom launcher = 96px total
 
 function clampNumber(value: number, min: number, max: number): number {
   if (max < min) {
@@ -34,20 +47,54 @@ function clampNumber(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
+function normalizeViewport(viewport: ViewportSize): ViewportSize {
+  return {
+    width: Math.max(1, Math.floor(viewport.width)),
+    height: Math.max(1, Math.floor(viewport.height)),
+  };
+}
+
+function getViewportConstraints(viewport: ViewportSize) {
+  const { width: safeViewportW, height: safeViewportH } = normalizeViewport(viewport);
+  return {
+    safeViewportW,
+    safeViewportH,
+    minWidth: Math.min(MIN_WINDOW_WIDTH, safeViewportW),
+    minHeight: Math.min(MIN_WINDOW_HEIGHT, safeViewportH),
+  };
+}
+
+function pickWindowBounds(bounds: WindowBounds): WindowBounds {
+  return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+}
+
+export function getMaximizedBounds(viewport: ViewportSize): WindowBounds {
+  const { safeViewportW, safeViewportH } = getViewportConstraints(viewport);
+  const top = Math.min(MAXIMIZED_TOP_INSET, Math.max(0, safeViewportH - MIN_WINDOW_HEIGHT));
+  const maxHeight = Math.max(
+    Math.min(MIN_WINDOW_HEIGHT, safeViewportH),
+    safeViewportH - (MAXIMIZED_TOP_INSET + MAXIMIZED_BOTTOM_RESERVE),
+  );
+  return {
+    x: 0,
+    y: top,
+    width: safeViewportW,
+    height: Math.min(maxHeight, safeViewportH - top),
+  };
+}
+
 export function clampWindowToViewport(
   win: FloatingWindowState,
   viewport: ViewportSize,
 ): FloatingWindowState {
-  const safeViewportW = Math.max(1, Math.floor(viewport.width));
-  const safeViewportH = Math.max(1, Math.floor(viewport.height));
+  const { safeViewportW, safeViewportH, minWidth, minHeight } = getViewportConstraints(viewport);
+  const isMaximized = Boolean(win.isMaximized);
+  const source = isMaximized ? getMaximizedBounds(viewport) : win;
 
-  const minWidth = Math.min(320, safeViewportW);
-  const minHeight = Math.min(220, safeViewportH);
-
-  const width = clampNumber(Math.round(win.width), minWidth, safeViewportW);
-  const height = clampNumber(Math.round(win.height), minHeight, safeViewportH);
-  const x = clampNumber(Math.round(win.x), 0, safeViewportW - width);
-  const y = clampNumber(Math.round(win.y), 0, safeViewportH - height);
+  const width = clampNumber(Math.round(source.width), minWidth, safeViewportW);
+  const height = clampNumber(Math.round(source.height), minHeight, safeViewportH);
+  const x = clampNumber(Math.round(source.x), 0, safeViewportW - width);
+  const y = clampNumber(Math.round(source.y), 0, safeViewportH - height);
 
   return {
     ...win,
@@ -55,20 +102,7 @@ export function clampWindowToViewport(
     y,
     width,
     height,
-  };
-}
-
-export function clampWorkbenchLayout(
-  layout: WorkbenchLayout,
-  viewport: ViewportSize,
-): WorkbenchLayout {
-  const defaults = createDefaultDatasheetWindow(viewport);
-  return {
-    ...layout,
-    windows: {
-      mainEditor: clampWindowToViewport(layout.windows.mainEditor, viewport),
-      datasheet: clampWindowToViewport(layout.windows.datasheet ?? defaults, viewport),
-    },
+    isMaximized,
   };
 }
 
@@ -83,7 +117,40 @@ function createDefaultDatasheetWindow(viewport: ViewportSize): FloatingWindowSta
     isOpen: false,
     isMinimized: false,
     isSnappedLeft: false,
+    isMaximized: false,
     zIndex: 15,
+  };
+}
+
+function createDefaultTestbedWindow(viewport: ViewportSize): FloatingWindowState {
+  const width = Math.min(440, Math.max(340, Math.round(viewport.width * 0.32)));
+  const height = Math.min(440, Math.max(340, Math.round(viewport.height * 0.52)));
+  return {
+    x: Math.max(24, viewport.width - width - 24),
+    y: Math.max(64, Math.round((viewport.height - height) * 0.5)),
+    width,
+    height,
+    isOpen: true,
+    isMinimized: false,
+    isSnappedLeft: false,
+    isMaximized: false,
+    zIndex: 12,
+  };
+}
+
+export function clampWorkbenchLayout(
+  layout: WorkbenchLayout,
+  viewport: ViewportSize,
+): WorkbenchLayout {
+  const defaultDatasheet = createDefaultDatasheetWindow(viewport);
+  const defaultTestbed = createDefaultTestbedWindow(viewport);
+  return {
+    ...layout,
+    windows: {
+      mainEditor: clampWindowToViewport(layout.windows.mainEditor, viewport),
+      datasheet: clampWindowToViewport(layout.windows.datasheet ?? defaultDatasheet, viewport),
+      testbed: clampWindowToViewport(layout.windows.testbed ?? defaultTestbed, viewport),
+    },
   };
 }
 
@@ -100,9 +167,11 @@ export function createDefaultWorkbenchLayout(viewport: ViewportSize): WorkbenchL
         isOpen: true,
         isMinimized: false,
         isSnappedLeft: false,
-        zIndex: 10,
+        isMaximized: false,
+        zIndex: 20,
       },
       datasheet: createDefaultDatasheetWindow(viewport),
+      testbed: createDefaultTestbedWindow(viewport),
     },
     peekActive: false,
     activeMode: 'lab',
@@ -119,9 +188,15 @@ export function withFocusedWindow(
   windows: WorkbenchLayout['windows'],
   target: WorkbenchWindowId,
 ): WorkbenchLayout['windows'] {
+  const others = (['mainEditor', 'datasheet', 'testbed'] as WorkbenchWindowId[])
+    .filter((id) => id !== target)
+    .sort((a, b) => windows[a].zIndex - windows[b].zIndex);
+
   return {
-    mainEditor: { ...windows.mainEditor, zIndex: target === 'mainEditor' ? 25 : 15 },
-    datasheet: { ...windows.datasheet, zIndex: target === 'datasheet' ? 25 : 15 },
+    ...windows,
+    [others[0]]: { ...windows[others[0]], zIndex: 15 },
+    [others[1]]: { ...windows[others[1]], zIndex: 20 },
+    [target]: { ...windows[target], zIndex: 25 },
   };
 }
 
@@ -139,6 +214,8 @@ export function toggleMainEditorSnapLeft(
         mainEditor: {
           ...win,
           isSnappedLeft: nextSnapped,
+          isMaximized: false,
+          restoreBounds: undefined,
           x: nextSnapped ? 0 : 24,
           y: nextSnapped ? 52 : 64,
           height: nextSnapped ? Math.max(320, viewport.height - 108) : 560,
@@ -147,4 +224,72 @@ export function toggleMainEditorSnapLeft(
     },
     viewport,
   );
+}
+
+export function toggleWindowMaximize(
+  layout: WorkbenchLayout,
+  target: WorkbenchWindowId,
+  viewport: ViewportSize,
+): WorkbenchLayout {
+  const win = layout.windows[target];
+  const nextWindow: FloatingWindowState = win.isMaximized
+    ? {
+        ...win,
+        ...(win.restoreBounds ?? pickWindowBounds(win)),
+        isMaximized: false,
+        restoreBounds: undefined,
+      }
+    : {
+        ...win,
+        ...getMaximizedBounds(viewport),
+        isSnappedLeft: false,
+        isMaximized: true,
+        restoreBounds: pickWindowBounds(win),
+      };
+
+  return clampWorkbenchLayout(
+    {
+      ...layout,
+      windows: {
+        ...layout.windows,
+        [target]: nextWindow,
+      },
+    },
+    viewport,
+  );
+}
+
+export function computeResizedBounds(
+  origin: WindowBounds,
+  dir: ResizeDirection,
+  dx: number,
+  dy: number,
+  viewport: ViewportSize,
+): WindowBounds {
+  const { safeViewportW, safeViewportH, minWidth, minHeight } = getViewportConstraints(viewport);
+
+  let left = origin.x;
+  let top = origin.y;
+  let right = origin.x + origin.width;
+  let bottom = origin.y + origin.height;
+
+  if (dir.includes('w')) {
+    left = clampNumber(Math.round(origin.x + dx), 0, right - minWidth);
+  }
+  if (dir.includes('e')) {
+    right = clampNumber(Math.round(origin.x + origin.width + dx), left + minWidth, safeViewportW);
+  }
+  if (dir.includes('n')) {
+    top = clampNumber(Math.round(origin.y + dy), 0, bottom - minHeight);
+  }
+  if (dir.includes('s')) {
+    bottom = clampNumber(Math.round(origin.y + origin.height + dy), top + minHeight, safeViewportH);
+  }
+
+  return {
+    x: left,
+    y: top,
+    width: right - left,
+    height: bottom - top,
+  };
 }

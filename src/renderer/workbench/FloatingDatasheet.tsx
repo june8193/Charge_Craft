@@ -4,8 +4,11 @@ import type {
   ManualSection,
   ManualTabId,
 } from '../../core/curriculum/CurriculumRegistry';
-import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
-import { useWindowDrag } from './useWindowDrag';
+import type {
+  FloatingWindowState,
+  WindowBounds,
+} from '../../core/persistence/WorkspacePersistence';
+import { FloatingWindowFrame } from './FloatingWindowFrame';
 
 interface FloatingDatasheetProps {
   registry: CurriculumRegistry;
@@ -16,6 +19,9 @@ interface FloatingDatasheetProps {
   onSelectTab: (tabId: ManualTabId) => void;
   onSelectSection: (sectionId: string) => void;
   onMoveWindow: (nextX: number, nextY: number) => void;
+  onResizeWindow: (nextBounds: WindowBounds) => void;
+  onMinimize: () => void;
+  onToggleMaximize: () => void;
   onClose: () => void;
   onFocusWindow: () => void;
 }
@@ -123,11 +129,13 @@ export function FloatingDatasheet({
   onSelectTab,
   onSelectSection,
   onMoveWindow,
+  onResizeWindow,
+  onMinimize,
+  onToggleMaximize,
   onClose,
   onFocusWindow,
 }: FloatingDatasheetProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const drag = useWindowDrag(windowState.x, windowState.y, onMoveWindow, onFocusWindow);
 
   const tabs = registry.getManualTabs();
   const isSearching = searchQuery.trim().length > 0;
@@ -139,48 +147,37 @@ export function FloatingDatasheet({
     return registry.getManualSectionsByTab(activeTab);
   }, [activeTab, isSearching, registry, searchQuery]);
 
-  if (!windowState.isOpen || windowState.isMinimized) {
-    return null;
-  }
-
   const activeSection =
     registry.getManualSection(activeSectionId) ??
     tocSections.find((s) => s.unlocked) ??
     tocSections[0];
 
   return (
-    <section
-      className={`cc-floating-window cc-floating-datasheet ${peekActive ? 'is-peek' : ''}`}
-      data-testid="floating-datasheet"
-      data-peek={String(peekActive)}
-      style={{
-        left: `${windowState.x}px`,
-        top: `${windowState.y}px`,
-        width: `${windowState.width}px`,
-        height: `${windowState.height}px`,
-        zIndex: windowState.zIndex,
-      }}
-      onPointerDown={onFocusWindow}
-      aria-label="Reference Manual Datasheet"
+    <FloatingWindowFrame
+      windowState={windowState}
+      title="Reference Manual (Datasheet)"
+      windowLabel="Datasheet"
+      testId="floating-datasheet"
+      ariaLabel="Reference Manual Datasheet"
+      className="cc-floating-datasheet"
+      peekActive={peekActive}
+      onMoveWindow={onMoveWindow}
+      onResizeWindow={onResizeWindow}
+      onMinimize={onMinimize}
+      onToggleMaximize={onToggleMaximize}
+      onFocusWindow={onFocusWindow}
+      extraTitlebarActions={
+        <button
+          type="button"
+          className="cc-win-btn"
+          aria-label="Close Datasheet"
+          title="닫기"
+          onClick={onClose}
+        >
+          ×
+        </button>
+      }
     >
-      <header
-        className="cc-window-titlebar"
-        onPointerDown={drag.handlePointerDown}
-        onPointerMove={drag.handlePointerMove}
-        onPointerUp={drag.handlePointerUp}
-      >
-        <div className="cc-window-title">Reference Manual (Datasheet)</div>
-        <div className="cc-window-actions">
-          <button
-            type="button"
-            className="cc-win-btn"
-            aria-label="Close Datasheet"
-            onClick={onClose}
-          >
-            ×
-          </button>
-        </div>
-      </header>
 
       <div className="cc-ds-toolbar">
         <div className="cc-ds-tabs" role="tablist" aria-label="Reference Manual Tabs">
@@ -245,6 +242,6 @@ export function FloatingDatasheet({
           )}
         </div>
       </div>
-    </section>
+    </FloatingWindowFrame>
   );
 }
