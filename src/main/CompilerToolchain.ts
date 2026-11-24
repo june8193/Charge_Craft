@@ -30,6 +30,7 @@ export interface ResolvedToolchainPaths {
 export interface ResolveToolchainOptions {
   env?: NodeJS.ProcessEnv;
   sidecarDirs?: string[];
+  resourcesPath?: string;
   pathFallback?: boolean;
 }
 
@@ -61,11 +62,12 @@ function findInSystemPath(tool: string, pathEnv: string | undefined): string | n
   return null;
 }
 
-export function getDefaultSidecarDirs(): string[] {
+export function getDefaultSidecarDirs(resourcesPath?: string): string[] {
   const dirs: string[] = [];
-  const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
-  if (resourcesPath) {
-    dirs.push(join(resourcesPath, 'toolchain', 'bin'));
+  const effectiveResourcesPath =
+    resourcesPath ?? (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+  if (effectiveResourcesPath) {
+    dirs.push(join(effectiveResourcesPath, 'toolchain', 'bin'));
   }
   dirs.push(join(process.cwd(), '.toolchain', 'llvm', 'bin'));
   dirs.push(resolve(__dirname, '../../.toolchain/llvm/bin'));
@@ -82,7 +84,7 @@ export function resolveToolchainPaths(
   options: ResolveToolchainOptions = {},
 ): ResolvedToolchainPaths {
   const env = options.env ?? process.env;
-  const sidecarDirs = options.sidecarDirs ?? getDefaultSidecarDirs();
+  const sidecarDirs = options.sidecarDirs ?? getDefaultSidecarDirs(options.resourcesPath);
   const pathFallback = options.pathFallback ?? true;
 
   const envBin = env.CHARGECRAFT_LLVM_BIN?.trim();
@@ -119,6 +121,25 @@ interface ExecResult {
   stderr: string;
 }
 
+export function buildToolchainExecEnv(
+  executable: string,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  if (platform !== 'linux') {
+    return baseEnv;
+  }
+  const bundledLibDir = resolve(dirname(executable), '..', 'lib');
+  if (!existsSync(bundledLibDir)) {
+    return baseEnv;
+  }
+  const existing = baseEnv.LD_LIBRARY_PATH;
+  return {
+    ...baseEnv,
+    LD_LIBRARY_PATH: existing ? `${bundledLibDir}:${existing}` : bundledLibDir,
+  };
+}
+
 function execFileNoShell(
   executable: string,
   args: readonly string[],
@@ -128,7 +149,13 @@ function execFileNoShell(
     execFile(
       executable,
       [...args],
-      { cwd, shell: false, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
+      {
+        cwd,
+        shell: false,
+        encoding: 'utf8',
+        maxBuffer: 16 * 1024 * 1024,
+        env: buildToolchainExecEnv(executable),
+      },
       (error, stdout, stderr) => {
         if (!error) {
           resolvePromise({ exitCode: 0, stdout, stderr });
