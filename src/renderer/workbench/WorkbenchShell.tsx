@@ -9,10 +9,11 @@ import type { SimulationSnapshot } from '../../core/simulation/SimulationSession
 import {
   clampWorkbenchLayout,
   toggleMainEditorSnapLeft,
+  toggleWindowMaximize,
   withFocusedWindow,
   type FloatingWindowState,
   type StageProgressEntry,
-  type ViewportSize,
+  type WindowBounds,
   type WorkbenchLayout,
   type WorkbenchWindowId,
 } from '../../core/persistence/WorkspacePersistence';
@@ -30,6 +31,7 @@ import { MissionBriefingPanel } from './MissionBriefingPanel';
 import { TechTreeOverlay } from './TechTreeOverlay';
 import { TestbedStage } from './TestbedStage';
 import { useDatasheetNavigation } from './useDatasheetNavigation';
+import { getViewportSize } from './useWindowResize';
 
 const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   status: 'idle',
@@ -47,13 +49,6 @@ const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
 
 interface WorkbenchShellProps {
   bridge: WorkspaceBridgeApi;
-}
-
-function getViewportSize(): ViewportSize {
-  return {
-    width: window.innerWidth || 1440,
-    height: window.innerHeight || 900,
-  };
 }
 
 export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
@@ -273,6 +268,35 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     [updateLayout],
   );
 
+  const getWindowControlProps = useCallback(
+    (windowKey: WorkbenchWindowId) => {
+      const applyWindowBounds = (patch: Partial<WindowBounds>) =>
+        updateWindow(
+          windowKey,
+          (win) => ({
+            ...win,
+            ...patch,
+            isSnappedLeft: false,
+            isMaximized: false,
+            restoreBounds: undefined,
+          }),
+          false,
+        );
+
+      return {
+        onMoveWindow: (nextX: number, nextY: number) =>
+          applyWindowBounds({ x: nextX, y: nextY }),
+        onResizeWindow: (nextBounds: WindowBounds) => applyWindowBounds(nextBounds),
+        onMinimize: () =>
+          updateWindow(windowKey, (win) => ({ ...win, isMinimized: true })),
+        onToggleMaximize: () =>
+          updateLayout((prev) => toggleWindowMaximize(prev, windowKey, getViewportSize())),
+        onFocusWindow: () => focusWindow(windowKey),
+      };
+    },
+    [focusWindow, updateLayout, updateWindow],
+  );
+
   const {
     manualTab,
     manualSectionId,
@@ -400,6 +424,20 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     }
   }, []);
 
+  const toggleLauncherWindow = useCallback(
+    (windowKey: WorkbenchWindowId) => {
+      updateWindow(windowKey, (win) => ({
+        ...win,
+        isOpen: true,
+        isMinimized: win.isOpen && !win.isMinimized,
+      }));
+    },
+    [updateWindow],
+  );
+
+  const isLauncherWindowActive = (windowKey: WorkbenchWindowId) =>
+    Boolean(layout?.windows[windowKey].isOpen && !layout.windows[windowKey].isMinimized);
+
   const activeStage = registry.getStage(DEFAULT_STAGE_ID);
   const techTree = useMemo(
     () => registry.getTechTree(stageProgress),
@@ -408,8 +446,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   return (
     <div className="cc-workbench-root">
-      {/* 100% Fullscreen Testbed Background Stage */}
+      {/* 100% Fullscreen Testbed Background Stage + Floating Testbed Window */}
       <TestbedStage
+        windowState={layout?.windows.testbed ?? null}
         snapshot={simSnapshot}
         speed={simSpeed}
         isBuilding={isBuilding}
@@ -420,6 +459,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         onVerify={() => void handleVerify()}
         onChangeSpeed={handleChangeSpeed}
         onToggleAux={handleToggleAux}
+        {...getWindowControlProps('testbed')}
       />
 
       {/* Top HUD */}
@@ -492,18 +532,8 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             setDrawerTab('preprocessed');
             setDrawerOpen(true);
           }}
-          onMoveWindow={(nextX, nextY) =>
-            updateWindow(
-              'mainEditor',
-              (win) => ({ ...win, x: nextX, y: nextY, isSnappedLeft: false }),
-              false,
-            )
-          }
           onToggleSnapLeft={() =>
             updateLayout((prev) => toggleMainEditorSnapLeft(prev, getViewportSize()))
-          }
-          onMinimize={() =>
-            updateWindow('mainEditor', (win) => ({ ...win, isMinimized: true }))
           }
           onToggleFolderTree={() =>
             updateLayout((prev) => ({
@@ -511,7 +541,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               folderTreeExpanded: !prev.folderTreeExpanded,
             }))
           }
-          onFocusWindow={() => focusWindow('mainEditor')}
+          {...getWindowControlProps('mainEditor')}
         />
       )}
 
@@ -534,13 +564,10 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           activeSectionId={manualSectionId}
           onSelectTab={selectManualTab}
           onSelectSection={setManualSectionId}
-          onMoveWindow={(nextX, nextY) =>
-            updateWindow('datasheet', (win) => ({ ...win, x: nextX, y: nextY }), false)
-          }
           onClose={() =>
             updateWindow('datasheet', (win) => ({ ...win, isOpen: false }))
           }
-          onFocusWindow={() => focusWindow('datasheet')}
+          {...getWindowControlProps('datasheet')}
         />
       )}
 
@@ -556,20 +583,17 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       <footer className="cc-launcher-bar" aria-label="Tool Launcher">
         <button
           type="button"
-          className={`cc-launcher-btn ${
-            layout?.windows.mainEditor.isOpen && !layout.windows.mainEditor.isMinimized
-              ? 'is-active'
-              : ''
-          }`}
-          onClick={() =>
-            updateWindow('mainEditor', (win) => ({
-              ...win,
-              isOpen: true,
-              isMinimized: !win.isMinimized ? win.isOpen : false,
-            }))
-          }
+          className={`cc-launcher-btn ${isLauncherWindowActive('mainEditor') ? 'is-active' : ''}`}
+          onClick={() => toggleLauncherWindow('mainEditor')}
         >
           Main Editor
+        </button>
+        <button
+          type="button"
+          className={`cc-launcher-btn ${isLauncherWindowActive('testbed') ? 'is-active' : ''}`}
+          onClick={() => toggleLauncherWindow('testbed')}
+        >
+          Testbed
         </button>
         <button
           type="button"
@@ -581,11 +605,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         </button>
         <button
           type="button"
-          className={`cc-launcher-btn ${
-            layout?.windows.datasheet.isOpen && !layout.windows.datasheet.isMinimized
-              ? 'is-active'
-              : ''
-          }`}
+          className={`cc-launcher-btn ${isLauncherWindowActive('datasheet') ? 'is-active' : ''}`}
           onClick={toggleDatasheet}
         >
           Datasheet

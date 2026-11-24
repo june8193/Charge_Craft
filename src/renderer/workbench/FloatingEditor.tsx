@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react';
 import type { MemoryUsageSummary } from '../../core/build/ElfParser';
-import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
+import type {
+  FloatingWindowState,
+  WindowBounds,
+} from '../../core/persistence/WorkspacePersistence';
 import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
-import { useWindowDrag } from './useWindowDrag';
+import { FloatingWindowFrame } from './FloatingWindowFrame';
 
 interface FloatingEditorProps {
   windowState: FloatingWindowState;
@@ -19,7 +22,9 @@ interface FloatingEditorProps {
   onBuild: () => void;
   onTogglePreprocessedPreview: () => void;
   onMoveWindow: (nextX: number, nextY: number) => void;
+  onResizeWindow: (nextBounds: WindowBounds) => void;
   onToggleSnapLeft: () => void;
+  onToggleMaximize: () => void;
   onMinimize: () => void;
   onToggleFolderTree: () => void;
   onFocusWindow: () => void;
@@ -46,60 +51,38 @@ export function FloatingEditor({
   onBuild,
   onTogglePreprocessedPreview,
   onMoveWindow,
+  onResizeWindow,
   onToggleSnapLeft,
+  onToggleMaximize,
   onMinimize,
   onToggleFolderTree,
   onFocusWindow,
 }: FloatingEditorProps) {
-  const drag = useWindowDrag(windowState.x, windowState.y, onMoveWindow, onFocusWindow);
-
-  if (!windowState.isOpen || windowState.isMinimized) {
-    return null;
-  }
-
   return (
-    <section
-      className={`cc-floating-window ${peekActive ? 'is-peek' : ''}`}
-      data-testid="floating-main-editor"
-      data-peek={String(peekActive)}
-      data-snapped-left={String(windowState.isSnappedLeft)}
-      style={{
-        left: `${windowState.x}px`,
-        top: `${windowState.y}px`,
-        width: `${windowState.width}px`,
-        height: `${windowState.height}px`,
-        zIndex: windowState.zIndex,
-      }}
-      onPointerDown={onFocusWindow}
+    <FloatingWindowFrame
+      windowState={windowState}
+      title="Main Editor — Charge Craft"
+      windowLabel="Editor"
+      testId="floating-main-editor"
+      peekActive={peekActive}
+      snappedLeft={windowState.isSnappedLeft}
+      onMoveWindow={onMoveWindow}
+      onResizeWindow={onResizeWindow}
+      onMinimize={onMinimize}
+      onToggleMaximize={onToggleMaximize}
+      onFocusWindow={onFocusWindow}
+      extraTitlebarActions={
+        <button
+          type="button"
+          className="cc-win-btn"
+          aria-label="Snap Left"
+          title="좌측 스냅"
+          onClick={onToggleSnapLeft}
+        >
+          {windowState.isSnappedLeft ? 'Unsnap' : 'Snap Left'}
+        </button>
+      }
     >
-      <header
-        className="cc-window-titlebar"
-        onPointerDown={drag.handlePointerDown}
-        onPointerMove={drag.handlePointerMove}
-        onPointerUp={drag.handlePointerUp}
-      >
-        <div className="cc-window-title">Main Editor — Charge Craft</div>
-        <div className="cc-window-actions">
-          <button
-            type="button"
-            className="cc-win-btn"
-            aria-label="Snap Left"
-            title="좌측 스냅"
-            onClick={onToggleSnapLeft}
-          >
-            {windowState.isSnappedLeft ? 'Unsnap' : 'Snap Left'}
-          </button>
-          <button
-            type="button"
-            className="cc-win-btn"
-            aria-label="Minimize Editor"
-            title="최소화"
-            onClick={onMinimize}
-          >
-            _
-          </button>
-        </div>
-      </header>
 
       <div className="cc-editor-body">
         <aside className={`cc-sidebar ${folderTreeExpanded ? 'is-expanded' : 'is-collapsed'}`}>
@@ -171,6 +154,6 @@ export function FloatingEditor({
           {diagnosticsDrawerSlot}
         </div>
       </div>
-    </section>
+    </FloatingWindowFrame>
   );
 }

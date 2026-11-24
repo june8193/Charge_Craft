@@ -23,7 +23,9 @@ export function useDatasheetNavigation(
     (mode: 'open' | 'toggle', switchToLab: boolean) => {
       updateLayout((prev) => {
         const focused = withFocusedWindow(prev.windows, 'datasheet');
-        const nextOpen = mode === 'open' ? true : !prev.windows.datasheet.isOpen;
+        const datasheet = prev.windows.datasheet;
+        const nextOpen =
+          mode === 'open' ? true : datasheet.isMinimized ? true : !datasheet.isOpen;
         return {
           ...prev,
           activeMode: switchToLab ? 'lab' : prev.activeMode,
