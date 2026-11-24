@@ -61,7 +61,8 @@
     ],
     "win": {
       "target": ["dir"],
-      "signAndEditExecutable": false
+      "icon": "build/icon.ico",
+      "signExecutable": false
     }
   }
 }

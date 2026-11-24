@@ -1,7 +1,16 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, nativeImage } from 'electron';
 import { join } from 'node:path';
 import { LocalFsStorage } from './LocalFsStorage';
 import { registerWorkspaceIpcHandlers } from './ipcHandlers';
+
+function resolveAppIcon() {
+  const distIcon = nativeImage.createFromPath(join(__dirname, '../../dist/icon.png'));
+  if (!distIcon.isEmpty()) {
+    return distIcon;
+  }
+  const publicIcon = nativeImage.createFromPath(join(__dirname, '../../public/icon.png'));
+  return publicIcon.isEmpty() ? undefined : publicIcon;
+}
 
 function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -10,6 +19,7 @@ function createMainWindow(): BrowserWindow {
     minWidth: 960,
     minHeight: 600,
     backgroundColor: '#0b0f17',
+    icon: resolveAppIcon(),
     title: 'Charge Craft — EVSE Firmware Workbench',
     webPreferences: {
       contextIsolation: true,
