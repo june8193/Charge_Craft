@@ -1,6 +1,6 @@
 {
   "name": "charge-craft",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Charge Craft — EVSE Firmware & C Build System Educational Workbench",
   "main": "dist-electron/main/main.js",
@@ -74,7 +74,9 @@
       "signExecutable": false
     },
     "linux": {
-      "target": ["dir"],
+      "target": [
+        "dir"
+      ],
       "icon": "build/icon.png",
       "category": "Education"
     }
