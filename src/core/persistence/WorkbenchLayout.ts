@@ -15,7 +15,7 @@ export interface FloatingWindowState {
   zIndex: number;
 }
 
-export type WorkbenchMode = 'lab' | 'tech_tree';
+export type WorkbenchMode = 'lab' | 'build_pipeline' | 'tech_tree';
 
 export interface WorkbenchLayout {
   windows: {

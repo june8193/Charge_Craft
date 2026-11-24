@@ -100,10 +100,15 @@ export function addSourceToBuildConfig(
   if (!sourcePath.endsWith('.c')) {
     return config;
   }
+  const objPath = sourceToObjectPath(sourcePath);
   return {
     ...config,
-    compileSources: [...config.compileSources, sourcePath],
-    linkObjects: [...config.linkObjects, sourceToObjectPath(sourcePath)],
+    compileSources: config.compileSources.includes(sourcePath)
+      ? config.compileSources
+      : [...config.compileSources, sourcePath],
+    linkObjects: config.linkObjects.includes(objPath)
+      ? config.linkObjects
+      : [...config.linkObjects, objPath],
   };
 }
 
@@ -131,4 +136,106 @@ export function removeSourceFromBuildConfig(
     compileSources: config.compileSources.filter((p) => p !== targetPath),
     linkObjects: config.linkObjects.filter((o) => o !== targetObj),
   };
+}
+
+/**
+ * Generates a deterministic, read-only GNU Makefile preview from the active BuildConfiguration.
+ */
+export function generateReadOnlyMakefile(config: BuildConfiguration): string {
+  const cflags = [
+    '--target=riscv32-unknown-elf',
+    '-march=rv32im',
+    '-mabi=ilp32',
+    '-ffreestanding',
+    '-nostdlib',
+    '-g',
+    config.optLevel,
+    ...(config.wall ? ['-Wall'] : []),
+    ...config.includeDirs.map((dir) => `-I${dir}`),
+    ...config.defines.map((def) => `-D${def}`),
+  ];
+
+  const lines = [
+    '# Auto-generated read-only Makefile preview (Build Stage 3)',
+    'CC := clang',
+    'LD := ld.lld',
+    `CFLAGS := ${cflags.join(' ')}`,
+    `SRCS := ${config.compileSources.join(' ')}`,
+    `OBJS := ${config.linkObjects.join(' ')}`,
+    'TARGET := build/firmware.elf',
+    '',
+    '.PHONY: all clean',
+    'all: $(TARGET)',
+    '',
+    '$(TARGET): $(OBJS)',
+    '\t$(LD) -T system/linker.ld build/crt0.o $(OBJS) -o $@',
+    '',
+    'build/%.o: %.c',
+    '\t$(CC) $(CFLAGS) -c $< -o $@',
+    '',
+    'clean:',
+    '\trm -rf build',
+  ];
+
+  return `${lines.join('\n')}\n`;
+}
+
+const BUILD_STAGE_3_STAGES = new Set([
+  '2-2',
+  'b1',
+  '2-3',
+  '2-4',
+  '2-5',
+  'ch2-cert',
+]);
+
+function isStageEnteredOrCleared(status?: string): boolean {
+  return status === 'active' || status === 'cleared' || status === 'needs_reverify';
+}
+
+/**
+ * Returns true once the player enters stage 2-2 (or beyond) or has unlocked 2-2 in stageProgress.
+ */
+export function isBuildStage3Unlocked(
+  stageId?: string,
+  stageProgress?: Record<string, { status?: string }>,
+): boolean {
+  if (stageId) {
+    if (BUILD_STAGE_3_STAGES.has(stageId)) {
+      return true;
+    }
+    if (/^(?:[3-9]|ch[3-9])/.test(stageId)) {
+      return true;
+    }
+  }
+  if (stageProgress) {
+    if (stageProgress['2-1']?.status === 'cleared') {
+      return true;
+    }
+    if (isStageEnteredOrCleared(stageProgress['2-2']?.status)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true when bonus stage B1 (-O2 optimization trap) is unlocked.
+ */
+export function isO2OptimizationUnlocked(
+  stageId?: string,
+  stageProgress?: Record<string, { status?: string }>,
+): boolean {
+  if (stageId === 'b1') {
+    return true;
+  }
+  if (stageProgress) {
+    if (stageProgress['2-2']?.status === 'cleared') {
+      return true;
+    }
+    if (isStageEnteredOrCleared(stageProgress.b1?.status)) {
+      return true;
+    }
+  }
+  return false;
 }

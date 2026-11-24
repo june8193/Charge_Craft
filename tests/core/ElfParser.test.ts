@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseElf32, resolveAddressToLocation, ElfParseError } from '../../src/core/build/ElfParser';
+import {
+  ElfParseError,
+  parseElf32,
+  parseObjectSymbols,
+  resolveAddressToLocation,
+  summarizeElfMemoryMap,
+} from '../../src/core/build/ElfParser';
 
 function createSyntheticElf32(): Uint8Array {
   // Build a minimal valid ELF32 LE EM_RISCV binary with:
@@ -204,5 +210,98 @@ describe('ElfParser', () => {
     const badMachine = createSyntheticElf32();
     new DataView(badMachine.buffer).setUint16(18, 62, true); // x86-64
     expect(() => parseElf32(badMachine)).toThrow(ElfParseError);
+  });
+
+  it('parses T (global), U (undefined), and t (static/local) symbols from relocatable .o files', () => {
+    const encoder = new TextEncoder();
+    const shstrtabBytes = encoder.encode('\0.shstrtab\0.symtab\0.strtab\0.text\0');
+    const strtabBytes = encoder.encode('\0hal_init\0external_helper\0internal_tick\0');
+
+    // Symtab: 4 entries * 16 bytes (NULL, hal_init[T], external_helper[U], internal_tick[t])
+    const symtabBytes = new Uint8Array(64);
+    const symView = new DataView(symtabBytes.buffer);
+    // Entry 1: hal_init -> STB_GLOBAL (1) | STT_FUNC (2) = 0x12, shndx = 4 (.text)
+    symView.setUint32(16, 1, true);
+    symView.setUint32(20, 0x0, true);
+    symView.setUint32(24, 24, true);
+    symtabBytes[28] = 0x12;
+    symView.setUint16(30, 4, true);
+    // Entry 2: external_helper -> STB_GLOBAL (1) | STT_NOTYPE (0) = 0x10, shndx = 0 (SHN_UNDEF)
+    symView.setUint32(32, 10, true);
+    symView.setUint32(36, 0, true);
+    symView.setUint32(40, 0, true);
+    symtabBytes[44] = 0x10;
+    symView.setUint16(46, 0, true);
+    // Entry 3: internal_tick -> STB_LOCAL (0) | STT_FUNC (2) = 0x02, shndx = 4 (.text)
+    symView.setUint32(48, 26, true);
+    symView.setUint32(52, 0x18, true);
+    symView.setUint32(56, 12, true);
+    symtabBytes[60] = 0x02;
+    symView.setUint16(62, 4, true);
+
+    const ehdrSize = 52;
+    const shstrtabOffset = ehdrSize;
+    const symtabOffset = shstrtabOffset + shstrtabBytes.length;
+    const strtabOffset = symtabOffset + symtabBytes.length;
+    const shoff = (strtabOffset + strtabBytes.length + 3) & ~3;
+    const shnum = 5;
+    const shdrSize = 40;
+
+    const buf = new Uint8Array(shoff + shnum * shdrSize);
+    const view = new DataView(buf.buffer);
+    buf.set([0x7f, 0x45, 0x4c, 0x46, 1, 1, 1, 0], 0);
+    view.setUint16(16, 1, true); // ET_REL
+    view.setUint16(18, 243, true); // EM_RISCV
+    view.setUint32(20, 1, true);
+    view.setUint32(32, shoff, true);
+    view.setUint16(40, ehdrSize, true);
+    view.setUint16(46, shdrSize, true);
+    view.setUint16(48, shnum, true);
+    view.setUint16(50, 1, true);
+
+    buf.set(shstrtabBytes, shstrtabOffset);
+    buf.set(symtabBytes, symtabOffset);
+    buf.set(strtabBytes, strtabOffset);
+
+    const writeShdr = (idx: number, nameOff: number, type: number, offset: number, size: number, link = 0, entsize = 0) => {
+      const s = shoff + idx * shdrSize;
+      view.setUint32(s + 0, nameOff, true);
+      view.setUint32(s + 4, type, true);
+      view.setUint32(s + 16, offset, true);
+      view.setUint32(s + 20, size, true);
+      view.setUint32(s + 24, link, true);
+      view.setUint32(s + 36, entsize, true);
+    };
+    writeShdr(1, 1, 3, shstrtabOffset, shstrtabBytes.length);
+    writeShdr(2, 11, 2, symtabOffset, symtabBytes.length, 3, 16);
+    writeShdr(3, 19, 3, strtabOffset, strtabBytes.length);
+    writeShdr(4, 27, 1, ehdrSize, 0);
+
+    const symbols = parseObjectSymbols(buf);
+    expect(symbols).toEqual([
+      expect.objectContaining({ name: 'hal_init', kind: 'T', size: 24 }),
+      expect.objectContaining({ name: 'external_helper', kind: 'U', size: 0 }),
+      expect.objectContaining({ name: 'internal_tick', kind: 't', size: 12 }),
+    ]);
+  });
+
+  it('summarizes .text, .rodata, .data, and .bss section sizes with Flash/SRAM usage', () => {
+    const parsed = parseElf32(createSyntheticElf32());
+    parsed.sections.push(
+      { name: '.text', type: 1, flags: 6, addr: 0x08000000, offset: 116, size: 100, link: 0, entsize: 0 },
+      { name: '.rodata', type: 1, flags: 2, addr: 0x08000064, offset: 216, size: 28, link: 0, entsize: 0 },
+      { name: '.data', type: 1, flags: 3, addr: 0x20000000, offset: 244, size: 16, link: 0, entsize: 0 },
+      { name: '.bss', type: 8, flags: 3, addr: 0x20000010, offset: 260, size: 32, link: 0, entsize: 0 },
+    );
+
+    const summary = summarizeElfMemoryMap(parsed);
+    expect(summary.flashUsedBytes).toBe(144);
+    expect(summary.sramUsedBytes).toBe(48);
+    expect(summary.sections).toEqual([
+      { name: '.text', region: 'flash', addr: 0x08000000, size: 100 },
+      { name: '.rodata', region: 'flash', addr: 0x08000064, size: 28 },
+      { name: '.data', region: 'sram', addr: 0x20000000, size: 16 },
+      { name: '.bss', region: 'sram', addr: 0x20000010, size: 32 },
+    ]);
   });
 });

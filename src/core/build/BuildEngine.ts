@@ -2,6 +2,7 @@ import { normalizeStageId } from '../curriculum/curriculumData';
 import type { WorkspaceVfs } from '../vfs/WorkspaceVfs';
 import {
   createDefaultBuildConfiguration,
+  generateReadOnlyMakefile,
   sourceToObjectPath,
   type BuildConfiguration,
 } from './BuildConfig';
@@ -10,10 +11,19 @@ import {
   type BuildDiagnostic,
   type BuildStage,
 } from './DiagnosticsParser';
-import { ElfParseError, parseElf32, type ParsedElf } from './ElfParser';
+import {
+  ElfParseError,
+  parseElf32,
+  parseObjectSymbols,
+  summarizeElfMemoryMap,
+  type ElfMemoryMapSummary,
+  type ObjectSymbol,
+  type ParsedElf,
+} from './ElfParser';
 
 export {
   createDefaultBuildConfiguration,
+  generateReadOnlyMakefile,
   normalizeBuildConfiguration,
   sourceToObjectPath,
   sourceToPreprocessedPath,
@@ -76,11 +86,14 @@ export interface ToolchainRunner {
 export interface BuildSuccessResult {
   ok: true;
   preprocessedSource: string;
-  preprocessedByFile?: Record<string, string>;
+  preprocessedByFile: Record<string, string>;
   objectBytes: Uint8Array;
   objectsByPath?: Record<string, Uint8Array>;
+  objectSymbolsByPath: Record<string, ObjectSymbol[]>;
   elfBytes: Uint8Array;
   elf: ParsedElf;
+  memoryMap: ElfMemoryMapSummary;
+  makefilePreview: string;
   rawLog: string;
 }
 
@@ -133,7 +146,7 @@ export class BuildEngine {
 
   async build(vfs: WorkspaceVfs, buildConfig?: BuildConfiguration): Promise<BuildResult> {
     const files = this.collectVfsFiles(vfs);
-    const requestOptions = this.resolveBuildRequestOptions(buildConfig);
+    const { effectiveConfig, requestOptions } = this.resolveBuildRequestOptions(buildConfig);
 
     const output = await this.toolchain.runBuildPipeline({
       files,
@@ -144,7 +157,7 @@ export class BuildEngine {
       targetFlags: RV32IM_BASE_FLAGS,
     });
 
-    return this.toBuildResult(output);
+    return this.toBuildResult(output, effectiveConfig);
   }
 
   async buildVerify(
@@ -164,7 +177,7 @@ export class BuildEngine {
     }
 
     const files = this.collectVfsFiles(vfs);
-    const requestOptions = this.resolveBuildRequestOptions(buildConfig);
+    const { effectiveConfig, requestOptions } = this.resolveBuildRequestOptions(buildConfig);
 
     const output = await this.toolchain.runVerifyPipeline({
       files,
@@ -179,7 +192,7 @@ export class BuildEngine {
       cachedMainObjectBytes,
     });
 
-    return this.toBuildResult(output);
+    return this.toBuildResult(output, effectiveConfig);
   }
 
   private resolveBuildRequestOptions(buildConfig?: BuildConfiguration) {
@@ -187,14 +200,22 @@ export class BuildEngine {
     const sourcePaths = config.compileSources.length > 0 ? config.compileSources : ['src/main.c'];
     const linkObjectPaths =
       buildConfig !== undefined ? config.linkObjects : sourcePaths.map(sourceToObjectPath);
+    const effectiveConfig: BuildConfiguration = {
+      ...config,
+      compileSources: sourcePaths,
+      linkObjects: linkObjectPaths,
+    };
     const extraFlags = [config.optLevel, ...(config.wall ? ['-Wall'] : [])];
     return {
-      entrySourcePath: sourcePaths[0],
-      sourcePaths,
-      linkObjectPaths,
-      includeDirs: config.includeDirs,
-      defines: config.defines,
-      extraFlags,
+      effectiveConfig,
+      requestOptions: {
+        entrySourcePath: sourcePaths[0],
+        sourcePaths,
+        linkObjectPaths,
+        includeDirs: config.includeDirs,
+        defines: config.defines,
+        extraFlags,
+      },
     };
   }
 
@@ -206,7 +227,10 @@ export class BuildEngine {
     return files;
   }
 
-  private toBuildResult(output: ToolchainBuildOutput): BuildResult {
+  private toBuildResult(
+    output: ToolchainBuildOutput,
+    effectiveConfig: BuildConfiguration,
+  ): BuildResult {
     if (!output.ok || !output.elfBytes) {
       const failedStage = output.failedStage ?? 'compile';
       return {
@@ -219,14 +243,30 @@ export class BuildEngine {
 
     try {
       const elf = parseElf32(output.elfBytes);
+      const preprocessedByFile = output.preprocessedByFile ?? {
+        [effectiveConfig.compileSources[0]]: output.preprocessedSource ?? '',
+      };
+      const objectSymbolsByPath: Record<string, ObjectSymbol[]> = {};
+      if (output.objectsByPath) {
+        for (const [objPath, objBytes] of Object.entries(output.objectsByPath)) {
+          objectSymbolsByPath[objPath] = parseObjectSymbols(objBytes);
+        }
+      } else if (output.objectBytes && output.objectBytes.length >= 52) {
+        objectSymbolsByPath[sourceToObjectPath(effectiveConfig.compileSources[0])] =
+          parseObjectSymbols(output.objectBytes);
+      }
+
       return {
         ok: true,
         preprocessedSource: output.preprocessedSource ?? '',
-        ...(output.preprocessedByFile ? { preprocessedByFile: output.preprocessedByFile } : {}),
+        preprocessedByFile,
         objectBytes: output.objectBytes ?? new Uint8Array(0),
         ...(output.objectsByPath ? { objectsByPath: output.objectsByPath } : {}),
+        objectSymbolsByPath,
         elfBytes: output.elfBytes,
         elf,
+        memoryMap: summarizeElfMemoryMap(elf),
+        makefilePreview: generateReadOnlyMakefile(effectiveConfig),
         rawLog: output.rawLog,
       };
     } catch (err) {

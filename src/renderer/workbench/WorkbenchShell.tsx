@@ -2,11 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addSourceToBuildConfig,
   createDefaultBuildConfiguration,
+  isBuildStage3Unlocked,
+  isO2OptimizationUnlocked,
   removeSourceFromBuildConfig,
   renameSourceInBuildConfig,
   validateEditableSourcePath,
   type BuildConfiguration,
 } from '../../core/build/BuildConfig';
+import type { BuildSuccessResult } from '../../core/build/BuildEngine';
 import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
 import {
   debugPathsMatch,
@@ -55,6 +58,7 @@ import { FloatingEditor } from './FloatingEditor';
 import { FloatingOscilloscope, type ScopeWaveformFrame } from './FloatingOscilloscope';
 import { FloatingSecondaryEditor } from './FloatingSecondaryEditor';
 import { MissionBriefingPanel } from './MissionBriefingPanel';
+import { BuildPipelineOverlay } from './BuildPipelineOverlay';
 import { TechTreeOverlay } from './TechTreeOverlay';
 import { TestbedStage } from './TestbedStage';
 import { useDatasheetNavigation } from './useDatasheetNavigation';
@@ -115,6 +119,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [diagnostics, setDiagnostics] = useState<BuildDiagnostic[]>([]);
   const [rawLog, setRawLog] = useState('');
   const [preprocessedSource, setPreprocessedSource] = useState<string | null>(null);
+  const [lastBuildSuccess, setLastBuildSuccess] = useState<BuildSuccessResult | null>(null);
   const [jumpToLocation, setJumpToLocation] = useState<EditorJumpLocation | null>(null);
   const [simSnapshot, setSimSnapshot] = useState<SimulationSnapshot>(INITIAL_SIM_SNAPSHOT);
   const [cursorSnapshot, setCursorSnapshot] = useState<SimulationSnapshot | null>(null);
@@ -581,6 +586,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       const result = await bridge.buildProject(playerFiles, activeStageId, buildConfig);
       setRawLog(result.rawLog);
       if (result.ok) {
+        setLastBuildSuccess(result);
         setMemoryUsage(result.elf.memoryUsage);
         setPreprocessedSource(result.preprocessedSource);
         setDiagnostics([]);
@@ -596,6 +602,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         return true;
       }
       cachedMainObjectRef.current = null;
+      setLastBuildSuccess(null);
       setMemoryUsage(null);
       setPreprocessedSource(null);
       setDiagnostics(result.diagnostics);
@@ -771,6 +778,22 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     () => registry.getTechTree(stageProgress),
     [registry, stageProgress],
   );
+  const buildPipelineUnlocked = useMemo(
+    () => isBuildStage3Unlocked(activeStageId, stageProgress),
+    [activeStageId, stageProgress],
+  );
+  const o2Unlocked = useMemo(
+    () => isO2OptimizationUnlocked(activeStageId, stageProgress),
+    [activeStageId, stageProgress],
+  );
+  const availableSources = useMemo(
+    () =>
+      playerFiles
+        .map((f) => f.path)
+        .filter((p) => p.endsWith('.c'))
+        .sort((a, b) => a.localeCompare(b)),
+    [playerFiles],
+  );
 
   const regressedCh1Stages = useMemo(
     () =>
@@ -816,11 +839,26 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           </button>
           <button
             type="button"
-            className="cc-hud-btn is-locked"
-            disabled
-            title="Ch 3에서 해금됩니다"
+            className={`cc-hud-btn ${
+              !buildPipelineUnlocked
+                ? 'is-locked'
+                : layout?.activeMode === 'build_pipeline'
+                  ? 'is-active'
+                  : ''
+            }`}
+            disabled={!buildPipelineUnlocked}
+            data-testid="hud-mode-build-pipeline"
+            title={
+              buildPipelineUnlocked
+                ? 'Build Pipeline & Artifact Inspector'
+                : '2-2 진입 시 해금됩니다'
+            }
+            onClick={() =>
+              buildPipelineUnlocked &&
+              updateLayout((prev) => ({ ...prev, activeMode: 'build_pipeline' }))
+            }
           >
-            [🔒 2. Build Pipeline]
+            {buildPipelineUnlocked ? '[2. Build Pipeline]' : '[🔒 2. Build Pipeline]'}
           </button>
           <button
             type="button"
@@ -1032,6 +1070,22 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             updateWindow('oscilloscope', (win) => ({ ...win, isOpen: false }))
           }
           onFocusWindow={() => focusWindow('oscilloscope')}
+        />
+      )}
+
+      {/* [2. Build Pipeline] Glass Overlay */}
+      {layout && layout.activeMode === 'build_pipeline' && buildPipelineUnlocked && (
+        <BuildPipelineOverlay
+          availableSources={availableSources}
+          buildConfig={buildConfig}
+          lastBuild={lastBuildSuccess}
+          isBuilding={isBuilding}
+          o2Unlocked={o2Unlocked}
+          onChangeBuildConfig={(nextConfig) =>
+            commitWorkspaceMutation(playerFiles, nextConfig, (prev) => prev)
+          }
+          onBuild={() => void handleBuild()}
+          onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
         />
       )}
 
