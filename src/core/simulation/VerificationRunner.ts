@@ -1,9 +1,23 @@
+import { isBuildStage4Active } from '../build/BuildConfig';
 import type { BuildDiagnostic } from '../build/DiagnosticsParser';
 import type { BuildResult } from '../build/BuildEngine';
 import type { ParsedElf } from '../build/ElfParser';
 import { normalizeStageId } from '../curriculum/curriculumData';
 import type { StageProgressEntry } from '../persistence/WorkspacePersistence';
+import {
+  getDefaultPhysicalScenarios,
+  runPhysicalPinTimeline,
+  type PhysicalPinScenario,
+} from './PhysicalPinVerifier';
 import { SimulationSession, type SimulationSnapshot } from './SimulationSession';
+
+export type {
+  PhysicalPinInputState,
+  PhysicalPinObservation,
+  PhysicalPinScenario,
+  PhysicalPinStep,
+  PhysicalPinTim0Expectation,
+} from './PhysicalPinVerifier';
 
 export type VerificationHaltReason =
   | 'ebreak_pass'
@@ -476,13 +490,13 @@ function buildScenarioResults(
 
 export interface RunVerifyOptions {
   maxCycles?: number;
+  physicalScenarios?: readonly PhysicalPinScenario[];
 }
 
 /**
  * Pure TypeScript stage verification runner.
- * Executes a compiled `-e __verify_main` ELF on SimulationSession,
- * halts immediately on first ebreak failure, HardFault, or cycle timeout,
- * and produces a structured diagnostic card with Datasheet deep-link.
+ * Executes Ch 1~2 `-e __verify_main` ELFs via ecall/ebreak harness,
+ * and Ch 3+ normal `_start -> main` ELFs via Virtual MCU physical pin & waveform timelines.
  */
 export class VerificationRunner {
   runStage(
@@ -491,7 +505,15 @@ export class VerificationRunner {
     stageId: string,
     options: RunVerifyOptions = {},
   ): VerificationResult {
-    const stageScenarios = SCENARIOS_BY_STAGE[normalizeStageId(stageId)] ?? STAGE_1_1_SCENARIOS;
+    const normalizedStage = normalizeStageId(stageId);
+    if (options.physicalScenarios || isBuildStage4Active(normalizedStage)) {
+      session.loadElf(elf);
+      const scenarios =
+        options.physicalScenarios ?? getDefaultPhysicalScenarios(normalizedStage);
+      return runPhysicalPinTimeline(session, stageId, scenarios, VERIFY_STEP_CHUNK_CYCLES);
+    }
+
+    const stageScenarios = SCENARIOS_BY_STAGE[normalizedStage] ?? STAGE_1_1_SCENARIOS;
     const maxCycles = options.maxCycles ?? DEFAULT_MAX_VERIFY_CYCLES;
     session.loadElf(elf);
 

@@ -36,6 +36,12 @@ import {
   type SnapshotRecordInput,
   type SnapshotRingSummary,
 } from './OscilloscopeTrace';
+import {
+  getEvCpVoltageMv,
+  getPpCableVoltageMv,
+  type EvCpState,
+  type PpCableState,
+} from './EvseTestbedModel';
 import { PeripheralBus } from './Peripherals';
 import { Rv32imCore, type HardFaultKind } from './Rv32imCore';
 
@@ -122,11 +128,14 @@ export interface SimulationSnapshot {
   tim0Ier: number;
   tim0Cnt: number;
   cpVoltageMv: number;
+  evCpVoltageMv?: number;
   ppVoltageMv: number;
   contactorCoilOn: boolean;
   statusLedOn: boolean;
   faultLedOn: boolean;
   auxInputOn: boolean;
+  diodeShort: boolean;
+  cpGlitchActive: boolean;
   hardFault: HardFaultInfo | null;
   watchVariables: WatchVariableEntry[];
 }
@@ -304,6 +313,32 @@ export class SimulationSession {
     this.recordAnalogPresetChange();
   }
 
+  setEvState(state: EvCpState): void {
+    this.setCpVoltageMv(getEvCpVoltageMv(state));
+  }
+
+  setPpCableState(state: PpCableState): void {
+    this.setPpVoltageMv(getPpCableVoltageMv(state));
+  }
+
+  setDiodeShort(shorted: boolean): void {
+    this.peripherals.setDiodeShort(shorted);
+    this.recordAnalogPresetChange();
+  }
+
+  isDiodeShort(): boolean {
+    return this.peripherals.isDiodeShort();
+  }
+
+  injectCpGlitch(glitchMv: number, durationCycles: number, startCycle?: number): void {
+    this.peripherals.injectCpGlitch(glitchMv, durationCycles, startCycle);
+    this.recordAnalogPresetChange();
+  }
+
+  isCpGlitchActive(): boolean {
+    return this.peripherals.isCpGlitchActive();
+  }
+
   raiseIrq(irqNum: number): void {
     this.peripherals.raiseIrq(irqNum);
   }
@@ -391,6 +426,8 @@ export class SimulationSession {
       statusLedOn: (entry.pinMask & SCOPE_CH_STATUS) !== 0,
       faultLedOn: (entry.pinMask & SCOPE_CH_FAULT) !== 0,
       auxInputOn: (entry.pinMask & SCOPE_CH_AUX) !== 0,
+      diodeShort: this.peripherals.isDiodeShort(),
+      cpGlitchActive: false,
       hardFault: null,
       watchVariables,
     };
@@ -793,11 +830,14 @@ export class SimulationSession {
       tim0Ier: tim0.ier,
       tim0Cnt: tim0.cnt,
       cpVoltageMv: this.peripherals.getCpVoltageMv(),
+      evCpVoltageMv: this.peripherals.getBaseCpVoltageMv(),
       ppVoltageMv: this.peripherals.getPpVoltageMv(),
       contactorCoilOn: pins.contactorCoilOn,
       statusLedOn: pins.statusLedOn,
       faultLedOn: pins.faultLedOn,
       auxInputOn: pins.auxInputOn,
+      diodeShort: this.peripherals.isDiodeShort(),
+      cpGlitchActive: this.peripherals.isCpGlitchActive(),
       hardFault: this.buildHardFaultInfo(),
       watchVariables,
     };

@@ -3,6 +3,7 @@ import type { WorkspaceVfs } from '../vfs/WorkspaceVfs';
 import {
   createDefaultBuildConfiguration,
   generateReadOnlyMakefile,
+  isBuildStage4Active,
   sourceToObjectPath,
   type BuildConfiguration,
 } from './BuildConfig';
@@ -395,6 +396,9 @@ export class BuildEngine {
     buildConfig?: BuildConfiguration,
   ): Promise<BuildResult> {
     const normalizedStage = normalizeStageId(stageId);
+    if (isBuildStage4Active(normalizedStage)) {
+      return this.buildFromMakefile(vfs);
+    }
     const harness = VERIFY_STAGE_HARNESS[normalizedStage];
     if (!harness) {
       return {

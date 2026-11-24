@@ -185,6 +185,14 @@ export class SimulationClient {
     this.transport.send({ type: 'set_pp_voltage', mv });
   }
 
+  setDiodeShort(shorted: boolean): void {
+    this.transport.send({ type: 'set_diode_short', shorted });
+  }
+
+  injectCpGlitch(mv: number, durationCycles: number): void {
+    this.transport.send({ type: 'inject_cp_glitch', mv, durationCycles });
+  }
+
   setBreakpoints(breakpoints: SourceBreakpoint[]): void {
     this.transport.send({ type: 'set_breakpoints', breakpoints });
   }

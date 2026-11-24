@@ -660,16 +660,23 @@ export class Tim0Peripheral implements MmioDevice {
     return this.cnt < this.ccr;
   }
 
-  getEffectiveCpVoltageMv(baseCpMv: number): number {
+  getEffectiveCpVoltageMv(baseCpMv: number, diodeShort = false): number {
     if ((this.cr & TIM0_CR_PWM_EN) === 0) {
       return (this.cr & TIM0_CR_DC_LOW) !== 0 ? CP_LOW_VOLTAGE_MV : baseCpMv;
     }
-    const highMv = baseCpMv > 0 ? baseCpMv : DEFAULT_CP_VOLTAGE_MV;
-    const targetMv = this.isPwmHigh() ? highMv : CP_LOW_VOLTAGE_MV;
+    if (baseCpMv === 0) {
+      return 0;
+    }
+    if (baseCpMv < 0) {
+      return CP_LOW_VOLTAGE_MV;
+    }
+    const highMv = baseCpMv;
+    const lowMv = diodeShort ? highMv : CP_LOW_VOLTAGE_MV;
+    const targetMv = this.isPwmHigh() ? highMv : lowMv;
     if (this.hasEdgeTransition) {
       const elapsed = this.lastCycle - this.lastEdgeCycle;
       if (elapsed >= 0 && elapsed < CP_SETTLING_CYCLES) {
-        const fromMv = this.lastEdgeFromHigh ? highMv : CP_LOW_VOLTAGE_MV;
+        const fromMv = this.lastEdgeFromHigh ? highMv : lowMv;
         return computeCpSettlingVoltageMv(fromMv, targetMv, elapsed);
       }
     }
@@ -765,6 +772,10 @@ export class PeripheralBus {
   private onCpVoltageChange?: (cycle: number, cpMv: number, ppMv: number) => void;
   private lastCycleCount = -1;
   private lastNotifiedCpMv = DEFAULT_CP_VOLTAGE_MV;
+  private diodeShort = false;
+  private glitchStartCycle = -1;
+  private glitchEndCycle = -1;
+  private glitchMv = 0;
 
   constructor() {
     this.adc0.setCpVoltageProvider(() => this.getCpVoltageMv());
@@ -806,6 +817,8 @@ export class PeripheralBus {
     this.irqCtrl.reset();
     this.tim0.reset();
     this.lastCycleCount = -1;
+    this.glitchStartCycle = -1;
+    this.glitchEndCycle = -1;
     this.lastNotifiedCpMv = this.getCpVoltageMv();
   }
 
@@ -826,6 +839,7 @@ export class PeripheralBus {
     this.uart0.setCycleCount(cycles);
     this.tim0.setCycleCount(cycles);
     this.adc0.setCycleCount(cycles);
+    this.notifyIfCpChanged(cycles);
   }
 
   setAuxInput(on: boolean): void {
@@ -841,8 +855,42 @@ export class PeripheralBus {
     this.adc0.setPpVoltageMv(mv);
   }
 
+  setDiodeShort(shorted: boolean): void {
+    this.diodeShort = shorted;
+    this.notifyIfCpChanged(Math.max(0, this.lastCycleCount));
+  }
+
+  isDiodeShort(): boolean {
+    return this.diodeShort;
+  }
+
+  injectCpGlitch(glitchMv: number, durationCycles: number, startCycle?: number): void {
+    const current = Math.max(0, this.lastCycleCount);
+    const start = startCycle ?? current;
+    const duration = Math.max(1, Math.round(durationCycles));
+    this.glitchStartCycle = start;
+    this.glitchEndCycle = start + duration;
+    this.glitchMv = Math.round(glitchMv);
+    this.notifyIfCpChanged(current);
+  }
+
+  isCpGlitchActive(): boolean {
+    if (this.glitchEndCycle <= this.glitchStartCycle) {
+      return false;
+    }
+    const current = Math.max(0, this.lastCycleCount);
+    return current >= this.glitchStartCycle && current < this.glitchEndCycle;
+  }
+
   getCpVoltageMv(): number {
-    return this.tim0.getEffectiveCpVoltageMv(this.adc0.getCpVoltageMv());
+    if (this.isCpGlitchActive()) {
+      return this.glitchMv;
+    }
+    return this.tim0.getEffectiveCpVoltageMv(this.adc0.getCpVoltageMv(), this.diodeShort);
+  }
+
+  getBaseCpVoltageMv(): number {
+    return this.adc0.getCpVoltageMv();
   }
 
   getPpVoltageMv(): number {

@@ -14,6 +14,8 @@ const FLAG_CONTACTOR_COIL = 1 << 0;
 const FLAG_STATUS_LED = 1 << 1;
 const FLAG_FAULT_LED = 1 << 2;
 const FLAG_AUX_INPUT = 1 << 3;
+const FLAG_DIODE_SHORT = 1 << 4;
+const FLAG_CP_GLITCH = 1 << 5;
 
 export interface SimulationFrameDelta {
   status: SimulationStatus;
@@ -40,6 +42,7 @@ export interface SimulationFrameDelta {
   tim0Ier: number;
   tim0Cnt: number;
   cpVoltageMv: number;
+  evCpVoltageMv?: number;
   ppVoltageMv: number;
   uartTxText: string;
   hardFault: HardFaultInfo | null;
@@ -73,6 +76,8 @@ export type SimulationWorkerCommand =
   | { type: 'set_aux_input'; on: boolean }
   | { type: 'set_cp_voltage'; mv: number }
   | { type: 'set_pp_voltage'; mv: number }
+  | { type: 'set_diode_short'; shorted: boolean }
+  | { type: 'inject_cp_glitch'; mv: number; durationCycles: number }
   | { type: 'set_breakpoints'; breakpoints: SourceBreakpoint[] }
   | { type: 'step_instruction' }
   | { type: 'step_into' }
@@ -116,7 +121,9 @@ export function packSimulationFrameDelta(
     (snapshot.contactorCoilOn ? FLAG_CONTACTOR_COIL : 0) |
     (snapshot.statusLedOn ? FLAG_STATUS_LED : 0) |
     (snapshot.faultLedOn ? FLAG_FAULT_LED : 0) |
-    (snapshot.auxInputOn ? FLAG_AUX_INPUT : 0);
+    (snapshot.auxInputOn ? FLAG_AUX_INPUT : 0) |
+    (snapshot.diodeShort ? FLAG_DIODE_SHORT : 0) |
+    (snapshot.cpGlitchActive ? FLAG_CP_GLITCH : 0);
 
   const effectiveStatus = statusOverride ?? snapshot.status;
   return {
@@ -144,6 +151,7 @@ export function packSimulationFrameDelta(
     tim0Ier: snapshot.tim0Ier >>> 0,
     tim0Cnt: snapshot.tim0Cnt >>> 0,
     cpVoltageMv: snapshot.cpVoltageMv,
+    evCpVoltageMv: snapshot.evCpVoltageMv ?? snapshot.cpVoltageMv,
     ppVoltageMv: snapshot.ppVoltageMv,
     uartTxText,
     hardFault: snapshot.hardFault,
@@ -187,11 +195,14 @@ export function unpackSimulationFrameDelta(delta: SimulationFrameDelta): Simulat
     tim0Ier: delta.tim0Ier >>> 0,
     tim0Cnt: delta.tim0Cnt >>> 0,
     cpVoltageMv: delta.cpVoltageMv,
+    evCpVoltageMv: delta.evCpVoltageMv ?? delta.cpVoltageMv,
     ppVoltageMv: delta.ppVoltageMv,
     contactorCoilOn: (flags & FLAG_CONTACTOR_COIL) !== 0,
     statusLedOn: (flags & FLAG_STATUS_LED) !== 0,
     faultLedOn: (flags & FLAG_FAULT_LED) !== 0,
     auxInputOn: (flags & FLAG_AUX_INPUT) !== 0,
+    diodeShort: (flags & FLAG_DIODE_SHORT) !== 0,
+    cpGlitchActive: (flags & FLAG_CP_GLITCH) !== 0,
     hardFault: delta.hardFault,
     watchVariables: delta.watchVariables,
   };

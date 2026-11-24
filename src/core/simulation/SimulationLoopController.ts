@@ -61,6 +61,12 @@ export class SimulationLoopController {
       case 'set_pp_voltage':
         this.session.setPpVoltageMv(command.mv);
         break;
+      case 'set_diode_short':
+        this.session.setDiodeShort(command.shorted);
+        break;
+      case 'inject_cp_glitch':
+        this.session.injectCpGlitch(command.mv, command.durationCycles);
+        break;
       case 'set_breakpoints':
         this.session.setBreakpoints(command.breakpoints);
         break;

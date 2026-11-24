@@ -102,6 +102,8 @@ const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   statusLedOn: false,
   faultLedOn: false,
   auxInputOn: false,
+  diodeShort: false,
+  cpGlitchActive: false,
   hardFault: null,
   watchVariables: [],
 };
@@ -922,6 +924,10 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         onToggleAux={handleToggleAux}
         onSetCpVoltage={(mv) => simClientRef.current?.setCpVoltageMv(mv)}
         onSetPpVoltage={(mv) => simClientRef.current?.setPpVoltageMv(mv)}
+        onSetDiodeShort={(shorted) => simClientRef.current?.setDiodeShort(shorted)}
+        onInjectCpGlitch={(mv, durationCycles) =>
+          simClientRef.current?.injectCpGlitch(mv, durationCycles)
+        }
       />
 
       {/* Top HUD */}

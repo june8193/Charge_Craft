@@ -139,6 +139,9 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
         overlayFiles: getSystemOverlayFilesForStage(stageId),
         playerFiles,
       });
+      if (isBuildStage4Active(stageId)) {
+        return buildEngine.buildFromMakefile(vfs, { cache: makeCache });
+      }
       return buildEngine.buildVerify(vfs, stageId, cachedMainObjectBytes, buildConfig);
     },
   };
