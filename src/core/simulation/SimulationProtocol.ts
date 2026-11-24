@@ -28,6 +28,10 @@ export interface SimulationFrameDelta {
   adc0Cr: number;
   adc0Sr: number;
   adc0Dr: number;
+  irqCtrlIer: number;
+  irqCtrlIpr: number;
+  irqCtrlPrio0: number;
+  irqCtrlGie: number;
   cpVoltageMv: number;
   ppVoltageMv: number;
   uartTxText: string;
@@ -121,6 +125,10 @@ export function packSimulationFrameDelta(
     adc0Cr: snapshot.adc0Cr >>> 0,
     adc0Sr: snapshot.adc0Sr >>> 0,
     adc0Dr: snapshot.adc0Dr >>> 0,
+    irqCtrlIer: snapshot.irqCtrlIer >>> 0,
+    irqCtrlIpr: snapshot.irqCtrlIpr >>> 0,
+    irqCtrlPrio0: snapshot.irqCtrlPrio0 >>> 0,
+    irqCtrlGie: snapshot.irqCtrlGie >>> 0,
     cpVoltageMv: snapshot.cpVoltageMv,
     ppVoltageMv: snapshot.ppVoltageMv,
     uartTxText,
@@ -153,6 +161,10 @@ export function unpackSimulationFrameDelta(delta: SimulationFrameDelta): Simulat
     adc0Cr: delta.adc0Cr >>> 0,
     adc0Sr: delta.adc0Sr >>> 0,
     adc0Dr: delta.adc0Dr >>> 0,
+    irqCtrlIer: delta.irqCtrlIer >>> 0,
+    irqCtrlIpr: delta.irqCtrlIpr >>> 0,
+    irqCtrlPrio0: delta.irqCtrlPrio0 >>> 0,
+    irqCtrlGie: delta.irqCtrlGie >>> 0,
     cpVoltageMv: delta.cpVoltageMv,
     ppVoltageMv: delta.ppVoltageMv,
     contactorCoilOn: (flags & FLAG_CONTACTOR_COIL) !== 0,

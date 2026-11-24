@@ -286,4 +286,20 @@ describe('CurriculumRegistry', () => {
       expect(hints.every((h) => h.penalty === 0)).toBe(true);
     }
   });
+
+  it('provides IRQ_CTRL (0x4000_4000) Datasheet registers, bitfields, and C vector table guide unlocked from 2-3', () => {
+    expect(registry.getManualSection('mcu-irq-ctrl', '1-1')?.unlocked).toBe(false);
+
+    const irqSec = registry.getManualSection('mcu-irq-ctrl', '2-3');
+    expect(irqSec?.unlocked).toBe(true);
+    expect(irqSec?.registers?.map((r) => r.name)).toEqual(['IER', 'IPR', 'PRIO0', 'GIE']);
+    const ipr = irqSec?.registers?.find((r) => r.name === 'IPR');
+    expect(ipr?.access).toBe('R/W1C');
+    expect(ipr?.address).toBe('0x4000_4004');
+    const codeText = (irqSec?.codeExamples ?? []).map((e) => e.code).join('\n');
+    expect(codeText).toContain('ISR_TIM0');
+    expect(codeText).toContain('ISR_ADC0');
+    expect(codeText).toContain('__enable_irq');
+    expect(codeText).toContain('__disable_irq');
+  });
 });

@@ -404,6 +404,106 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
     keywords: [],
     paragraphs: ['이 섹션은 Chapter 2에서 해금됩니다.'],
   },
+  {
+    id: 'mcu-irq-ctrl',
+    tabId: 'mcu',
+    title: '7. IRQ_CTRL — 선점형 인터럽트 컨트롤러 (0x4000_4000)',
+    unlocked: false,
+    unlockedFromStage: '2-3',
+    unlockMilestone: '2-3 스테이지 진입 시 해금',
+    summary:
+      '우선순위 기반 선점형 인터럽트 컨트롤러입니다. crt0 약한 심볼 C 벡터 테이블(ISR_TIM0, ISR_ADC0)과 __enable_irq()/__disable_irq() 헬퍼를 통해 ISR 진입·중첩·복귀를 제어합니다.',
+    keywords: ['irq_ctrl', 'irq', 'isr', 'ier', 'ipr', 'prio0', 'gie', 'isr_tim0', 'isr_adc0', '__enable_irq', '__disable_irq', '0x4000_4000'],
+    paragraphs: [
+      'IRQ_CTRL은 0x4000_4000 베이스 주소에 매핑되며, 전역 인터럽트 활성화(GIE), 개별 인터럽트 활성화(IER), 펜딩 플래그(IPR, RW1C), 4-bit 우선순위(PRIO0)를 제공합니다.',
+      '낮은 숫자일수록 높은 우선순위(0 = 최고, 15 = 최저)이며, 동일 우선순위일 때는 IRQ 번호가 낮은 쪽(bit 0 TIM0 < bit 1 ADC0)이 먼저 실행됩니다. 실행 중인 ISR보다 높은 우선순위의 IRQ가 발생하면 즉시 선점(중첩) 후 mret로 복귀합니다.',
+      'crt0는 ISR_TIM0, ISR_ADC0 등의 약한 심볼(.weak) C 벡터 테이블을 기본 스텁에 연결하므로, 필요한 ISR 함수만 C 코드에 정의하면 자동으로 벡터가 연결됩니다. ISR 내부에서 IRQ_CTRL->IPR에 해당 비트를 1로 써서(W1C) 펜딩을 클리어하세요.',
+    ],
+    codeExamples: [
+      {
+        label: 'C 벡터 테이블 오버라이드 및 임계 구역 예제',
+        code: `#include <mcu.h>
+
+volatile uint32_t g_ticks = 0;
+
+void ISR_TIM0(void) {
+  g_ticks++;
+  IRQ_CTRL->IPR = (1u << 0); /* W1C: 펜딩 클리어 */
+}
+
+void ISR_ADC0(void) {
+  /* PRIO0에서 ADC0 우선순위(0) < TIM0(2) 설정 시 ISR_TIM0 선점 가능 */
+  IRQ_CTRL->IPR = (1u << 1);
+}
+
+int main(void) {
+  IRQ_CTRL->PRIO0 = (0u << 4) | 2u; /* ADC0=0, TIM0=2 */
+  IRQ_CTRL->IER = (1u << 0) | (1u << 1);
+  __disable_irq();
+  /* 임계 구역 */
+  __enable_irq();
+  while (1) {}
+}`,
+      },
+    ],
+    registers: [
+      {
+        name: 'IER',
+        baseAddress: '0x4000_4000',
+        offset: '+0x00',
+        address: '0x4000_4000',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: '인터럽트 활성화 마스크 (1 = 해당 IRQ 허용)',
+        bitfields: [
+          { bits: '31:2', name: 'RESERVED', access: 'R', resetValue: '0', description: '후속 마일스톤용 예약 비트' },
+          { bits: '1', name: 'ADC0_IE', access: 'RW', resetValue: '0', description: 'ADC0 변환 완료 인터럽트 활성화' },
+          { bits: '0', name: 'TIM0_IE', access: 'RW', resetValue: '0', description: 'TIM0 타이머 인터럽트 활성화' },
+        ],
+      },
+      {
+        name: 'IPR',
+        baseAddress: '0x4000_4000',
+        offset: '+0x04',
+        address: '0x4000_4004',
+        access: 'R/W1C',
+        resetValue: '0x0000_0000',
+        summary: '인터럽트 펜딩 마스크 (1 쓰기로 클리어)',
+        bitfields: [
+          { bits: '31:2', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트' },
+          { bits: '1', name: 'ADC0_IP', access: 'R/W1C', resetValue: '0', description: 'ADC0 펜딩 플래그 (1 쓰기로 클리어)' },
+          { bits: '0', name: 'TIM0_IP', access: 'R/W1C', resetValue: '0', description: 'TIM0 펜딩 플래그 (1 쓰기로 클리어)' },
+        ],
+      },
+      {
+        name: 'PRIO0',
+        baseAddress: '0x4000_4000',
+        offset: '+0x08',
+        address: '0x4000_4008',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'IRQ 0~7 우선순위 (4-bit/IRQ, 낮은 숫자가 높은 우선순위)',
+        bitfields: [
+          { bits: '31:8', name: 'IRQ7_2_PRIO', access: 'RW', resetValue: '0', description: '예약 IRQ 2~7 우선순위 (각 4-bit)' },
+          { bits: '7:4', name: 'ADC0_PRIO', access: 'RW', resetValue: '0', description: 'IRQ 1 (ADC0) 우선순위 (0=최고 ~ 15=최저)' },
+          { bits: '3:0', name: 'TIM0_PRIO', access: 'RW', resetValue: '0', description: 'IRQ 0 (TIM0) 우선순위 (0=최고 ~ 15=최저)' },
+        ],
+      },
+      {
+        name: 'GIE',
+        baseAddress: '0x4000_4000',
+        offset: '+0x0C',
+        address: '0x4000_400C',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: '전역 인터럽트 활성화 (bit 0 = 1일 때 선점 디스패치 허용)',
+        bitfields: [
+          { bits: '31:1', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '0', name: 'GIE', access: 'RW', resetValue: '0', description: '전역 인터럽트 활성화 (__enable_irq=1, __disable_irq=0)' },
+        ],
+      },
+    ],
+  },
 
   // --- Tab 2: IEC 61851-1 & Testbed Spec ---
   {

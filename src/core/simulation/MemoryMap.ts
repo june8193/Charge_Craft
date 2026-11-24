@@ -39,6 +39,15 @@ export const ADC0_CH_PP = 1;
 export const DEFAULT_CP_VOLTAGE_MV = 12000;
 export const DEFAULT_PP_VOLTAGE_MV = 3300;
 
+export const IRQ_CTRL_BASE = 0x40004000;
+export const IRQ_CTRL_IER_OFFSET = 0x00;
+export const IRQ_CTRL_IPR_OFFSET = 0x04;
+export const IRQ_CTRL_PRIO0_OFFSET = 0x08;
+export const IRQ_CTRL_GIE_OFFSET = 0x0c;
+export const IRQ_NUM_TIM0 = 0;
+export const IRQ_NUM_ADC0 = 1;
+export const IRQ_COUNT = 8;
+
 export const PERIPHERAL_WINDOW_SIZE = 0x100;
 
 export const PIN_CONTACTOR_COIL = 0;

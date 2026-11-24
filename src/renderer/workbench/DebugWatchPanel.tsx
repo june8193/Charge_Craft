@@ -65,6 +65,39 @@ const WATCHED_MMIO_REGISTERS: readonly MmioWatchSpec[] = [
       { bits: '2:0', name: 'OUT_ECHO', resetValue: '0' },
     ],
   },
+  {
+    id: 'IRQ_CTRL_IER',
+    label: 'IRQ_CTRL->IER',
+    address: '0x4000_4000',
+    bitfields: [
+      { bits: '1', name: 'ADC0', resetValue: '0' },
+      { bits: '0', name: 'TIM0', resetValue: '0' },
+    ],
+  },
+  {
+    id: 'IRQ_CTRL_IPR',
+    label: 'IRQ_CTRL->IPR',
+    address: '0x4000_4004',
+    bitfields: [
+      { bits: '1', name: 'ADC0', resetValue: '0' },
+      { bits: '0', name: 'TIM0', resetValue: '0' },
+    ],
+  },
+  {
+    id: 'IRQ_CTRL_PRIO0',
+    label: 'IRQ_CTRL->PRIO0',
+    address: '0x4000_4008',
+    bitfields: [
+      { bits: '7:4', name: 'ADC0', resetValue: '0' },
+      { bits: '3:0', name: 'TIM0', resetValue: '0' },
+    ],
+  },
+  {
+    id: 'IRQ_CTRL_GIE',
+    label: 'IRQ_CTRL->GIE',
+    address: '0x4000_400C',
+    bitfields: [{ bits: '0', name: 'GIE', resetValue: '0' }],
+  },
 ];
 
 const FORMAT_CYCLE: readonly WatchVariableFormat[] = ['uint', 'int', 'hex'];
@@ -82,7 +115,7 @@ export function DebugWatchPanel({ snapshot }: DebugWatchPanelProps) {
     <div className="cc-watch-panel" data-testid="debug-watch-panel">
       <div className="cc-watch-section">
         <div className="cc-watch-heading">
-          <span>32-bit MMIO (SYS / GPIO)</span>
+          <span>32-bit MMIO (SYS / GPIO / IRQ_CTRL)</span>
           <span className="cc-mono">
             PC {formatHex32(snapshot.pc)}
             {snapshot.location ? ` · ${snapshot.location.file}:${snapshot.location.line}` : ''}

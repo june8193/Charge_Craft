@@ -136,7 +136,8 @@ function buildCrt0Assembly(
   extraAfterCall = '',
   extraFunctions = '',
 ): string {
-  return `.section .text.startup, "ax", @progbits
+  return `.option arch, +zicsr
+.section .text.startup, "ax", @progbits
 .globl ${entrySymbol}
 .type ${entrySymbol}, @function
 
@@ -166,12 +167,103 @@ ${entrySymbol}:
   bltu t0, t1, 3b
 4:
 
+  /* Install preemptive IRQ trap entry into mtvec */
+  la t0, _irq_trap_entry
+  csrw mtvec, t0
+
   call ${targetCall}
 ${extraAfterCall}
 5:
   ebreak
   j 5b
 .size ${entrySymbol}, . - ${entrySymbol}
+
+.section .text.irq, "ax", @progbits
+.align 2
+.globl _irq_trap_entry
+.type _irq_trap_entry, @function
+_irq_trap_entry:
+  addi sp, sp, -64
+  sw ra, 0(sp)
+  sw t0, 4(sp)
+  sw t1, 8(sp)
+  sw t2, 12(sp)
+  sw t3, 16(sp)
+  sw t4, 20(sp)
+  sw t5, 24(sp)
+  sw t6, 28(sp)
+  sw a0, 32(sp)
+  sw a1, 36(sp)
+  sw a2, 40(sp)
+  sw a3, 44(sp)
+  sw a4, 48(sp)
+  sw a5, 52(sp)
+  sw a6, 56(sp)
+  sw a7, 60(sp)
+
+  csrr t0, mcause
+  andi t0, t0, 7
+  slli t0, t0, 2
+  la t1, _isr_vector_table
+  add t1, t1, t0
+  lw t1, 0(t1)
+  jalr ra, t1, 0
+
+  lw ra, 0(sp)
+  lw t0, 4(sp)
+  lw t1, 8(sp)
+  lw t2, 12(sp)
+  lw t3, 16(sp)
+  lw t4, 20(sp)
+  lw t5, 24(sp)
+  lw t6, 28(sp)
+  lw a0, 32(sp)
+  lw a1, 36(sp)
+  lw a2, 40(sp)
+  lw a3, 44(sp)
+  lw a4, 48(sp)
+  lw a5, 52(sp)
+  lw a6, 56(sp)
+  lw a7, 60(sp)
+  addi sp, sp, 64
+  mret
+.size _irq_trap_entry, . - _irq_trap_entry
+
+.globl _default_isr_handler
+.type _default_isr_handler, @function
+_default_isr_handler:
+  ret
+.size _default_isr_handler, . - _default_isr_handler
+
+.weak ISR_TIM0
+.set ISR_TIM0, _default_isr_handler
+.weak ISR_ADC0
+.set ISR_ADC0, _default_isr_handler
+.weak ISR_IRQ2
+.set ISR_IRQ2, _default_isr_handler
+.weak ISR_IRQ3
+.set ISR_IRQ3, _default_isr_handler
+.weak ISR_IRQ4
+.set ISR_IRQ4, _default_isr_handler
+.weak ISR_IRQ5
+.set ISR_IRQ5, _default_isr_handler
+.weak ISR_IRQ6
+.set ISR_IRQ6, _default_isr_handler
+.weak ISR_IRQ7
+.set ISR_IRQ7, _default_isr_handler
+
+.section .rodata.vectors, "a", @progbits
+.align 2
+.globl _isr_vector_table
+_isr_vector_table:
+  .word ISR_TIM0
+  .word ISR_ADC0
+  .word ISR_IRQ2
+  .word ISR_IRQ3
+  .word ISR_IRQ4
+  .word ISR_IRQ5
+  .word ISR_IRQ6
+  .word ISR_IRQ7
 ${extraFunctions}`;
 }
 
@@ -396,10 +488,11 @@ const MCU_H = `#ifndef _CHARGECRAFT_MCU_H
 
 #include <stdint.h>
 
-#define SYS_BASE   0x40000000UL
-#define GPIO_BASE  0x40001000UL
-#define UART0_BASE 0x40002000UL
-#define ADC0_BASE  0x40003000UL
+#define SYS_BASE      0x40000000UL
+#define GPIO_BASE     0x40001000UL
+#define UART0_BASE    0x40002000UL
+#define ADC0_BASE     0x40003000UL
+#define IRQ_CTRL_BASE 0x40004000UL
 
 typedef struct {
   volatile uint32_t RST_SR;
@@ -425,10 +518,26 @@ typedef struct {
   volatile uint32_t DR;
 } ADC0_TypeDef;
 
-#define SYS   ((SYS_TypeDef *)SYS_BASE)
-#define GPIO  ((GPIO_TypeDef *)GPIO_BASE)
-#define UART0 ((UART0_TypeDef *)UART0_BASE)
-#define ADC0  ((ADC0_TypeDef *)ADC0_BASE)
+typedef struct {
+  volatile uint32_t IER;
+  volatile uint32_t IPR;
+  volatile uint32_t PRIO0;
+  volatile uint32_t GIE;
+} IRQ_CTRL_TypeDef;
+
+#define SYS      ((SYS_TypeDef *)SYS_BASE)
+#define GPIO     ((GPIO_TypeDef *)GPIO_BASE)
+#define UART0    ((UART0_TypeDef *)UART0_BASE)
+#define ADC0     ((ADC0_TypeDef *)ADC0_BASE)
+#define IRQ_CTRL ((IRQ_CTRL_TypeDef *)IRQ_CTRL_BASE)
+
+static inline void __enable_irq(void) {
+  IRQ_CTRL->GIE = 1u;
+}
+
+static inline void __disable_irq(void) {
+  IRQ_CTRL->GIE = 0u;
+}
 
 #endif
 `;

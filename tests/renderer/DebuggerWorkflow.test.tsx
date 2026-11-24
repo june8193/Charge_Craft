@@ -136,6 +136,10 @@ describe('Step Debugger, Gutter Breakpoints, MMIO Bitfields & Global Watch (Rend
 
     // MMIO bitfield live highlight in Watch panel
     expect(screen.getByTestId('mmio-reg-GPIO_DIR')).toHaveTextContent('0x00000007');
+    expect(screen.getByTestId('mmio-reg-IRQ_CTRL_IER')).toBeInTheDocument();
+    expect(screen.getByTestId('mmio-reg-IRQ_CTRL_IPR')).toBeInTheDocument();
+    expect(screen.getByTestId('mmio-reg-IRQ_CTRL_PRIO0')).toBeInTheDocument();
+    expect(screen.getByTestId('mmio-reg-IRQ_CTRL_GIE')).toBeInTheDocument();
 
     // Open Datasheet and verify live GPIO_DIR bitfield highlight
     fireEvent.click(screen.getByRole('button', { name: 'Datasheet' }));

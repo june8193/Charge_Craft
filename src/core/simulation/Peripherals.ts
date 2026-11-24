@@ -13,6 +13,12 @@ import {
   GPIO_DIR_OFFSET,
   GPIO_IN_OFFSET,
   GPIO_OUT_OFFSET,
+  IRQ_COUNT,
+  IRQ_CTRL_BASE,
+  IRQ_CTRL_GIE_OFFSET,
+  IRQ_CTRL_IER_OFFSET,
+  IRQ_CTRL_IPR_OFFSET,
+  IRQ_CTRL_PRIO0_OFFSET,
   PERIPHERAL_WINDOW_SIZE,
   PIN_CONTACTOR_AUX,
   PIN_CONTACTOR_COIL,
@@ -347,11 +353,114 @@ export class Adc0Peripheral implements MmioDevice {
   }
 }
 
+export interface PendingIrq {
+  irq: number;
+  priority: number;
+}
+
+export class IrqCtrlPeripheral implements MmioDevice {
+  private ier = 0;
+  private ipr = 0;
+  private prio0 = 0;
+  private gie = 0;
+
+  reset(): void {
+    this.ier = 0;
+    this.ipr = 0;
+    this.prio0 = 0;
+    this.gie = 0;
+  }
+
+  raiseIrq(irqNum: number): void {
+    if (irqNum < 0 || irqNum >= IRQ_COUNT) {
+      return;
+    }
+    this.ipr = (this.ipr | (1 << irqNum)) >>> 0;
+  }
+
+  getPriority(irqNum: number): number {
+    if (irqNum < 0 || irqNum >= IRQ_COUNT) {
+      return 15;
+    }
+    return (this.prio0 >>> (irqNum * 4)) & 0x0f;
+  }
+
+  getHighestPendingIrq(activePriority: number | null): PendingIrq | null {
+    if ((this.gie & 1) === 0) {
+      return null;
+    }
+    const activeMask = (this.ier & this.ipr) >>> 0;
+    if (activeMask === 0) {
+      return null;
+    }
+    let best: PendingIrq | null = null;
+    for (let irq = 0; irq < IRQ_COUNT; irq++) {
+      if (((activeMask >>> irq) & 1) === 0) {
+        continue;
+      }
+      const priority = this.getPriority(irq);
+      if (activePriority !== null && priority >= activePriority) {
+        continue;
+      }
+      if (best === null || priority < best.priority) {
+        best = { irq, priority };
+      }
+    }
+    return best;
+  }
+
+  getRegisterSnapshot(): { ier: number; ipr: number; prio0: number; gie: number } {
+    return {
+      ier: this.ier >>> 0,
+      ipr: this.ipr >>> 0,
+      prio0: this.prio0 >>> 0,
+      gie: this.gie >>> 0,
+    };
+  }
+
+  read(offset: number): MmioReadResult {
+    switch (offset) {
+      case IRQ_CTRL_IER_OFFSET:
+        return { ok: true, value: this.ier >>> 0 };
+      case IRQ_CTRL_IPR_OFFSET:
+        return { ok: true, value: this.ipr >>> 0 };
+      case IRQ_CTRL_PRIO0_OFFSET:
+        return { ok: true, value: this.prio0 >>> 0 };
+      case IRQ_CTRL_GIE_OFFSET:
+        return { ok: true, value: this.gie >>> 0 };
+      default:
+        return { ok: false, value: 0 };
+    }
+  }
+
+  write(offset: number, value: number): boolean {
+    const uval = value >>> 0;
+    switch (offset) {
+      case IRQ_CTRL_IER_OFFSET:
+        this.ier = uval;
+        return true;
+      case IRQ_CTRL_IPR_OFFSET:
+        // RW1C: writing 1 clears corresponding pending bit
+        this.ipr = (this.ipr & ~uval) >>> 0;
+        return true;
+      case IRQ_CTRL_PRIO0_OFFSET:
+        this.prio0 = uval;
+        return true;
+      case IRQ_CTRL_GIE_OFFSET:
+        this.gie = uval & 1;
+        return true;
+      default:
+        return false;
+    }
+  }
+}
+
 export class PeripheralBus {
   private readonly sys = new SysPeripheral();
   private readonly gpio = new GpioPeripheral();
   private readonly uart0 = new Uart0Peripheral();
   private readonly adc0 = new Adc0Peripheral();
+  private readonly irqCtrl = new IrqCtrlPeripheral();
   private onGpioWrite?: () => void;
 
   setOnGpioWrite(cb?: () => void): void {
@@ -371,6 +480,15 @@ export class PeripheralBus {
     this.gpio.reset();
     this.uart0.reset();
     this.adc0.reset();
+    this.irqCtrl.reset();
+  }
+
+  raiseIrq(irqNum: number): void {
+    this.irqCtrl.raiseIrq(irqNum);
+  }
+
+  getHighestPendingIrq(activePriority: number | null): PendingIrq | null {
+    return this.irqCtrl.getHighestPendingIrq(activePriority);
   }
 
   setCycleCount(cycles: number): void {
@@ -415,6 +533,10 @@ export class PeripheralBus {
     return this.adc0.getRegisterSnapshot();
   }
 
+  getIrqCtrlRegisters(): { ier: number; ipr: number; prio0: number; gie: number } {
+    return this.irqCtrl.getRegisterSnapshot();
+  }
+
   getTestbedPins(): {
     contactorCoilOn: boolean;
     statusLedOn: boolean;
@@ -442,6 +564,9 @@ export class PeripheralBus {
     }
     if (uaddr >= ADC0_BASE && uaddr < ADC0_BASE + PERIPHERAL_WINDOW_SIZE) {
       return { device: this.adc0, offset: uaddr - ADC0_BASE };
+    }
+    if (uaddr >= IRQ_CTRL_BASE && uaddr < IRQ_CTRL_BASE + PERIPHERAL_WINDOW_SIZE) {
+      return { device: this.irqCtrl, offset: uaddr - IRQ_CTRL_BASE };
     }
     return null;
   }
