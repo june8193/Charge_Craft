@@ -25,6 +25,7 @@ interface FloatingEditorProps {
   onStepOver?: () => void;
   onStepInto?: () => void;
   onStepInstruction?: () => void;
+  onOpenManualSection?: (manualSectionId: string) => void;
   diagnosticsDrawerSlot?: ReactNode;
   onSelectFile: (path: string) => void;
   onCreateFile: (path: string) => string | null;
@@ -65,6 +66,7 @@ export function FloatingEditor({
   onStepOver,
   onStepInto,
   onStepInstruction,
+  onOpenManualSection,
   diagnosticsDrawerSlot,
   onSelectFile,
   onCreateFile,
@@ -404,6 +406,7 @@ export function FloatingEditor({
               breakpoints={breakpoints}
               onToggleBreakpoint={onToggleBreakpoint}
               executionLine={executionLine}
+              onOpenManualSection={onOpenManualSection}
             />
           </div>
           {diagnosticsDrawerSlot}

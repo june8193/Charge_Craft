@@ -581,7 +581,7 @@ const STAGE_4_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
     id: 1,
     name: 'RCD 누전 트립 시 ISR_EXTI 즉시 차단 및 영구 State F 래치',
     summary: 'RCD 트립 발생 시 ISR_EXTI가 즉시 선점해 코일을 차단하고 영구 State F(-12V)를 래치해야 합니다.',
-    manualSectionId: 'mcu-irq-ctrl',
+    manualSectionId: 'mcu-exti',
     steps: [
       {
         inputs: { powerReset: true, evState: 'C', ppState: '32A' },
@@ -697,7 +697,7 @@ const STAGE_4_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
     id: 1,
     name: '정상 제어 루프 중 WDT 활성화 및 주기적 킥(0xAAAA) 유지',
     summary: 'WDT를 활성화한 상태에서 정상 충전 루프 중 주기적으로 킥해 오리셋 없이 충전을 유지해야 합니다.',
-    manualSectionId: 'mcu-sys',
+    manualSectionId: 'mcu-wdt',
     steps: [
       {
         inputs: { powerReset: true, evState: 'C', ppState: '32A' },
@@ -715,7 +715,7 @@ const STAGE_4_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
     id: 2,
     name: '무한 루프 행(Hang) 주입 시 WDT 하드웨어 리셋(GPIO 0) 및 SYS->RST_SR 안전 상태 진입',
     summary: '행 주입 시 WDT 타임아웃 하드웨어 리셋으로 GPIO가 0으로 개방되고, 재부팅 후 SYS->RST_SR WDT 비트를 판별해 안전 상태(State F)로 진입해야 합니다.',
-    manualSectionId: 'mcu-sys',
+    manualSectionId: 'mcu-wdt',
     steps: [
       {
         inputs: { cpuHang: true },

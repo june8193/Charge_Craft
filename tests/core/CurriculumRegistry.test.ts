@@ -331,4 +331,65 @@ describe('CurriculumRegistry', () => {
     expect(nodeCh2Cert?.isCert).toBe(true);
     expect(node31?.requires).toEqual(['ch2-cert']);
   });
+
+  it('completes all Ch 4~5 Reference Manual sections, 32-bit bitfields, 100% unlock progression, and Ch 4~5 deep-links', () => {
+    // Locked before Ch 4
+    expect(registry.getManualSection('mcu-exti', '3-3')?.unlocked).toBe(false);
+    expect(registry.getManualSection('mcu-wdt', '3-3')?.unlocked).toBe(false);
+    expect(registry.getManualSection('iec-fault-latch', '3-3')?.unlocked).toBe(false);
+    expect(registry.getManualSection('iec-evse-state-machine', '4-3')?.unlocked).toBe(false);
+    expect(registry.getManualSection('c-safety-isr-wdt', '3-3')?.unlocked).toBe(false);
+
+    // Parallel Ch 4 stages (4-1, 4-2, 4-3) unlock Ch 4 safety manual sections
+    for (const ch4Stage of ['4-1', '4-2', '4-3', 'ch4-cert'] as const) {
+      expect(registry.getManualSection('mcu-exti', ch4Stage)?.unlocked).toBe(true);
+      expect(registry.getManualSection('mcu-wdt', ch4Stage)?.unlocked).toBe(true);
+      expect(registry.getManualSection('iec-fault-latch', ch4Stage)?.unlocked).toBe(true);
+      expect(registry.getManualSection('c-safety-isr-wdt', ch4Stage)?.unlocked).toBe(true);
+    }
+
+    // Ch 5 unlocks 100% of all Reference Manual tabs with zero locked (🔒) slots
+    for (const tab of registry.getManualTabs()) {
+      const sections = registry.getManualSectionsByTab(tab.id, 'ch5-cert');
+      expect(sections.length).toBeGreaterThan(0);
+      expect(sections.every((s) => s.unlocked && !s.title.includes('🔒'))).toBe(true);
+    }
+
+    // EXTI (0x4000_6000) & WDT (0x4000_7000) 32-bit bitfields
+    const exti = registry.getManualSection('mcu-exti', '4-2');
+    expect(exti?.registers?.map((r) => r.name)).toEqual(['CR', 'SR', 'IER']);
+    expect(exti?.registers?.find((r) => r.name === 'SR')?.access).toBe('R/W1C');
+    expect(exti?.registers?.find((r) => r.name === 'SR')?.address).toBe('0x4000_6004');
+
+    const wdt = registry.getManualSection('mcu-wdt', '4-3');
+    expect(wdt?.registers?.map((r) => r.name)).toEqual(['KR', 'PR', 'RLR', 'SR']);
+    expect(wdt?.registers?.find((r) => r.name === 'KR')?.address).toBe('0x4000_7000');
+    expect(wdt?.registers?.find((r) => r.name === 'SR')?.bitfields.some((b) => b.name === 'UNLOCKED')).toBe(true);
+
+    // SYS->RST_SR WDT_FLAG, ADC0 CH2/CH3, IRQ_CTRL IRQ 2 (EXTI)
+    const sys = registry.getManualSection('mcu-sys', '4-3');
+    expect(sys?.registers?.[0].bitfields.some((b) => b.bits === '1' && b.name.includes('WDT_FLAG'))).toBe(true);
+
+    const adc0 = registry.getManualSection('mcu-adc0', '4-2');
+    const chSel = adc0?.registers?.find((r) => r.name === 'CR')?.bitfields.find((b) => b.bits === '3:0');
+    expect(chSel?.description).toContain('CURRENT');
+    expect(chSel?.description).toContain('TEMP');
+
+    const irq = registry.getManualSection('mcu-irq-ctrl', '4-2');
+    expect(irq?.registers?.find((r) => r.name === 'IER')?.bitfields.some((b) => b.bits === '2' && b.name.includes('EXTI'))).toBe(true);
+
+    // All Ch 4~5 stage defaultManualSectionId & hint manualSectionIds resolve & unlock for that stage
+    for (const stageId of ['4-1', '4-2', '4-3', 'ch4-cert', '5-1', 'ch5-cert'] as const) {
+      const stage = registry.getStage(stageId)!;
+      expect(stage.defaultManualSectionId).toBeDefined();
+      expect(registry.resolveManualSection(stage.defaultManualSectionId!, stageId)?.unlocked).toBe(true);
+      for (const hint of stage.hints) {
+        if (hint.manualSectionId) {
+          expect(registry.resolveManualSection(hint.manualSectionId, stageId)?.unlocked).toBe(true);
+        }
+      }
+    }
+    expect(registry.getStage('4-2')?.defaultManualSectionId).toBe('mcu-exti');
+    expect(registry.getStage('4-3')?.defaultManualSectionId).toBe('mcu-wdt');
+  });
 });

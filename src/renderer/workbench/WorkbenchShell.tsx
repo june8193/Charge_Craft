@@ -1146,6 +1146,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               folderTreeExpanded: !prev.folderTreeExpanded,
             }))
           }
+          onOpenManualSection={openManualSection}
           onFocusWindow={() => focusWindow('mainEditor')}
         />
       )}
@@ -1162,6 +1163,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             updateLayout((prev) => ({ ...prev, secondaryFilePath: path }))
           }
           onCodeChange={(nextCode) => updateFileContent(secondaryFilePath, nextCode)}
+          onOpenManualSection={openManualSection}
           onMoveWindow={(nextX, nextY) =>
             updateWindow(
               'secondaryEditor',

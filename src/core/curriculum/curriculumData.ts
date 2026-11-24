@@ -182,10 +182,11 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
     tabId: 'mcu',
     title: '2. SYS — 시스템 제어 (0x4000_0000)',
     unlocked: true,
-    summary: '리셋 상태 및 10 MHz 고정 클럭 기반 64비트 사이클 카운터를 제공합니다.',
-    keywords: ['sys', 'rst_sr', 'cycle_lo', 'cycle_hi', '0x4000_0000', 'w1c', 'clock'],
+    summary: '리셋 원인(POR/WDT) 판별 및 10 MHz 고정 클럭 기반 64비트 사이클 카운터를 제공합니다.',
+    keywords: ['sys', 'rst_sr', 'por_flag', 'wdt_flag', 'watchdog reset', 'cycle_lo', 'cycle_hi', '0x4000_0000', 'w1c', 'clock'],
     paragraphs: [
       'SYS 블록은 0x4000_0000 베이스 주소에 위치하며, 1 cycle = 0.1 µs (10 MHz) 단위로 단조 증가하는 카운터를 제공합니다.',
+      '부팅 직후 RST_SR을 읽어 전원 리셋(POR_FLAG, bit 0)과 워치독 타임아웃 리셋(WDT_FLAG, bit 1)을 구분한 뒤, 읽은 값을 그대로 써서(W1C) 플래그를 클리어하세요.',
     ],
     registers: [
       {
@@ -197,7 +198,8 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
         resetValue: '0x0000_0001',
         summary: '리셋 원인 상태 레지스터 (W1C: 1을 쓰면 해당 플래그 클리어)',
         bitfields: [
-          { bits: '31:1', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '31:2', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '1', name: 'WDT_FLAG', access: 'R/W1C', resetValue: '0', description: '워치독(WDT) 타임아웃 하드웨어 리셋 발생 플래그 (1 쓰기로 클리어)' },
           { bits: '0', name: 'POR_FLAG', access: 'R/W1C', resetValue: '1', description: 'Power-On Reset 발생 플래그 (1 쓰기로 클리어)' },
         ],
       },
@@ -352,14 +354,16 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
     unlockMilestone: '1-4 스테이지 진입 시 해금',
     summary:
       '소프트웨어 START 및 TIM0 TRGO 하드웨어 트리거 기반 12-bit ADC입니다. 트리거 후 약 50 cycles(5 µs) 뒤 SR.EOC가 1이 되며 EOCIE=1일 때 IRQ_CTRL ADC0 IRQ(ISR_ADC0)를 발생시킵니다. DR 읽기 시 EOC가 클리어됩니다.',
-    keywords: ['adc0', 'adc', 'cr', 'sr', 'dr', 'eoc', 'eocie', 'trig_src', 'trgo', 'start', 'ch_sel', '0x4000_3000', 'cp', 'pp', 'mv', '5us'],
+    keywords: ['adc0', 'adc', 'cr', 'sr', 'dr', 'eoc', 'eocie', 'trig_src', 'trgo', 'start', 'ch_sel', '0x4000_3000', 'cp', 'pp', 'current', 'overcurrent', 'temp', 'ntc', 'ch2', 'ch3', 'mv', '5us'],
     paragraphs: [
-      'ADC0는 0x4000_3000 베이스 주소에 매핑되며, CH0(CP 양극성)과 CH1(PP 단극성) 전압을 12-bit(0~4095) 정수로 변환합니다.',
+      'ADC0는 0x4000_3000 베이스 주소에 매핑되며, CH0(CP 양극성), CH1(PP 단극성), CH2(충전 전류), CH3(NTC 온도) 전압을 12-bit(0~4095) 정수로 변환합니다.',
       'CH0 (CP 양극성): 0 V = 2048, 1 LSB = 8 mV → mV = ((int32_t)raw - 2048) * 8 (-16384 mV ~ +16376 mV).',
       'CH1 (PP 단극성): 0 V = 0, 1 LSB = 1 mV → mV = (int32_t)raw (0 mV ~ 4095 mV).',
+      'CH2 (ADC0_CH_CURRENT, 충전 전류): 1 LSB = 20 mA → mA = raw * 20 (예: 35 A = 35,000 mA → raw = 1750, raw > 1750 시 과전류).',
+      'CH3 (ADC0_CH_TEMP, NTC 온도): 1 LSB = 1 mV, mV = temp_c * 20 + 500 (예: 25 °C = 1000 mV, 85 °C = 2200 mV → raw > 2200 시 과온도).',
       'CP PWM 에지 정착 시간 특성: TIM0 PWM 전이 직후 약 ~5 µs(50 cycles) 동안 CP 아날로그 전압은 과도 슬루/링잉 구간을 거칩니다. 비동기 폴링이 에지 직후 5 µs 이내에 완료되면 과도기 오독이 발생합니다.',
       'TIM0 TRGO 하드웨어 트리거(CR.TRIG_SRC = 01)와 CR.EOCIE = 1을 활성화하면 소프트웨어 START 없이 TIM0 위상(Update/Compare)에 맞춰 자동 변환(50 cycles)을 시작하고 완료 시 ISR_ADC0 인터럽트로 안정 구간 전압을 캡처합니다.',
-      '미할당 채널(CH >= 2) 변환 결과는 0을 반환합니다. 부동소수점(float/double) 없이 정수 연산만 사용하세요.',
+      '미할당 채널(CH >= 4) 변환 결과는 0을 반환합니다. 부동소수점(float/double) 없이 정수 연산만 사용하세요.',
     ],
     registers: [
       {
@@ -375,7 +379,7 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
           { bits: '7:6', name: 'TRIG_SRC', access: 'RW', resetValue: '0', description: '변환 트리거 소스 (00: 소프트웨어 START, 01: TIM0_TRGO 하드웨어 트리거)' },
           { bits: '5', name: 'EOCIE', access: 'RW', resetValue: '0', description: '변환 완료 인터럽트 활성화 (1: SR.EOC 시 IRQ_CTRL ADC0 IRQ 발생)' },
           { bits: '4', name: 'START', access: 'W', resetValue: '0', description: '1 쓰기로 단일 변환 시작 (자동 클리어, 읽기 시 0)' },
-          { bits: '3:0', name: 'CH_SEL', access: 'RW', resetValue: '0', description: '채널 선택 (0=CP 양극성, 1=PP 단극성, 기타=0 반환)' },
+          { bits: '3:0', name: 'CH_SEL', access: 'RW', resetValue: '0', description: '채널 선택 (0=CP 양극성, 1=PP 단극성, 2=CURRENT 20mA/LSB, 3=TEMP NTC mV, 기타=0)' },
         ],
       },
       {
@@ -547,12 +551,12 @@ void pwm_init_50pct(void) {
     unlockedFromStage: '2-3',
     unlockMilestone: '2-3 스테이지 진입 시 해금',
     summary:
-      '우선순위 기반 선점형 인터럽트 컨트롤러입니다. crt0 약한 심볼 C 벡터 테이블(ISR_TIM0, ISR_ADC0)과 __enable_irq()/__disable_irq() 헬퍼를 통해 ISR 진입·중첩·복귀를 제어합니다.',
-    keywords: ['irq_ctrl', 'irq', 'isr', 'ier', 'ipr', 'prio0', 'gie', 'isr_tim0', 'isr_adc0', '__enable_irq', '__disable_irq', '0x4000_4000'],
+      '우선순위 기반 선점형 인터럽트 컨트롤러입니다. crt0 약한 심볼 C 벡터 테이블(ISR_TIM0, ISR_ADC0, ISR_EXTI)과 __enable_irq()/__disable_irq() 헬퍼를 통해 ISR 진입·중첩·복귀를 제어합니다.',
+    keywords: ['irq_ctrl', 'irq', 'isr', 'ier', 'ipr', 'prio0', 'gie', 'isr_tim0', 'isr_adc0', 'isr_exti', '__enable_irq', '__disable_irq', '0x4000_4000'],
     paragraphs: [
       'IRQ_CTRL은 0x4000_4000 베이스 주소에 매핑되며, 전역 인터럽트 활성화(GIE), 개별 인터럽트 활성화(IER), 펜딩 플래그(IPR, RW1C), 4-bit 우선순위(PRIO0)를 제공합니다.',
-      '낮은 숫자일수록 높은 우선순위(0 = 최고, 15 = 최저)이며, 동일 우선순위일 때는 IRQ 번호가 낮은 쪽(bit 0 TIM0 < bit 1 ADC0)이 먼저 실행됩니다. 실행 중인 ISR보다 높은 우선순위의 IRQ가 발생하면 즉시 선점(중첩) 후 mret로 복귀합니다.',
-      'crt0는 ISR_TIM0, ISR_ADC0 등의 약한 심볼(.weak) C 벡터 테이블을 기본 스텁에 연결하므로, 필요한 ISR 함수만 C 코드에 정의하면 자동으로 벡터가 연결됩니다. ISR 내부에서 IRQ_CTRL->IPR에 해당 비트를 1로 써서(W1C) 펜딩을 클리어하세요.',
+      '낮은 숫자일수록 높은 우선순위(0 = 최고, 15 = 최저)이며, 동일 우선순위일 때는 IRQ 번호가 낮은 쪽(bit 0 TIM0 < bit 1 ADC0 < bit 2 EXTI)이 먼저 실행됩니다. 실행 중인 ISR보다 높은 우선순위의 IRQ가 발생하면 즉시 선점(중첩) 후 mret로 복귀합니다.',
+      'crt0는 ISR_TIM0, ISR_ADC0, ISR_EXTI 약한 심볼(.weak) C 벡터 테이블을 기본 스텁에 연결하므로, 필요한 ISR 함수만 C 코드에 정의하면 자동으로 벡터가 연결됩니다. ISR 내부에서 IRQ_CTRL->IPR에 해당 비트를 1로 써서(W1C) 펜딩을 클리어하세요.',
     ],
     codeExamples: [
       {
@@ -591,7 +595,8 @@ int main(void) {
         resetValue: '0x0000_0000',
         summary: '인터럽트 활성화 마스크 (1 = 해당 IRQ 허용)',
         bitfields: [
-          { bits: '31:2', name: 'RESERVED', access: 'R', resetValue: '0', description: '후속 마일스톤용 예약 비트' },
+          { bits: '31:3', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '2', name: 'EXTI_IE', access: 'RW', resetValue: '0', description: 'EXTI 외부 안전 인터럽트 활성화 (IRQ 2)' },
           { bits: '1', name: 'ADC0_IE', access: 'RW', resetValue: '0', description: 'ADC0 변환 완료 인터럽트 활성화' },
           { bits: '0', name: 'TIM0_IE', access: 'RW', resetValue: '0', description: 'TIM0 타이머 인터럽트 활성화' },
         ],
@@ -605,7 +610,8 @@ int main(void) {
         resetValue: '0x0000_0000',
         summary: '인터럽트 펜딩 마스크 (1 쓰기로 클리어)',
         bitfields: [
-          { bits: '31:2', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트' },
+          { bits: '31:3', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '2', name: 'EXTI_IP', access: 'R/W1C', resetValue: '0', description: 'EXTI 펜딩 플래그 (1 쓰기로 클리어)' },
           { bits: '1', name: 'ADC0_IP', access: 'R/W1C', resetValue: '0', description: 'ADC0 펜딩 플래그 (1 쓰기로 클리어)' },
           { bits: '0', name: 'TIM0_IP', access: 'R/W1C', resetValue: '0', description: 'TIM0 펜딩 플래그 (1 쓰기로 클리어)' },
         ],
@@ -619,7 +625,8 @@ int main(void) {
         resetValue: '0x0000_0000',
         summary: 'IRQ 0~7 우선순위 (4-bit/IRQ, 낮은 숫자가 높은 우선순위)',
         bitfields: [
-          { bits: '31:8', name: 'IRQ7_2_PRIO', access: 'RW', resetValue: '0', description: '예약 IRQ 2~7 우선순위 (각 4-bit)' },
+          { bits: '31:12', name: 'IRQ7_3_PRIO', access: 'RW', resetValue: '0', description: '예약 IRQ 3~7 우선순위 (각 4-bit)' },
+          { bits: '11:8', name: 'EXTI_PRIO', access: 'RW', resetValue: '0', description: 'IRQ 2 (EXTI) 우선순위 (0=최고 ~ 15=최저)' },
           { bits: '7:4', name: 'ADC0_PRIO', access: 'RW', resetValue: '0', description: 'IRQ 1 (ADC0) 우선순위 (0=최고 ~ 15=최저)' },
           { bits: '3:0', name: 'TIM0_PRIO', access: 'RW', resetValue: '0', description: 'IRQ 0 (TIM0) 우선순위 (0=최고 ~ 15=최저)' },
         ],
@@ -635,6 +642,184 @@ int main(void) {
         bitfields: [
           { bits: '31:1', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
           { bits: '0', name: 'GIE', access: 'RW', resetValue: '0', description: '전역 인터럽트 활성화 (__enable_irq=1, __disable_irq=0)' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'mcu-exti',
+    tabId: 'mcu',
+    title: '8. EXTI — 외부 안전 인터럽트 (0x4000_6000)',
+    unlocked: false,
+    unlockedFromStage: '4-1',
+    unlockMilestone: 'Chapter 4 (4-1~4-3) 진입 시 해금',
+    summary:
+      'RCD 누전 트립(AC 30 mA / DC 6 mA) 등 즉각적인 차단이 필요한 외부 안전 에지 이벤트를 감지하고 IRQ_CTRL IRQ 2(ISR_EXTI)로 즉시 선점하는 주변장치입니다.',
+    keywords: ['exti', 'rcd', 'isr_exti', 'cr', 'sr', 'ier', 'rising', 'falling', '0x4000_6000', 'irq 2', 'w1c'],
+    paragraphs: [
+      'EXTI는 0x4000_6000 베이스 주소에 매핑되며, CR(제어), SR(R/W1C 펜딩 상태), IER(인터럽트 활성화) 3개의 32비트 레지스터를 제공합니다.',
+      'RCD 트립(rising/falling edge)이 발생하면 CR의 에지 설정과 IER.RCD_IE 조건이 충족될 때 SR.RCD가 세트되고 IRQ_CTRL IRQ 2가 트리거됩니다. IRQ_CTRL->PRIO0에서 EXTI 우선순위(bits 11:8)를 최고(0)로 두면 메인 루프와 저순위 ISR을 즉시 선점합니다.',
+      'ISR_EXTI 내부에서는 즉시 컨택터 코일을 끄고 영구 State F(-12V) 래치를 설정한 뒤, EXTI->SR = 1u 및 IRQ_CTRL->IPR = (1u << 2)를 W1C로 클리어해야 무한 재진입을 방지할 수 있습니다.',
+    ],
+    codeExamples: [
+      {
+        label: 'EXTI RCD 트립 초기화 및 ISR_EXTI 선점 예제',
+        code: `#include <mcu.h>
+
+void ISR_EXTI(void) {
+  if ((EXTI->SR & 1u) != 0u) {
+    GPIO->BSRR = (1u << 16) | (1u << 2); /* COIL OFF, FAULT_LED ON */
+    TIM0->CR = (1u << 4);                /* PWM_EN=0, DC_LOW(-12V) */
+    EXTI->SR = 1u;                       /* R/W1C: RCD 플래그 클리어 */
+  }
+  IRQ_CTRL->IPR = (1u << 2);             /* R/W1C: IRQ 2 클리어 */
+}
+
+void exti_init_rcd(void) {
+  EXTI->CR = (1u << 0) | (1u << 1);      /* EN | RISING */
+  EXTI->IER = 1u;                        /* RCD_IE */
+  IRQ_CTRL->PRIO0 &= ~(0xFu << 8);       /* IRQ 2 = 최고 우선순위(0) */
+  IRQ_CTRL->IER |= (1u << 2);            /* EXTI_IE */
+  __enable_irq();
+}`,
+      },
+    ],
+    registers: [
+      {
+        name: 'CR',
+        baseAddress: '0x4000_6000',
+        offset: '+0x00',
+        address: '0x4000_6000',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'EXTI 제어 레지스터 (활성화 및 에지 트리거 선택)',
+        bitfields: [
+          { bits: '31:3', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '2', name: 'FALLING', access: 'RW', resetValue: '0', description: '하강 에지 감지 활성화 (1=활성)' },
+          { bits: '1', name: 'RISING', access: 'RW', resetValue: '0', description: '상승 에지 감지 활성화 (1=활성, RCD 트립 표준)' },
+          { bits: '0', name: 'EN', access: 'RW', resetValue: '0', description: 'EXTI 블록 활성화 (1=활성)' },
+        ],
+      },
+      {
+        name: 'SR',
+        baseAddress: '0x4000_6000',
+        offset: '+0x04',
+        address: '0x4000_6004',
+        access: 'R/W1C',
+        resetValue: '0x0000_0000',
+        summary: 'EXTI 상태 레지스터 (bit 0 = RCD 펜딩 플래그, 1 쓰기로 클리어)',
+        bitfields: [
+          { bits: '31:1', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '0', name: 'RCD', access: 'R/W1C', resetValue: '0', description: 'RCD 누전 트립 감지 플래그 (1 쓰기로 클리어)' },
+        ],
+      },
+      {
+        name: 'IER',
+        baseAddress: '0x4000_6000',
+        offset: '+0x08',
+        address: '0x4000_6008',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'EXTI 인터럽트 활성화 레지스터',
+        bitfields: [
+          { bits: '31:1', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '0', name: 'RCD_IE', access: 'RW', resetValue: '0', description: 'RCD 트립 인터럽트 활성화 (1=IRQ_CTRL IRQ 2 발생)' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'mcu-wdt',
+    tabId: 'mcu',
+    title: '9. WDT — 독립 워치독 타이머 (0x4000_7000)',
+    unlocked: false,
+    unlockedFromStage: '4-1',
+    unlockMilestone: 'Chapter 4 (4-1~4-3) 진입 시 해금',
+    summary:
+      '펌웨어 무한 루프·데드락 감지 시 MCU 하드웨어 리셋을 수행해 모든 GPIO 출력을 0으로 내리고 SYS->RST_SR.WDT_FLAG를 세트하는 안전 워치독입니다.',
+    keywords: ['wdt', 'watchdog', 'kr', 'pr', 'rlr', 'sr', '0x5555', '0xaaaa', '0xcccc', '0x4000_7000', 'rst_sr', 'wdt_flag', 'hang'],
+    paragraphs: [
+      'WDT는 0x4000_7000 베이스 주소에 매핑되며, 키 레지스터(KR)를 통해서만 잠금 해제(0x5555), 활성화(0xCCCC), 카운터 리로드/킥(0xAAAA)을 수행해 오동작 중 우발적 비활성화를 방지합니다.',
+      '타임아웃 주기 공식: T_wdt = ((PR + 1) * RLR) / 10,000,000 초 (10 MHz 기준). 예: PR = 9 (1 µs 틱), RLR = 50000 → 50 ms 타임아웃.',
+      '워치독이 만료되면 즉시 하드웨어 리셋이 발생하여 모든 GPIO DIR/OUT이 0(컨택터 자동 개방)으로 초기화되고 SYS->RST_SR의 WDT_FLAG(bit 1)가 1로 세트됩니다. 재부팅 시 main() 최상단에서 SYS->RST_SR을 읽고 W1C 클리어해 WDT 리셋 여부를 판별하세요.',
+    ],
+    codeExamples: [
+      {
+        label: 'SYS->RST_SR 판별 및 WDT 초기화·킥 시퀀스',
+        code: `#include <mcu.h>
+
+void wdt_init_50ms(void) {
+  WDT->KR = 0x5555u; /* UNLOCK: PR/RLR 쓰기 허용 */
+  WDT->PR = 9u;      /* 10 MHz / (9 + 1) = 1 MHz (1 us tick) */
+  WDT->RLR = 50000u; /* 50,000 us = 50 ms */
+  WDT->KR = 0xCCCCu; /* ENABLE & 잠금 복원 */
+}
+
+int main(void) {
+  uint32_t rst = SYS->RST_SR;
+  SYS->RST_SR = rst; /* W1C 클리어 */
+  if ((rst & (1u << 1)) != 0u) {
+    /* WDT 리셋 복구: 안전 상태(State F) 유지 */
+  }
+  wdt_init_50ms();
+  while (1) {
+    WDT->KR = 0xAAAAu; /* 주기적 킥 */
+  }
+}`,
+      },
+    ],
+    registers: [
+      {
+        name: 'KR',
+        baseAddress: '0x4000_7000',
+        offset: '+0x00',
+        address: '0x4000_7000',
+        access: 'W',
+        resetValue: '0x0000_0000',
+        summary: 'WDT 키 레지스터 (쓰기 전용, 읽기 시 항상 0 반환)',
+        bitfields: [
+          { bits: '31:16', name: 'RESERVED', access: 'W', resetValue: '0', description: '상위 비트 무시' },
+          { bits: '15:0', name: 'KEY', access: 'W', resetValue: '0', description: '0x5555=UNLOCK, 0xAAAA=KICK(리로드), 0xCCCC=ENABLE(시작)' },
+        ],
+      },
+      {
+        name: 'PR',
+        baseAddress: '0x4000_7000',
+        offset: '+0x04',
+        address: '0x4000_7004',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: '16-bit WDT 프리스케일러 (tick = (PR + 1) cycles, UNLOCK 필요)',
+        bitfields: [
+          { bits: '31:16', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '15:0', name: 'PR', access: 'RW', resetValue: '0', description: '분주비 값 (SR.UNLOCKED=1 또는 비활성 시 쓰기 가능)' },
+        ],
+      },
+      {
+        name: 'RLR',
+        baseAddress: '0x4000_7000',
+        offset: '+0x08',
+        address: '0x4000_7008',
+        access: 'RW',
+        resetValue: '0x0000_0FFF',
+        summary: '16-bit WDT 리로드 카운터 값 (UNLOCK 필요)',
+        bitfields: [
+          { bits: '31:16', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '15:0', name: 'RLR', access: 'RW', resetValue: '4095', description: '카운트다운 시작값 (만료 시 하드웨어 리셋)' },
+        ],
+      },
+      {
+        name: 'SR',
+        baseAddress: '0x4000_7000',
+        offset: '+0x0C',
+        address: '0x4000_700C',
+        access: 'R',
+        resetValue: '0x0000_0000',
+        summary: 'WDT 동작 상태 레지스터',
+        bitfields: [
+          { bits: '31:2', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '1', name: 'UNLOCKED', access: 'R', resetValue: '0', description: 'PR/RLR 쓰기 잠금 해제 상태 (0x5555 시 1, 0xCCCC 시 0)' },
+          { bits: '0', name: 'EN', access: 'R', resetValue: '0', description: 'WDT 카운터 활성화 여부 (0xCCCC 시 1)' },
         ],
       },
     ],
@@ -701,12 +886,45 @@ int main(void) {
   {
     id: 'iec-fault-latch',
     tabId: 'iec',
-    title: '4. 🔒 Fault Latch & 100ms 안전 차단 규격',
+    title: '4. Fault Latch & 100ms 안전 차단 규격',
     unlocked: false,
-    unlockMilestone: 'Chapter 4',
-    summary: '릴레이 융착 및 누전 감지 시 컨택터 차단 및 영구 폴트 래치 규격입니다.',
-    keywords: [],
-    paragraphs: ['이 섹션은 Chapter 4에서 해금됩니다.'],
+    unlockedFromStage: '4-1',
+    unlockMilestone: 'Chapter 4 (4-1~4-3) 진입 시 해금',
+    summary:
+      '컨택터 ~20 ms 기계식 개폐 지연과 100 ms(t_ACoff1) 차단 데드라인, Aux 릴레이 융착 감지 및 1단계/2단계 Fault Latch 규격입니다.',
+    keywords: ['fault latch', '100ms', 't_acoff1', '20ms', 'contactor', 'aux', 'weld', 'rcd', 'overcurrent', 'overtemp', 'state f', '-12v', 'dc_low'],
+    paragraphs: [
+      '준물리 컨택터 지연 & 100 ms(t_ACoff1) 차단 데드라인: GPIO CONTACTOR_COIL 상태 변경 후 실제 주 접점과 Aux 피드백(Pin 8)이 도달하기까지 약 ~20 ms(200,000 cycles @ 10 MHz) 기계식 지연이 발생합니다. S2 개방(State C→B) 또는 PP 단선(Open) 감지 즉시 코일을 OFF해야 지연 포함 100 ms 이내에 주 접점이 개방됩니다.',
+      '릴레이 융착(Aux 고착) 감지: 코일 OFF 직후 ~20 ms 동안은 Aux가 아직 1일 수 있으므로 오판을 피하기 위해 코일 OFF 후 25~30 ms(250,000~300,000 cycles) 경과 시점에도 Aux == 1이면 릴레이 융착으로 판정합니다.',
+      '1단계 일시 오류(차량/케이블 측): D1 다이오드 단락, 비규격 PP 저항, 비규격 +3V 감지 시 즉시 충전을 차단하고 FAULT_LED를 점등하되, State A(+12V) 및 정상 PP 복귀 시 오류를 해제해 재충전을 허용합니다.',
+      '2단계 치명적 안전 결함(영구 Fault Latch): 릴레이 융착, RCD 트립(EXTI), 과전류(> 35 A), 과온도(> 85 °C) 감지 시 즉시 코일 OFF + FAULT_LED ON + TIM0 DC_LOW(-12V, State F)를 유지합니다. 케이블 분리/재연결(A→B→C)을 반복해도 재충전을 절대 불허하며, 오직 MCU 하드웨어 전원 리셋으로만 해제됩니다.',
+    ],
+    codeExamples: [
+      {
+        label: '2단계 영구 Fault Latch 진입 패턴',
+        code: `void enter_permanent_fault_latch(void) {
+  g_permanent_fault = 1u;
+  GPIO->BSRR = (1u << 16) | (1u << 2); /* COIL OFF, FAULT_LED ON */
+  TIM0->CR = (1u << 4);                /* PWM_EN=0, DC_LOW(-12V, State F) */
+}`,
+      },
+    ],
+  },
+  {
+    id: 'iec-evse-state-machine',
+    tabId: 'iec',
+    title: '5. 통합 EVSE 상태 머신 (State A ↔ B ↔ C ↔ E ↔ F)',
+    unlocked: false,
+    unlockedFromStage: '5-1',
+    unlockMilestone: '5-1 스테이지 진입 시 해금',
+    summary:
+      'IEC 61851-1 기반 통합 상태 전이(A/B/C/E/F), PP 용량 제한, 1단계 일시 오류 복구 및 2단계 영구 Fault Latch 우선순위 규격입니다.',
+    keywords: ['state machine', 'state a', 'state b', 'state c', 'state e', 'state f', 'evse', 'fault latch', 'wdt', '5-1', 'ch5-cert'],
+    paragraphs: [
+      '통합 EVSE 상태 머신은 최상단에서 (1) WDT 리셋 여부(SYS->RST_SR.WDT_FLAG) 및 (2) 2단계 영구 Fault Latch(g_permanent_fault)를 우선 검사해, 해당 시 어떠한 CP/PP 입력 변화에도 State F(-12V, COIL OFF, FAULT_LED ON)를 벗어나지 않도록 잠급니다.',
+      '정상 동작에서는 CP 전압과 PP 케이블 용량(min(32A, I_PP))에 따라 State A(+12V 대기, PWM OFF) ↔ State B(+9V 차량 연결, 1 kHz PWM ON, COIL OFF) ↔ State C(+6V 충전 중, PWM ON + D1 -12V 확인 후 COIL ON)로 전이합니다.',
+      'State E(0V 단락), +3V, D1 단락, 비규격/Open PP 등 1단계 일시 오류는 즉시 COIL OFF로 차단하되, 차량 분리(State A +12V) 복귀 시 일시 오류를 클리어해 다음 B → C 충전을 허용합니다.',
+    ],
   },
 
   // --- Tab 3: C & Build Guide ---
@@ -908,6 +1126,22 @@ int main(void) {
         label: 'SRAM(.bss) 절약: 버퍼 축소 및 const(.rodata) 분리',
         code: `/* BAD: 80KB -> 64KB SRAM 초과 */\nuint32_t g_trace_buf[20480];\n\n/* GOOD: 필요한 크기로 축소하고, 불변 테이블은 const로 Flash(.rodata) 배치 */\nuint32_t g_trace_buf[256];`,
       },
+    ],
+  },
+  {
+    id: 'c-safety-isr-wdt',
+    tabId: 'c-guide',
+    title: '12. 안전 ISR · WDT 초기화 & 다중 모듈 통합 패턴',
+    unlocked: false,
+    unlockedFromStage: '4-1',
+    unlockMilestone: 'Chapter 4 (4-1~4-3) 진입 시 해금',
+    summary:
+      'ISR_EXTI와 메인 루프 간 volatile 폴트 플래그 공유, WDT 잠금 해제·킥 패턴 및 Ch 4~5 안전 모듈 Makefile 통합 가이드입니다.',
+    keywords: ['isr_exti', 'volatile', 'wdt', 'fault latch', 'makefile', 'ch4', 'ch5', 'safety'],
+    paragraphs: [
+      'ISR_EXTI와 메인 루프가 공유하는 g_permanent_fault 플래그는 반드시 volatile uint32_t로 선언해 -O2 최적화에서도 메인 루프가 즉시 변경을 관측하도록 해야 합니다.',
+      'WDT->PR 및 WDT->RLR은 반드시 WDT->KR = 0x5555u로 잠금 해제한 뒤 설정하고 0xCCCCu로 시작해야 하며, 메인 루프 매 반복마다 타임아웃 이내에 WDT->KR = 0xAAAAu를 호출하세요.',
+      'Ch 4~5에서는 프로토콜 모듈과 안전 모듈(EXTI/WDT/센서/융착 감시)을 분리한 뒤 루트 Makefile SRCS 및 헤더 의존성 규칙에 빠짐없이 등록해 단일 ELF로 링크합니다.',
     ],
   },
 ];
@@ -1864,7 +2098,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     chapterId: 'ch4',
     title: '4-2. EXTI RCD & 과전류/과온도 차단',
     starterFiles: {},
-    defaultManualSectionId: 'mcu-irq-ctrl',
+    defaultManualSectionId: 'mcu-exti',
     functionStub: [
       '// 4-2: EXTI(0x4000_6000) RCD 고우선순위 즉시 차단 및 ADC0 과전류(CH2)/과온도(CH3) 보호를 구현하세요.',
       '// 1) EXTI CR(EN|RISING), IER=1, IRQ_CTRL PRIO0에서 EXTI(IRQ2) 최고 우선순위(0) 설정 및 ISR_EXTI 구현',
@@ -1892,7 +2126,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         tier: 1,
         title: '1단계: EXTI 및 IRQ_CTRL 설정',
         penalty: 0,
-        manualSectionId: 'mcu-irq-ctrl',
+        manualSectionId: 'mcu-exti',
         body: 'EXTI->CR에 EN(bit 0)과 RISING(bit 1)을 설정하고 EXTI->IER = 1, IRQ_CTRL->PRIO0에서 IRQ2 우선순위를 0으로 설정한 뒤 IRQ_CTRL->IER bit 2와 __enable_irq()를 활성화하세요.',
       },
       {
@@ -1916,7 +2150,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     chapterId: 'ch4',
     title: '4-3. WDT 워치독 & 리셋 안전 복구',
     starterFiles: {},
-    defaultManualSectionId: 'mcu-sys',
+    defaultManualSectionId: 'mcu-wdt',
     functionStub: [
       '// 4-3: WDT(0x4000_7000) 활성화·주기적 킥 및 SYS->RST_SR 판별 기반 안전 상태 복구를 구현하세요.',
       '// 1) 부팅 직후 SYS->RST_SR을 읽고 W1C 클리어해 WDT 리셋(bit 1)과 POR(bit 0) 구분',
@@ -1951,7 +2185,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         tier: 2,
         title: '2단계: WDT 키 레지스터(KR) 시퀀스',
         penalty: 0,
-        manualSectionId: 'mcu-sys',
+        manualSectionId: 'mcu-wdt',
         body: 'WDT->KR에 0x5555를 써서 PR/RLR 쓰기 잠금을 해제하고, 타임아웃(예: PR=9, RLR=50000 → ~50 ms)을 설정한 뒤 0xCCCC로 시작하세요. 루프마다 0xAAAA로 킥합니다.',
       },
       {
@@ -2011,7 +2245,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         tier: 3,
         title: '3단계: WDT 타임아웃과 글리치/전환 시간 조화',
         penalty: 0,
-        manualSectionId: 'mcu-sys',
+        manualSectionId: 'mcu-wdt',
         body: 'WDT 타임아웃(예: 50 ms)이 한 제어 루프 주기보다 충분히 길고, 매 루프마다 킥이 호출되도록 배치하세요.',
       },
     ],

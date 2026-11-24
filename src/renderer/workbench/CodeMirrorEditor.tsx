@@ -12,6 +12,10 @@ import {
 import { basicSetup } from 'codemirror';
 import { cpp } from '@codemirror/lang-cpp';
 import { oneDark } from '@codemirror/theme-one-dark';
+import {
+  findManualSymbolAtOffset,
+  type ManualSymbolMatch,
+} from '../../core/curriculum/ManualSymbolIndex';
 
 export interface EditorJumpLocation {
   line: number;
@@ -27,6 +31,7 @@ interface CodeMirrorEditorProps {
   breakpoints?: readonly number[];
   onToggleBreakpoint?: (line: number) => void;
   executionLine?: number | null;
+  onOpenManualSection?: (manualSectionId: string) => void;
 }
 
 class BreakpointMarker extends GutterMarker {
@@ -111,6 +116,33 @@ function buildModeExtension(isMakefile: boolean) {
   ];
 }
 
+function resolveHoveredSymbol(view: EditorView, event: MouseEvent): ManualSymbolMatch | null {
+  const docText = view.state.doc.toString();
+  const contentRect = view.contentDOM.getBoundingClientRect();
+  if (contentRect.width > 0 && contentRect.height > 0) {
+    const coordPos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+    if (coordPos !== null) {
+      return findManualSymbolAtOffset(docText, coordPos);
+    }
+  }
+  const target = event.target;
+  if (target instanceof Node && view.contentDOM.contains(target)) {
+    const domPos = view.posAtDOM(target);
+    const direct = findManualSymbolAtOffset(docText, domPos);
+    if (direct) {
+      return direct;
+    }
+    const line = view.state.doc.lineAt(domPos);
+    for (let offset = line.from; offset < line.to; offset += 1) {
+      const match = findManualSymbolAtOffset(docText, offset);
+      if (match) {
+        return match;
+      }
+    }
+  }
+  return null;
+}
+
 export function CodeMirrorEditor({
   value,
   onChange,
@@ -119,6 +151,7 @@ export function CodeMirrorEditor({
   breakpoints = [],
   onToggleBreakpoint,
   executionLine = null,
+  onOpenManualSection,
 }: CodeMirrorEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -126,7 +159,14 @@ export function CodeMirrorEditor({
   onChangeRef.current = onChange;
   const onToggleBreakpointRef = useRef(onToggleBreakpoint);
   onToggleBreakpointRef.current = onToggleBreakpoint;
+  const onOpenManualSectionRef = useRef(onOpenManualSection);
+  onOpenManualSectionRef.current = onOpenManualSection;
   const [cursorLine, setCursorLine] = useState(1);
+  const [hoveredSymbol, setHoveredSymbol] = useState<{
+    match: ManualSymbolMatch;
+    x: number;
+    y: number;
+  } | null>(null);
 
   useEffect(() => {
     const container = hostRef.current;
@@ -176,6 +216,31 @@ export function CodeMirrorEditor({
             const head = update.state.selection.main.head;
             setCursorLine(update.state.doc.lineAt(head).number);
           }
+        }),
+        EditorView.domEventHandlers({
+          mousemove(event, view) {
+            const match = resolveHoveredSymbol(view, event);
+            if (!match) {
+              setHoveredSymbol(null);
+              return;
+            }
+            const rect = container.getBoundingClientRect();
+            const relX = Math.max(8, Math.min(event.clientX - rect.left + 8, Math.max(8, rect.width - 280)));
+            const relY = Math.max(8, event.clientY - rect.top + 18);
+            setHoveredSymbol({ match, x: relX, y: relY });
+          },
+          mousedown(event, view) {
+            if ((event.ctrlKey || event.metaKey) && onOpenManualSectionRef.current) {
+              const match = resolveHoveredSymbol(view, event);
+              if (match) {
+                event.preventDefault();
+                onOpenManualSectionRef.current(match.manualSectionId);
+                setHoveredSymbol(null);
+                return true;
+              }
+            }
+            return false;
+          },
         }),
         EditorView.theme({
           '&': { height: '100%', fontSize: '13px' },
@@ -259,13 +324,41 @@ export function CodeMirrorEditor({
 
   return (
     <div
-      ref={hostRef}
-      className="cc-codemirror-host"
-      data-testid="codemirror-editor"
-      data-tab-visualization={isMakefile ? 'true' : 'false'}
-      data-cursor-line={String(cursorLine)}
-      data-breakpoints={breakpoints.join(',')}
-      data-execution-line={executionLine !== null && executionLine !== undefined ? String(executionLine) : ''}
-    />
+      className="cc-codemirror-wrap"
+      onMouseLeave={() => setHoveredSymbol(null)}
+    >
+      <div
+        ref={hostRef}
+        className="cc-codemirror-host"
+        data-testid="codemirror-editor"
+        data-tab-visualization={isMakefile ? 'true' : 'false'}
+        data-cursor-line={String(cursorLine)}
+        data-breakpoints={breakpoints.join(',')}
+        data-execution-line={executionLine !== null && executionLine !== undefined ? String(executionLine) : ''}
+      />
+      {hoveredSymbol && (
+        <div
+          className="cc-editor-symbol-tooltip"
+          data-testid="editor-symbol-tooltip"
+          style={{ left: `${hoveredSymbol.x}px`, top: `${hoveredSymbol.y}px` }}
+        >
+          <div className="cc-editor-symbol-title">{hoveredSymbol.match.title}</div>
+          <div className="cc-editor-symbol-summary">{hoveredSymbol.match.summary}</div>
+          {onOpenManualSection && (
+            <button
+              type="button"
+              className="cc-editor-symbol-jump"
+              data-testid="editor-symbol-jump"
+              onClick={() => {
+                onOpenManualSection(hoveredSymbol.match.manualSectionId);
+                setHoveredSymbol(null);
+              }}
+            >
+              Datasheet에서 열기 →
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

@@ -10,6 +10,7 @@ interface FloatingSecondaryEditorProps {
   code: string;
   onSelectFile: (path: string) => void;
   onCodeChange: (nextCode: string) => void;
+  onOpenManualSection?: (manualSectionId: string) => void;
   onMoveWindow: (nextX: number, nextY: number) => void;
   onMinimize: () => void;
   onClose: () => void;
@@ -24,6 +25,7 @@ export function FloatingSecondaryEditor({
   code,
   onSelectFile,
   onCodeChange,
+  onOpenManualSection,
   onMoveWindow,
   onMinimize,
   onClose,
@@ -99,6 +101,7 @@ export function FloatingSecondaryEditor({
             value={code}
             onChange={onCodeChange}
             jumpToLocation={null}
+            onOpenManualSection={onOpenManualSection}
           />
         </div>
       </div>
