@@ -16,6 +16,7 @@ interface FloatingDatasheetProps {
   registry: CurriculumRegistry;
   windowState: FloatingWindowState;
   peekActive: boolean;
+  activeStageId?: string;
   activeTab: ManualTabId;
   activeSectionId: string;
   liveRegisters?: Record<string, number>;
@@ -149,6 +150,7 @@ export function FloatingDatasheet({
   registry,
   windowState,
   peekActive,
+  activeStageId,
   activeTab,
   activeSectionId,
   liveRegisters,
@@ -166,17 +168,17 @@ export function FloatingDatasheet({
 
   const tocSections = useMemo(() => {
     if (isSearching) {
-      return registry.searchManualSections(searchQuery);
+      return registry.searchManualSections(searchQuery, activeStageId);
     }
-    return registry.getManualSectionsByTab(activeTab);
-  }, [activeTab, isSearching, registry, searchQuery]);
+    return registry.getManualSectionsByTab(activeTab, activeStageId);
+  }, [activeStageId, activeTab, isSearching, registry, searchQuery]);
 
   if (!windowState.isOpen || windowState.isMinimized) {
     return null;
   }
 
   const activeSection =
-    registry.getManualSection(activeSectionId) ??
+    registry.getManualSection(activeSectionId, activeStageId) ??
     tocSections.find((s) => s.unlocked) ??
     tocSections[0];
 

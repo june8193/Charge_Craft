@@ -24,7 +24,7 @@ export type WorkspaceSavePayload = WorkspaceSnapshotDto;
 export interface WorkspaceBridgeApi {
   loadWorkspace(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;
   saveWorkspace(payload: WorkspaceSavePayload): Promise<WorkspaceSnapshotDto>;
-  buildProject(playerFiles: PlayerFileRecord[]): Promise<BuildResult>;
+  buildProject(playerFiles: PlayerFileRecord[], stageId?: string): Promise<BuildResult>;
   buildVerify(
     playerFiles: PlayerFileRecord[],
     stageId: string,

@@ -238,6 +238,7 @@ export class Rv32imCore {
         this.triggerFault('mmio_unaligned', u);
         return;
       }
+      this.peripherals.setCycleCount(this.cycleCount);
       if (!this.peripherals.write32(u, val >>> 0)) {
         this.triggerFault('mmio_unmapped', u);
       }

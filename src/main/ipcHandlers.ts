@@ -16,9 +16,12 @@ export function registerWorkspaceIpcHandlers(storage: StorageBackend): void {
     return service.save(payload);
   });
 
-  ipcMain.handle(IPC_CHANNELS.BUILD_RUN, async (_event, playerFiles: PlayerFileRecord[]) => {
-    return service.build(playerFiles);
-  });
+  ipcMain.handle(
+    IPC_CHANNELS.BUILD_RUN,
+    async (_event, playerFiles: PlayerFileRecord[], stageId?: string) => {
+      return service.build(playerFiles, stageId);
+    },
+  );
 
   ipcMain.handle(
     IPC_CHANNELS.BUILD_VERIFY,

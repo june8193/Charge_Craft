@@ -24,6 +24,8 @@ export interface SimulationFrameDelta {
   sysRstSr: number;
   sysCycleLo: number;
   sysCycleHi: number;
+  uart0Sr: number;
+  uartTxText: string;
   hardFault: HardFaultInfo | null;
   watchVariables: WatchVariableEntry[];
   /**
@@ -79,6 +81,7 @@ export function packSimulationFrameDelta(
   snapshot: SimulationSnapshot,
   statusOverride?: SimulationStatus,
   scopeSlice?: ScopeFrameSlice,
+  uartTxText = '',
 ): SimulationFrameDelta {
   const telemetryBuffer = new ArrayBuffer(16);
   const view = new Uint32Array(telemetryBuffer);
@@ -101,6 +104,8 @@ export function packSimulationFrameDelta(
     sysRstSr: snapshot.sysRstSr >>> 0,
     sysCycleLo: snapshot.sysCycleLo >>> 0,
     sysCycleHi: snapshot.sysCycleHi >>> 0,
+    uart0Sr: snapshot.uart0Sr >>> 0,
+    uartTxText,
     hardFault: snapshot.hardFault,
     watchVariables: effectiveStatus === 'running' ? [] : snapshot.watchVariables,
     telemetryBuffer,
@@ -125,6 +130,7 @@ export function unpackSimulationFrameDelta(delta: SimulationFrameDelta): Simulat
     gpioDir: view[0] ?? 0,
     gpioOut: view[1] ?? 0,
     gpioIn: view[2] ?? 0,
+    uart0Sr: delta.uart0Sr >>> 0,
     contactorCoilOn: (flags & FLAG_CONTACTOR_COIL) !== 0,
     statusLedOn: (flags & FLAG_STATUS_LED) !== 0,
     faultLedOn: (flags & FLAG_FAULT_LED) !== 0,

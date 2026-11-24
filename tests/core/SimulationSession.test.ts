@@ -190,4 +190,63 @@ int main(void) {
     expect(r4.hardFault?.faultAddress).toBe(0x40009990);
     expect(r4.hardFault?.line).toBe(4);
   });
+
+  it('implements UART0 (0x4000_2000) with 100-cycle TX_READY busy, byte drop on unpolled write, and UART_TX scope marker', async () => {
+    const uartElf = await compileC(`#include <stdint.h>
+#define UART0_SR   (*(volatile uint32_t *)0x40002000u)
+#define UART0_TXDR (*(volatile uint32_t *)0x40002004u)
+
+volatile uint32_t initial_sr = 0;
+volatile uint32_t busy_sr = 99;
+volatile uint32_t txdr_readback = 99;
+volatile uint32_t ready_again_sr = 0;
+
+int main(void) {
+  initial_sr = UART0_SR;
+  txdr_readback = UART0_TXDR;
+
+  // Write 'A', then immediately write 'X' without polling SR -> 'X' must be dropped
+  UART0_TXDR = 'A';
+  busy_sr = UART0_SR;
+  UART0_TXDR = 'X';
+
+  // Poll until TX_READY == 1 (~100 cycles), then write 'B'
+  while ((UART0_SR & 1u) == 0u) {}
+  ready_again_sr = UART0_SR;
+  UART0_TXDR = 'B';
+
+  while ((UART0_SR & 1u) == 0u) {}
+  return 0;
+}
+`);
+
+    const session = new SimulationSession();
+    session.loadElf(uartElf);
+    session.beginScopeFrame();
+    const res = session.step(5000);
+    const scopeFrame = session.finishScopeFrame();
+
+    expect(res.status).toBe('halted');
+    expect(session.getUartOutput()).toBe('AB');
+
+    const watch = session.getWatchVariables();
+    const byName = new Map(watch.map((w) => [w.name, w.rawBytes[0] ?? 0]));
+    expect(byName.get('initial_sr')).toBe(1);
+    expect(byName.get('txdr_readback')).toBe(0);
+    expect(byName.get('busy_sr')).toBe(0);
+    expect(byName.get('ready_again_sr')).toBe(1);
+
+    const { unpackScopeBuffer, SCOPE_CH_UART_TX } = await import(
+      '../../src/core/simulation/OscilloscopeTrace'
+    );
+    const unpacked = unpackScopeBuffer(scopeFrame.scopeBuffer);
+    let sawUartMarker = false;
+    for (let i = 0; i < unpacked.bucketCount; i++) {
+      if ((unpacked.maxMasks[i]! & SCOPE_CH_UART_TX) !== 0) {
+        sawUartMarker = true;
+        break;
+      }
+    }
+    expect(sawUartMarker).toBe(true);
+  });
 });

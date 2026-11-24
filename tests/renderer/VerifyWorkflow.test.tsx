@@ -12,7 +12,7 @@ function createPersistentRealBridge(storage: InMemoryStorage): WorkspaceBridgeAp
   return {
     loadWorkspace: (viewport) => service.load(viewport),
     saveWorkspace: (payload) => service.save(payload),
-    buildProject: (playerFiles) => service.build(playerFiles),
+    buildProject: (playerFiles, stageId) => service.build(playerFiles, stageId),
     buildVerify: (playerFiles, stageId, cachedMainObjectBytes) =>
       service.buildVerify(playerFiles, stageId, cachedMainObjectBytes),
   };
@@ -264,5 +264,116 @@ describe('Stage 1-2 Switching, Stub Copy & Verify Loop Integration', () => {
     expect(screen.getByTestId('tech-node-1-2')).toHaveClass('is-cleared');
     expect(screen.getByTestId('tech-node-1-3')).toHaveTextContent('ACTIVE');
     expect(screen.getByTestId('tech-node-1-3')).toHaveClass('is-active');
+  });
+});
+
+const GOLDEN_1_3_FIRMWARE = `#include <stdbool.h>
+#include <stdint.h>
+#include <mcu.h>
+#include <ch1_contract.h>
+
+void gpio_init_outputs(void) { GPIO->DIR |= 0x7u; }
+void gpio_set_status_led(bool on) { GPIO->BSRR = on ? (1u << 1) : (1u << 17); }
+void gpio_set_fault_led(bool on) { GPIO->BSRR = on ? (1u << 2) : (1u << 18); }
+void gpio_set_contactor_coil(bool on) { GPIO->BSRR = on ? (1u << 0) : (1u << 16); }
+bool gpio_read_aux(void) { return (GPIO->IN & (1u << 8)) != 0u; }
+
+void uart0_putc(char c) {
+  while ((UART0->SR & 1u) == 0u) {}
+  UART0->TXDR = (uint8_t)c;
+}
+
+void uart0_puts(const char *s) {
+  if (!s) return;
+  while (*s) uart0_putc(*s++);
+}
+
+void uart0_put_dec(int32_t v) {
+  uint32_t mag = v < 0 ? (uint32_t)(-(v + 1)) + 1u : (uint32_t)v;
+  if (v < 0) uart0_putc('-');
+  char buf[12];
+  int i = 0;
+  do { buf[i++] = (char)('0' + (mag % 10u)); mag /= 10u; } while (mag > 0u);
+  while (i > 0) uart0_putc(buf[--i]);
+}
+
+int main(void) {
+  uart0_puts("BOOT:");
+  uart0_put_dec(-42);
+  uart0_putc('\\n');
+  while (1) {}
+  return 0;
+}
+`;
+
+describe('Stage 1-3 Serial Monitor Unlock, Persistence & Oscilloscope UART_TX', () => {
+  it('permanently unlocks UART0 Serial Monitor on 1-3 clear, persists across remount, and streams Sandbox Run serial output', async () => {
+    const storage = new InMemoryStorage();
+    const bridge = createPersistentRealBridge(storage);
+
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: { ...initial.layout, activeStageId: '1-3' },
+      playerFiles: [{ path: 'src/main.c', content: GOLDEN_1_3_FIRMWARE, mtimeSeq: 2 }],
+      stageProgress: {
+        '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
+        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
+      },
+    });
+
+    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-3. 시리얼 모니터 개통');
+    });
+
+    // Open Oscilloscope from launcher bar and verify UART_TX channel on 1-3
+    fireEvent.click(screen.getByText('Oscilloscope'));
+    await waitFor(() => {
+      expect(screen.getByTestId('floating-oscilloscope')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('floating-oscilloscope')).toHaveTextContent('UART_TX');
+
+    // Verify 1-3 passes and unlocks UART0 Serial Monitor
+    fireEvent.click(screen.getByTestId('verify-btn'));
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
+      },
+      { timeout: 5000 },
+    );
+
+    unmount();
+
+    // Remount from persistent storage -> UART0 tab remains unlocked even after restart
+    const restartedBridge = createPersistentRealBridge(storage);
+    render(<WorkbenchShell bridge={restartedBridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
+    });
+
+    // Start Sandbox Run, open drawer via .i Preview, and switch to unlocked UART0 tab
+    fireEvent.click(screen.getByTestId('sandbox-run-btn'));
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('testbed-status')).toHaveTextContent('RUNNING');
+      },
+      { timeout: 5000 },
+    );
+
+    fireEvent.click(screen.getByText('.i Preview'));
+    await waitFor(() => {
+      expect(screen.getByTestId('drawer-tab-uart0')).toBeEnabled();
+    });
+
+    fireEvent.click(screen.getByTestId('drawer-tab-uart0'));
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('uart-serial-output')).toHaveTextContent('BOOT:-42');
+      },
+      { timeout: 5000 },
+    );
   });
 });

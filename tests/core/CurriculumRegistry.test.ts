@@ -141,4 +141,30 @@ describe('CurriculumRegistry', () => {
       expect(resolved!.unlocked).toBe(true);
     }
   });
+
+  it('unlocks stage 1-3 definition, UART0 Datasheet bitfields, and Build Stage 2 (#include) guide when on stage 1-3', () => {
+    const stage13 = registry.getStage('1-3');
+    expect(stage13).toBeDefined();
+    expect(stage13!.title).toContain('1-3');
+    expect(stage13!.functionStub).toContain('uart0_putc');
+    expect(stage13!.functionStub).toContain('uart0_puts');
+    expect(stage13!.functionStub).toContain('uart0_put_dec');
+    expect(registry.getHints('1-3')).toHaveLength(3);
+
+    // Locked in 1-1 / 1-2
+    expect(registry.getManualSection('mcu-uart0', '1-2')?.unlocked).toBe(false);
+    expect(registry.getManualSection('c-build-stage-2', '1-2')?.unlocked).toBe(false);
+
+    // Unlocked in 1-3
+    const uartSec = registry.getManualSection('mcu-uart0', '1-3');
+    expect(uartSec?.unlocked).toBe(true);
+    expect(uartSec?.registers?.map((r) => r.name)).toEqual(['SR', 'TXDR']);
+    expect(uartSec?.registers?.[0]?.bitfields.some((b) => b.name === 'TX_READY')).toBe(true);
+
+    const build2Sec = registry.getManualSection('c-build-stage-2', '1-3');
+    expect(build2Sec?.unlocked).toBe(true);
+    expect(registry.searchManualSections('UART0', '1-3').some((s) => s.id === 'mcu-uart0')).toBe(
+      true,
+    );
+  });
 });

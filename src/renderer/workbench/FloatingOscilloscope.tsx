@@ -6,7 +6,9 @@ import {
   SCOPE_CH_COIL,
   SCOPE_CH_FAULT,
   SCOPE_CH_STATUS,
+  SCOPE_CH_UART_TX,
 } from '../../core/simulation/OscilloscopeTrace';
+import { isBuildStage2 } from '../../core/starter/systemOverlay';
 import type {
   SimulationSnapshot,
   SimulationStatus,
@@ -43,6 +45,13 @@ const DIGITAL_CHANNELS = [
   { id: 'aux', label: 'CONTACTOR_AUX', mask: SCOPE_CH_AUX, color: '#fbbf24' },
 ] as const;
 
+const UART_TX_CHANNEL = {
+  id: 'uart_tx',
+  label: 'UART_TX',
+  mask: SCOPE_CH_UART_TX,
+  color: '#a78bfa',
+} as const;
+
 export function FloatingOscilloscope({
   windowState,
   peekActive,
@@ -65,6 +74,10 @@ export function FloatingOscilloscope({
     onFocusWindow,
   );
 
+  const activeChannels = isBuildStage2(stageId)
+    ? [...DIGITAL_CHANNELS, UART_TX_CHANNEL]
+    : [...DIGITAL_CHANNELS];
+
   const minCycle = frames.length > 0 ? frames[0]!.startCycle : 0;
   const maxCycle = frames.length > 0 ? frames[frames.length - 1]!.endCycle : 0;
   const cycleSpan = Math.max(0, maxCycle - minCycle);
@@ -85,10 +98,10 @@ export function FloatingOscilloscope({
     ctx.fillStyle = '#090d16';
     ctx.fillRect(0, 0, width, height);
 
-    const rowHeight = height / DIGITAL_CHANNELS.length;
+    const rowHeight = height / activeChannels.length;
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
     ctx.lineWidth = 1;
-    for (let r = 1; r < DIGITAL_CHANNELS.length; r++) {
+    for (let r = 1; r < activeChannels.length; r++) {
       const y = Math.round(r * rowHeight) + 0.5;
       ctx.beginPath();
       ctx.moveTo(0, y);
@@ -97,8 +110,8 @@ export function FloatingOscilloscope({
     }
 
     if (cycleSpan > 0 && frames.length > 0) {
-      for (let chIdx = 0; chIdx < DIGITAL_CHANNELS.length; chIdx++) {
-        const ch = DIGITAL_CHANNELS[chIdx]!;
+      for (let chIdx = 0; chIdx < activeChannels.length; chIdx++) {
+        const ch = activeChannels[chIdx]!;
         const yHigh = chIdx * rowHeight + 8;
         const yLow = (chIdx + 1) * rowHeight - 8;
 
@@ -244,13 +257,16 @@ export function FloatingOscilloscope({
 
       <div className="cc-scope-body">
         <div className="cc-scope-channels">
-          {DIGITAL_CHANNELS.map((ch) => (
+          {activeChannels.map((ch) => (
             <div key={ch.id} className="cc-scope-ch-label" style={{ color: ch.color }}>
               {ch.label}
             </div>
           ))}
           {stageId === '1-2' && (
             <div className="cc-scope-ch-locked">🔒 UART_TX (1-3) · CP/PP (1-4)</div>
+          )}
+          {stageId === '1-3' && (
+            <div className="cc-scope-ch-locked">🔒 CP/PP (1-4)</div>
           )}
         </div>
         <div className="cc-scope-canvas-wrap">

@@ -24,6 +24,11 @@ export const GPIO_OUT_OFFSET = 0x04;
 export const GPIO_IN_OFFSET = 0x08;
 export const GPIO_BSRR_OFFSET = 0x0c;
 
+export const UART0_BASE = 0x40002000;
+export const UART0_SR_OFFSET = 0x00;
+export const UART0_TXDR_OFFSET = 0x04;
+export const UART0_TX_BUSY_CYCLES = 100;
+
 export const PERIPHERAL_WINDOW_SIZE = 0x100;
 
 export const PIN_CONTACTOR_COIL = 0;

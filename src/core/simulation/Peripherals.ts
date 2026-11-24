@@ -13,6 +13,10 @@ import {
   SYS_CYCLE_HI_OFFSET,
   SYS_CYCLE_LO_OFFSET,
   SYS_RST_SR_OFFSET,
+  UART0_BASE,
+  UART0_SR_OFFSET,
+  UART0_TX_BUSY_CYCLES,
+  UART0_TXDR_OFFSET,
 } from './MemoryMap';
 
 export interface MmioReadResult {
@@ -157,22 +161,89 @@ export class GpioPeripheral {
   }
 }
 
+export class Uart0Peripheral implements MmioDevice {
+  private currentCycle = 0;
+  private txBusyUntilCycle = 0;
+  private onTxByte?: (byte: number, cycle: number) => void;
+
+  setOnTxByte(cb?: (byte: number, cycle: number) => void): void {
+    this.onTxByte = cb;
+  }
+
+  reset(): void {
+    this.currentCycle = 0;
+    this.txBusyUntilCycle = 0;
+  }
+
+  setCycleCount(cycles: number): void {
+    this.currentCycle = cycles;
+  }
+
+  isTxReady(): boolean {
+    return this.currentCycle >= this.txBusyUntilCycle;
+  }
+
+  getRegisterSnapshot(): { sr: number } {
+    return {
+      sr: this.isTxReady() ? 1 : 0,
+    };
+  }
+
+  read(offset: number): MmioReadResult {
+    switch (offset) {
+      case UART0_SR_OFFSET:
+        return { ok: true, value: this.isTxReady() ? 1 : 0 };
+      case UART0_TXDR_OFFSET:
+        return { ok: true, value: 0 };
+      default:
+        return { ok: false, value: 0 };
+    }
+  }
+
+  write(offset: number, value: number): boolean {
+    switch (offset) {
+      case UART0_SR_OFFSET:
+        // SR is read-only
+        return true;
+      case UART0_TXDR_OFFSET: {
+        if (!this.isTxReady()) {
+          // Drop byte if firmware writes while TX_READY == 0
+          return true;
+        }
+        const byte = value & 0xff;
+        this.txBusyUntilCycle = this.currentCycle + UART0_TX_BUSY_CYCLES;
+        this.onTxByte?.(byte, this.currentCycle);
+        return true;
+      }
+      default:
+        return false;
+    }
+  }
+}
+
 export class PeripheralBus {
   private readonly sys = new SysPeripheral();
   private readonly gpio = new GpioPeripheral();
+  private readonly uart0 = new Uart0Peripheral();
   private onGpioWrite?: () => void;
 
   setOnGpioWrite(cb?: () => void): void {
     this.onGpioWrite = cb;
   }
 
+  setOnUartTx(cb?: (byte: number, cycle: number) => void): void {
+    this.uart0.setOnTxByte(cb);
+  }
+
   reset(): void {
     this.sys.reset();
     this.gpio.reset();
+    this.uart0.reset();
   }
 
   setCycleCount(cycles: number): void {
     this.sys.setCycleCount(cycles);
+    this.uart0.setCycleCount(cycles);
   }
 
   setAuxInput(on: boolean): void {
@@ -185,6 +256,10 @@ export class PeripheralBus {
 
   getSysRegisters(): { rstSr: number; cycleLo: number; cycleHi: number } {
     return this.sys.getRegisterSnapshot();
+  }
+
+  getUart0Registers(): { sr: number } {
+    return this.uart0.getRegisterSnapshot();
   }
 
   getTestbedPins(): {
@@ -208,6 +283,9 @@ export class PeripheralBus {
     }
     if (uaddr >= GPIO_BASE && uaddr < GPIO_BASE + PERIPHERAL_WINDOW_SIZE) {
       return { device: this.gpio, offset: uaddr - GPIO_BASE };
+    }
+    if (uaddr >= UART0_BASE && uaddr < UART0_BASE + PERIPHERAL_WINDOW_SIZE) {
+      return { device: this.uart0, offset: uaddr - UART0_BASE };
     }
     return null;
   }

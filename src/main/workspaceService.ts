@@ -6,7 +6,11 @@ import {
   type ViewportSize,
 } from '../core/persistence/WorkspacePersistence';
 import { WorkspaceVfs, type PlayerFileRecord } from '../core/vfs/WorkspaceVfs';
-import { STARTER_FILES, SYSTEM_OVERLAY_FILES } from '../core/starter/starterFiles';
+import {
+  getSystemOverlayFilesForStage,
+  STARTER_FILES,
+  SYSTEM_OVERLAY_FILES,
+} from '../core/starter/starterFiles';
 import type {
   WorkspaceBridgeApi,
   WorkspaceSavePayload,
@@ -35,7 +39,7 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
   return {
     loadWorkspace: (viewport) => service.load(viewport),
     saveWorkspace: (payload) => service.save(payload),
-    buildProject: (playerFiles) => service.build(playerFiles),
+    buildProject: (playerFiles, stageId) => service.build(playerFiles, stageId),
     buildVerify: (playerFiles, stageId, cachedMainObjectBytes) =>
       service.buildVerify(playerFiles, stageId, cachedMainObjectBytes),
   };
@@ -89,9 +93,9 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
       };
     },
 
-    async build(playerFiles: PlayerFileRecord[]): Promise<BuildResult> {
+    async build(playerFiles: PlayerFileRecord[], stageId?: string): Promise<BuildResult> {
       const vfs = new WorkspaceVfs({
-        overlayFiles: SYSTEM_OVERLAY_FILES,
+        overlayFiles: getSystemOverlayFilesForStage(stageId),
         playerFiles,
       });
       return buildEngine.build(vfs);
@@ -103,7 +107,7 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
       cachedMainObjectBytes?: Uint8Array,
     ): Promise<BuildResult> {
       const vfs = new WorkspaceVfs({
-        overlayFiles: SYSTEM_OVERLAY_FILES,
+        overlayFiles: getSystemOverlayFilesForStage(stageId),
         playerFiles,
       });
       return buildEngine.buildVerify(vfs, stageId, cachedMainObjectBytes);

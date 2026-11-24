@@ -54,6 +54,7 @@ const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   gpioDir: 0,
   gpioOut: 0,
   gpioIn: 0,
+  uart0Sr: 1,
   contactorCoilOn: false,
   statusLedOn: false,
   faultLedOn: false,
@@ -93,6 +94,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [simSnapshot, setSimSnapshot] = useState<SimulationSnapshot>(INITIAL_SIM_SNAPSHOT);
   const [cursorSnapshot, setCursorSnapshot] = useState<SimulationSnapshot | null>(null);
   const [scopeFrames, setScopeFrames] = useState<ScopeWaveformFrame[]>([]);
+  const [uartLog, setUartLog] = useState('');
   const [simSpeed, setSimSpeed] = useState(1);
   const [breakpoints, setBreakpoints] = useState<SourceBreakpoint[]>([]);
   const breakpointsRef = useRef<SourceBreakpoint[]>([]);
@@ -119,6 +121,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     const client = simClientRef.current!;
     const unsubscribe = client.subscribe((snapshot, delta) => {
       setSimSnapshot(snapshot);
+      if (delta.uartTxText) {
+        setUartLog((prev) => prev + delta.uartTxText);
+      }
       if (delta.scopeBuffer.byteLength > 0) {
         const unpacked = unpackScopeBuffer(delta.scopeBuffer);
         if (unpacked.bucketCount > 0) {
@@ -367,7 +372,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const handleBuild = useCallback(async (): Promise<boolean> => {
     setIsBuilding(true);
     try {
-      const result = await bridge.buildProject(playerFiles);
+      const result = await bridge.buildProject(playerFiles, activeStageId);
       setRawLog(result.rawLog);
       if (result.ok) {
         setMemoryUsage(result.elf.memoryUsage);
@@ -379,6 +384,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         lastFaultCycleRef.current = null;
         setCursorSnapshot(null);
         setScopeFrames([]);
+        setUartLog('');
         simClientRef.current?.loadElf(result.elf);
         simClientRef.current?.setBreakpoints(breakpointsRef.current);
         return true;
@@ -393,7 +399,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     } finally {
       setIsBuilding(false);
     }
-  }, [bridge, playerFiles]);
+  }, [activeStageId, bridge, playerFiles]);
 
   const handleSandboxRun = useCallback(async () => {
     setCursorSnapshot(null);
@@ -405,6 +411,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     } else if (simSnapshot.status === 'fault' || simSnapshot.status === 'halted') {
       lastFaultCycleRef.current = null;
       setScopeFrames([]);
+      setUartLog('');
       simClientRef.current?.reset();
     }
     simClientRef.current?.run();
@@ -418,6 +425,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     lastFaultCycleRef.current = null;
     setCursorSnapshot(null);
     setScopeFrames([]);
+    setUartLog('');
     simClientRef.current?.reset();
   }, []);
 
@@ -641,6 +649,12 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               rawLog={rawLog}
               preprocessedSource={preprocessedSource}
               watchPanelSlot={<DebugWatchPanel snapshot={displayedSnapshot} />}
+              uartMonitorUnlocked={
+                stageProgress['1-3']?.status === 'cleared' ||
+                stageProgress['1-3']?.status === 'needs_reverify'
+              }
+              uartLog={uartLog}
+              onClearUartLog={() => setUartLog('')}
               onSelectTab={setDrawerTab}
               onClose={() => setDrawerOpen(false)}
               onSelectDiagnostic={handleSelectDiagnostic}
@@ -692,6 +706,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           registry={registry}
           windowState={layout.windows.datasheet}
           peekActive={layout.peekActive}
+          activeStageId={activeStageId}
           activeTab={manualTab}
           activeSectionId={manualSectionId}
           liveRegisters={liveRegisters}

@@ -12,8 +12,8 @@ const api: WorkspaceBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_LOAD, viewport),
   saveWorkspace: (payload: WorkspaceSavePayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SAVE, payload),
-  buildProject: (playerFiles: PlayerFileRecord[]) =>
-    ipcRenderer.invoke(IPC_CHANNELS.BUILD_RUN, playerFiles),
+  buildProject: (playerFiles: PlayerFileRecord[], stageId?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BUILD_RUN, playerFiles, stageId),
   buildVerify: (
     playerFiles: PlayerFileRecord[],
     stageId: string,

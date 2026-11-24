@@ -36,4 +36,8 @@ export const STARTER_FILES: Record<string, string> = {
   'src/main.c': STAGE_1_1_STARTER_MAIN_C,
 };
 
-export { SYSTEM_OVERLAY_FILES } from './systemOverlay';
+export {
+  getSystemOverlayFilesForStage,
+  isBuildStage2,
+  SYSTEM_OVERLAY_FILES,
+} from './systemOverlay';

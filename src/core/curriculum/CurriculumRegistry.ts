@@ -1,4 +1,5 @@
 import type { StageProgressEntry } from '../persistence/WorkspacePersistence';
+import { isBuildStage2 } from '../starter/systemOverlay';
 import {
   DEFAULT_STAGE_ID,
   MANUAL_SECTIONS,
@@ -93,6 +94,26 @@ function buildSectionSearchText(section: ManualSection): string {
     .toLowerCase();
 }
 
+function resolveSectionForStage(section: ManualSection, activeStageId?: string): ManualSection {
+  if (section.unlocked) {
+    return section;
+  }
+  const unlocked =
+    section.unlockedFromStage === '1-3' ? isBuildStage2(activeStageId) : false;
+  if (!unlocked) {
+    return {
+      ...section,
+      title: section.title.includes('🔒')
+        ? section.title
+        : section.title.replace(/^(\d+(?:-\d+)?\.\s*)/, '$1🔒 '),
+    };
+  }
+  return {
+    ...section,
+    unlocked: true,
+  };
+}
+
 /**
  * Declarative curriculum, Reference Manual (Datasheet), 3-tier hints,
  * and 5-chapter diamond Tech Tree registry without DOM or Electron dependencies.
@@ -104,7 +125,7 @@ export class CurriculumRegistry {
   constructor() {
     for (const section of MANUAL_SECTIONS) {
       this.sectionById.set(section.id, section);
-      if (section.unlocked) {
+      if (section.unlocked || section.unlockedFromStage) {
         this.searchIndex.set(section.id, buildSectionSearchText(section));
       }
     }
@@ -155,33 +176,37 @@ export class CurriculumRegistry {
     return MANUAL_TABS;
   }
 
-  getManualSectionsByTab(tabId: ManualTabId): readonly ManualSection[] {
-    return MANUAL_SECTIONS.filter((section) => section.tabId === tabId);
+  getManualSectionsByTab(tabId: ManualTabId, activeStageId?: string): readonly ManualSection[] {
+    return MANUAL_SECTIONS.filter((section) => section.tabId === tabId).map((section) =>
+      resolveSectionForStage(section, activeStageId),
+    );
   }
 
-  getManualSection(sectionId: string): ManualSection | undefined {
-    return this.sectionById.get(sectionId);
+  getManualSection(sectionId: string, activeStageId?: string): ManualSection | undefined {
+    const section = this.sectionById.get(sectionId);
+    return section ? resolveSectionForStage(section, activeStageId) : undefined;
   }
 
   /**
    * Resolves a manual section ID or diagnostic deep-link alias to a ManualSection.
    */
-  resolveManualSection(sectionIdOrAlias: string): ManualSection | undefined {
+  resolveManualSection(sectionIdOrAlias: string, activeStageId?: string): ManualSection | undefined {
     const resolvedId = MANUAL_SECTION_ALIASES[sectionIdOrAlias] ?? sectionIdOrAlias;
-    return this.sectionById.get(resolvedId);
+    return this.getManualSection(resolvedId, activeStageId);
   }
 
   /**
    * Searches only unlocked Reference Manual sections by keyword, register name, or bitfield.
    */
-  searchManualSections(query: string): readonly ManualSection[] {
+  searchManualSections(query: string, activeStageId?: string): readonly ManualSection[] {
     const normalized = query.trim().toLowerCase();
+    const resolved = MANUAL_SECTIONS.map((s) => resolveSectionForStage(s, activeStageId));
     if (!normalized) {
-      return MANUAL_SECTIONS.filter((section) => section.unlocked);
+      return resolved.filter((section) => section.unlocked);
     }
 
     const terms = normalized.split(/\s+/).filter(Boolean);
-    return MANUAL_SECTIONS.filter((section) => {
+    return resolved.filter((section) => {
       if (!section.unlocked) {
         return false;
       }

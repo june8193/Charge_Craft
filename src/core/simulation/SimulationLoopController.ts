@@ -123,13 +123,14 @@ export class SimulationLoopController {
 
   private createDelta(scopeSlice?: ScopeFrameSlice): SimulationFrameDelta {
     const snap = this.session.getSnapshot();
+    const uartTxText = this.session.drainUartTxText();
     let status: SimulationStatus = snap.status;
     if (this.running && snap.status !== 'fault' && snap.status !== 'halted') {
       status = 'running';
     } else if (!this.running && snap.status === 'running') {
       status = 'paused';
     }
-    return packSimulationFrameDelta(snap, status, scopeSlice);
+    return packSimulationFrameDelta(snap, status, scopeSlice, uartTxText);
   }
 }
 

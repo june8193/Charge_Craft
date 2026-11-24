@@ -111,12 +111,49 @@ const STAGE_1_2_SCENARIOS: readonly ScenarioMeta[] = [
   },
 ];
 
+const STAGE_1_3_SCENARIOS: readonly ScenarioMeta[] = [
+  {
+    id: 1,
+    name: 'UART0->SR.TX_READY 폴링 및 연속 바이트 전송',
+    summary: 'uart0_putc()는 UART0->SR bit 0 (TX_READY == 1)을 폴링한 뒤 UART0->TXDR에 써야 연속 바이트가 드롭되지 않습니다.',
+    manualSectionId: 'mcu-uart0',
+  },
+  {
+    id: 2,
+    name: 'uart0_puts() 문자열 순차 전송',
+    summary: 'uart0_puts()는 NULL 종료 문자열의 모든 문자를 빈 문자열 포함 누락 없이 순서대로 전송해야 합니다.',
+    manualSectionId: 'mcu-uart0',
+  },
+  {
+    id: 3,
+    name: 'uart0_put_dec(0) 0 출력 처리',
+    summary: 'uart0_put_dec(0)은 빈 출력이 아닌 문자 "0"을 전송해야 합니다.',
+    manualSectionId: 'mcu-uart0',
+  },
+  {
+    id: 4,
+    name: 'uart0_put_dec() 양의 정수 10진 출력',
+    summary: 'uart0_put_dec(12345)는 상위 자릿수부터 정확한 10진 ASCII 문자열을 전송해야 합니다.',
+    manualSectionId: 'mcu-uart0',
+  },
+  {
+    id: 5,
+    name: 'uart0_put_dec() 음수 및 INT32_MIN 출력',
+    summary: 'uart0_put_dec()는 음수 부호("-")와 INT32_MIN(-2147483648)을 부호 오버플로 없이 정확히 출력해야 합니다.',
+    manualSectionId: 'mcu-uart0',
+  },
+];
+
 const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   '1-1': STAGE_1_1_SCENARIOS,
   '1-2': STAGE_1_2_SCENARIOS,
+  '1-3': STAGE_1_3_SCENARIOS,
 };
 
 const VERIFY_SYSCALL_SET_AUX = 1;
+const VERIFY_SYSCALL_UART_GET_LEN = 2;
+const VERIFY_SYSCALL_UART_GET_BYTE = 3;
+const VERIFY_SYSCALL_UART_CLEAR = 4;
 
 const DEFAULT_MAX_VERIFY_CYCLES = 500_000;
 const VERIFY_STEP_CHUNK_CYCLES = 10_000;
@@ -181,6 +218,12 @@ export class VerificationRunner {
         if (ecall) {
           if (ecall.syscallId === VERIFY_SYSCALL_SET_AUX) {
             session.setAuxInput(ecall.arg0 !== 0);
+          } else if (ecall.syscallId === VERIFY_SYSCALL_UART_GET_LEN) {
+            session.setEcallReturn(session.getUartByteLength());
+          } else if (ecall.syscallId === VERIFY_SYSCALL_UART_GET_BYTE) {
+            session.setEcallReturn(session.getUartByteAt(ecall.arg0));
+          } else if (ecall.syscallId === VERIFY_SYSCALL_UART_CLEAR) {
+            session.clearUartOutput();
           }
           continue;
         }

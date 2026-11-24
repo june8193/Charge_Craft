@@ -20,12 +20,14 @@ import {
   SCOPE_CH_COIL,
   SCOPE_CH_FAULT,
   SCOPE_CH_STATUS,
+  SCOPE_CH_UART_TX,
   SNAPSHOT_REASON_AUX,
   SNAPSHOT_REASON_BREAKPOINT,
   SNAPSHOT_REASON_FAULT,
   SNAPSHOT_REASON_GPIO,
   SNAPSHOT_REASON_HALTED,
   SNAPSHOT_REASON_STEP,
+  SNAPSHOT_REASON_UART_TX,
   SnapshotRingBuffer,
   type SnapshotReason,
   type SnapshotRecordInput,
@@ -101,6 +103,7 @@ export interface SimulationSnapshot {
   gpioDir: number;
   gpioOut: number;
   gpioIn: number;
+  uart0Sr: number;
   contactorCoilOn: boolean;
   statusLedOn: boolean;
   faultLedOn: boolean;
@@ -161,6 +164,8 @@ export class SimulationSession {
   private breakpointAddresses = new Set<number>();
   private frameInitialMask = 0;
   private lastObservedMask = 0;
+  private uartTxBytes: number[] = [];
+  private uartTxPendingCursor = 0;
   private readonly ringRecordInput: SnapshotRecordInput = {
     cycleCount: 0,
     pc: 0,
@@ -170,6 +175,7 @@ export class SimulationSession {
     gpioDir: 0,
     gpioOut: 0,
     gpioIn: 0,
+    uart0Sr: 1,
     pinMask: 0,
     reason: SNAPSHOT_REASON_GPIO,
   };
@@ -177,6 +183,9 @@ export class SimulationSession {
   constructor() {
     this.peripherals.setOnGpioWrite(() => {
       this.handleSignalChange(SNAPSHOT_REASON_GPIO);
+    });
+    this.peripherals.setOnUartTx((byte, cycle) => {
+      this.handleUartTx(byte, cycle);
     });
   }
 
@@ -216,6 +225,8 @@ export class SimulationSession {
   reset(): void {
     this.peripherals.reset();
     this.snapshotRing.clear();
+    this.uartTxBytes = [];
+    this.uartTxPendingCursor = 0;
     if (!this.loadedElf) {
       this.core.reset(FLASH_BASE);
       this.status = 'idle';
@@ -273,6 +284,7 @@ export class SimulationSession {
       gpioDir: entry.gpioDir,
       gpioOut: entry.gpioOut,
       gpioIn: entry.gpioIn,
+      uart0Sr: entry.uart0Sr,
       contactorCoilOn: (entry.pinMask & SCOPE_CH_COIL) !== 0,
       statusLedOn: (entry.pinMask & SCOPE_CH_STATUS) !== 0,
       faultLedOn: (entry.pinMask & SCOPE_CH_FAULT) !== 0,
@@ -309,6 +321,10 @@ export class SimulationSession {
     this.core.halted = false;
     this.status = 'paused';
     return { syscallId, arg0, arg1 };
+  }
+
+  setEcallReturn(value: number): void {
+    this.core.regs[10] = value >>> 0;
   }
 
   private guardSteppable(): StepResult | null {
@@ -361,6 +377,40 @@ export class SimulationSession {
     );
   }
 
+  getUartOutput(): string {
+    return new TextDecoder().decode(new Uint8Array(this.uartTxBytes));
+  }
+
+  getUartByteLength(): number {
+    return this.uartTxBytes.length;
+  }
+
+  getUartByteAt(index: number): number {
+    return this.uartTxBytes[index] ?? 0;
+  }
+
+  clearUartOutput(): void {
+    this.uartTxBytes = [];
+    this.uartTxPendingCursor = 0;
+  }
+
+  drainUartTxText(): string {
+    if (this.uartTxPendingCursor >= this.uartTxBytes.length) {
+      return '';
+    }
+    const slice = this.uartTxBytes.slice(this.uartTxPendingCursor);
+    this.uartTxPendingCursor = this.uartTxBytes.length;
+    return new TextDecoder().decode(new Uint8Array(slice));
+  }
+
+  private handleUartTx(byte: number, cycle: number): void {
+    this.uartTxBytes.push(byte & 0xff);
+    const baseMask = this.lastObservedMask & ~SCOPE_CH_UART_TX;
+    this.decimator.recordTransition(cycle, baseMask | SCOPE_CH_UART_TX);
+    this.decimator.recordTransition(cycle + 1, baseMask);
+    this.recordRingSnapshot(cycle, baseMask | SCOPE_CH_UART_TX, SNAPSHOT_REASON_UART_TX);
+  }
+
   private handleSignalChange(reason: SnapshotReason): void {
     const nextMask = this.readCurrentPinMask();
     if (nextMask === this.lastObservedMask) {
@@ -376,6 +426,7 @@ export class SimulationSession {
     this.peripherals.setCycleCount(cycle);
     const gpio = this.peripherals.getGpioRegisters();
     const sys = this.peripherals.getSysRegisters();
+    const uart0 = this.peripherals.getUart0Registers();
     const input = this.ringRecordInput;
     input.cycleCount = cycle;
     input.pc = this.core.pc >>> 0;
@@ -385,6 +436,7 @@ export class SimulationSession {
     input.gpioDir = gpio.dir;
     input.gpioOut = gpio.out;
     input.gpioIn = gpio.in;
+    input.uart0Sr = uart0.sr;
     input.pinMask = pinMask;
     input.reason = reason;
     this.snapshotRing.record(input, (dest, destOffset, maxBytes) => {
@@ -584,6 +636,7 @@ export class SimulationSession {
     const pins = this.peripherals.getTestbedPins();
     const gpio = this.peripherals.getGpioRegisters();
     const sys = this.peripherals.getSysRegisters();
+    const uart0 = this.peripherals.getUart0Registers();
     const pc = this.core.pc >>> 0;
     const location = this.loadedElf ? resolveAddressToLocation(this.lineTable, pc) : null;
     const watchVariables =
@@ -600,6 +653,7 @@ export class SimulationSession {
       gpioDir: gpio.dir,
       gpioOut: gpio.out,
       gpioIn: gpio.in,
+      uart0Sr: uart0.sr,
       contactorCoilOn: pins.contactorCoilOn,
       statusLedOn: pins.statusLedOn,
       faultLedOn: pins.faultLedOn,

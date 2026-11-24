@@ -2,6 +2,7 @@ export const SCOPE_CH_COIL = 1 << 0;
 export const SCOPE_CH_STATUS = 1 << 1;
 export const SCOPE_CH_FAULT = 1 << 2;
 export const SCOPE_CH_AUX = 1 << 3;
+export const SCOPE_CH_UART_TX = 1 << 4;
 
 export const OSCILLOSCOPE_BUCKETS_PER_FRAME = 128;
 const MAX_FRAME_TRANSITIONS = 2048;
@@ -158,6 +159,7 @@ export const SNAPSHOT_REASON_STEP = 2;
 export const SNAPSHOT_REASON_HALTED = 3;
 export const SNAPSHOT_REASON_FAULT = 4;
 export const SNAPSHOT_REASON_AUX = 5;
+export const SNAPSHOT_REASON_UART_TX = 6;
 
 export type SnapshotReason =
   | typeof SNAPSHOT_REASON_GPIO
@@ -165,7 +167,8 @@ export type SnapshotReason =
   | typeof SNAPSHOT_REASON_STEP
   | typeof SNAPSHOT_REASON_HALTED
   | typeof SNAPSHOT_REASON_FAULT
-  | typeof SNAPSHOT_REASON_AUX;
+  | typeof SNAPSHOT_REASON_AUX
+  | typeof SNAPSHOT_REASON_UART_TX;
 
 export interface SnapshotRingSummary {
   cycleCount: number;
@@ -183,6 +186,7 @@ export interface SnapshotRecordInput {
   gpioDir: number;
   gpioOut: number;
   gpioIn: number;
+  uart0Sr: number;
   pinMask: number;
   reason: SnapshotReason;
 }
@@ -196,6 +200,7 @@ export interface SnapshotRingEntry {
   gpioDir: number;
   gpioOut: number;
   gpioIn: number;
+  uart0Sr: number;
   pinMask: number;
   reason: SnapshotReason;
   watchSliceData: Uint8Array;
@@ -214,6 +219,7 @@ export class SnapshotRingBuffer {
   private readonly gpioDir: Uint32Array;
   private readonly gpioOut: Uint32Array;
   private readonly gpioIn: Uint32Array;
+  private readonly uart0Sr: Uint32Array;
   private readonly pinMasks: Uint8Array;
   private readonly reasons: Uint8Array;
   private readonly watchSlice: Uint8Array;
@@ -231,6 +237,7 @@ export class SnapshotRingBuffer {
     this.gpioDir = new Uint32Array(capacity);
     this.gpioOut = new Uint32Array(capacity);
     this.gpioIn = new Uint32Array(capacity);
+    this.uart0Sr = new Uint32Array(capacity);
     this.pinMasks = new Uint8Array(capacity);
     this.reasons = new Uint8Array(capacity);
     this.watchSlice = new Uint8Array(capacity * SNAPSHOT_WATCH_SLICE_BYTES);
@@ -254,6 +261,7 @@ export class SnapshotRingBuffer {
     this.gpioDir[slot] = input.gpioDir >>> 0;
     this.gpioOut[slot] = input.gpioOut >>> 0;
     this.gpioIn[slot] = input.gpioIn >>> 0;
+    this.uart0Sr[slot] = input.uart0Sr >>> 0;
     this.pinMasks[slot] = input.pinMask & 0xff;
     this.reasons[slot] = input.reason & 0xff;
 
@@ -322,6 +330,7 @@ export class SnapshotRingBuffer {
       gpioDir: this.gpioDir[bestSlot]!,
       gpioOut: this.gpioOut[bestSlot]!,
       gpioIn: this.gpioIn[bestSlot]!,
+      uart0Sr: this.uart0Sr[bestSlot]!,
       pinMask: this.pinMasks[bestSlot]!,
       reason: this.reasons[bestSlot]! as SnapshotReason,
       watchSliceData: this.watchSlice.slice(sliceOffset, sliceOffset + SNAPSHOT_WATCH_SLICE_BYTES),

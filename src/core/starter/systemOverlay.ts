@@ -203,6 +203,31 @@ __verify_set_aux:
   ecall
   ret
 .size __verify_set_aux, . - __verify_set_aux
+
+.globl __verify_uart_len
+.type __verify_uart_len, @function
+__verify_uart_len:
+  li a7, 2
+  ecall
+  ret
+.size __verify_uart_len, . - __verify_uart_len
+
+.globl __verify_uart_byte
+.type __verify_uart_byte, @function
+__verify_uart_byte:
+  /* a0: byte index */
+  li a7, 3
+  ecall
+  ret
+.size __verify_uart_byte, . - __verify_uart_byte
+
+.globl __verify_uart_clear
+.type __verify_uart_clear, @function
+__verify_uart_clear:
+  li a7, 4
+  ecall
+  ret
+.size __verify_uart_clear, . - __verify_uart_clear
 `,
 );
 
@@ -348,6 +373,147 @@ int verify_main(void) {
 }
 `;
 
+const MCU_H = `#ifndef _CHARGECRAFT_MCU_H
+#define _CHARGECRAFT_MCU_H
+
+#include <stdint.h>
+
+#define SYS_BASE   0x40000000UL
+#define GPIO_BASE  0x40001000UL
+#define UART0_BASE 0x40002000UL
+#define ADC0_BASE  0x40003000UL
+
+typedef struct {
+  volatile uint32_t RST_SR;
+  volatile uint32_t CYCLE_LO;
+  volatile uint32_t CYCLE_HI;
+} SYS_TypeDef;
+
+typedef struct {
+  volatile uint32_t DIR;
+  volatile uint32_t OUT;
+  volatile uint32_t IN;
+  volatile uint32_t BSRR;
+} GPIO_TypeDef;
+
+typedef struct {
+  volatile uint32_t SR;
+  volatile uint32_t TXDR;
+} UART0_TypeDef;
+
+typedef struct {
+  volatile uint32_t CR;
+  volatile uint32_t SR;
+  volatile uint32_t DR;
+} ADC0_TypeDef;
+
+#define SYS   ((SYS_TypeDef *)SYS_BASE)
+#define GPIO  ((GPIO_TypeDef *)GPIO_BASE)
+#define UART0 ((UART0_TypeDef *)UART0_BASE)
+#define ADC0  ((ADC0_TypeDef *)ADC0_BASE)
+
+#endif
+`;
+
+const CH1_CONTRACT_H = `#ifndef _CHARGECRAFT_CH1_CONTRACT_H
+#define _CHARGECRAFT_CH1_CONTRACT_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+void gpio_init_outputs(void);
+void gpio_set_status_led(bool on);
+void gpio_set_fault_led(bool on);
+void gpio_set_contactor_coil(bool on);
+bool gpio_read_aux(void);
+
+void uart0_putc(char c);
+void uart0_puts(const char *s);
+void uart0_put_dec(int32_t v);
+
+uint16_t adc0_read_raw(uint8_t ch);
+int32_t adc0_read_cp_mv(void);
+int32_t adc0_read_pp_mv(void);
+
+bool post_run(void);
+
+#endif
+`;
+
+const VERIFY_CONTRACT_1_3_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_1_3_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_1_3_H
+
+#include <stdint.h>
+
+void uart0_putc(char c);
+void uart0_puts(const char *s);
+void uart0_put_dec(int32_t v);
+
+#endif
+`;
+
+const VERIFY_HARNESS_1_3_C = `#include <stdint.h>
+#include "verify_contract_1_3.h"
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+extern uint32_t __verify_uart_len(void);
+extern uint32_t __verify_uart_byte(uint32_t index);
+extern void __verify_uart_clear(void);
+
+static void assert_uart_str(uint32_t scenario_id, const char *expected) {
+  uint32_t exp_len = 0u;
+  while (expected[exp_len] != '\\0') {
+    exp_len++;
+  }
+  uint32_t act_len = __verify_uart_len();
+  if (act_len != exp_len) {
+    __verify_report(1u, scenario_id, exp_len, act_len);
+  }
+  for (uint32_t i = 0u; i < exp_len; i++) {
+    uint32_t exp_b = (uint8_t)expected[i];
+    uint32_t act_b = __verify_uart_byte(i);
+    if (act_b != exp_b) {
+      __verify_report(1u, scenario_id, exp_b, act_b);
+    }
+  }
+}
+
+int verify_main(void) {
+  /* Scenario 1: Back-to-back uart0_putc (forces UART0->SR TX_READY polling) */
+  __verify_uart_clear();
+  uart0_putc('A');
+  uart0_putc('B');
+  uart0_putc('C');
+  assert_uart_str(1u, "ABC");
+
+  /* Scenario 2: uart0_puts string + empty string */
+  __verify_uart_clear();
+  uart0_puts("");
+  uart0_puts("EVSE:OK\\n");
+  assert_uart_str(2u, "EVSE:OK\\n");
+
+  /* Scenario 3: uart0_put_dec(0) */
+  __verify_uart_clear();
+  uart0_put_dec(0);
+  assert_uart_str(3u, "0");
+
+  /* Scenario 4: uart0_put_dec positive integer */
+  __verify_uart_clear();
+  uart0_put_dec(12345);
+  assert_uart_str(4u, "12345");
+
+  /* Scenario 5: uart0_put_dec negative integer & INT32_MIN */
+  __verify_uart_clear();
+  uart0_put_dec(-9876);
+  uart0_putc(',');
+  uart0_put_dec((int32_t)(-2147483647 - 1));
+  assert_uart_str(5u, "-9876,-2147483648");
+
+  __verify_report(0u, 5u, 0u, 0u);
+  return 0;
+}
+`;
+
 const LINKER_LD = `ENTRY(_start)
 
 MEMORY
@@ -402,5 +568,28 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/verify_harness_1_1.c': VERIFY_HARNESS_1_1_C,
   'system/verify_contract_1_2.h': VERIFY_CONTRACT_1_2_H,
   'system/verify_harness_1_2.c': VERIFY_HARNESS_1_2_C,
+  'system/verify_contract_1_3.h': VERIFY_CONTRACT_1_3_H,
+  'system/verify_harness_1_3.c': VERIFY_HARNESS_1_3_C,
   'system/linker.ld': LINKER_LD,
 };
+
+export const BUILD_STAGE_2_OVERLAY_FILES: Record<string, string> = {
+  'system/include/mcu.h': MCU_H,
+  'system/include/ch1_contract.h': CH1_CONTRACT_H,
+};
+
+const BUILD_STAGE_2_STAGES = new Set(['1-3', '1-4', '1-5', 'ch1-cert']);
+
+export function isBuildStage2(stageId?: string): boolean {
+  return stageId !== undefined && BUILD_STAGE_2_STAGES.has(stageId);
+}
+
+export function getSystemOverlayFilesForStage(stageId?: string): Record<string, string> {
+  if (isBuildStage2(stageId)) {
+    return {
+      ...SYSTEM_OVERLAY_FILES,
+      ...BUILD_STAGE_2_OVERLAY_FILES,
+    };
+  }
+  return SYSTEM_OVERLAY_FILES;
+}

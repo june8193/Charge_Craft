@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
 
-export type DrawerTab = 'diag' | 'raw' | 'preprocessed' | 'watch';
+export type DrawerTab = 'diag' | 'raw' | 'preprocessed' | 'watch' | 'uart0';
 
 interface DiagnosticsDrawerProps {
   isOpen: boolean;
@@ -10,6 +10,9 @@ interface DiagnosticsDrawerProps {
   rawLog: string;
   preprocessedSource: string | null;
   watchPanelSlot?: ReactNode;
+  uartMonitorUnlocked?: boolean;
+  uartLog?: string;
+  onClearUartLog?: () => void;
   onSelectTab: (tab: DrawerTab) => void;
   onClose: () => void;
   onSelectDiagnostic: (diagnostic: BuildDiagnostic) => void;
@@ -23,6 +26,9 @@ export function DiagnosticsDrawer({
   rawLog,
   preprocessedSource,
   watchPanelSlot,
+  uartMonitorUnlocked = false,
+  uartLog = '',
+  onClearUartLog,
   onSelectTab,
   onClose,
   onSelectDiagnostic,
@@ -65,14 +71,25 @@ export function DiagnosticsDrawer({
           >
             Watch &amp; MMIO
           </button>
-          <button
-            type="button"
-            className="cc-diag-tab is-locked"
-            disabled
-            title="M2(UART0 스테이지)에서 해금됩니다"
-          >
-            🔒 UART0
-          </button>
+          {uartMonitorUnlocked ? (
+            <button
+              type="button"
+              className={`cc-diag-tab ${activeTab === 'uart0' ? 'is-active' : ''}`}
+              data-testid="drawer-tab-uart0"
+              onClick={() => onSelectTab('uart0')}
+            >
+              UART0
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="cc-diag-tab is-locked"
+              disabled
+              title="스테이지 1-3 클리어 시 해금됩니다"
+            >
+              🔒 UART0
+            </button>
+          )}
         </div>
         <button
           type="button"
@@ -147,6 +164,27 @@ export function DiagnosticsDrawer({
         )}
 
         {activeTab === 'watch' && watchPanelSlot}
+
+        {activeTab === 'uart0' && uartMonitorUnlocked && (
+          <div className="cc-uart-monitor" data-testid="uart-serial-monitor">
+            <div className="cc-uart-toolbar">
+              <span>UART0 Serial Console (10 MHz TX)</span>
+              {onClearUartLog && (
+                <button
+                  type="button"
+                  className="cc-win-btn"
+                  data-testid="uart-clear-btn"
+                  onClick={onClearUartLog}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <pre className="cc-diag-pre" data-testid="uart-serial-output">
+              {uartLog || '(시리얼 출력 대기 중...)'}
+            </pre>
+          </div>
+        )}
       </div>
     </section>
   );

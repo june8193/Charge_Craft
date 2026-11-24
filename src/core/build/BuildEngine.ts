@@ -82,6 +82,10 @@ const VERIFY_STAGE_HARNESS: Record<
     harnessSourcePath: 'system/verify_harness_1_2.c',
     contractHeaderPath: 'system/verify_contract_1_2.h',
   },
+  '1-3': {
+    harnessSourcePath: 'system/verify_harness_1_3.c',
+    contractHeaderPath: 'system/verify_contract_1_3.h',
+  },
 };
 
 /**

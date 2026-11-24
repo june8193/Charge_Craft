@@ -243,3 +243,110 @@ bool gpio_read_aux(void) {
     expect(result.failureDiagnostic?.manualSectionId).toBe('mcu-gpio');
   });
 });
+
+describe('VerificationRunner (Stage 1-3 E2E)', () => {
+  async function run13Verification(mainC: string) {
+    const { getSystemOverlayFilesForStage } = await import(
+      '../../src/core/starter/starterFiles'
+    );
+    const vfs = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('1-3'),
+      playerFiles: [{ path: 'src/main.c', content: mainC, mtimeSeq: 1 }],
+    });
+    const engine = new BuildEngine(new NativeCompilerToolchain());
+    const build = await engine.buildVerify(vfs, '1-3');
+    expect(build.ok).toBe(true);
+    if (!build.ok) {
+      throw new Error(build.rawLog);
+    }
+    const runner = new VerificationRunner();
+    return runner.runStage(new SimulationSession(), build.elf, '1-3');
+  }
+
+  it('passes all 1-3 scenarios for golden firmware using #include <mcu.h> and <ch1_contract.h>', async () => {
+    const golden13 = `#include <stdbool.h>
+#include <stdint.h>
+#include <mcu.h>
+#include <ch1_contract.h>
+
+void uart0_putc(char c) {
+  while ((UART0->SR & 1u) == 0u) {}
+  UART0->TXDR = (uint8_t)c;
+}
+
+void uart0_puts(const char *s) {
+  if (!s) return;
+  while (*s) {
+    uart0_putc(*s++);
+  }
+}
+
+void uart0_put_dec(int32_t v) {
+  uint32_t mag;
+  if (v < 0) {
+    uart0_putc('-');
+    mag = (uint32_t)(-(v + 1)) + 1u;
+  } else {
+    mag = (uint32_t)v;
+  }
+  char buf[12];
+  int idx = 0;
+  do {
+    buf[idx++] = (char)('0' + (mag % 10u));
+    mag /= 10u;
+  } while (mag > 0u);
+  while (idx > 0) {
+    uart0_putc(buf[--idx]);
+  }
+}
+`;
+    const result = await run13Verification(golden13);
+    expect(result.passed).toBe(true);
+    expect(result.haltReason).toBe('ebreak_pass');
+    expect(result.scenarios.every((s) => s.status === 'passed')).toBe(true);
+  });
+
+  it('fails at scenario 1 when uart0_putc does not poll UART0->SR TX_READY', async () => {
+    const noPoll = `#include <stdint.h>
+#include <mcu.h>
+#include <ch1_contract.h>
+
+void uart0_putc(char c) {
+  UART0->TXDR = (uint8_t)c;
+}
+void uart0_puts(const char *s) { while (*s) uart0_putc(*s++); }
+void uart0_put_dec(int32_t v) { (void)v; }
+`;
+    const result = await run13Verification(noPoll);
+    expect(result.passed).toBe(false);
+    expect(result.haltReason).toBe('ebreak_fail');
+    expect(result.failedScenarioId).toBe(1);
+    expect(result.failureDiagnostic?.manualSectionId).toBe('mcu-uart0');
+  });
+
+  it('fails when uart0_put_dec mishandles zero or negative INT32_MIN', async () => {
+    const buggyDec = `#include <stdint.h>
+#include <mcu.h>
+#include <ch1_contract.h>
+
+void uart0_putc(char c) {
+  while ((UART0->SR & 1u) == 0u) {}
+  UART0->TXDR = (uint8_t)c;
+}
+void uart0_puts(const char *s) { while (*s) uart0_putc(*s++); }
+void uart0_put_dec(int32_t v) {
+  // Bug: prints nothing for 0 and overflows on INT32_MIN
+  if (v == 0) return;
+  if (v < 0) { uart0_putc('-'); v = -v; }
+  char buf[12];
+  int i = 0;
+  while (v > 0) { buf[i++] = (char)('0' + (v % 10)); v /= 10; }
+  while (i > 0) uart0_putc(buf[--i]);
+}
+`;
+    const result = await run13Verification(buggyDec);
+    expect(result.passed).toBe(false);
+    expect(result.haltReason).toBe('ebreak_fail');
+    expect(result.failedScenarioId).toBe(3);
+  });
+});

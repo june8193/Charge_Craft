@@ -36,6 +36,7 @@ export interface ManualSection {
   tabId: ManualTabId;
   title: string;
   unlocked: boolean;
+  unlockedFromStage?: string;
   unlockMilestone?: string;
   summary: string;
   keywords: readonly string[];
@@ -284,12 +285,44 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
   {
     id: 'mcu-uart0',
     tabId: 'mcu',
-    title: '4. 🔒 UART0 — 시리얼 콘솔 (M2 해금)',
+    title: '4. UART0 — 시리얼 콘솔 (0x4000_2000)',
     unlocked: false,
-    unlockMilestone: 'M2 (1-3 이후 스테이지)',
-    summary: '디버그 로그 및 시리얼 텔레메트리 출력용 UART 주변장치입니다.',
-    keywords: [],
-    paragraphs: ['이 섹션은 M2 마일스톤에서 해금됩니다.'],
+    unlockedFromStage: '1-3',
+    unlockMilestone: '1-3 스테이지 진입 시 해금',
+    summary: '단방향 TX 전용 시리얼 콘솔 주변장치입니다. TXDR 쓰기 후 약 100 cycles(10 µs) 동안 SR.TX_READY가 0으로 유지됩니다.',
+    keywords: ['uart0', 'uart', 'sr', 'txdr', 'tx_ready', '0x4000_2000', 'serial', 'polling'],
+    paragraphs: [
+      'UART0는 0x4000_2000 베이스 주소에 매핑된 단방향 송신(TX) 주변장치입니다. Build 2단계에서는 <mcu.h>의 UART0->SR 및 UART0->TXDR로 접근합니다.',
+      'TXDR에 바이트를 쓰면 즉시 100 cycles(10 µs) 동안 전송 중(TX_READY = 0) 상태가 됩니다. TX_READY == 0인 상태에서 TXDR에 연속 쓰기를 시도하면 새 바이트는 드롭되므로, 매 바이트 전송 전 반드시 `while ((UART0->SR & 1u) == 0u) {}`로 폴링해야 합니다.',
+    ],
+    registers: [
+      {
+        name: 'SR',
+        baseAddress: '0x4000_2000',
+        offset: '+0x00',
+        address: '0x4000_2000',
+        access: 'R',
+        resetValue: '0x0000_0001',
+        summary: 'UART0 상태 레지스터 (bit 0 = TX_READY)',
+        bitfields: [
+          { bits: '31:1', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '0', name: 'TX_READY', access: 'R', resetValue: '1', description: '전송 가능 플래그 (1=전송 가능, 0=전송 중 ~100 cycles)' },
+        ],
+      },
+      {
+        name: 'TXDR',
+        baseAddress: '0x4000_2000',
+        offset: '+0x04',
+        address: '0x4000_2004',
+        access: 'W',
+        resetValue: '0x0000_0000',
+        summary: '송신 데이터 레지스터 (쓰기 전용, 읽기 시 항상 0 반환)',
+        bitfields: [
+          { bits: '31:8', name: 'RESERVED', access: 'W', resetValue: '0', description: '상위 비트 무시' },
+          { bits: '7:0', name: 'DATA', access: 'W', resetValue: '0', description: 'TX 바이트 (TX_READY == 0일 때 쓰면 드롭됨)' },
+        ],
+      },
+    ],
   },
   {
     id: 'mcu-tim0',
@@ -413,6 +446,26 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
     keywords: ['build', 'elf', 'clang', 'ld.lld', 'link'],
     paragraphs: [
       'Build 버튼을 누르면 clang이 src/main.c를 RV32IM 오브젝트(.o)로 컴파일하고 ld.lld가 Flash(0x0800_0000)/SRAM(0x2000_0000) 배치에 맞춰 .elf를 생성합니다.',
+    ],
+  },
+  {
+    id: 'c-build-stage-2',
+    tabId: 'c-guide',
+    title: '6-1. Build 2단계: #include <mcu.h> & 계약 헤더',
+    unlocked: false,
+    unlockedFromStage: '1-3',
+    unlockMilestone: '1-3 스테이지 진입 시 해금',
+    summary: '스테이지 1-3부터 읽기 전용 시스템 오버레이(include/mcu.h, include/ch1_contract.h)가 마운트됩니다.',
+    keywords: ['mcu.h', 'ch1_contract.h', 'include', 'build stage 2', 'typedef', 'struct'],
+    paragraphs: [
+      'Build 2단계에서는 #include <mcu.h>로 SYS, GPIO, UART0, ADC0 레지스터 구조체 포인터를 사용할 수 있으며, #include <ch1_contract.h>로 Ch 1 함수 시그니처 계약을 참조할 수 있습니다.',
+      '단, 비트필드 마스크(예: TX_READY = 1u << 0)는 mcu.h에 제공되지 않으므로 Virtual MCU Datasheet를 보고 직접 비트 연산으로 작성해야 합니다.',
+    ],
+    codeExamples: [
+      {
+        label: 'Build 2단계 헤더 포함 예시',
+        code: `#include <mcu.h>\n#include <ch1_contract.h>\n\nwhile ((UART0->SR & 1u) == 0u) {}\nUART0->TXDR = (uint8_t)c;`,
+      },
     ],
   },
   {
@@ -550,6 +603,68 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
           '1) GPIO_IN(0x4000_1008) 읽기 전용 volatile 포인터 준비',
           '2) 32비트 값을 읽고 Pin 8 마스크(1 << 8)와 비트 AND 수행',
           '3) 결과가 0이 아니면 true, 0이면 false 반환',
+        ].join('\n'),
+      },
+    ],
+  },
+  '1-3': {
+    id: '1-3',
+    chapterId: 'ch1',
+    title: '1-3. 시리얼 모니터 개통',
+    starterFiles: {},
+    defaultManualSectionId: 'mcu-uart0',
+    functionStub: [
+      'void uart0_putc(char c) {',
+      '  // TODO: UART0->SR bit 0 (TX_READY) 폴링 후 UART0->TXDR에 바이트 쓰기',
+      '}',
+      '',
+      'void uart0_puts(const char *s) {',
+      '  // TODO: NULL 종료 문자열을 uart0_putc로 순차 출력',
+      '}',
+      '',
+      'void uart0_put_dec(int32_t v) {',
+      '  // TODO: 음수(\'-\'), 0(\'0\'), 32비트 정수(INT32_MIN 포함)를 10진수로 출력',
+      '}',
+    ].join('\n'),
+    briefing: {
+      context:
+        '임베디드 펌웨어의 눈과 귀가 되는 UART0 시리얼 콘솔을 개통합니다. 스테이지 1-3부터 Build 2단계가 활성화되어 #include <mcu.h>와 #include <ch1_contract.h>를 사용할 수 있습니다.',
+      summary:
+        'UART0->SR.TX_READY(bit 0)를 폴링해 바이트 드롭 없이 uart0_putc(), uart0_puts(), uart0_put_dec()를 구현하세요. 통과 시 에디터 하단 UART0 시리얼 모니터가 영구 해금됩니다.',
+      constraints: [
+        '#include <mcu.h>의 UART0->SR / UART0->TXDR 사용 (비트 마스크는 직접 작성)',
+        'TXDR 쓰기 전 반드시 SR bit 0 (TX_READY == 1) 폴링 (~100 cycles 전송 지연)',
+        'uart0_put_dec()는 0, 음수, INT32_MIN(-2147483648)을 부호 오버플로 없이 출력',
+      ],
+    },
+    checklist: [
+      { id: 'tx-ready', label: 'uart0_putc(c): UART0->SR bit 0 폴링 후 TXDR 전송' },
+      { id: 'puts', label: 'uart0_puts(s): NULL/빈 문자열 안전 처리 및 순차 출력' },
+      { id: 'put-dec', label: 'uart0_put_dec(v): 0, 양수, 음수, INT32_MIN 10진 출력' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 관련 매뉴얼 섹션',
+        penalty: 0,
+        manualSectionId: 'mcu-uart0',
+        body: 'Datasheet → Virtual MCU Datasheet의 "4. UART0 — 시리얼 콘솔 (0x4000_2000)" 및 C & Build Guide의 "Build 2단계: #include <mcu.h>" 섹션을 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 폴링 및 정수 변환 원리',
+        penalty: 0,
+        manualSectionId: 'c-build-stage-2',
+        body: 'TXDR에 쓰면 ~100 cycles 동안 TX_READY가 0이 됩니다. 폴링 루프 없이 연속 쓰면 바이트가 드롭됩니다. 또한 int32_t의 최솟값(-2147483648)은 단순 -v 시 오버플로가 나므로 uint32_t 크기로 변환해 나눗셈하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 의사코드 스케치',
+        penalty: 0,
+        body: [
+          '1) uart0_putc(c): (UART0->SR & 1) == 0인 동안 대기 후 UART0->TXDR = (uint8_t)c',
+          '2) uart0_puts(s): s가 NULL이 아니면 *s != 0 동안 uart0_putc(*s++)',
+          '3) uart0_put_dec(v): v < 0이면 "-" 출력 후 unsigned 절댓값 계산, do-while로 역순 자릿수 버퍼링 후 정방향 출력',
         ].join('\n'),
       },
     ],
