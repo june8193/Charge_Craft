@@ -73,6 +73,7 @@ const ACTIVE_PLAYABLE_STAGES = new Set<StageId>([
   '3-2',
   '3-3',
   'ch3-cert',
+  '4-1',
 ]);
 
 function isRequirementSatisfied(

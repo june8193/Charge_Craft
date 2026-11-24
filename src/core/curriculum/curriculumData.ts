@@ -1752,6 +1752,59 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  'ch3-cert': {
+    id: 'ch3-cert',
+    chapterId: 'ch3',
+    title: '3-4. Ch 3 Certification — CP·PP 연동 핸드셰이크',
+    starterFiles: {},
+    defaultManualSectionId: 'iec-cp-states',
+    functionStub: [
+      '// Ch 3 Certification: 단일 Makefile SSOT 코드베이스로 CP·PP 연동 핸드셰이크를 완성하세요.',
+      '// 정식 _start -> main ELF가 Virtual MCU 물리 핀으로 채점됩니다.',
+      '// 1) Type 2 PP 케이블(13A/20A/32A/63A) 판독 및 min(32A, I_PP) 듀티 제한',
+      '// 2) EV State A(+12V) -> B(+9V) -> C(+6V) 핸드셰이크 및 200 µs 스파이크 글리치 디바운싱',
+      '// 3) D1 다이오드 단락(-12V 미도달), State E/F/+3V, Open/Invalid PP 차단',
+    ].join('\n'),
+    briefing: {
+      context:
+        '3-2(Control Pilot)와 3-3(Proximity Pilot)을 모두 통과해 Ch 3 Certification 관문에 도달했습니다! 단일 Makefile SSOT 코드베이스로 다양한 케이블 정격(13A~63A), EV 상태 전이(A→B→C), 글리치 및 결함 시나리오를 동시 통과해 Ch 4(4-1)를 해금하세요. (선택 보너스 B2는 인증 필수 대상에서 제외됩니다.)',
+      summary:
+        '단일 Makefile SSOT 기반 정식 ELF로 CP·PP 연동 정상 충전(13A~63A, A→B→C)과 복합 결함(스파이크 글리치, D1 다이오드 단락, State E/F/+3V, Open/Invalid PP) 시나리오를 동시 통과하세요.',
+      constraints: [
+        '유효 PP 케이블(13A: 21.7%, 20A: 33.3%, 32A/63A: min(32A, I_PP)=53.3%)에 따라 1 kHz CP PWM 듀티를 제어하고 EV State A→B→C 전이 시에만 CONTACTOR_COIL을 켜야 합니다.',
+        '200 µs 단발 CP 스파이크 글리치에는 디바운싱으로 오트립 없이 충전을 유지해야 합니다.',
+        'D1 다이오드 단락(-12V 미도달), State E(0V)/F(-12V)/비규격 +3V, PP Open(단선) 및 Invalid(비규격 저항) 입력 시 CONTACTOR_COIL을 차단(결함 시 FAULT_LED ON)해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'ch3-cert-pp-cp', label: '13A~63A 케이블별 min(32A, I_PP) PWM 듀티 및 EV A→B→C 핸드셰이크 통과' },
+      { id: 'ch3-cert-glitch', label: '충전 중 200 µs CP 스파이크 글리치 디바운싱 유지' },
+      { id: 'ch3-cert-faults', label: 'D1 다이오드 단락, State E/F/+3V 및 Open/Invalid PP 차단 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: Makefile SSOT 및 모듈 통합 점검',
+        penalty: 0,
+        manualSectionId: 'c-make-ssot',
+        body: 'Makefile에 CP·PP 모듈 .c/.o와 헤더 의존성(.h)이 모두 포함되어 단일 빌드로 링크되는지 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: CP·PP 연동 순서',
+        penalty: 0,
+        manualSectionId: 'iec-pp-table',
+        body: '매 제어 루프마다 먼저 ADC0_CH_PP(CH 1)로 케이블 정격(13/20/32/63A 또는 Open/Invalid)을 판독해 TIM0->CCR을 min(32A, I_PP) 듀티로 갱신한 뒤, CP 양/음 피크를 샘플링해 상태 및 결함을 판정하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 복합 결함 및 복귀 처리',
+        penalty: 0,
+        manualSectionId: 'iec-cp-states',
+        body: 'CP 이상(E/F/+3V/D1 단락)은 3 ms(30,000 cycles) 디바운싱 후 FAULT_LED ON & COIL OFF로 차단하고, PP Open은 COIL OFF, PP Invalid는 FAULT_LED ON & COIL OFF로 처리하되 정상 복귀 시 다음 시나리오를 위해 상태를 재평가하세요.',
+      },
+    ],
+  },
 };
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [

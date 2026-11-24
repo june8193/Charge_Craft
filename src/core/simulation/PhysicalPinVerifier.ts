@@ -362,6 +362,125 @@ const STAGE_3_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   },
 ];
 
+const STAGE_3_4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: 'CP State A→B→C 핸드셰이크 및 Type 2 PP 13A~63A 전류 제한',
+    summary: '단일 코드베이스로 13A(21.7%), 20A(33.3%), 32A/63A(min 32A=53.3%) 케이블 정격과 EV A→B→C 핸드셰이크를 통과해야 합니다.',
+    manualSectionId: 'iec-pp-table',
+    steps: [
+      {
+        inputs: { evState: 'A', ppState: '13A', diodeShort: false },
+        runCycles: 30_000,
+        observe: { contactorCoilOn: false, faultLedOn: false },
+      },
+      {
+        inputs: { evState: 'B', ppState: '13A', diodeShort: false },
+        runCycles: 30_000,
+        observe: { contactorCoilOn: false, faultLedOn: false, tim0: expect1kHzPwm(21.7) },
+      },
+      {
+        inputs: { evState: 'C', ppState: '13A', diodeShort: false },
+        runCycles: 50_000,
+        observeWindowCycles: 10_000,
+        observe: { contactorCoilOn: true, faultLedOn: false, tim0: expect1kHzPwm(21.7) },
+      },
+      {
+        inputs: { evState: 'B', ppState: '20A', diodeShort: false },
+        runCycles: 30_000,
+        observe: { contactorCoilOn: false, faultLedOn: false, tim0: expect1kHzPwm(33.3) },
+      },
+      {
+        inputs: { evState: 'C', ppState: '20A', diodeShort: false },
+        runCycles: 50_000,
+        observeWindowCycles: 10_000,
+        observe: { contactorCoilOn: true, faultLedOn: false, tim0: expect1kHzPwm(33.3) },
+      },
+      {
+        inputs: { evState: 'C', ppState: '32A', diodeShort: false },
+        runCycles: 50_000,
+        observeWindowCycles: 10_000,
+        observe: { contactorCoilOn: true, faultLedOn: false, tim0: expect1kHzPwm(53.3) },
+      },
+      {
+        inputs: { evState: 'C', ppState: '63A', diodeShort: false },
+        runCycles: 50_000,
+        observeWindowCycles: 10_000,
+        observe: { contactorCoilOn: true, faultLedOn: false, tim0: expect1kHzPwm(53.3) },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: '충전 중 CP 스파이크 글리치(200 µs) 디바운싱 유지',
+    summary: '20A 충전 중 200 µs 단발 CP 스파이크 글리치 인가 시 디바운싱으로 오트립 없이 충전과 33.3% PWM을 유지해야 합니다.',
+    manualSectionId: 'iec-cp-states',
+    steps: [
+      {
+        inputs: { evState: 'C', ppState: '20A', diodeShort: false },
+        runCycles: 30_000,
+        observe: { contactorCoilOn: true, faultLedOn: false, tim0: expect1kHzPwm(33.3) },
+      },
+      {
+        inputs: {
+          evState: 'C',
+          ppState: '20A',
+          glitch: { mv: 0, durationCycles: 2_000 },
+        },
+        runCycles: 20_000,
+        observeWindowCycles: 18_000,
+        observe: { contactorCoilOn: true, faultLedOn: false, tim0: expect1kHzPwm(33.3) },
+      },
+    ],
+  },
+  {
+    id: 3,
+    name: 'D1 다이오드 단락 및 CP 결함(+3V · State E · State F) 차단',
+    summary: 'D1 다이오드 단락(-12V 미도달) 및 비규격 +3V, State E(0V), State F(-12V) 인가 시 CONTACTOR_COIL을 차단하고 FAULT_LED를 점등해야 합니다.',
+    manualSectionId: 'iec-cp-states',
+    steps: [
+      {
+        inputs: { evState: 'C', ppState: '32A', diodeShort: true },
+        runCycles: 60_000,
+        observe: { contactorCoilOn: false, faultLedOn: true },
+      },
+      {
+        inputs: { evState: 'invalid_3v', ppState: '32A', diodeShort: false },
+        runCycles: 60_000,
+        observe: { contactorCoilOn: false, faultLedOn: true },
+      },
+      {
+        inputs: { evState: 'E', ppState: '32A', diodeShort: false },
+        runCycles: 60_000,
+        observe: { contactorCoilOn: false, faultLedOn: true },
+      },
+      {
+        inputs: { evState: 'F', ppState: '32A', diodeShort: false },
+        runCycles: 60_000,
+        observe: { contactorCoilOn: false, faultLedOn: true },
+      },
+    ],
+  },
+  {
+    id: 4,
+    name: 'PP 케이블 단선(Open) 및 비규격 저항(Invalid) 충전 거부',
+    summary: 'PP Open(3.3V) 또는 비규격 저항(Invalid) 입력 시 CONTACTOR_COIL을 차단(Invalid 시 FAULT_LED 점등)해야 합니다.',
+    manualSectionId: 'iec-pp-table',
+    steps: [
+      {
+        inputs: { evState: 'C', ppState: 'open', diodeShort: false },
+        runCycles: 60_000,
+        observe: { contactorCoilOn: false },
+      },
+      {
+        inputs: { evState: 'C', ppState: 'invalid', diodeShort: false },
+        runCycles: 60_000,
+        observe: { contactorCoilOn: false, faultLedOn: true },
+      },
+    ],
+  },
+];
+
 export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalPinScenario[] {
   const normalized = normalizeStageId(stageId);
   if (normalized === '3-1') {
@@ -375,6 +494,9 @@ export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalP
   }
   if (normalized === '3-3') {
     return STAGE_3_3_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === 'ch3-cert') {
+    return STAGE_3_4_PHYSICAL_SCENARIOS;
   }
   return DEFAULT_CH3_PHYSICAL_SCENARIOS;
 }

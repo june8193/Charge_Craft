@@ -900,18 +900,47 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     [stageProgress],
   );
 
-  const hasClearedCh1General = useMemo(
-    () => CH1_GENERAL_STAGE_IDS.some((id) => stageProgress[id]?.status === 'cleared'),
-    [stageProgress],
+  const chapterBadgeMeta = useMemo(
+    () => [
+      {
+        certId: 'ch1-cert',
+        certLabel: 'Ch 1 Certified',
+        certTestId: 'hud-ch1-cert-badge',
+        generalIds: CH1_GENERAL_STAGE_IDS,
+        regressionOkLabel: 'Ch 1 회귀: 통과',
+      },
+      {
+        certId: 'ch2-cert',
+        certLabel: 'Ch 2 Certified',
+        certTestId: 'hud-ch2-cert-badge',
+        generalIds: CH2_GENERAL_STAGE_IDS,
+        regressionOkLabel: 'Ch 2 회귀: 통과',
+      },
+      {
+        certId: 'ch3-cert',
+        certLabel: 'Ch 3 Certified',
+        certTestId: 'hud-ch3-cert-badge',
+        generalIds: CH3_GENERAL_STAGE_IDS,
+        regressionOkLabel: 'Ch 3 회귀: 통과',
+      },
+    ],
+    [],
   );
 
-  const hasClearedCh2General = useMemo(
-    () => CH2_GENERAL_STAGE_IDS.some((id) => stageProgress[id]?.status === 'cleared'),
-    [stageProgress],
+  const certifiedBadges = useMemo(
+    () => chapterBadgeMeta.filter((ch) => stageProgress[ch.certId]?.status === 'cleared'),
+    [chapterBadgeMeta, stageProgress],
   );
 
-  const isCh1Certified = stageProgress['ch1-cert']?.status === 'cleared';
-  const isCh2Certified = stageProgress['ch2-cert']?.status === 'cleared';
+  const latestClearedChapterRegressionLabel = useMemo(() => {
+    for (let i = chapterBadgeMeta.length - 1; i >= 0; i -= 1) {
+      const ch = chapterBadgeMeta[i];
+      if (ch.generalIds.some((id) => stageProgress[id]?.status === 'cleared')) {
+        return ch.regressionOkLabel;
+      }
+    }
+    return null;
+  }, [chapterBadgeMeta, stageProgress]);
 
   return (
     <div className="cc-workbench-root">
@@ -979,16 +1008,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         </nav>
 
         <div className="cc-hud-right">
-          {isCh1Certified && (
-            <span className="cc-hud-badge is-cert" data-testid="hud-ch1-cert-badge">
-              Ch 1 Certified
+          {certifiedBadges.map((ch) => (
+            <span key={ch.certId} className="cc-hud-badge is-cert" data-testid={ch.certTestId}>
+              {ch.certLabel}
             </span>
-          )}
-          {isCh2Certified && (
-            <span className="cc-hud-badge is-cert" data-testid="hud-ch2-cert-badge">
-              Ch 2 Certified
-            </span>
-          )}
+          ))}
           {regressedStages.length > 0 ? (
             <button
               type="button"
@@ -999,14 +1023,14 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               회귀 경고: {regressedStages.join(', ')}
             </button>
           ) : (
-            (hasClearedCh2General || hasClearedCh1General) && (
+            latestClearedChapterRegressionLabel && (
               <button
                 type="button"
                 className="cc-hud-badge is-ok"
                 data-testid="hud-regression-badge"
                 onClick={() => updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }))}
               >
-                {hasClearedCh2General ? 'Ch 2 회귀: 통과' : 'Ch 1 회귀: 통과'}
+                {latestClearedChapterRegressionLabel}
               </button>
             )
           )}
