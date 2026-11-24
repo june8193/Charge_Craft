@@ -14,10 +14,10 @@
 ## 마일스톤 현황
 
 - [x] **M0+M1** [`m1-vertical-slice-blinky`](../.backlog/done/m1-vertical-slice-blinky/spec.md) — 데스크톱 기반 구축 & 스테이지 `1-1(비트와 LED)` 첫 플레이 슬라이스 *(완료 · 아카이브, `electron-builder` 패키징 기반 선행 구축)*
-- [ ] **M2** `m2-debugger-scope-and-ch1` — `UART0`·`ADC0`, 스텝 디버거, 플로팅 오실로스코프 & **Ch 1 완주**
-- [ ] **M3** `m3-hal-build-ui-and-ch2` — `IRQ_CTRL`·`TIM0` 위상 동기, Build 3단계 UI & **Ch 2 완주**
-- [ ] **M4** `m4-make-ssot-and-ch3` — 물리 핀 Seam 승계, `Make Subset Runner` SSOT & **Ch 3 완주**
-- [ ] **M5** `m5-safety-master-and-release` — `EXTI`·`WDT`·2단계 `Fault Latch`, **Ch 4~5 완주** & Steam(Electron) 패키징
+- [x] **M2** [`m2-debugger-scope-and-ch1`](../.backlog/done/m2-debugger-scope-and-ch1/spec.md) — `UART0`·`ADC0`, 스텝 디버거, 플로팅 오실로스코프 & **Ch 1 완주**
+- [x] **M3** [`m3-hal-build-ui-and-ch2`](../.backlog/done/m3-hal-build-ui-and-ch2/spec.md) — `IRQ_CTRL`·`TIM0` 위상 동기, Build 3단계 UI & **Ch 2 완주**
+- [x] **M4** [`m4-make-ssot-and-ch3`](../.backlog/done/m4-make-ssot-and-ch3/spec.md) — 물리 핀 Seam 승계, `Make Subset Runner` SSOT & **Ch 3 완주**
+- [x] **M5** [`m5-safety-master-and-release`](../.backlog/done/m5-safety-master-and-release/spec.md) — `EXTI`·`WDT`·2단계 `Fault Latch`, **Ch 4~5 완주** & Steam(Electron) 패키징
 
 ---
 

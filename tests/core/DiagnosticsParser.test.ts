@@ -85,4 +85,16 @@ describe('DiagnosticsParser', () => {
     });
     expect(diags[0].explanation).toContain('SRAM');
   });
+
+  it('maps header redefinition and macro collision diagnostics to c-header-guards', () => {
+    const redefLog = [
+      "src/prep_lab.c:4:9: error: redefinition of 'BoardPrepConfig'",
+      "include/hal/board_helper.h:3:9: warning: 'PREP_CP_SCALE_MV' macro redefined",
+    ].join('\n');
+
+    const diags = parseBuildDiagnostics('compile', redefLog);
+    expect(diags).toHaveLength(2);
+    expect(diags[0].manualSectionId).toBe('c-header-guards');
+    expect(diags[1].manualSectionId).toBe('c-header-guards');
+  });
 });

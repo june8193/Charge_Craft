@@ -1,13 +1,107 @@
+import { isBuildStage4Active } from '../../core/build/BuildConfig';
 import type {
   FloatingWindowState,
   WindowBounds,
 } from '../../core/persistence/WorkspacePersistence';
+import {
+  CP_EV_STATES,
+  PP_CABLE_STATES,
+  decodeEvCpStateFromMv,
+  decodePpCableStateFromMv,
+} from '../../core/simulation/EvseTestbedModel';
+import { TIM0_CR_DC_LOW, TIM0_CR_PWM_EN } from '../../core/simulation/MemoryMap';
 import { SIMULATION_SPEED_OPTIONS } from '../../core/simulation/SimulationProtocol';
 import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
+import { hasAdc0AnalogStage } from '../../core/starter/systemOverlay';
 import { FloatingWindowFrame } from './FloatingWindowFrame';
 
+interface VoltagePreset {
+  readonly label: string;
+  readonly mv: number;
+}
+
+const CP_VOLTAGE_PRESETS: readonly VoltagePreset[] = CP_EV_STATES.filter(
+  (s) => s.state !== 'invalid_3v',
+).map((s) => ({ label: s.label, mv: s.mv }));
+
+const CP_CH3_VOLTAGE_PRESETS: readonly VoltagePreset[] = CP_EV_STATES.map((s) => ({
+  label: s.label,
+  mv: s.mv,
+}));
+
+const PP_VOLTAGE_PRESETS: readonly VoltagePreset[] = PP_CABLE_STATES.filter(
+  (p) => p.state !== 'invalid',
+).map((p) => ({ label: p.label, mv: p.mv }));
+
+const PP_CH3_VOLTAGE_PRESETS: readonly VoltagePreset[] = PP_CABLE_STATES.map((p) => ({
+  label: p.label,
+  mv: p.mv,
+}));
+
+function formatStateBadge<T extends string>(
+  mv: number,
+  decode: (value: number) => T | null,
+  specs: readonly { state: T; label: string }[],
+): string {
+  const decoded = decode(mv);
+  if (!decoded) {
+    return `${mv} mV`;
+  }
+  return specs.find((s) => s.state === decoded)?.label ?? `${mv} mV`;
+}
+
+function formatCpDutyBadge(snapshot: SimulationSnapshot): string {
+  if ((snapshot.tim0Cr & TIM0_CR_PWM_EN) === 0) {
+    return (snapshot.tim0Cr & TIM0_CR_DC_LOW) !== 0 ? 'DC -12V' : 'DC';
+  }
+  const arr = Math.max(1, snapshot.tim0Arr);
+  const dutyPct = (snapshot.tim0Ccr / arr) * 100;
+  return `PWM ${dutyPct.toFixed(1)}%`;
+}
+
+function VoltagePresetGroup({
+  title,
+  currentMv,
+  readoutTestId,
+  presetTestIdPrefix,
+  presets,
+  onSelect,
+}: {
+  title: string;
+  currentMv: number;
+  readoutTestId: string;
+  presetTestIdPrefix: string;
+  presets: readonly VoltagePreset[];
+  onSelect?: (mv: number) => void;
+}) {
+  return (
+    <div className="cc-preset-group">
+      <div className="cc-preset-header">
+        <span>{title}</span>
+        <span className="cc-mono" data-testid={readoutTestId}>
+          {currentMv} mV
+        </span>
+      </div>
+      <div className="cc-preset-buttons">
+        {presets.map((preset) => (
+          <button
+            key={preset.mv}
+            type="button"
+            className={`cc-preset-btn ${currentMv === preset.mv ? 'is-active' : ''}`}
+            data-testid={`${presetTestIdPrefix}-${preset.mv}`}
+            onClick={() => onSelect?.(preset.mv)}
+          >
+            {preset.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 interface TestbedStageProps {
-  windowState: FloatingWindowState | null;
+  windowState?: FloatingWindowState | null;
+  stageId?: string;
   snapshot: SimulationSnapshot;
   speed: number;
   isBuilding: boolean;
@@ -18,15 +112,24 @@ interface TestbedStageProps {
   onVerify: () => void;
   onChangeSpeed: (speed: number) => void;
   onToggleAux: () => void;
-  onMoveWindow: (nextX: number, nextY: number) => void;
-  onResizeWindow: (nextBounds: WindowBounds) => void;
-  onMinimize: () => void;
-  onToggleMaximize: () => void;
-  onFocusWindow: () => void;
+  onMoveWindow?: (nextX: number, nextY: number) => void;
+  onResizeWindow?: (nextBounds: WindowBounds) => void;
+  onMinimize?: () => void;
+  onToggleMaximize?: () => void;
+  onFocusWindow?: () => void;
+  onSetCpVoltage?: (mv: number) => void;
+  onSetPpVoltage?: (mv: number) => void;
+  onSetDiodeShort?: (shorted: boolean) => void;
+  onInjectCpGlitch?: (mv: number, durationCycles: number) => void;
+  onSetRcdTrip?: (tripped: boolean) => void;
+  onSetRelayWelded?: (welded: boolean) => void;
+  onSetCurrentMa?: (ma: number) => void;
+  onSetTempC?: (tempC: number) => void;
 }
 
 export function TestbedStage({
-  windowState,
+  windowState = null,
+  stageId = '1-1',
   snapshot,
   speed,
   isBuilding,
@@ -42,39 +145,39 @@ export function TestbedStage({
   onMinimize,
   onToggleMaximize,
   onFocusWindow,
+  onSetCpVoltage,
+  onSetPpVoltage,
+  onSetDiodeShort,
+  onInjectCpGlitch,
+  onSetRcdTrip,
+  onSetRelayWelded,
+  onSetCurrentMa,
+  onSetTempC,
 }: TestbedStageProps) {
   const isRunning = snapshot.status === 'running';
+  const showAnalogPresets = hasAdc0AnalogStage(stageId);
+  const showEvseFaultControls = isBuildStage4Active(stageId);
+  const currentMa = snapshot.currentMa ?? 0;
+  const tempC = snapshot.tempC ?? 25;
+  const isOvercurrent = currentMa > 32000;
+  const isOvertemp = tempC >= 85;
+  const cpPresets = showEvseFaultControls ? CP_CH3_VOLTAGE_PRESETS : CP_VOLTAGE_PRESETS;
+  const ppPresets = showEvseFaultControls ? PP_CH3_VOLTAGE_PRESETS : PP_VOLTAGE_PRESETS;
 
-  return (
-    <main className="cc-testbed-stage" data-testid="testbed-stage">
-      {windowState && (
-        <FloatingWindowFrame
-          windowState={windowState}
-          title="Testbed — Stage 1-1"
-          windowLabel="Testbed"
-          testId="floating-testbed"
-          ariaLabel="Testbed Bench Window"
-          className="cc-floating-testbed"
-          peekActive={false}
-          onMoveWindow={onMoveWindow}
-          onResizeWindow={onResizeWindow}
-          onMinimize={onMinimize}
-          onToggleMaximize={onToggleMaximize}
-          onFocusWindow={onFocusWindow}
-        >
-          <div className="cc-testbed-board">
-            <div className="cc-testbed-header">
-              <div className="cc-testbed-title-row">
-                <span className="cc-badge">TESTBED // STAGE 1-1</span>
-                <span className={`cc-sim-status is-${snapshot.status}`} data-testid="testbed-status">
-                  {snapshot.status.toUpperCase()}
-                </span>
-              </div>
-              <span>EVSE Virtual MCU Bench (RV32IM · 10 MHz)</span>
-              <div className="cc-testbed-clock" data-testid="testbed-clock">
-                10 MHz · {snapshot.elapsedMs.toFixed(2)} ms ({snapshot.cycleCount.toLocaleString()} cyc)
-              </div>
-            </div>
+  const boardContent = (
+    <div className="cc-testbed-board">
+      <div className="cc-testbed-header">
+        <div className="cc-testbed-title-row">
+          <span className="cc-badge">TESTBED // STAGE {stageId}</span>
+          <span className={`cc-sim-status is-${snapshot.status}`} data-testid="testbed-status">
+            {snapshot.status.toUpperCase()}
+          </span>
+        </div>
+        <span>EVSE Virtual MCU Bench (RV32IM · 10 MHz)</span>
+        <div className="cc-testbed-clock" data-testid="testbed-clock">
+          10 MHz · {snapshot.elapsedMs.toFixed(2)} ms ({snapshot.cycleCount.toLocaleString()} cyc)
+        </div>
+      </div>
 
             <div className="cc-sandbox-controls">
               <button
@@ -173,8 +276,133 @@ export function TestbedStage({
                 </button>
               </div>
             </div>
+
+        {showAnalogPresets && (
+          <div className="cc-analog-presets" data-testid="testbed-analog-presets">
+            <VoltagePresetGroup
+              title="CP VOLTAGE (CH0)"
+              currentMv={snapshot.cpVoltageMv}
+              readoutTestId="testbed-cp-readout"
+              presetTestIdPrefix="testbed-cp-preset"
+              presets={cpPresets}
+              onSelect={onSetCpVoltage}
+            />
+            <VoltagePresetGroup
+              title="PP VOLTAGE (CH1)"
+              currentMv={snapshot.ppVoltageMv}
+              readoutTestId="testbed-pp-readout"
+              presetTestIdPrefix="testbed-pp-preset"
+              presets={ppPresets}
+              onSelect={onSetPpVoltage}
+            />
           </div>
+        )}
+
+        {showEvseFaultControls && (
+          <div className="cc-analog-presets" data-testid="testbed-evse-controls">
+            <div className="cc-preset-group">
+              <div className="cc-preset-header">
+                <span>EVSE CP / PP STATE</span>
+                <span className="cc-mono" data-testid="testbed-cp-state-badge">
+                  {formatStateBadge(
+                    snapshot.evCpVoltageMv ?? snapshot.cpVoltageMv,
+                    decodeEvCpStateFromMv,
+                    CP_EV_STATES,
+                  )}
+                </span>
+                <span className="cc-mono" data-testid="testbed-cp-duty-badge">
+                  {formatCpDutyBadge(snapshot)}
+                </span>
+                <span className="cc-mono" data-testid="testbed-pp-state-badge">
+                  {formatStateBadge(snapshot.ppVoltageMv, decodePpCableStateFromMv, PP_CABLE_STATES)}
+                </span>
+              </div>
+              <div className="cc-preset-buttons">
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${snapshot.diodeShort ? 'is-active' : ''}`}
+                  data-testid="testbed-diode-short-toggle"
+                  aria-pressed={snapshot.diodeShort}
+                  onClick={() => onSetDiodeShort?.(!snapshot.diodeShort)}
+                >
+                  D1 Diode Short: {snapshot.diodeShort ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${snapshot.cpGlitchActive ? 'is-active' : ''}`}
+                  data-testid="testbed-cp-glitch-btn"
+                  onClick={() => onInjectCpGlitch?.(0, 500)}
+                >
+                  Inject CP Glitch (0V · 50µs)
+                </button>
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${snapshot.rcdTripped ? 'is-active' : ''}`}
+                  data-testid="testbed-rcd-trip-toggle"
+                  aria-pressed={Boolean(snapshot.rcdTripped)}
+                  onClick={() => onSetRcdTrip?.(!snapshot.rcdTripped)}
+                >
+                  RCD Trip: {snapshot.rcdTripped ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${snapshot.relayWelded ? 'is-active' : ''}`}
+                  data-testid="testbed-relay-weld-toggle"
+                  aria-pressed={Boolean(snapshot.relayWelded)}
+                  onClick={() => onSetRelayWelded?.(!snapshot.relayWelded)}
+                >
+                  Relay Weld: {snapshot.relayWelded ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${isOvercurrent ? 'is-active' : ''}`}
+                  data-testid="testbed-overcurrent-toggle"
+                  aria-pressed={isOvercurrent}
+                  onClick={() => onSetCurrentMa?.(isOvercurrent ? 0 : 40000)}
+                >
+                  Overcurrent: {isOvercurrent ? `${Math.round(currentMa / 1000)}A` : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${isOvertemp ? 'is-active' : ''}`}
+                  data-testid="testbed-overtemp-toggle"
+                  aria-pressed={isOvertemp}
+                  onClick={() => onSetTempC?.(isOvertemp ? 25 : 95)}
+                >
+                  Over-Temp: {isOvertemp ? `${tempC}°C` : '25°C'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+    </div>
+  );
+
+  const noopMove = () => {};
+  const noopResize = () => {};
+  const noopVoid = () => {};
+
+  return (
+    <main className="cc-testbed-stage" data-testid="testbed-stage">
+      {windowState ? (
+        <FloatingWindowFrame
+          windowState={windowState}
+          title={`Testbed — Stage ${stageId}`}
+          windowLabel="Testbed"
+          testId="floating-testbed"
+          ariaLabel="Testbed Bench Window"
+          className="cc-floating-testbed"
+          peekActive={false}
+          onMoveWindow={onMoveWindow ?? noopMove}
+          onResizeWindow={onResizeWindow ?? noopResize}
+          onMinimize={onMinimize ?? noopVoid}
+          onToggleMaximize={onToggleMaximize ?? noopVoid}
+          onFocusWindow={onFocusWindow ?? noopVoid}
+        >
+          {boardContent}
         </FloatingWindowFrame>
+      ) : (
+        boardContent
       )}
     </main>
   );

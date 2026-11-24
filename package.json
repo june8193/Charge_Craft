@@ -55,9 +55,14 @@
         "from": ".toolchain/llvm",
         "to": "toolchain",
         "filter": [
-          "**/*",
-          "!bin/clang++.exe",
-          "!bin/clang++"
+          "bin/clang",
+          "bin/clang.exe",
+          "bin/ld.lld",
+          "bin/ld.lld.exe",
+          "bin/lld",
+          "bin/lld.exe",
+          "lib/lib*.so*",
+          ".llvm-version"
         ]
       }
     ],
@@ -67,6 +72,11 @@
       ],
       "icon": "build/icon.ico",
       "signExecutable": false
+    },
+    "linux": {
+      "target": ["dir"],
+      "icon": "build/icon.png",
+      "category": "Education"
     }
   }
 }

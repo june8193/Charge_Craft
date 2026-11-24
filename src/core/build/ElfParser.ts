@@ -42,6 +42,35 @@ export interface ElfSymbol {
   bind: number;
 }
 
+export type ObjectSymbolKind = 'T' | 'U' | 't';
+
+export interface ObjectSymbol {
+  name: string;
+  kind: ObjectSymbolKind;
+  size: number;
+  address: number;
+  type: number;
+  bind: number;
+  shndx: number;
+}
+
+export type MemoryRegionKind = 'flash' | 'sram' | 'other';
+
+export interface ElfSectionMemoryInfo {
+  name: string;
+  region: MemoryRegionKind;
+  addr: number;
+  size: number;
+}
+
+export interface ElfMemoryMapSummary {
+  sections: ElfSectionMemoryInfo[];
+  flashUsedBytes: number;
+  flashTotalBytes: number;
+  sramUsedBytes: number;
+  sramTotalBytes: number;
+}
+
 export interface MemoryUsageSummary {
   flashUsedBytes: number;
   flashTotalBytes: number;
@@ -488,7 +517,7 @@ function parseDwarfLineProgram(
   return entries;
 }
 
-export function parseElf32(bytes: Uint8Array): ParsedElf {
+function validateElf32RiscvHeader(bytes: Uint8Array): DataView {
   if (bytes.length < 52) {
     throw new ElfParseError('ELF binary too small');
   }
@@ -504,37 +533,15 @@ export function parseElf32(bytes: Uint8Array): ParsedElf {
   if (machine !== EM_RISCV) {
     throw new ElfParseError(`Unsupported ELF machine architecture: ${machine} (expected RISC-V ${EM_RISCV})`);
   }
+  return view;
+}
 
-  const entryPoint = view.getUint32(24, true);
-  const phoff = view.getUint32(28, true);
+function parseElfSections(bytes: Uint8Array, view: DataView): ElfSection[] {
   const shoff = view.getUint32(32, true);
-  const phentsize = view.getUint16(42, true);
-  const phnum = view.getUint16(44, true);
   const shentsize = view.getUint16(46, true);
   const shnum = view.getUint16(48, true);
   const shstrndx = view.getUint16(50, true);
 
-  const segments: ElfSegment[] = [];
-  for (let i = 0; i < phnum; i++) {
-    const off = phoff + i * phentsize;
-    if (off + 32 > bytes.length) {
-      break;
-    }
-    const pType = view.getUint32(off, true);
-    if (pType !== PT_LOAD) {
-      continue;
-    }
-    const offset = view.getUint32(off + 4, true);
-    const vaddr = view.getUint32(off + 8, true);
-    const paddr = view.getUint32(off + 12, true);
-    const filesz = view.getUint32(off + 16, true);
-    const memsz = view.getUint32(off + 20, true);
-    const flags = view.getUint32(off + 24, true);
-    const data = filesz > 0 ? bytes.slice(offset, offset + filesz) : new Uint8Array(0);
-    segments.push({ vaddr, paddr, filesz, memsz, flags, data });
-  }
-
-  // Parse section headers
   const rawSections: Array<{
     nameOff: number;
     type: number;
@@ -568,7 +575,7 @@ export function parseElf32(bytes: Uint8Array): ParsedElf {
     ? bytes.subarray(shstrRaw.offset, shstrRaw.offset + shstrRaw.size)
     : new Uint8Array(0);
 
-  const sections: ElfSection[] = rawSections.map((sec) => ({
+  return rawSections.map((sec) => ({
     name: shstrData.length > 0 ? readCString(shstrData, sec.nameOff).value : '',
     type: sec.type,
     flags: sec.flags,
@@ -578,35 +585,96 @@ export function parseElf32(bytes: Uint8Array): ParsedElf {
     link: sec.link,
     entsize: sec.entsize,
   }));
+}
 
-  // Extract .symtab
-  const symbols: ElfSymbol[] = [];
+interface RawSymtabEntry {
+  name: string;
+  address: number;
+  size: number;
+  type: number;
+  bind: number;
+  shndx: number;
+}
+
+function parseSymtabEntries(
+  bytes: Uint8Array,
+  view: DataView,
+  sections: readonly ElfSection[],
+): RawSymtabEntry[] {
+  const entries: RawSymtabEntry[] = [];
   const symtabSec = sections.find((s) => s.type === SHT_SYMTAB);
-  if (symtabSec && symtabSec.entsize >= 16) {
-    const strtabSec = sections[symtabSec.link];
-    const strtab = strtabSec
-      ? bytes.subarray(strtabSec.offset, strtabSec.offset + strtabSec.size)
-      : new Uint8Array(0);
+  if (!symtabSec || symtabSec.entsize < 16) {
+    return entries;
+  }
+  const strtabSec = sections[symtabSec.link];
+  const strtab = strtabSec
+    ? bytes.subarray(strtabSec.offset, strtabSec.offset + strtabSec.size)
+    : new Uint8Array(0);
 
-    const count = Math.floor(symtabSec.size / symtabSec.entsize);
-    for (let i = 0; i < count; i++) {
-      const off = symtabSec.offset + i * symtabSec.entsize;
-      const stName = view.getUint32(off, true);
-      const stValue = view.getUint32(off + 4, true);
-      const stSize = view.getUint32(off + 8, true);
-      const stInfo = bytes[off + 12];
-      const name = stName > 0 && strtab.length > 0 ? readCString(strtab, stName).value : '';
-      if (name) {
-        symbols.push({
-          name,
-          address: stValue,
-          size: stSize,
-          type: stInfo & 0x0f,
-          bind: stInfo >> 4,
-        });
-      }
+  const count = Math.floor(symtabSec.size / symtabSec.entsize);
+  for (let i = 0; i < count; i++) {
+    const off = symtabSec.offset + i * symtabSec.entsize;
+    if (off + 16 > bytes.length) {
+      break;
+    }
+    const stName = view.getUint32(off, true);
+    const stValue = view.getUint32(off + 4, true);
+    const stSize = view.getUint32(off + 8, true);
+    const stInfo = bytes[off + 12];
+    const stShndx = view.getUint16(off + 14, true);
+    const name = stName > 0 && strtab.length > 0 ? readCString(strtab, stName).value : '';
+    if (name) {
+      entries.push({
+        name,
+        address: stValue,
+        size: stSize,
+        type: stInfo & 0x0f,
+        bind: stInfo >> 4,
+        shndx: stShndx,
+      });
     }
   }
+  return entries;
+}
+
+export function parseElf32(bytes: Uint8Array): ParsedElf {
+  const view = validateElf32RiscvHeader(bytes);
+
+  const entryPoint = view.getUint32(24, true);
+  const phoff = view.getUint32(28, true);
+  const phentsize = view.getUint16(42, true);
+  const phnum = view.getUint16(44, true);
+
+  const segments: ElfSegment[] = [];
+  for (let i = 0; i < phnum; i++) {
+    const off = phoff + i * phentsize;
+    if (off + 32 > bytes.length) {
+      break;
+    }
+    const pType = view.getUint32(off, true);
+    if (pType !== PT_LOAD) {
+      continue;
+    }
+    const offset = view.getUint32(off + 4, true);
+    const vaddr = view.getUint32(off + 8, true);
+    const paddr = view.getUint32(off + 12, true);
+    const filesz = view.getUint32(off + 16, true);
+    const memsz = view.getUint32(off + 20, true);
+    const flags = view.getUint32(off + 24, true);
+    const data = filesz > 0 ? bytes.slice(offset, offset + filesz) : new Uint8Array(0);
+    segments.push({ vaddr, paddr, filesz, memsz, flags, data });
+  }
+
+  const sections = parseElfSections(bytes, view);
+  const symbols: ElfSymbol[] = parseSymtabEntries(bytes, view, sections).map(
+    ({ name, address, size, type, bind }) => ({
+      name,
+      address,
+      size,
+      type,
+      bind,
+    }),
+  );
 
   // Extract .debug_line
   const debugLineSec = sections.find((s) => s.name === '.debug_line');
@@ -679,5 +747,108 @@ export function resolveAddressToLocation(
     file: match.file,
     line: match.line,
     column: match.column,
+  };
+}
+
+function normalizeDebugPath(filePath: string): string {
+  return filePath.replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+export function debugPathsMatch(entryFile: string, targetFile: string): boolean {
+  const normEntry = normalizeDebugPath(entryFile);
+  const normTarget = normalizeDebugPath(targetFile);
+  if (!normEntry || !normTarget) {
+    return false;
+  }
+  return (
+    normEntry === normTarget ||
+    normEntry.endsWith(`/${normTarget}`) ||
+    normTarget.endsWith(`/${normEntry}`)
+  );
+}
+
+export function resolveLocationToAddresses(
+  lineTable: readonly LineTableEntry[],
+  file: string,
+  line: number,
+): number[] {
+  const stmtAddrs: number[] = [];
+  const fallbackAddrs: number[] = [];
+
+  for (const entry of lineTable) {
+    if (entry.endSequence || entry.line !== line || !debugPathsMatch(entry.file, file)) {
+      continue;
+    }
+    const addr = entry.address >>> 0;
+    if (entry.isStmt) {
+      if (!stmtAddrs.includes(addr)) {
+        stmtAddrs.push(addr);
+      }
+    } else if (!fallbackAddrs.includes(addr)) {
+      fallbackAddrs.push(addr);
+    }
+  }
+
+  return stmtAddrs.length > 0 ? stmtAddrs : fallbackAddrs;
+}
+
+const STT_SECTION = 3;
+const STT_FILE = 4;
+const SHN_UNDEF = 0;
+const STB_LOCAL = 0;
+
+/**
+ * Parses a relocatable ELF32 (.o) symbol table and classifies each symbol as:
+ * - 'T': global/weak defined symbol
+ * - 'U': undefined external reference (SHN_UNDEF)
+ * - 't': static/local symbol (STB_LOCAL)
+ */
+export function parseObjectSymbols(bytes: Uint8Array): ObjectSymbol[] {
+  const view = validateElf32RiscvHeader(bytes);
+  const sections = parseElfSections(bytes, view);
+  return parseSymtabEntries(bytes, view, sections)
+    .filter((entry) => entry.type !== STT_SECTION && entry.type !== STT_FILE)
+    .map((entry) => {
+      const kind: ObjectSymbolKind =
+        entry.shndx === SHN_UNDEF ? 'U' : entry.bind === STB_LOCAL ? 't' : 'T';
+      return {
+        name: entry.name,
+        kind,
+        size: entry.size,
+        address: entry.address,
+        type: entry.type,
+        bind: entry.bind,
+        shndx: entry.shndx,
+      };
+    });
+}
+
+const STANDARD_MEMORY_SECTIONS: ReadonlyArray<{ name: string; region: MemoryRegionKind }> = [
+  { name: '.text', region: 'flash' },
+  { name: '.rodata', region: 'flash' },
+  { name: '.data', region: 'sram' },
+  { name: '.bss', region: 'sram' },
+];
+
+/**
+ * Summarizes .text, .rodata, .data, and .bss section sizes alongside Flash/SRAM usage.
+ */
+export function summarizeElfMemoryMap(elf: ParsedElf): ElfMemoryMapSummary {
+  const sections: ElfSectionMemoryInfo[] = STANDARD_MEMORY_SECTIONS.map(({ name, region }) => {
+    const matched = elf.sections.find((s) => s.name === name);
+    return {
+      name,
+      region,
+      addr: matched?.addr ?? 0,
+      size: matched?.size ?? 0,
+    };
+  });
+
+  return {
+    sections,
+    flashUsedBytes: elf.memoryUsage.flashUsedBytes,
+    flashTotalBytes: elf.memoryUsage.flashTotalBytes,
+    sramUsedBytes: elf.memoryUsage.sramUsedBytes,
+    sramTotalBytes: elf.memoryUsage.sramTotalBytes,
   };
 }

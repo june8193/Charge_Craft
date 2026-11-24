@@ -70,11 +70,15 @@ export class Rv32imCore {
 
   halted = false;
   ebreakHit = false;
+  ecallHit = false;
   faultKind: HardFaultKind | null = null;
   faultAddress = 0;
   faultPc = 0;
 
   private readonly peripherals: PeripheralBus;
+  private mtvec = 0;
+  private mcause = 0;
+  private activeIrqStack: Array<{ returnPc: number; priority: number; prevMcause: number }> = [];
 
   constructor(peripherals: PeripheralBus) {
     this.peripherals = peripherals;
@@ -108,17 +112,110 @@ export class Rv32imCore {
     };
   }
 
+  peekInstruction(addr: number): number | null {
+    const pc = addr >>> 0;
+    if ((pc & 3) !== 0 || pc < FLASH_BASE || pc + 4 > FLASH_END) {
+      return null;
+    }
+    return this.flashView.getUint32(pc - FLASH_BASE, true);
+  }
+
+  readMemoryBytes(addr: number, size: number): Uint8Array | null {
+    if (size <= 0) {
+      return new Uint8Array(0);
+    }
+    const u = addr >>> 0;
+    if (u >= SRAM_BASE && u + size <= SRAM_END) {
+      const off = u - SRAM_BASE;
+      return this.sramBytes.slice(off, off + size);
+    }
+    if (u >= FLASH_BASE && u + size <= FLASH_END) {
+      const off = u - FLASH_BASE;
+      return this.flashBytes.slice(off, off + size);
+    }
+    return null;
+  }
+
+  copyMemoryBytes(addr: number, dest: Uint8Array, destOffset: number, size: number): boolean {
+    if (size <= 0) {
+      return true;
+    }
+    const u = addr >>> 0;
+    if (u >= SRAM_BASE && u + size <= SRAM_END) {
+      const off = u - SRAM_BASE;
+      dest.set(this.sramBytes.subarray(off, off + size), destOffset);
+      return true;
+    }
+    if (u >= FLASH_BASE && u + size <= FLASH_END) {
+      const off = u - FLASH_BASE;
+      dest.set(this.flashBytes.subarray(off, off + size), destOffset);
+      return true;
+    }
+    return false;
+  }
+
   reset(entryPoint = this.entryPoint): void {
+    this.hardwareReset(entryPoint);
+    this.cycleCount = 0;
+  }
+
+  hardwareReset(entryPoint = this.entryPoint): void {
     this.entryPoint = entryPoint >>> 0;
     this.regs.fill(0);
     this.sramBytes.fill(0);
     this.pc = this.entryPoint;
-    this.cycleCount = 0;
     this.halted = false;
     this.ebreakHit = false;
+    this.ecallHit = false;
     this.faultKind = null;
     this.faultAddress = 0;
     this.faultPc = 0;
+    this.mtvec = 0;
+    this.mcause = 0;
+    this.activeIrqStack = [];
+  }
+
+  private getActiveIrqPriority(): number | null {
+    if (this.activeIrqStack.length === 0) {
+      return null;
+    }
+    return this.activeIrqStack[this.activeIrqStack.length - 1]!.priority;
+  }
+
+  private checkAndDispatchIrq(): void {
+    if (this.mtvec === 0) {
+      return;
+    }
+    const pending = this.peripherals.getHighestPendingIrq(this.getActiveIrqPriority());
+    if (!pending) {
+      return;
+    }
+    this.activeIrqStack.push({
+      returnPc: this.pc >>> 0,
+      priority: pending.priority,
+      prevMcause: this.mcause >>> 0,
+    });
+    this.mcause = (0x80000000 | (pending.irq & 0x1f)) >>> 0;
+    this.pc = this.mtvec >>> 0;
+  }
+
+  private readCsr(csr: number): number {
+    if (csr === 0x305) {
+      return this.mtvec >>> 0;
+    }
+    if (csr === 0x342) {
+      return this.mcause >>> 0;
+    }
+    return 0;
+  }
+
+  private writeCsr(csr: number, val: number): void {
+    const uval = val >>> 0;
+    if (csr === 0x305) {
+      this.mtvec = uval;
+    } else if (csr === 0x342) {
+      this.mcause = uval;
+    }
   }
 
   private triggerFault(kind: HardFaultKind, addr: number): void {
@@ -194,6 +291,7 @@ export class Rv32imCore {
         this.triggerFault('mmio_unaligned', u);
         return;
       }
+      this.peripherals.setCycleCount(this.cycleCount);
       if (!this.peripherals.write32(u, val >>> 0)) {
         this.triggerFault('mmio_unmapped', u);
       }
@@ -225,6 +323,8 @@ export class Rv32imCore {
   }
 
   private stepOne(): void {
+    this.peripherals.setCycleCount(this.cycleCount);
+    this.checkAndDispatchIrq();
     const pc = this.pc >>> 0;
     if ((pc & 3) !== 0) {
       this.triggerFault('misaligned_fetch', pc);
@@ -507,12 +607,43 @@ export class Rv32imCore {
         break;
       }
       case 0x73: {
-        // SYSTEM (ECALL / EBREAK)
+        // SYSTEM (ECALL / EBREAK / MRET / CSR*)
         const imm12 = insn >>> 20;
-        if (funct3 === 0 && (imm12 === 0 || imm12 === 1)) {
+        if (funct3 === 0 && imm12 === 1) {
           this.ebreakHit = true;
           this.halted = true;
           return;
+        }
+        if (funct3 === 0 && imm12 === 0) {
+          this.ecallHit = true;
+          this.pc = nextPc;
+          this.halted = true;
+          return;
+        }
+        if (funct3 === 0 && imm12 === 0x302) {
+          const frame = this.activeIrqStack.pop();
+          if (!frame) {
+            this.triggerFault('illegal_instruction', pc);
+            return;
+          }
+          this.mcause = frame.prevMcause >>> 0;
+          nextPc = frame.returnPc >>> 0;
+          break;
+        }
+        if (funct3 === 1 || funct3 === 2 || funct3 === 3) {
+          const oldVal = this.readCsr(imm12);
+          const src = this.regs[rs1] >>> 0;
+          if (funct3 === 1) {
+            this.writeCsr(imm12, src);
+          } else if (funct3 === 2 && rs1 !== 0) {
+            this.writeCsr(imm12, oldVal | src);
+          } else if (funct3 === 3 && rs1 !== 0) {
+            this.writeCsr(imm12, oldVal & ~src);
+          }
+          if (rd !== 0) {
+            this.regs[rd] = oldVal >>> 0;
+          }
+          break;
         }
         this.triggerFault('illegal_instruction', pc);
         return;

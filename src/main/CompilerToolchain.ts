@@ -2,6 +2,10 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import {
+  sourceToObjectPath,
+  sourceToPreprocessedPath,
+} from '../core/build/BuildConfig';
 import type {
   ToolchainBuildOutput,
   ToolchainCompileRequest,
@@ -26,6 +30,7 @@ export interface ResolvedToolchainPaths {
 export interface ResolveToolchainOptions {
   env?: NodeJS.ProcessEnv;
   sidecarDirs?: string[];
+  resourcesPath?: string;
   pathFallback?: boolean;
 }
 
@@ -57,11 +62,12 @@ function findInSystemPath(tool: string, pathEnv: string | undefined): string | n
   return null;
 }
 
-export function getDefaultSidecarDirs(): string[] {
+export function getDefaultSidecarDirs(resourcesPath?: string): string[] {
   const dirs: string[] = [];
-  const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
-  if (resourcesPath) {
-    dirs.push(join(resourcesPath, 'toolchain', 'bin'));
+  const effectiveResourcesPath =
+    resourcesPath ?? (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+  if (effectiveResourcesPath) {
+    dirs.push(join(effectiveResourcesPath, 'toolchain', 'bin'));
   }
   dirs.push(join(process.cwd(), '.toolchain', 'llvm', 'bin'));
   dirs.push(resolve(__dirname, '../../.toolchain/llvm/bin'));
@@ -78,7 +84,7 @@ export function resolveToolchainPaths(
   options: ResolveToolchainOptions = {},
 ): ResolvedToolchainPaths {
   const env = options.env ?? process.env;
-  const sidecarDirs = options.sidecarDirs ?? getDefaultSidecarDirs();
+  const sidecarDirs = options.sidecarDirs ?? getDefaultSidecarDirs(options.resourcesPath);
   const pathFallback = options.pathFallback ?? true;
 
   const envBin = env.CHARGECRAFT_LLVM_BIN?.trim();
@@ -115,6 +121,25 @@ interface ExecResult {
   stderr: string;
 }
 
+export function buildToolchainExecEnv(
+  executable: string,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  if (platform !== 'linux') {
+    return baseEnv;
+  }
+  const bundledLibDir = resolve(dirname(executable), '..', 'lib');
+  if (!existsSync(bundledLibDir)) {
+    return baseEnv;
+  }
+  const existing = baseEnv.LD_LIBRARY_PATH;
+  return {
+    ...baseEnv,
+    LD_LIBRARY_PATH: existing ? `${bundledLibDir}:${existing}` : bundledLibDir,
+  };
+}
+
 function execFileNoShell(
   executable: string,
   args: readonly string[],
@@ -124,7 +149,13 @@ function execFileNoShell(
     execFile(
       executable,
       [...args],
-      { cwd, shell: false, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
+      {
+        cwd,
+        shell: false,
+        encoding: 'utf8',
+        maxBuffer: 16 * 1024 * 1024,
+        env: buildToolchainExecEnv(executable),
+      },
       (error, stdout, stderr) => {
         if (!error) {
           resolvePromise({ exitCode: 0, stdout, stderr });
@@ -166,50 +197,68 @@ export class NativeCompilerToolchain implements ToolchainRunner {
       const buildDir = join(workDir, 'build');
       mkdirSync(buildDir, { recursive: true });
 
-      const preprocessedRel = 'build/main.i';
-      const mainObjRel = 'build/main.o';
+      const { sources, linkObjects, compileFlags } = this.resolvePipelineInputs(request);
+
+      const preprocessedByFile: Record<string, string> = {};
+      const objectsByPath: Record<string, Uint8Array> = {};
+      let firstPreprocessed = '';
+      let firstObjectBytes: Uint8Array | undefined;
+
+      if (request.cachedObjectsByPath) {
+        for (const [rawObjPath, objBytes] of Object.entries(request.cachedObjectsByPath)) {
+          const safeObjPath = validateVfsPath(rawObjPath);
+          const fullObjPath = join(workDir, safeObjPath);
+          mkdirSync(dirname(fullObjPath), { recursive: true });
+          writeFileSync(fullObjPath, objBytes);
+          const copy = new Uint8Array(objBytes);
+          objectsByPath[safeObjPath] = copy;
+          if (!firstObjectBytes) {
+            firstObjectBytes = copy;
+          }
+        }
+      }
+
+      for (const srcPath of sources) {
+        const safeSrc = validateVfsPath(srcPath);
+        const ppRel = sourceToPreprocessedPath(safeSrc);
+        mkdirSync(dirname(join(workDir, ppRel)), { recursive: true });
+
+        // 1. Preprocess (.c -> .i)
+        const ppFail = await this.runStepOrFail(
+          clangPath,
+          [...compileFlags, '-E', safeSrc, '-o', ppRel],
+          workDir,
+          logs,
+          'preprocess',
+          { preprocessedSource: firstPreprocessed || undefined },
+        );
+        if (ppFail) return ppFail;
+
+        const ppText = readFileSync(join(workDir, ppRel), 'utf8');
+        preprocessedByFile[safeSrc] = ppText;
+        if (!firstPreprocessed) {
+          firstPreprocessed = ppText;
+        }
+
+        // 2. Compile (.c -> .o)
+        const compiled = await this.compileSourceToObject(
+          clangPath,
+          compileFlags,
+          safeSrc,
+          workDir,
+          logs,
+          { preprocessedSource: firstPreprocessed },
+        );
+        if (compiled.fail) return compiled.fail;
+
+        objectsByPath[compiled.objRel] = compiled.objBytes;
+        if (!firstObjectBytes) {
+          firstObjectBytes = compiled.objBytes;
+        }
+      }
+
       const crt0ObjRel = 'build/crt0.o';
       const elfRel = 'build/firmware.elf';
-
-      // 1. Preprocess (.c -> .i)
-      const ppFail = await this.runStepOrFail(
-        clangPath,
-        [
-          ...request.targetFlags,
-          '-nostdinc',
-          '-isystem',
-          request.includeDir,
-          '-E',
-          request.entrySourcePath,
-          '-o',
-          preprocessedRel,
-        ],
-        workDir,
-        logs,
-        'preprocess',
-      );
-      if (ppFail) return ppFail;
-      const preprocessedSource = readFileSync(join(workDir, preprocessedRel), 'utf8');
-
-      // 2. Compile (.c -> .o, crt0.s -> .o)
-      const compileMainFail = await this.runStepOrFail(
-        clangPath,
-        [
-          ...request.targetFlags,
-          '-nostdinc',
-          '-isystem',
-          request.includeDir,
-          '-c',
-          request.entrySourcePath,
-          '-o',
-          mainObjRel,
-        ],
-        workDir,
-        logs,
-        'compile',
-        { preprocessedSource },
-      );
-      if (compileMainFail) return compileMainFail;
 
       const compileCrtFail = await this.runStepOrFail(
         clangPath,
@@ -217,20 +266,20 @@ export class NativeCompilerToolchain implements ToolchainRunner {
         workDir,
         logs,
         'compile',
-        { preprocessedSource },
+        { preprocessedSource: firstPreprocessed },
       );
       if (compileCrtFail) return compileCrtFail;
 
-      const objectBytes = new Uint8Array(readFileSync(join(workDir, mainObjRel)));
+      const objectBytes = firstObjectBytes ?? new Uint8Array(0);
 
-      // 3. Link (crt0.o + main.o -> firmware.elf)
+      // 3. Link (crt0.o + selected .o -> firmware.elf)
       const linkFail = await this.runStepOrFail(
         lldPath,
-        ['-T', request.linkerScriptPath, crt0ObjRel, mainObjRel, '-o', elfRel],
+        ['-T', request.linkerScriptPath, crt0ObjRel, ...linkObjects, '-o', elfRel],
         workDir,
         logs,
         'link',
-        { preprocessedSource, objectBytes },
+        { preprocessedSource: firstPreprocessed, objectBytes },
       );
       if (linkFail) return linkFail;
 
@@ -238,8 +287,10 @@ export class NativeCompilerToolchain implements ToolchainRunner {
 
       return {
         ok: true,
-        preprocessedSource,
+        preprocessedSource: firstPreprocessed,
+        preprocessedByFile,
         objectBytes,
+        objectsByPath,
         elfBytes,
         rawLog: logs.join('\n').trim(),
       };
@@ -259,19 +310,17 @@ export class NativeCompilerToolchain implements ToolchainRunner {
       const buildDir = join(workDir, 'build');
       mkdirSync(buildDir, { recursive: true });
 
-      const mainObjRel = 'build/main.o';
+      const { sources, linkObjects, compileFlags } = this.resolvePipelineInputs(request);
+
       const crt0VerifyObjRel = 'build/crt0_verify.o';
       const harnessObjRel = 'build/verify_harness.o';
       const elfRel = 'build/verify.elf';
 
-      // 1. Type-check player source against stage contract header without modifying src/main.c
+      // 1. Type-check entry player source against stage contract header without modifying src/main.c
       const contractFail = await this.runStepOrFail(
         clangPath,
         [
-          ...request.targetFlags,
-          '-nostdinc',
-          '-isystem',
-          request.includeDir,
+          ...compileFlags,
           '-include',
           request.contractHeaderPath,
           '-fsyntax-only',
@@ -283,32 +332,42 @@ export class NativeCompilerToolchain implements ToolchainRunner {
       );
       if (contractFail) return contractFail;
 
-      // 2. Reuse cached main.o if provided; otherwise compile src/main.c
-      if (request.cachedMainObjectBytes && request.cachedMainObjectBytes.length > 0) {
-        writeFileSync(join(workDir, mainObjRel), request.cachedMainObjectBytes);
+      // 2. Reuse cached main.o if single-file and provided; otherwise compile all player sources
+      const objectsByPath: Record<string, Uint8Array> = {};
+      let firstObjectBytes: Uint8Array | undefined;
+
+      if (
+        sources.length === 1 &&
+        sources[0] === request.entrySourcePath &&
+        request.cachedMainObjectBytes &&
+        request.cachedMainObjectBytes.length > 0
+      ) {
+        const objRel = sourceToObjectPath(sources[0]);
+        mkdirSync(dirname(join(workDir, objRel)), { recursive: true });
+        writeFileSync(join(workDir, objRel), request.cachedMainObjectBytes);
+        firstObjectBytes = new Uint8Array(request.cachedMainObjectBytes);
+        objectsByPath[objRel] = firstObjectBytes;
       } else {
-        const compileMainFail = await this.runStepOrFail(
-          clangPath,
-          [
-            ...request.targetFlags,
-            '-nostdinc',
-            '-isystem',
-            request.includeDir,
-            '-c',
-            request.entrySourcePath,
-            '-o',
-            mainObjRel,
-          ],
-          workDir,
-          logs,
-          'compile',
-        );
-        if (compileMainFail) return compileMainFail;
+        for (const srcPath of sources) {
+          const safeSrc = validateVfsPath(srcPath);
+          const compiled = await this.compileSourceToObject(
+            clangPath,
+            compileFlags,
+            safeSrc,
+            workDir,
+            logs,
+          );
+          if (compiled.fail) return compiled.fail;
+          objectsByPath[compiled.objRel] = compiled.objBytes;
+          if (!firstObjectBytes) {
+            firstObjectBytes = compiled.objBytes;
+          }
+        }
       }
 
-      const objectBytes = new Uint8Array(readFileSync(join(workDir, mainObjRel)));
+      const objectBytes = firstObjectBytes ?? new Uint8Array(0);
 
-      // 3. Compile crt0_verify.s and verify_harness_1_1.c
+      // 3. Compile crt0_verify.s and verify_harness
       const compileCrtFail = await this.runStepOrFail(
         clangPath,
         [...request.targetFlags, '-c', request.crt0VerifyPath, '-o', crt0VerifyObjRel],
@@ -349,7 +408,7 @@ export class NativeCompilerToolchain implements ToolchainRunner {
           '-e',
           request.entrySymbol,
           crt0VerifyObjRel,
-          mainObjRel,
+          ...linkObjects,
           harnessObjRel,
           '-o',
           elfRel,
@@ -366,12 +425,89 @@ export class NativeCompilerToolchain implements ToolchainRunner {
       return {
         ok: true,
         objectBytes,
+        objectsByPath,
         elfBytes,
         rawLog: logs.join('\n').trim(),
       };
     } finally {
       rmSync(workDir, { recursive: true, force: true });
     }
+  }
+
+  private resolvePipelineInputs(
+    request: Pick<
+      ToolchainCompileRequest,
+      | 'entrySourcePath'
+      | 'sourcePaths'
+      | 'linkObjectPaths'
+      | 'targetFlags'
+      | 'extraFlags'
+      | 'includeDir'
+      | 'includeDirs'
+      | 'defines'
+    >,
+  ) {
+    const sources =
+      request.sourcePaths !== undefined ? request.sourcePaths : [request.entrySourcePath];
+    const linkObjects =
+      request.linkObjectPaths ?? sources.map((src) => sourceToObjectPath(src));
+    const compileFlags = this.buildCompileFlags(request);
+    return { sources, linkObjects, compileFlags };
+  }
+
+  private async compileSourceToObject(
+    clangPath: string,
+    compileFlags: readonly string[],
+    safeSrc: string,
+    workDir: string,
+    logs: string[],
+    extra: Partial<Pick<ToolchainBuildOutput, 'preprocessedSource' | 'objectBytes'>> = {},
+  ): Promise<
+    | { fail: ToolchainBuildOutput; objRel?: never; objBytes?: never }
+    | { fail?: never; objRel: string; objBytes: Uint8Array }
+  > {
+    const objRel = sourceToObjectPath(safeSrc);
+    mkdirSync(dirname(join(workDir, objRel)), { recursive: true });
+    const compileFail = await this.runStepOrFail(
+      clangPath,
+      [...compileFlags, '-c', safeSrc, '-o', objRel],
+      workDir,
+      logs,
+      'compile',
+      extra,
+    );
+    if (compileFail) {
+      return { fail: compileFail };
+    }
+    return {
+      objRel,
+      objBytes: new Uint8Array(readFileSync(join(workDir, objRel))),
+    };
+  }
+
+  private buildCompileFlags(
+    request: Pick<
+      ToolchainCompileRequest,
+      'targetFlags' | 'extraFlags' | 'includeDir' | 'includeDirs' | 'defines'
+    >,
+  ): string[] {
+    const flags: string[] = [
+      ...request.targetFlags,
+      ...(request.extraFlags ?? []),
+      '-nostdinc',
+      '-isystem',
+      request.includeDir,
+    ];
+    for (const dir of request.includeDirs ?? []) {
+      const safeDir = validateVfsPath(dir);
+      flags.push('-I', safeDir);
+    }
+    for (const def of request.defines ?? []) {
+      if (def.trim()) {
+        flags.push(`-D${def.trim()}`);
+      }
+    }
+    return flags;
   }
 
   private async runStepOrFail(

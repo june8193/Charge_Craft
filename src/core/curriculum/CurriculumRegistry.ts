@@ -1,4 +1,5 @@
 import type { StageProgressEntry } from '../persistence/WorkspacePersistence';
+import { getStageRank, hasAdc0AnalogStage, isBuildStage2 } from '../starter/systemOverlay';
 import {
   DEFAULT_STAGE_ID,
   MANUAL_SECTIONS,
@@ -6,6 +7,7 @@ import {
   MANUAL_TABS,
   STAGE_DEFINITIONS,
   TECH_TREE_CHAPTERS,
+  normalizeStageId,
   type ManualSection,
   type ManualTabId,
   type ManualTabMeta,
@@ -31,7 +33,7 @@ export type {
   TechTreeNodeDefinition,
 } from './curriculumData';
 
-export type TechTreeNodeStatus = 'active' | 'cleared' | 'locked';
+export type TechTreeNodeStatus = 'active' | 'cleared' | 'needs_reverify' | 'locked';
 
 export interface TechTreeNodeState {
   id: string;
@@ -54,7 +56,40 @@ export interface TechTreeSnapshot {
   chapters: readonly TechTreeChapterState[];
 }
 
-const ACTIVE_MVP_STAGES = new Set<StageId>([DEFAULT_STAGE_ID]);
+const ACTIVE_PLAYABLE_STAGES = new Set<StageId>([
+  DEFAULT_STAGE_ID,
+  '1-2',
+  '1-3',
+  '1-4',
+  'ch1-cert',
+  '2-1',
+  '2-2',
+  'b1',
+  '2-3',
+  '2-4',
+  'ch2-cert',
+  '3-1',
+  'b2',
+  '3-2',
+  '3-3',
+  'ch3-cert',
+  '4-1',
+  '4-2',
+  '4-3',
+  'ch4-cert',
+  '5-1',
+  'ch5-cert',
+]);
+
+function isRequirementSatisfied(
+  requires: readonly string[],
+  stageProgress: Record<string, StageProgressEntry>,
+): boolean {
+  return requires.every((reqId) => {
+    const status = stageProgress[reqId]?.status;
+    return status === 'cleared' || status === 'needs_reverify';
+  });
+}
 
 function buildSectionSearchText(section: ManualSection): string {
   const regParts = (section.registers ?? []).flatMap((reg) => [
@@ -83,6 +118,32 @@ function buildSectionSearchText(section: ManualSection): string {
     .toLowerCase();
 }
 
+function resolveSectionForStage(section: ManualSection, activeStageId?: string): ManualSection {
+  if (section.unlocked) {
+    return section;
+  }
+  const unlocked =
+    section.unlockedFromStage === '1-3'
+      ? isBuildStage2(activeStageId)
+      : section.unlockedFromStage === '1-4'
+        ? hasAdc0AnalogStage(activeStageId)
+        : section.unlockedFromStage !== undefined
+          ? getStageRank(activeStageId) >= getStageRank(section.unlockedFromStage)
+          : false;
+  if (!unlocked) {
+    return {
+      ...section,
+      title: section.title.includes('🔒')
+        ? section.title
+        : section.title.replace(/^(\d+(?:-\d+)?\.\s*)/, '$1🔒 '),
+    };
+  }
+  return {
+    ...section,
+    unlocked: true,
+  };
+}
+
 /**
  * Declarative curriculum, Reference Manual (Datasheet), 3-tier hints,
  * and 5-chapter diamond Tech Tree registry without DOM or Electron dependencies.
@@ -94,18 +155,34 @@ export class CurriculumRegistry {
   constructor() {
     for (const section of MANUAL_SECTIONS) {
       this.sectionById.set(section.id, section);
-      if (section.unlocked) {
+      if (section.unlocked || section.unlockedFromStage) {
         this.searchIndex.set(section.id, buildSectionSearchText(section));
       }
     }
   }
 
   getStage(stageId: string): StageDefinition | undefined {
-    return STAGE_DEFINITIONS[stageId];
+    return STAGE_DEFINITIONS[normalizeStageId(stageId)];
+  }
+
+  getScenarioRev(stageId: string): number {
+    return STAGE_DEFINITIONS[normalizeStageId(stageId)]?.scenarioRev ?? 1;
+  }
+
+  getAllScenarioRevs(): Record<string, number> {
+    const revs: Record<string, number> = {};
+    for (const [id, def] of Object.entries(STAGE_DEFINITIONS)) {
+      revs[id] = def.scenarioRev ?? 1;
+    }
+    return revs;
+  }
+
+  getPlayableStageIds(): string[] {
+    return Object.keys(STAGE_DEFINITIONS);
   }
 
   getHints(stageId: string): readonly StageHint[] {
-    return STAGE_DEFINITIONS[stageId]?.hints ?? [];
+    return STAGE_DEFINITIONS[normalizeStageId(stageId)]?.hints ?? [];
   }
 
   getTechTree(stageProgress: Record<string, StageProgressEntry>): TechTreeSnapshot {
@@ -116,12 +193,23 @@ export class CurriculumRegistry {
         subtitle: chapter.subtitle,
         nodes: chapter.nodes.map((node) => {
           let status: TechTreeNodeStatus = 'locked';
-          if (ACTIVE_MVP_STAGES.has(node.id)) {
-            status = stageProgress[node.id]?.status === 'cleared' ? 'cleared' : 'active';
+          if (
+            ACTIVE_PLAYABLE_STAGES.has(node.id) &&
+            isRequirementSatisfied(node.requires, stageProgress)
+          ) {
+            const entryStatus = stageProgress[node.id]?.status;
+            if (entryStatus === 'cleared') {
+              status = 'cleared';
+            } else if (entryStatus === 'needs_reverify') {
+              status = 'needs_reverify';
+            } else {
+              status = 'active';
+            }
           }
+          const title = status === 'locked' ? node.title : node.title.replace('🔒 ', '');
           return {
             id: node.id,
-            title: node.title,
+            title,
             chapterId: node.chapterId,
             isCert: node.isCert ?? false,
             status,
@@ -133,37 +221,60 @@ export class CurriculumRegistry {
     };
   }
 
+  /**
+   * Returns a shallow copy of stageProgress with newly unlocked Tech Tree nodes
+   * initialized to 'not_started' when not yet present.
+   */
+  withUnlockedDefaults(
+    stageProgress: Record<string, StageProgressEntry>,
+  ): Record<string, StageProgressEntry> {
+    const next: Record<string, StageProgressEntry> = { ...stageProgress };
+    const tree = this.getTechTree(next);
+    for (const chapter of tree.chapters) {
+      for (const node of chapter.nodes) {
+        if (node.status === 'active' && !next[node.id]) {
+          next[node.id] = { status: 'not_started' };
+        }
+      }
+    }
+    return next;
+  }
+
   getManualTabs(): readonly ManualTabMeta[] {
     return MANUAL_TABS;
   }
 
-  getManualSectionsByTab(tabId: ManualTabId): readonly ManualSection[] {
-    return MANUAL_SECTIONS.filter((section) => section.tabId === tabId);
+  getManualSectionsByTab(tabId: ManualTabId, activeStageId?: string): readonly ManualSection[] {
+    return MANUAL_SECTIONS.filter((section) => section.tabId === tabId).map((section) =>
+      resolveSectionForStage(section, activeStageId),
+    );
   }
 
-  getManualSection(sectionId: string): ManualSection | undefined {
-    return this.sectionById.get(sectionId);
+  getManualSection(sectionId: string, activeStageId?: string): ManualSection | undefined {
+    const section = this.sectionById.get(sectionId);
+    return section ? resolveSectionForStage(section, activeStageId) : undefined;
   }
 
   /**
    * Resolves a manual section ID or diagnostic deep-link alias to a ManualSection.
    */
-  resolveManualSection(sectionIdOrAlias: string): ManualSection | undefined {
+  resolveManualSection(sectionIdOrAlias: string, activeStageId?: string): ManualSection | undefined {
     const resolvedId = MANUAL_SECTION_ALIASES[sectionIdOrAlias] ?? sectionIdOrAlias;
-    return this.sectionById.get(resolvedId);
+    return this.getManualSection(resolvedId, activeStageId);
   }
 
   /**
    * Searches only unlocked Reference Manual sections by keyword, register name, or bitfield.
    */
-  searchManualSections(query: string): readonly ManualSection[] {
+  searchManualSections(query: string, activeStageId?: string): readonly ManualSection[] {
     const normalized = query.trim().toLowerCase();
+    const resolved = MANUAL_SECTIONS.map((s) => resolveSectionForStage(s, activeStageId));
     if (!normalized) {
-      return MANUAL_SECTIONS.filter((section) => section.unlocked);
+      return resolved.filter((section) => section.unlocked);
     }
 
     const terms = normalized.split(/\s+/).filter(Boolean);
-    return MANUAL_SECTIONS.filter((section) => {
+    return resolved.filter((section) => {
       if (!section.unlocked) {
         return false;
       }

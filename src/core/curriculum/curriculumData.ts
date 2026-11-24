@@ -1,4 +1,13 @@
-import { STAGE_1_1_STARTER_MAIN_C } from '../starter/starterFiles';
+import {
+  STAGE_1_1_STARTER_MAIN_C,
+  STAGE_2_1_STARTER_FILES,
+  STAGE_2_2_STARTER_FILES,
+  STAGE_2_3_STARTER_FILES,
+  STAGE_2_4_STARTER_FILES,
+  STAGE_3_1_STARTER_FILES,
+  STAGE_B1_STARTER_FILES,
+  STAGE_B2_STARTER_FILES,
+} from '../starter/starterFiles';
 
 export type ManualTabId = 'mcu' | 'iec' | 'c-guide';
 export type RegisterAccess = 'R' | 'W' | 'RW' | 'R/W1C' | 'W1C';
@@ -36,6 +45,7 @@ export interface ManualSection {
   tabId: ManualTabId;
   title: string;
   unlocked: boolean;
+  unlockedFromStage?: string;
   unlockMilestone?: string;
   summary: string;
   keywords: readonly string[];
@@ -67,7 +77,10 @@ export interface StageDefinition {
   id: string;
   chapterId: string;
   title: string;
+  scenarioRev?: number;
   starterFiles: Record<string, string>;
+  functionStub: string;
+  defaultManualSectionId?: string;
   briefing: {
     context: string;
     summary: string;
@@ -96,6 +109,15 @@ export interface TechTreeChapterDefinition {
 export const DEFAULT_STAGE_ID = '1-1' as const;
 export type StageId = typeof DEFAULT_STAGE_ID | (string & {});
 
+export function normalizeStageId(stageId: string): string {
+  if (stageId === '1-5') return 'ch1-cert';
+  if (stageId === '2-5') return 'ch2-cert';
+  if (stageId === '3-4') return 'ch3-cert';
+  if (stageId === '4-4') return 'ch4-cert';
+  if (stageId === '5-2') return 'ch5-cert';
+  return stageId;
+}
+
 export const MANUAL_TABS: readonly ManualTabMeta[] = [
   { id: 'mcu', label: 'Virtual MCU Datasheet' },
   { id: 'iec', label: 'IEC 61851-1 & Testbed Spec' },
@@ -104,6 +126,7 @@ export const MANUAL_TABS: readonly ManualTabMeta[] = [
 
 export const MANUAL_SECTION_ALIASES: Record<string, string> = {
   'memory-map': 'mcu-memory-map',
+  'iec-cp-pp': 'iec-cp-states',
 };
 
 export const MANUAL_SECTIONS: readonly ManualSection[] = [
@@ -160,10 +183,11 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
     tabId: 'mcu',
     title: '2. SYS — 시스템 제어 (0x4000_0000)',
     unlocked: true,
-    summary: '리셋 상태 및 10 MHz 고정 클럭 기반 64비트 사이클 카운터를 제공합니다.',
-    keywords: ['sys', 'rst_sr', 'cycle_lo', 'cycle_hi', '0x4000_0000', 'w1c', 'clock'],
+    summary: '리셋 원인(POR/WDT) 판별 및 10 MHz 고정 클럭 기반 64비트 사이클 카운터를 제공합니다.',
+    keywords: ['sys', 'rst_sr', 'por_flag', 'wdt_flag', 'watchdog reset', 'cycle_lo', 'cycle_hi', '0x4000_0000', 'w1c', 'clock'],
     paragraphs: [
       'SYS 블록은 0x4000_0000 베이스 주소에 위치하며, 1 cycle = 0.1 µs (10 MHz) 단위로 단조 증가하는 카운터를 제공합니다.',
+      '부팅 직후 RST_SR을 읽어 전원 리셋(POR_FLAG, bit 0)과 워치독 타임아웃 리셋(WDT_FLAG, bit 1)을 구분한 뒤, 읽은 값을 그대로 써서(W1C) 플래그를 클리어하세요.',
     ],
     registers: [
       {
@@ -175,7 +199,8 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
         resetValue: '0x0000_0001',
         summary: '리셋 원인 상태 레지스터 (W1C: 1을 쓰면 해당 플래그 클리어)',
         bitfields: [
-          { bits: '31:1', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '31:2', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '1', name: 'WDT_FLAG', access: 'R/W1C', resetValue: '0', description: '워치독(WDT) 타임아웃 하드웨어 리셋 발생 플래그 (1 쓰기로 클리어)' },
           { bits: '0', name: 'POR_FLAG', access: 'R/W1C', resetValue: '1', description: 'Power-On Reset 발생 플래그 (1 쓰기로 클리어)' },
         ],
       },
@@ -282,22 +307,523 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
   {
     id: 'mcu-uart0',
     tabId: 'mcu',
-    title: '4. 🔒 UART0 — 시리얼 콘솔 (M2 해금)',
+    title: '4. UART0 — 시리얼 콘솔 (0x4000_2000)',
     unlocked: false,
-    unlockMilestone: 'M2 (1-3 이후 스테이지)',
-    summary: '디버그 로그 및 시리얼 텔레메트리 출력용 UART 주변장치입니다.',
-    keywords: [],
-    paragraphs: ['이 섹션은 M2 마일스톤에서 해금됩니다.'],
+    unlockedFromStage: '1-3',
+    unlockMilestone: '1-3 스테이지 진입 시 해금',
+    summary: '단방향 TX 전용 시리얼 콘솔 주변장치입니다. TXDR 쓰기 후 약 100 cycles(10 µs) 동안 SR.TX_READY가 0으로 유지됩니다.',
+    keywords: ['uart0', 'uart', 'sr', 'txdr', 'tx_ready', '0x4000_2000', 'serial', 'polling'],
+    paragraphs: [
+      'UART0는 0x4000_2000 베이스 주소에 매핑된 단방향 송신(TX) 주변장치입니다. Build 2단계에서는 <mcu.h>의 UART0->SR 및 UART0->TXDR로 접근합니다.',
+      'TXDR에 바이트를 쓰면 즉시 100 cycles(10 µs) 동안 전송 중(TX_READY = 0) 상태가 됩니다. TX_READY == 0인 상태에서 TXDR에 연속 쓰기를 시도하면 새 바이트는 드롭되므로, 매 바이트 전송 전 반드시 `while ((UART0->SR & 1u) == 0u) {}`로 폴링해야 합니다.',
+    ],
+    registers: [
+      {
+        name: 'SR',
+        baseAddress: '0x4000_2000',
+        offset: '+0x00',
+        address: '0x4000_2000',
+        access: 'R',
+        resetValue: '0x0000_0001',
+        summary: 'UART0 상태 레지스터 (bit 0 = TX_READY)',
+        bitfields: [
+          { bits: '31:1', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '0', name: 'TX_READY', access: 'R', resetValue: '1', description: '전송 가능 플래그 (1=전송 가능, 0=전송 중 ~100 cycles)' },
+        ],
+      },
+      {
+        name: 'TXDR',
+        baseAddress: '0x4000_2000',
+        offset: '+0x04',
+        address: '0x4000_2004',
+        access: 'W',
+        resetValue: '0x0000_0000',
+        summary: '송신 데이터 레지스터 (쓰기 전용, 읽기 시 항상 0 반환)',
+        bitfields: [
+          { bits: '31:8', name: 'RESERVED', access: 'W', resetValue: '0', description: '상위 비트 무시' },
+          { bits: '7:0', name: 'DATA', access: 'W', resetValue: '0', description: 'TX 바이트 (TX_READY == 0일 때 쓰면 드롭됨)' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'mcu-adc0',
+    tabId: 'mcu',
+    title: '5. ADC0 — 12-bit 아날로그 변환기 (0x4000_3000)',
+    unlocked: false,
+    unlockedFromStage: '1-4',
+    unlockMilestone: '1-4 스테이지 진입 시 해금',
+    summary:
+      '소프트웨어 START 및 TIM0 TRGO 하드웨어 트리거 기반 12-bit ADC입니다. 트리거 후 약 50 cycles(5 µs) 뒤 SR.EOC가 1이 되며 EOCIE=1일 때 IRQ_CTRL ADC0 IRQ(ISR_ADC0)를 발생시킵니다. DR 읽기 시 EOC가 클리어됩니다.',
+    keywords: ['adc0', 'adc', 'cr', 'sr', 'dr', 'eoc', 'eocie', 'trig_src', 'trgo', 'start', 'ch_sel', '0x4000_3000', 'cp', 'pp', 'current', 'overcurrent', 'temp', 'ntc', 'ch2', 'ch3', 'mv', '5us'],
+    paragraphs: [
+      'ADC0는 0x4000_3000 베이스 주소에 매핑되며, CH0(CP 양극성), CH1(PP 단극성), CH2(충전 전류), CH3(NTC 온도) 전압을 12-bit(0~4095) 정수로 변환합니다.',
+      'CH0 (CP 양극성): 0 V = 2048, 1 LSB = 8 mV → mV = ((int32_t)raw - 2048) * 8 (-16384 mV ~ +16376 mV).',
+      'CH1 (PP 단극성): 0 V = 0, 1 LSB = 1 mV → mV = (int32_t)raw (0 mV ~ 4095 mV).',
+      'CH2 (ADC0_CH_CURRENT, 충전 전류): 1 LSB = 20 mA → mA = raw * 20 (예: 35 A = 35,000 mA → raw = 1750, raw > 1750 시 과전류).',
+      'CH3 (ADC0_CH_TEMP, NTC 온도): 1 LSB = 1 mV, mV = temp_c * 20 + 500 (예: 25 °C = 1000 mV, 85 °C = 2200 mV → raw > 2200 시 과온도).',
+      'CP PWM 에지 정착 시간 특성: TIM0 PWM 전이 직후 약 ~5 µs(50 cycles) 동안 CP 아날로그 전압은 과도 슬루/링잉 구간을 거칩니다. 비동기 폴링이 에지 직후 5 µs 이내에 완료되면 과도기 오독이 발생합니다.',
+      'TIM0 TRGO 하드웨어 트리거(CR.TRIG_SRC = 01)와 CR.EOCIE = 1을 활성화하면 소프트웨어 START 없이 TIM0 위상(Update/Compare)에 맞춰 자동 변환(50 cycles)을 시작하고 완료 시 ISR_ADC0 인터럽트로 안정 구간 전압을 캡처합니다.',
+      '미할당 채널(CH >= 4) 변환 결과는 0을 반환합니다. 부동소수점(float/double) 없이 정수 연산만 사용하세요.',
+    ],
+    registers: [
+      {
+        name: 'CR',
+        baseAddress: '0x4000_3000',
+        offset: '+0x00',
+        address: '0x4000_3000',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'ADC0 제어 레지스터 (채널 선택, 트리거 소스, EOCIE 및 변환 시작)',
+        bitfields: [
+          { bits: '31:8', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '7:6', name: 'TRIG_SRC', access: 'RW', resetValue: '0', description: '변환 트리거 소스 (00: 소프트웨어 START, 01: TIM0_TRGO 하드웨어 트리거)' },
+          { bits: '5', name: 'EOCIE', access: 'RW', resetValue: '0', description: '변환 완료 인터럽트 활성화 (1: SR.EOC 시 IRQ_CTRL ADC0 IRQ 발생)' },
+          { bits: '4', name: 'START', access: 'W', resetValue: '0', description: '1 쓰기로 단일 변환 시작 (자동 클리어, 읽기 시 0)' },
+          { bits: '3:0', name: 'CH_SEL', access: 'RW', resetValue: '0', description: '채널 선택 (0=CP 양극성, 1=PP 단극성, 2=CURRENT 20mA/LSB, 3=TEMP NTC mV, 기타=0)' },
+        ],
+      },
+      {
+        name: 'SR',
+        baseAddress: '0x4000_3000',
+        offset: '+0x04',
+        address: '0x4000_3004',
+        access: 'R',
+        resetValue: '0x0000_0000',
+        summary: 'ADC0 상태 레지스터 (bit 0 = EOC)',
+        bitfields: [
+          { bits: '31:1', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '0', name: 'EOC', access: 'R', resetValue: '0', description: '변환 완료 플래그 (START 시 0, ~50 cycles 후 1, DR 읽기 시 0으로 클리어)' },
+        ],
+      },
+      {
+        name: 'DR',
+        baseAddress: '0x4000_3000',
+        offset: '+0x08',
+        address: '0x4000_3008',
+        access: 'R',
+        resetValue: '0x0000_0000',
+        summary: 'ADC0 데이터 레지스터 (읽기 시 SR.EOC 클리어)',
+        bitfields: [
+          { bits: '31:12', name: 'RESERVED', access: 'R', resetValue: '0', description: '상위 비트 (항상 0)' },
+          { bits: '11:0', name: 'DATA', access: 'R', resetValue: '0', description: '12-bit 변환 결과 (0 ~ 4095)' },
+        ],
+      },
+    ],
   },
   {
     id: 'mcu-tim0',
     tabId: 'mcu',
-    title: '5. 🔒 TIM0 & PWM — 타이머/파일럿 (Ch 2 해금)',
+    title: '6. TIM0 — 1 kHz PWM 타이머 (0x4000_5000)',
     unlocked: false,
-    unlockMilestone: 'Chapter 2',
-    summary: '1 kHz CP PWM 및 정밀 주기 타이머 주변장치입니다.',
-    keywords: [],
-    paragraphs: ['이 섹션은 Chapter 2에서 해금됩니다.'],
+    unlockedFromStage: '2-3',
+    unlockMilestone: '2-3 스테이지 진입 시 해금',
+    summary:
+      '10 MHz 시스템 클럭 기반의 16-bit 프리스케일러·자동 리로드 타이머입니다. 고정 DC(+12V/-12V)와 1 kHz CP PWM(듀티 CCR/ARR) 및 주기 인터럽트(UIF/CCIF)를 생성합니다.',
+    keywords: ['tim0', 'pwm', 'psc', 'arr', 'ccr', 'uif', 'ccif', '1khz', '10mhz', '0x4000_5000'],
+    paragraphs: [
+      'TIM0는 0x4000_5000 베이스 주소에 매핑되며, 프리스케일러(PSC)로 틱 주기를 tick = (PSC + 1) 코어 사이클로 분주합니다. 10 MHz(10 cycles/µs)에서 PSC = 9를 설정하면 1 µs 틱이 됩니다.',
+      '1 kHz(주기 1000 µs) PWM 계산 공식: f_pwm = f_clk / ((PSC + 1) * ARR) = 10,000,000 / ((9 + 1) * 1000) = 1000 Hz (1 kHz). 듀티 사이클은 CCR / ARR (0 ~ ARR)이며 CNT < CCR 구간은 High(+12V/+9V/+6V), CNT >= CCR 구간은 Low(-12V)가 출력됩니다.',
+      'SR의 UIF(bit 0) 및 CCIF(bit 1)는 R/W1C(1 쓰기로 클리어)입니다. ISR_TIM0 내부에서 TIM0->SR = 1u로 플래그를 클리어하지 않으면 인터럽트 라인이 계속 활성화되어 무한 재진입이 발생합니다.',
+    ],
+    codeExamples: [
+      {
+        label: '1 kHz PWM 초기화 및 ISR_TIM0 W1C 클리어 예제',
+        code: `#include <mcu.h>
+
+static volatile uint32_t g_ticks = 0u;
+
+void ISR_TIM0(void) {
+  if ((TIM0->SR & 1u) != 0u) {
+    TIM0->SR = 1u; /* R/W1C: UIF 클리어 */
+    g_ticks++;
+  }
+  IRQ_CTRL->IPR = 1u; /* R/W1C: TIM0 IRQ 클리어 */
+}
+
+void pwm_init_50pct(void) {
+  TIM0->PSC = 9u;     /* 10 MHz / (9 + 1) = 1 MHz (1 us tick) */
+  TIM0->ARR = 1000u;  /* 1000 us = 1 kHz */
+  TIM0->CCR = 500u;   /* 50% duty */
+  TIM0->IER = 1u;     /* UIE */
+  IRQ_CTRL->IER |= 1u;
+  TIM0->CR = 0x3u;    /* EN | PWM_EN */
+  __enable_irq();
+}`,
+      },
+    ],
+    registers: [
+      {
+        name: 'TIM0->CR',
+        offset: '+0x00',
+        address: '0x4000_5000',
+        baseAddress: '0x4000_5000',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'TIM0 제어 레지스터',
+        bitfields: [
+          { bits: '4', name: 'DC_LOW', access: 'RW', resetValue: '0', description: 'PWM_EN=0일 때 고정 DC 레벨 (0: +12V, 1: -12V)' },
+          { bits: '3:2', name: 'TRGO_MODE', access: 'RW', resetValue: '0', description: 'TRGO 트리거 출력 모드 (00: 비활성, 01: Update, 10: Compare, 11: Update+Compare)' },
+          { bits: '1', name: 'PWM_EN', access: 'RW', resetValue: '0', description: 'CP PWM 출력 활성화 (0: 고정 DC, 1: 1 kHz PWM)' },
+          { bits: '0', name: 'EN', access: 'RW', resetValue: '0', description: '타이머 카운터 활성화' },
+        ],
+      },
+      {
+        name: 'TIM0->PSC',
+        offset: '+0x04',
+        address: '0x4000_5004',
+        baseAddress: '0x4000_5000',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: '16-bit 프리스케일러 (tick = (PSC + 1) cycles)',
+        bitfields: [
+          { bits: '15:0', name: 'PSC', access: 'RW', resetValue: '0', description: '분주비 값 (10 MHz에서 9 설정 시 1 µs 틱)' },
+        ],
+      },
+      {
+        name: 'TIM0->ARR',
+        offset: '+0x08',
+        address: '0x4000_5008',
+        baseAddress: '0x4000_5000',
+        access: 'RW',
+        resetValue: '0x0000_03E8',
+        summary: '16-bit 자동 리로드 주기 (기본값 1000)',
+        bitfields: [
+          { bits: '15:0', name: 'ARR', access: 'RW', resetValue: '1000', description: '카운터 주기 (1000 틱 = 1000 µs = 1 kHz)' },
+        ],
+      },
+      {
+        name: 'TIM0->CCR',
+        offset: '+0x0C',
+        address: '0x4000_500C',
+        baseAddress: '0x4000_5000',
+        access: 'RW',
+        resetValue: '0x0000_01F4',
+        summary: '16-bit 비교 일치값 (듀티 = CCR / ARR)',
+        bitfields: [
+          { bits: '15:0', name: 'CCR', access: 'RW', resetValue: '500', description: 'High 구간 틱 수 (0 ~ ARR)' },
+        ],
+      },
+      {
+        name: 'TIM0->SR',
+        offset: '+0x10',
+        address: '0x4000_5010',
+        baseAddress: '0x4000_5000',
+        access: 'R/W1C',
+        resetValue: '0x0000_0000',
+        summary: 'TIM0 상태 레지스터 (1 쓰기로 클리어)',
+        bitfields: [
+          { bits: '1', name: 'CCIF', access: 'R/W1C', resetValue: '0', description: '비교 일치 플래그 (1 쓰기로 클리어)' },
+          { bits: '0', name: 'UIF', access: 'R/W1C', resetValue: '0', description: '주기 업데이트 플래그 (1 쓰기로 클리어)' },
+        ],
+      },
+      {
+        name: 'TIM0->IER',
+        offset: '+0x14',
+        address: '0x4000_5014',
+        baseAddress: '0x4000_5000',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'TIM0 인터럽트 활성화 레지스터',
+        bitfields: [
+          { bits: '1', name: 'CCIE', access: 'RW', resetValue: '0', description: '비교 일치 인터럽트 활성화' },
+          { bits: '0', name: 'UIE', access: 'RW', resetValue: '0', description: '주기 업데이트 인터럽트 활성화' },
+        ],
+      },
+      {
+        name: 'TIM0->CNT',
+        offset: '+0x18',
+        address: '0x4000_5018',
+        baseAddress: '0x4000_5000',
+        access: 'R',
+        resetValue: '0x0000_0000',
+        summary: '현재 타이머 카운터 값 (0 ~ ARR-1)',
+        bitfields: [
+          { bits: '15:0', name: 'CNT', access: 'R', resetValue: '0', description: '현재 틱 카운트' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'mcu-irq-ctrl',
+    tabId: 'mcu',
+    title: '7. IRQ_CTRL — 선점형 인터럽트 컨트롤러 (0x4000_4000)',
+    unlocked: false,
+    unlockedFromStage: '2-3',
+    unlockMilestone: '2-3 스테이지 진입 시 해금',
+    summary:
+      '우선순위 기반 선점형 인터럽트 컨트롤러입니다. crt0 약한 심볼 C 벡터 테이블(ISR_TIM0, ISR_ADC0, ISR_EXTI)과 __enable_irq()/__disable_irq() 헬퍼를 통해 ISR 진입·중첩·복귀를 제어합니다.',
+    keywords: ['irq_ctrl', 'irq', 'isr', 'ier', 'ipr', 'prio0', 'gie', 'isr_tim0', 'isr_adc0', 'isr_exti', '__enable_irq', '__disable_irq', '0x4000_4000'],
+    paragraphs: [
+      'IRQ_CTRL은 0x4000_4000 베이스 주소에 매핑되며, 전역 인터럽트 활성화(GIE), 개별 인터럽트 활성화(IER), 펜딩 플래그(IPR, RW1C), 4-bit 우선순위(PRIO0)를 제공합니다.',
+      '낮은 숫자일수록 높은 우선순위(0 = 최고, 15 = 최저)이며, 동일 우선순위일 때는 IRQ 번호가 낮은 쪽(bit 0 TIM0 < bit 1 ADC0 < bit 2 EXTI)이 먼저 실행됩니다. 실행 중인 ISR보다 높은 우선순위의 IRQ가 발생하면 즉시 선점(중첩) 후 mret로 복귀합니다.',
+      'crt0는 ISR_TIM0, ISR_ADC0, ISR_EXTI 약한 심볼(.weak) C 벡터 테이블을 기본 스텁에 연결하므로, 필요한 ISR 함수만 C 코드에 정의하면 자동으로 벡터가 연결됩니다. ISR 내부에서 IRQ_CTRL->IPR에 해당 비트를 1로 써서(W1C) 펜딩을 클리어하세요.',
+    ],
+    codeExamples: [
+      {
+        label: 'C 벡터 테이블 오버라이드 및 임계 구역 예제',
+        code: `#include <mcu.h>
+
+volatile uint32_t g_ticks = 0;
+
+void ISR_TIM0(void) {
+  g_ticks++;
+  IRQ_CTRL->IPR = (1u << 0); /* W1C: 펜딩 클리어 */
+}
+
+void ISR_ADC0(void) {
+  /* PRIO0에서 ADC0 우선순위(0) < TIM0(2) 설정 시 ISR_TIM0 선점 가능 */
+  IRQ_CTRL->IPR = (1u << 1);
+}
+
+int main(void) {
+  IRQ_CTRL->PRIO0 = (0u << 4) | 2u; /* ADC0=0, TIM0=2 */
+  IRQ_CTRL->IER = (1u << 0) | (1u << 1);
+  __disable_irq();
+  /* 임계 구역 */
+  __enable_irq();
+  while (1) {}
+}`,
+      },
+    ],
+    registers: [
+      {
+        name: 'IER',
+        baseAddress: '0x4000_4000',
+        offset: '+0x00',
+        address: '0x4000_4000',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: '인터럽트 활성화 마스크 (1 = 해당 IRQ 허용)',
+        bitfields: [
+          { bits: '31:3', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '2', name: 'EXTI_IE', access: 'RW', resetValue: '0', description: 'EXTI 외부 안전 인터럽트 활성화 (IRQ 2)' },
+          { bits: '1', name: 'ADC0_IE', access: 'RW', resetValue: '0', description: 'ADC0 변환 완료 인터럽트 활성화' },
+          { bits: '0', name: 'TIM0_IE', access: 'RW', resetValue: '0', description: 'TIM0 타이머 인터럽트 활성화' },
+        ],
+      },
+      {
+        name: 'IPR',
+        baseAddress: '0x4000_4000',
+        offset: '+0x04',
+        address: '0x4000_4004',
+        access: 'R/W1C',
+        resetValue: '0x0000_0000',
+        summary: '인터럽트 펜딩 마스크 (1 쓰기로 클리어)',
+        bitfields: [
+          { bits: '31:3', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '2', name: 'EXTI_IP', access: 'R/W1C', resetValue: '0', description: 'EXTI 펜딩 플래그 (1 쓰기로 클리어)' },
+          { bits: '1', name: 'ADC0_IP', access: 'R/W1C', resetValue: '0', description: 'ADC0 펜딩 플래그 (1 쓰기로 클리어)' },
+          { bits: '0', name: 'TIM0_IP', access: 'R/W1C', resetValue: '0', description: 'TIM0 펜딩 플래그 (1 쓰기로 클리어)' },
+        ],
+      },
+      {
+        name: 'PRIO0',
+        baseAddress: '0x4000_4000',
+        offset: '+0x08',
+        address: '0x4000_4008',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'IRQ 0~7 우선순위 (4-bit/IRQ, 낮은 숫자가 높은 우선순위)',
+        bitfields: [
+          { bits: '31:12', name: 'IRQ7_3_PRIO', access: 'RW', resetValue: '0', description: '예약 IRQ 3~7 우선순위 (각 4-bit)' },
+          { bits: '11:8', name: 'EXTI_PRIO', access: 'RW', resetValue: '0', description: 'IRQ 2 (EXTI) 우선순위 (0=최고 ~ 15=최저)' },
+          { bits: '7:4', name: 'ADC0_PRIO', access: 'RW', resetValue: '0', description: 'IRQ 1 (ADC0) 우선순위 (0=최고 ~ 15=최저)' },
+          { bits: '3:0', name: 'TIM0_PRIO', access: 'RW', resetValue: '0', description: 'IRQ 0 (TIM0) 우선순위 (0=최고 ~ 15=최저)' },
+        ],
+      },
+      {
+        name: 'GIE',
+        baseAddress: '0x4000_4000',
+        offset: '+0x0C',
+        address: '0x4000_400C',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: '전역 인터럽트 활성화 (bit 0 = 1일 때 선점 디스패치 허용)',
+        bitfields: [
+          { bits: '31:1', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '0', name: 'GIE', access: 'RW', resetValue: '0', description: '전역 인터럽트 활성화 (__enable_irq=1, __disable_irq=0)' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'mcu-exti',
+    tabId: 'mcu',
+    title: '8. EXTI — 외부 안전 인터럽트 (0x4000_6000)',
+    unlocked: false,
+    unlockedFromStage: '4-1',
+    unlockMilestone: 'Chapter 4 (4-1~4-3) 진입 시 해금',
+    summary:
+      'RCD 누전 트립(AC 30 mA / DC 6 mA) 등 즉각적인 차단이 필요한 외부 안전 에지 이벤트를 감지하고 IRQ_CTRL IRQ 2(ISR_EXTI)로 즉시 선점하는 주변장치입니다.',
+    keywords: ['exti', 'rcd', 'isr_exti', 'cr', 'sr', 'ier', 'rising', 'falling', '0x4000_6000', 'irq 2', 'w1c'],
+    paragraphs: [
+      'EXTI는 0x4000_6000 베이스 주소에 매핑되며, CR(제어), SR(R/W1C 펜딩 상태), IER(인터럽트 활성화) 3개의 32비트 레지스터를 제공합니다.',
+      'RCD 트립(rising/falling edge)이 발생하면 CR의 에지 설정과 IER.RCD_IE 조건이 충족될 때 SR.RCD가 세트되고 IRQ_CTRL IRQ 2가 트리거됩니다. IRQ_CTRL->PRIO0에서 EXTI 우선순위(bits 11:8)를 최고(0)로 두면 메인 루프와 저순위 ISR을 즉시 선점합니다.',
+      'ISR_EXTI 내부에서는 즉시 컨택터 코일을 끄고 영구 State F(-12V) 래치를 설정한 뒤, EXTI->SR = 1u 및 IRQ_CTRL->IPR = (1u << 2)를 W1C로 클리어해야 무한 재진입을 방지할 수 있습니다.',
+    ],
+    codeExamples: [
+      {
+        label: 'EXTI RCD 트립 초기화 및 ISR_EXTI 선점 예제',
+        code: `#include <mcu.h>
+
+void ISR_EXTI(void) {
+  if ((EXTI->SR & 1u) != 0u) {
+    GPIO->BSRR = (1u << 16) | (1u << 2); /* COIL OFF, FAULT_LED ON */
+    TIM0->CR = (1u << 4);                /* PWM_EN=0, DC_LOW(-12V) */
+    EXTI->SR = 1u;                       /* R/W1C: RCD 플래그 클리어 */
+  }
+  IRQ_CTRL->IPR = (1u << 2);             /* R/W1C: IRQ 2 클리어 */
+}
+
+void exti_init_rcd(void) {
+  EXTI->CR = (1u << 0) | (1u << 1);      /* EN | RISING */
+  EXTI->IER = 1u;                        /* RCD_IE */
+  IRQ_CTRL->PRIO0 &= ~(0xFu << 8);       /* IRQ 2 = 최고 우선순위(0) */
+  IRQ_CTRL->IER |= (1u << 2);            /* EXTI_IE */
+  __enable_irq();
+}`,
+      },
+    ],
+    registers: [
+      {
+        name: 'CR',
+        baseAddress: '0x4000_6000',
+        offset: '+0x00',
+        address: '0x4000_6000',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'EXTI 제어 레지스터 (활성화 및 에지 트리거 선택)',
+        bitfields: [
+          { bits: '31:3', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '2', name: 'FALLING', access: 'RW', resetValue: '0', description: '하강 에지 감지 활성화 (1=활성)' },
+          { bits: '1', name: 'RISING', access: 'RW', resetValue: '0', description: '상승 에지 감지 활성화 (1=활성, RCD 트립 표준)' },
+          { bits: '0', name: 'EN', access: 'RW', resetValue: '0', description: 'EXTI 블록 활성화 (1=활성)' },
+        ],
+      },
+      {
+        name: 'SR',
+        baseAddress: '0x4000_6000',
+        offset: '+0x04',
+        address: '0x4000_6004',
+        access: 'R/W1C',
+        resetValue: '0x0000_0000',
+        summary: 'EXTI 상태 레지스터 (bit 0 = RCD 펜딩 플래그, 1 쓰기로 클리어)',
+        bitfields: [
+          { bits: '31:1', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '0', name: 'RCD', access: 'R/W1C', resetValue: '0', description: 'RCD 누전 트립 감지 플래그 (1 쓰기로 클리어)' },
+        ],
+      },
+      {
+        name: 'IER',
+        baseAddress: '0x4000_6000',
+        offset: '+0x08',
+        address: '0x4000_6008',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'EXTI 인터럽트 활성화 레지스터',
+        bitfields: [
+          { bits: '31:1', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '0', name: 'RCD_IE', access: 'RW', resetValue: '0', description: 'RCD 트립 인터럽트 활성화 (1=IRQ_CTRL IRQ 2 발생)' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'mcu-wdt',
+    tabId: 'mcu',
+    title: '9. WDT — 독립 워치독 타이머 (0x4000_7000)',
+    unlocked: false,
+    unlockedFromStage: '4-1',
+    unlockMilestone: 'Chapter 4 (4-1~4-3) 진입 시 해금',
+    summary:
+      '펌웨어 무한 루프·데드락 감지 시 MCU 하드웨어 리셋을 수행해 모든 GPIO 출력을 0으로 내리고 SYS->RST_SR.WDT_FLAG를 세트하는 안전 워치독입니다.',
+    keywords: ['wdt', 'watchdog', 'kr', 'pr', 'rlr', 'sr', '0x5555', '0xaaaa', '0xcccc', '0x4000_7000', 'rst_sr', 'wdt_flag', 'hang'],
+    paragraphs: [
+      'WDT는 0x4000_7000 베이스 주소에 매핑되며, 키 레지스터(KR)를 통해서만 잠금 해제(0x5555), 활성화(0xCCCC), 카운터 리로드/킥(0xAAAA)을 수행해 오동작 중 우발적 비활성화를 방지합니다.',
+      '타임아웃 주기 공식: T_wdt = ((PR + 1) * RLR) / 10,000,000 초 (10 MHz 기준). 예: PR = 9 (1 µs 틱), RLR = 50000 → 50 ms 타임아웃.',
+      '워치독이 만료되면 즉시 하드웨어 리셋이 발생하여 모든 GPIO DIR/OUT이 0(컨택터 자동 개방)으로 초기화되고 SYS->RST_SR의 WDT_FLAG(bit 1)가 1로 세트됩니다. 재부팅 시 main() 최상단에서 SYS->RST_SR을 읽고 W1C 클리어해 WDT 리셋 여부를 판별하세요.',
+    ],
+    codeExamples: [
+      {
+        label: 'SYS->RST_SR 판별 및 WDT 초기화·킥 시퀀스',
+        code: `#include <mcu.h>
+
+void wdt_init_50ms(void) {
+  WDT->KR = 0x5555u; /* UNLOCK: PR/RLR 쓰기 허용 */
+  WDT->PR = 9u;      /* 10 MHz / (9 + 1) = 1 MHz (1 us tick) */
+  WDT->RLR = 50000u; /* 50,000 us = 50 ms */
+  WDT->KR = 0xCCCCu; /* ENABLE & 잠금 복원 */
+}
+
+int main(void) {
+  uint32_t rst = SYS->RST_SR;
+  SYS->RST_SR = rst; /* W1C 클리어 */
+  if ((rst & (1u << 1)) != 0u) {
+    /* WDT 리셋 복구: 안전 상태(State F) 유지 */
+  }
+  wdt_init_50ms();
+  while (1) {
+    WDT->KR = 0xAAAAu; /* 주기적 킥 */
+  }
+}`,
+      },
+    ],
+    registers: [
+      {
+        name: 'KR',
+        baseAddress: '0x4000_7000',
+        offset: '+0x00',
+        address: '0x4000_7000',
+        access: 'W',
+        resetValue: '0x0000_0000',
+        summary: 'WDT 키 레지스터 (쓰기 전용, 읽기 시 항상 0 반환)',
+        bitfields: [
+          { bits: '31:16', name: 'RESERVED', access: 'W', resetValue: '0', description: '상위 비트 무시' },
+          { bits: '15:0', name: 'KEY', access: 'W', resetValue: '0', description: '0x5555=UNLOCK, 0xAAAA=KICK(리로드), 0xCCCC=ENABLE(시작)' },
+        ],
+      },
+      {
+        name: 'PR',
+        baseAddress: '0x4000_7000',
+        offset: '+0x04',
+        address: '0x4000_7004',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: '16-bit WDT 프리스케일러 (tick = (PR + 1) cycles, UNLOCK 필요)',
+        bitfields: [
+          { bits: '31:16', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '15:0', name: 'PR', access: 'RW', resetValue: '0', description: '분주비 값 (SR.UNLOCKED=1 또는 비활성 시 쓰기 가능)' },
+        ],
+      },
+      {
+        name: 'RLR',
+        baseAddress: '0x4000_7000',
+        offset: '+0x08',
+        address: '0x4000_7008',
+        access: 'RW',
+        resetValue: '0x0000_0FFF',
+        summary: '16-bit WDT 리로드 카운터 값 (UNLOCK 필요)',
+        bitfields: [
+          { bits: '31:16', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '15:0', name: 'RLR', access: 'RW', resetValue: '4095', description: '카운트다운 시작값 (만료 시 하드웨어 리셋)' },
+        ],
+      },
+      {
+        name: 'SR',
+        baseAddress: '0x4000_7000',
+        offset: '+0x0C',
+        address: '0x4000_700C',
+        access: 'R',
+        resetValue: '0x0000_0000',
+        summary: 'WDT 동작 상태 레지스터',
+        bitfields: [
+          { bits: '31:2', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '1', name: 'UNLOCKED', access: 'R', resetValue: '0', description: 'PR/RLR 쓰기 잠금 해제 상태 (0x5555 시 1, 0xCCCC 시 0)' },
+          { bits: '0', name: 'EN', access: 'R', resetValue: '0', description: 'WDT 카운터 활성화 여부 (0xCCCC 시 1)' },
+        ],
+      },
+    ],
   },
 
   // --- Tab 2: IEC 61851-1 & Testbed Spec ---
@@ -318,22 +844,88 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
   {
     id: 'iec-cp-states',
     tabId: 'iec',
-    title: '2. 🔒 IEC 61851-1 Control Pilot (State A~F)',
+    title: '2. IEC 61851-1 Control Pilot (State A~F · 듀티 · 다이오드)',
     unlocked: false,
-    unlockMilestone: 'Chapter 3',
-    summary: '+12V / +9V / +6V / -12V CP 전압 상태 천이 및 1 kHz PWM 듀티 규격입니다.',
-    keywords: [],
-    paragraphs: ['이 섹션은 Chapter 3에서 해금됩니다.'],
+    unlockedFromStage: '3-2',
+    unlockMilestone: '3-2 / 3-3 스테이지 진입 시 해금',
+    summary: 'EVSE 내부 1 kΩ(R1) 분압 기반 CP 상태(A~F/+3V), 1 kHz PWM 듀티 공식(6A~80A), 글리치 디바운싱 및 D1 다이오드 -12V 음피크 감시 규격입니다.',
+    keywords: ['iec 61851-1', 'cp', 'control pilot', 'state a', 'state b', 'state c', 'state e', 'state f', '+3v', 'pwm', 'duty', 'diode', '-12v', 'debounce', 'glitch'],
+    paragraphs: [
+      'CP 양의 반주기(또는 DC) 전압 분압 레벨: State A(미연결) +12V(12000 mV), State B(차량 연결, S2 개방) +9V(9000 mV), State C(충전 요청, S2 닫힘) +6V(6000 mV), State E(단락/오류) 0V(0 mV), State F(EVSE 폴트) -12V(-12000 mV). 비규격 +3V(3000 mV) 인가 시 반드시 충전을 차단하고 FAULT_LED를 점등해야 합니다.',
+      'IEC 61851-1 1 kHz PWM 듀티 공식(±12V): 10% <= D <= 85% 구간은 I_max = D * 0.6 (6A~51A, 즉 D = I_max / 0.6), 85% < D <= 96% 구간은 I_max = (D - 64) * 2.5 (51A~80A, 즉 D = I_max / 2.5 + 64)입니다. 본 보드의 EVSE 정격 전류 I_EVSE_rated = 32A이므로 표준 듀티는 53.3%(CCR = 533, ARR = 1000)입니다.',
+      '스파이크 글리치 디바운싱: 단발/단기(예: 200 µs) CP 스파이크에 오트립하지 않도록 최소 3회 연속 1 kHz PWM 주기(>= 3 ms) 동안 동일 결함이 유지될 때만 결함으로 확정하세요.',
+      '차량 다이오드(D1) 감시: PWM 음의 반주기(TIM0 Compare 이후 정착 구간)가 정상적인 -12V(-8000 mV 미만)로 떨어지지 않고 양전압(D1 단락)으로 유지되면 즉시 충전을 거부(CONTACTOR_COIL OFF, FAULT_LED ON)해야 합니다.',
+    ],
+    codeExamples: [
+      {
+        label: 'IEC 61851-1 전류 -> PWM CCR(1000분율) 변환',
+        code: `// I_EVSE_rated = 32A -> 32 * 100 / 6 = 533 (53.3%)\n// 6A~51A: ccr = (amps * 1000u) / 60u;\n// 51A~80A: ccr = 640u + (amps * 10u) / 25u;`,
+      },
+    ],
+  },
+  {
+    id: 'iec-pp-table',
+    tabId: 'iec',
+    title: '3. Type 2 Proximity Pilot (PP) 케이블 용량 테이블',
+    unlocked: false,
+    unlockedFromStage: '3-2',
+    unlockMilestone: '3-2 / 3-3 스테이지 진입 시 해금',
+    summary: 'ADC0_CH_PP(CH 1) 분압으로 Type 2 케이블 코딩 저항(13A/20A/32A/63A/Open/Invalid)을 판독하고 min(I_EVSE_rated, I_PP_cable)로 전류를 제한하는 규격입니다.',
+    keywords: ['pp', 'proximity pilot', 'type 2', '1500', '680', '220', '100', '13a', '20a', '32a', '63a', 'open', 'invalid', 'adc0_ch_pp'],
+    paragraphs: [
+      'Type 2 PP 코딩 저항(Rc) 테이블 및 ADC0_CH_PP(CH 1, 1 mV/LSB) 기준 전압: 1500 Ω -> 13A (1980 mV, 허용 듀티 21.7%), 680 Ω -> 20A (1320 mV, 허용 듀티 33.3%), 220 Ω -> 32A (726 mV, 허용 듀티 53.3%), 100 Ω -> 63A (396 mV).',
+      'Open(미연결/단선, ~3300 mV) 또는 Invalid(비규격 중간 저항, 예: 470 Ω / 1050 mV) 판독 시에는 케이블 용량을 0A로 취급해 CONTACTOR_COIL을 반드시 차단(Invalid 시 FAULT_LED ON)해야 합니다.',
+      '최종 허용 전류는 min(I_EVSE_rated, I_PP_cable) 규칙을 따릅니다. 본 보드의 I_EVSE_rated = 32A이므로 63A 케이블(100 Ω) 연결 시에도 CP PWM은 32A(53.3%)를 초과하지 않도록 제한해야 합니다.',
+    ],
+    codeExamples: [
+      {
+        label: 'ADC0_CH_PP 판독 및 min(32A, I_PP_cable) 전류 제한',
+        code: `// 100 Ω (63A): 396 mV, 220 Ω (32A): 726 mV, 680 Ω (20A): 1320 mV, 1500 Ω (13A): 1980 mV\nuint32_t target_amps = (pp_amps < 32u) ? pp_amps : 32u;`,
+      },
+    ],
   },
   {
     id: 'iec-fault-latch',
     tabId: 'iec',
-    title: '3. 🔒 Fault Latch & 100ms 안전 차단 규격',
+    title: '4. Fault Latch & 100ms 안전 차단 규격',
     unlocked: false,
-    unlockMilestone: 'Chapter 4',
-    summary: '릴레이 융착 및 누전 감지 시 컨택터 차단 및 영구 폴트 래치 규격입니다.',
-    keywords: [],
-    paragraphs: ['이 섹션은 Chapter 4에서 해금됩니다.'],
+    unlockedFromStage: '4-1',
+    unlockMilestone: 'Chapter 4 (4-1~4-3) 진입 시 해금',
+    summary:
+      '컨택터 ~20 ms 기계식 개폐 지연과 100 ms(t_ACoff1) 차단 데드라인, Aux 릴레이 융착 감지 및 1단계/2단계 Fault Latch 규격입니다.',
+    keywords: ['fault latch', '100ms', 't_acoff1', '20ms', 'contactor', 'aux', 'weld', 'rcd', 'overcurrent', 'overtemp', 'state f', '-12v', 'dc_low'],
+    paragraphs: [
+      '준물리 컨택터 지연 & 100 ms(t_ACoff1) 차단 데드라인: GPIO CONTACTOR_COIL 상태 변경 후 실제 주 접점과 Aux 피드백(Pin 8)이 도달하기까지 약 ~20 ms(200,000 cycles @ 10 MHz) 기계식 지연이 발생합니다. S2 개방(State C→B) 또는 PP 단선(Open) 감지 즉시 코일을 OFF해야 지연 포함 100 ms 이내에 주 접점이 개방됩니다.',
+      '릴레이 융착(Aux 고착) 감지: 코일 OFF 직후 ~20 ms 동안은 Aux가 아직 1일 수 있으므로 오판을 피하기 위해 코일 OFF 후 25~30 ms(250,000~300,000 cycles) 경과 시점에도 Aux == 1이면 릴레이 융착으로 판정합니다.',
+      '1단계 일시 오류(차량/케이블 측): D1 다이오드 단락, 비규격 PP 저항, 비규격 +3V 감지 시 즉시 충전을 차단하고 FAULT_LED를 점등하되, State A(+12V) 및 정상 PP 복귀 시 오류를 해제해 재충전을 허용합니다.',
+      '2단계 치명적 안전 결함(영구 Fault Latch): 릴레이 융착, RCD 트립(EXTI), 과전류(> 35 A), 과온도(> 85 °C) 감지 시 즉시 코일 OFF + FAULT_LED ON + TIM0 DC_LOW(-12V, State F)를 유지합니다. 케이블 분리/재연결(A→B→C)을 반복해도 재충전을 절대 불허하며, 오직 MCU 하드웨어 전원 리셋으로만 해제됩니다.',
+    ],
+    codeExamples: [
+      {
+        label: '2단계 영구 Fault Latch 진입 패턴',
+        code: `void enter_permanent_fault_latch(void) {
+  g_permanent_fault = 1u;
+  GPIO->BSRR = (1u << 16) | (1u << 2); /* COIL OFF, FAULT_LED ON */
+  TIM0->CR = (1u << 4);                /* PWM_EN=0, DC_LOW(-12V, State F) */
+}`,
+      },
+    ],
+  },
+  {
+    id: 'iec-evse-state-machine',
+    tabId: 'iec',
+    title: '5. 통합 EVSE 상태 머신 (State A ↔ B ↔ C ↔ E ↔ F)',
+    unlocked: false,
+    unlockedFromStage: '5-1',
+    unlockMilestone: '5-1 스테이지 진입 시 해금',
+    summary:
+      'IEC 61851-1 기반 통합 상태 전이(A/B/C/E/F), PP 용량 제한, 1단계 일시 오류 복구 및 2단계 영구 Fault Latch 우선순위 규격입니다.',
+    keywords: ['state machine', 'state a', 'state b', 'state c', 'state e', 'state f', 'evse', 'fault latch', 'wdt', '5-1', 'ch5-cert'],
+    paragraphs: [
+      '통합 EVSE 상태 머신은 최상단에서 (1) WDT 리셋 여부(SYS->RST_SR.WDT_FLAG) 및 (2) 2단계 영구 Fault Latch(g_permanent_fault)를 우선 검사해, 해당 시 어떠한 CP/PP 입력 변화에도 State F(-12V, COIL OFF, FAULT_LED ON)를 벗어나지 않도록 잠급니다.',
+      '정상 동작에서는 CP 전압과 PP 케이블 용량(min(32A, I_PP))에 따라 State A(+12V 대기, PWM OFF) ↔ State B(+9V 차량 연결, 1 kHz PWM ON, COIL OFF) ↔ State C(+6V 충전 중, PWM ON + D1 -12V 확인 후 COIL ON)로 전이합니다.',
+      'State E(0V 단락), +3V, D1 단락, 비규격/Open PP 등 1단계 일시 오류는 즉시 COIL OFF로 차단하되, 차량 분리(State A +12V) 복귀 시 일시 오류를 클리어해 다음 B → C 충전을 허용합니다.',
+    ],
   },
 
   // --- Tab 3: C & Build Guide ---
@@ -414,14 +1006,144 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
     ],
   },
   {
+    id: 'c-build-stage-2',
+    tabId: 'c-guide',
+    title: '6-1. Build 2단계: #include <mcu.h> & 계약 헤더',
+    unlocked: false,
+    unlockedFromStage: '1-3',
+    unlockMilestone: '1-3 스테이지 진입 시 해금',
+    summary: '스테이지 1-3부터 읽기 전용 시스템 오버레이(include/mcu.h, include/ch1_contract.h)가 마운트됩니다.',
+    keywords: ['mcu.h', 'ch1_contract.h', 'include', 'build stage 2', 'typedef', 'struct'],
+    paragraphs: [
+      'Build 2단계에서는 #include <mcu.h>로 SYS, GPIO, UART0, ADC0 레지스터 구조체 포인터를 사용할 수 있으며, #include <ch1_contract.h>로 Ch 1 함수 시그니처 계약을 참조할 수 있습니다.',
+      '단, 비트필드 마스크(예: TX_READY = 1u << 0)는 mcu.h에 제공되지 않으므로 Virtual MCU Datasheet를 보고 직접 비트 연산으로 작성해야 합니다.',
+    ],
+    codeExamples: [
+      {
+        label: 'Build 2단계 헤더 포함 예시',
+        code: `#include <mcu.h>\n#include <ch1_contract.h>\n\nwhile ((UART0->SR & 1u) == 0u) {}\nUART0->TXDR = (uint8_t)c;`,
+      },
+    ],
+  },
+  {
+    id: 'c-header-guards',
+    tabId: 'c-guide',
+    title: '7. 전처리 & 헤더 가드 (#ifndef / -I / 매크로 충돌)',
+    unlocked: false,
+    unlockedFromStage: '2-1',
+    unlockMilestone: '2-1 스테이지 진입 시 해금',
+    summary: '중복 포함 방지용 헤더 가드(#ifndef/#pragma once), -I 탐색 경로, 매크로 재정의 충돌 해결 가이드입니다.',
+    keywords: ['header guard', 'ifndef', 'pragma once', 'include', '-I', 'macro', 'redefinition', 'preprocess'],
+    paragraphs: [
+      '헤더 파일(.h)이 여러 경로로 중복 포함되면 struct/typedef 재정의 오류가 발생합니다. 모든 헤더 파일 상단과 하단에 #ifndef / #define / #endif 가드(또는 #pragma once)를 반드시 감싸세요.',
+      '-I 플래그로 지정된 기준 폴더(기본 include/) 대비 상대 경로(#include "hal/board_defs.h")가 일치하지 않으면 file not found 전처리 오류가 발생합니다.',
+      '동일한 매크로 이름이 서로 다른 값으로 중복 #define 되면 macro redefined 경고가 발생하고 의도치 않은 상수로 치환됩니다. .i 전처리 인스펙터로 최종 치환 결과를 확인하세요.',
+    ],
+    codeExamples: [
+      {
+        label: '표준 헤더 가드 패턴',
+        code: `#ifndef HAL_BOARD_DEFS_H\n#define HAL_BOARD_DEFS_H\n\n/* declarations */\n\n#endif`,
+      },
+    ],
+  },
+  {
     id: 'c-hal-headers',
     tabId: 'c-guide',
-    title: '7. 🔒 헤더 분리 & Build Pipeline (Ch 3 해금)',
+    title: '8. 분할 컴파일 & 링킹 (static / extern & T·U·t 심볼)',
     unlocked: false,
-    unlockMilestone: 'Chapter 3',
-    summary: '다중 .c/.h 파일 분할 컴파일 및 시각적 빌드 파이프라인 제어 가이드입니다.',
-    keywords: [],
-    paragraphs: ['이 섹션은 Chapter 3에서 해금됩니다.'],
+    unlockedFromStage: '2-2',
+    unlockMilestone: '2-2 스테이지 진입 시 해금',
+    summary: '다중 .c/.h 분할 컴파일 시 오브젝트(.o) 심볼 가시성(T/U/t)과 undefined/duplicate symbol 해결 가이드입니다.',
+    keywords: ['static', 'extern', 'symbol', 'T', 'U', 't', 'undefined reference', 'multiple definition', 'split compile', 'linking'],
+    paragraphs: [
+      '.o 심볼 테이블에서 T는 외부 공개 정의(전역), t는 파일 내부 전용(static), U는 다른 .o에서 찾아야 하는 미정의 외부 참조를 뜻합니다.',
+      '외부 모듈에서 호출해야 하는 함수나 전역 변수에 static을 붙이면 심볼이 t(내부)로 숨겨져 링커가 undefined symbol 오류를 보고합니다.',
+      '전역 변수는 헤더(.h)에 extern 선언만 두고, 단 하나의 .c 파일에서만 실제 정의(초기값 포함)를 작성해야 duplicate symbol을 피할 수 있습니다.',
+    ],
+    codeExamples: [
+      {
+        label: '헤더(extern 선언)와 소스(단일 정의) 분리',
+        code: `/* include/hal_status.h */\nextern uint32_t g_hal_status_count;\n\n/* src/hal_status.c */\nuint32_t g_hal_status_count = 0u;`,
+      },
+    ],
+  },
+  {
+    id: 'c-volatile-o2',
+    tabId: 'c-guide',
+    title: '9. -O2 최적화 & volatile의 배신',
+    unlocked: false,
+    unlockedFromStage: 'b1',
+    unlockMilestone: 'B1 스테이지 진입 시 해금',
+    summary: '-O2 컴파일러 최적화 시 volatile이 누락된 MMIO/ISR 공유 변수 폴링이 무한 루프로 제거·고정되는 원리입니다.',
+    keywords: ['-O2', 'volatile', 'optimization', 'infinite loop', 'mmio', 'polling', 'isr'],
+    paragraphs: [
+      '-O2 최적화는 루프 안에서 값이 바뀌지 않는다고 컴파일러가 판단한 일반 메모리 읽기를 레지스터에 캐싱(호이스팅)합니다.',
+      '하드웨어 레지스터(MMIO)나 인터럽트(ISR)가 비동기적으로 갱신하는 변수는 반드시 volatile 키워드를 붙여 매 반복마다 실제 메모리에서 다시 읽도록 강제해야 합니다.',
+    ],
+    codeExamples: [
+      {
+        label: 'volatile MMIO 포인터 vs 비-volatile 포인터',
+        code: `/* BAD (-O2에서 무한 루프 가능): uint32_t *reg = (uint32_t *)0x40000004u; */\nvolatile uint32_t *reg = (volatile uint32_t *)0x40000004u;`,
+      },
+    ],
+  },
+  {
+    id: 'c-make-ssot',
+    tabId: 'c-guide',
+    title: '10. Makefile SSOT · Tab 규칙 & Stale .o 트러블슈팅',
+    unlocked: false,
+    unlockedFromStage: '3-1',
+    unlockMilestone: '3-1 스테이지 진입 시 해금',
+    summary: 'Build 4단계 Makefile 단일 진실의 원천(SSOT) 문법, 레시피 Tab 규칙, mtimeSeq 증분 빌드(Rebuilt/Cached) 및 .h 의존성 누락에 의한 stale .o 해결 가이드입니다.',
+    keywords: ['makefile', 'ssot', 'tab', 'missing separator', 'stale .o', 'incremental', 'mtimeSeq', 'phony', '%.o', '$@', '$<', '$^'],
+    paragraphs: [
+      'Build 4단계(3-1+)부터는 GUI 빌드 설정 대신 루트 Makefile이 컴파일·링킹의 단일 진실의 원천(SSOT)이 됩니다. 변수(=, :=, +=, $(VAR)), 명시적 규칙(target: prereqs), 패턴 규칙(%.o: %.c), 자동 변수($@, $<, $^), .PHONY를 지원합니다.',
+      '모든 레시피(명령어) 줄은 반드시 선행 Tab(\\t) 문자로 시작해야 합니다. 공백(Space)으로 들여쓰면 Make 표준 missing separator 오류가 발생하며, Quick Fix 버튼으로 즉시 Tab으로 교정할 수 있습니다.',
+      '증분 빌드는 VFS의 단조 증가 시퀀스 mtimeSeq를 기준으로 모든 선행 조건(prereqs)을 검사해 Rebuilt/Cached를 판정합니다. 패턴 규칙(build/%.o: %.c)만 있고 .h 의존성이 빠져 있으면 .h 수정 후에도 .o가 Cached로 남는 stale .o 버그가 발생하므로, build/src/모듈.o: include/헤더.h 규칙을 명시해야 합니다.',
+    ],
+    codeExamples: [
+      {
+        label: '패턴 규칙 + 헤더(.h) 의존성 명시',
+        code: `build/%.o: %.c\n\t$(CC) $(CFLAGS) -c $< -o $@\n\n# .h 수정 시 해당 .o가 Rebuilt되도록 헤더 의존성 추가\nbuild/src/make_lab.o: include/make_lab.h`,
+      },
+    ],
+  },
+  {
+    id: 'c-sram-overflow',
+    tabId: 'c-guide',
+    title: '11. 64KB SRAM 한계 & .elf 메모리 맵 (.text/.rodata/.data/.bss)',
+    unlocked: false,
+    unlockedFromStage: 'b2',
+    unlockMilestone: 'B2 스테이지 진입 시 해금',
+    summary: 'ld.lld RAM Overflow 링크 오류 원인 분석, .elf 섹션(.text/.rodata/.data/.bss) 점유율 확인 및 64KB SRAM 최적화 가이드입니다.',
+    keywords: ['sram', '64kb', 'ram overflow', 'ld.lld', '.text', '.rodata', '.data', '.bss', 'memory map', 'const'],
+    paragraphs: [
+      'Virtual MCU는 Flash 256 KB(0x0800_0000)와 SRAM 64 KB(0x2000_0000)를 가집니다. 코드(.text)와 const 읽기 전용 상수(.rodata)는 Flash에, 초기화된 전역/정적 변수(.data)와 0으로 초기화되는 전역/정적 변수(.bss)는 SRAM에 배치됩니다.',
+      '64 KB(65,536 B)를 초과하는 과대 전역/정적 배열을 선언하면 ld.lld가 section .bss will not fit in region RAM: overflowed 오류를 보고합니다.',
+      '[2. Build Pipeline] 인스펙터의 .elf 메모리 맵에서 .text/.rodata/.data/.bss 바이트 점유율을 확인하고, 불필요하게 큰 버퍼 크기를 줄이거나 읽기 전용 테이블에 const를 붙여 Flash(.rodata)로 이동해 64 KB 이내로 최적화하세요.',
+    ],
+    codeExamples: [
+      {
+        label: 'SRAM(.bss) 절약: 버퍼 축소 및 const(.rodata) 분리',
+        code: `/* BAD: 80KB -> 64KB SRAM 초과 */\nuint32_t g_trace_buf[20480];\n\n/* GOOD: 필요한 크기로 축소하고, 불변 테이블은 const로 Flash(.rodata) 배치 */\nuint32_t g_trace_buf[256];`,
+      },
+    ],
+  },
+  {
+    id: 'c-safety-isr-wdt',
+    tabId: 'c-guide',
+    title: '12. 안전 ISR · WDT 초기화 & 다중 모듈 통합 패턴',
+    unlocked: false,
+    unlockedFromStage: '4-1',
+    unlockMilestone: 'Chapter 4 (4-1~4-3) 진입 시 해금',
+    summary:
+      'ISR_EXTI와 메인 루프 간 volatile 폴트 플래그 공유, WDT 잠금 해제·킥 패턴 및 Ch 4~5 안전 모듈 Makefile 통합 가이드입니다.',
+    keywords: ['isr_exti', 'volatile', 'wdt', 'fault latch', 'makefile', 'ch4', 'ch5', 'safety'],
+    paragraphs: [
+      'ISR_EXTI와 메인 루프가 공유하는 g_permanent_fault 플래그는 반드시 volatile uint32_t로 선언해 -O2 최적화에서도 메인 루프가 즉시 변경을 관측하도록 해야 합니다.',
+      'WDT->PR 및 WDT->RLR은 반드시 WDT->KR = 0x5555u로 잠금 해제한 뒤 설정하고 0xCCCCu로 시작해야 하며, 메인 루프 매 반복마다 타임아웃 이내에 WDT->KR = 0xAAAAu를 호출하세요.',
+      'Ch 4~5에서는 프로토콜 모듈과 안전 모듈(EXTI/WDT/센서/융착 감시)을 분리한 뒤 루트 Makefile SRCS 및 헤더 의존성 규칙에 빠짐없이 등록해 단일 ELF로 링크합니다.',
+    ],
   },
 ];
 
@@ -433,6 +1155,24 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     starterFiles: {
       'src/main.c': STAGE_1_1_STARTER_MAIN_C,
     },
+    defaultManualSectionId: 'mcu-gpio',
+    functionStub: [
+      'void gpio_init_outputs(void) {',
+      '  // TODO: Pin 0, 1, 2 DIR(0x40001000) 출력 설정',
+      '}',
+      '',
+      'void gpio_set_status_led(bool on) {',
+      '  // TODO: Pin 1 (STATUS_LED) 제어',
+      '}',
+      '',
+      'void gpio_set_fault_led(bool on) {',
+      '  // TODO: Pin 2 (FAULT_LED) 제어',
+      '}',
+      '',
+      'void gpio_set_contactor_coil(bool on) {',
+      '  // TODO: Pin 0 (CONTACTOR_COIL) 제어',
+      '}',
+    ].join('\n'),
     briefing: {
       context: 'EVSE 충전기 전원 투입 직후, 제어 보드의 LED와 메인 컨택터 코일을 직접 구동하는 첫 번째 펌웨어 임무입니다.',
       summary:
@@ -479,6 +1219,1142 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  '1-2': {
+    id: '1-2',
+    chapterId: 'ch1',
+    title: '1-2. 접점 읽기',
+    starterFiles: {},
+    defaultManualSectionId: 'mcu-gpio',
+    functionStub: [
+      'bool gpio_read_aux(void) {',
+      '  // TODO: GPIO->IN(0x40001008) Pin 8 (CONTACTOR_AUX) 읽기',
+      '  return false;',
+      '}',
+    ].join('\n'),
+    briefing: {
+      context:
+        '컨택터 코일에 전류를 인가했더라도 실제 기계식 접점이 닫혔는지 확인하지 않으면 안전을 보장할 수 없습니다. 이제 보조 접점(AUX) 입력 핀을 폴링해 접점 상태를 읽어오는 함수를 추가합니다.',
+      summary:
+        '기존 src/main.c의 출력 제어 코드를 유지한 채, GPIO->IN 레지스터(0x4000_1008)의 Pin 8(CONTACTOR_AUX) 입력 비트를 실시간으로 읽어 bool로 반환하는 gpio_read_aux() 함수를 구현하세요.',
+      constraints: [
+        'mcu.h 없이 원시 MMIO 포인터(volatile uint32_t *)로 GPIO->IN(0x4000_1008) 접근',
+        '매 호출마다 volatile 레지스터를 직접 읽어 실시간 LOW/HIGH 토글 반영',
+        '기존 1-1 함수 시그니처와 구현을 유지하면서 bool gpio_read_aux(void) 추가',
+      ],
+    },
+    checklist: [
+      { id: 'in-addr', label: 'GPIO->IN(0x4000_1008) 읽기 전용 레지스터 주소 참조' },
+      { id: 'aux-pin8', label: 'gpio_read_aux(): Pin 8(CONTACTOR_AUX) 비트가 1이면 true, 0이면 false 반환' },
+      { id: 'live-track', label: 'AUX 토글(LOW ↔ HIGH) 변화 시 캐싱 없이 즉시 반영' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 관련 매뉴얼 섹션',
+        penalty: 0,
+        manualSectionId: 'mcu-gpio',
+        body: 'Datasheet → Virtual MCU Datasheet 탭의 "3. GPIO — 범용 입출력 (0x4000_1000)" 섹션에서 IN(+0x08, 주소 0x4000_1008) 레지스터와 bit 8(CONTACTOR_AUX) 정의를 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 레지스터 · 비트 원리',
+        penalty: 0,
+        manualSectionId: 'c-bitwise',
+        body: '입력 레지스터의 특정 핀 비트만 검사하려면 비트 마스크 `(1u << 8)`과 AND(`&`) 연산을 사용합니다. 결과가 0이 아니면 `true`, 0이면 `false`를 반환하며, `volatile` 키워드가 있어야 컴파일러가 루프 내 읽기를 생략하지 않습니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 의사코드 스케치',
+        penalty: 0,
+        body: [
+          '1) GPIO_IN(0x4000_1008) 읽기 전용 volatile 포인터 준비',
+          '2) 32비트 값을 읽고 Pin 8 마스크(1 << 8)와 비트 AND 수행',
+          '3) 결과가 0이 아니면 true, 0이면 false 반환',
+        ].join('\n'),
+      },
+    ],
+  },
+  '1-3': {
+    id: '1-3',
+    chapterId: 'ch1',
+    title: '1-3. 시리얼 모니터 개통',
+    starterFiles: {},
+    defaultManualSectionId: 'mcu-uart0',
+    functionStub: [
+      'void uart0_putc(char c) {',
+      '  // TODO: UART0->SR bit 0 (TX_READY) 폴링 후 UART0->TXDR에 바이트 쓰기',
+      '}',
+      '',
+      'void uart0_puts(const char *s) {',
+      '  // TODO: NULL 종료 문자열을 uart0_putc로 순차 출력',
+      '}',
+      '',
+      'void uart0_put_dec(int32_t v) {',
+      '  // TODO: 음수(\'-\'), 0(\'0\'), 32비트 정수(INT32_MIN 포함)를 10진수로 출력',
+      '}',
+    ].join('\n'),
+    briefing: {
+      context:
+        '임베디드 펌웨어의 눈과 귀가 되는 UART0 시리얼 콘솔을 개통합니다. 스테이지 1-3부터 Build 2단계가 활성화되어 #include <mcu.h>와 #include <ch1_contract.h>를 사용할 수 있습니다.',
+      summary:
+        'UART0->SR.TX_READY(bit 0)를 폴링해 바이트 드롭 없이 uart0_putc(), uart0_puts(), uart0_put_dec()를 구현하세요. 통과 시 에디터 하단 UART0 시리얼 모니터가 영구 해금됩니다.',
+      constraints: [
+        '#include <mcu.h>의 UART0->SR / UART0->TXDR 사용 (비트 마스크는 직접 작성)',
+        'TXDR 쓰기 전 반드시 SR bit 0 (TX_READY == 1) 폴링 (~100 cycles 전송 지연)',
+        'uart0_put_dec()는 0, 음수, INT32_MIN(-2147483648)을 부호 오버플로 없이 출력',
+      ],
+    },
+    checklist: [
+      { id: 'tx-ready', label: 'uart0_putc(c): UART0->SR bit 0 폴링 후 TXDR 전송' },
+      { id: 'puts', label: 'uart0_puts(s): NULL/빈 문자열 안전 처리 및 순차 출력' },
+      { id: 'put-dec', label: 'uart0_put_dec(v): 0, 양수, 음수, INT32_MIN 10진 출력' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 관련 매뉴얼 섹션',
+        penalty: 0,
+        manualSectionId: 'mcu-uart0',
+        body: 'Datasheet → Virtual MCU Datasheet의 "4. UART0 — 시리얼 콘솔 (0x4000_2000)" 및 C & Build Guide의 "Build 2단계: #include <mcu.h>" 섹션을 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 폴링 및 정수 변환 원리',
+        penalty: 0,
+        manualSectionId: 'c-build-stage-2',
+        body: 'TXDR에 쓰면 ~100 cycles 동안 TX_READY가 0이 됩니다. 폴링 루프 없이 연속 쓰면 바이트가 드롭됩니다. 또한 int32_t의 최솟값(-2147483648)은 단순 -v 시 오버플로가 나므로 uint32_t 크기로 변환해 나눗셈하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 의사코드 스케치',
+        penalty: 0,
+        body: [
+          '1) uart0_putc(c): (UART0->SR & 1) == 0인 동안 대기 후 UART0->TXDR = (uint8_t)c',
+          '2) uart0_puts(s): s가 NULL이 아니면 *s != 0 동안 uart0_putc(*s++)',
+          '3) uart0_put_dec(v): v < 0이면 "-" 출력 후 unsigned 절댓값 계산, do-while로 역순 자릿수 버퍼링 후 정방향 출력',
+        ].join('\n'),
+      },
+    ],
+  },
+  '1-4': {
+    id: '1-4',
+    chapterId: 'ch1',
+    title: '1-4. 아날로그 세계',
+    starterFiles: {},
+    defaultManualSectionId: 'mcu-adc0',
+    functionStub: [
+      'uint16_t adc0_read_raw(uint8_t ch) {',
+      '  // TODO: ADC0->CR(CH_SEL | START) 쓰기 -> SR.EOC 폴링 -> DR[11:0] 반환',
+      '  return 0;',
+      '}',
+      '',
+      'int32_t adc0_read_cp_mv(void) {',
+      '  // TODO: CH0 양극성(0V=2048, 1 LSB=8mV) 정수 mV 환산',
+      '  return 0;',
+      '}',
+      '',
+      'int32_t adc0_read_pp_mv(void) {',
+      '  // TODO: CH1 단극성(0V=0, 1 LSB=1mV) 정수 mV 환산',
+      '  return 0;',
+      '}',
+    ].join('\n'),
+    briefing: {
+      context:
+        'EVSE는 제어 파일럿(CP: +12V/+9V/+6V/0V/-12V)과 근접 파일럿(PP: 케이블 저항 분압) 전압을 읽어 차량 연결과 충전 요청을 판별합니다. ADC0를 폴링해 부동소수점 없이 정수 밀리볼트(mV)로 환산하세요.',
+      summary:
+        'ADC0->CR/SR/DR 폴링으로 12-bit 원시값을 읽는 adc0_read_raw()와, 이를 정수 mV로 환산하는 adc0_read_cp_mv() 및 adc0_read_pp_mv()를 구현하세요.',
+      constraints: [
+        'CR에 채널(bits [3:0])과 START(bit 4)를 쓴 뒤 반드시 SR.EOC(bit 0 == 1) 폴링 (~50 cycles 지연)',
+        'CH0(CP 양극성): 0V = 2048, 1 LSB = 8 mV (부호 있는 int32_t 환산, float/double 금지)',
+        'CH1(PP 단극성): 0V = 0, 1 LSB = 1 mV',
+      ],
+    },
+    checklist: [
+      { id: 'adc-raw', label: 'adc0_read_raw(ch): CR 설정, SR.EOC 폴링 후 DR[11:0] 반환' },
+      { id: 'adc-cp', label: 'adc0_read_cp_mv(): +12V/+9V/+6V/0V/-12V CP 양극성 정수 mV 환산' },
+      { id: 'adc-pp', label: 'adc0_read_pp_mv(): PP 단극성 0~3.3V 정수 mV 환산' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 관련 매뉴얼 섹션',
+        penalty: 0,
+        manualSectionId: 'mcu-adc0',
+        body: 'Datasheet → Virtual MCU Datasheet의 "5. ADC0 — 12-bit 아날로그 변환기 (0x4000_3000)" 섹션에서 CR, SR, DR 비트필드와 CH0/CH1 선형 환산 공식을 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: EOC 폴링 및 부호 환산 원리',
+        penalty: 0,
+        manualSectionId: 'mcu-adc0',
+        body: 'uint16_t 원시값을 2048보다 작은 값(예: -12V일 때 548)에서 바로 뺄셈하면 부호 없는 언더플로가 발생합니다. 반드시 `(int32_t)raw`로 먼저 부호 있는 정수로 캐스팅한 뒤 2048을 빼고 8을 곱하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 의사코드 스케치',
+        penalty: 0,
+        body: [
+          '1) adc0_read_raw(ch): ADC0->CR = (ch & 0xF) | (1 << 4); while ((ADC0->SR & 1) == 0) {} return ADC0->DR & 0xFFF;',
+          '2) adc0_read_cp_mv(): raw = adc0_read_raw(0); return ((int32_t)raw - 2048) * 8;',
+          '3) adc0_read_pp_mv(): return (int32_t)adc0_read_raw(1);',
+        ].join('\n'),
+      },
+    ],
+  },
+  'ch1-cert': {
+    id: 'ch1-cert',
+    chapterId: 'ch1',
+    title: '1-5. Ch 1 Certification — 보드 자가진단(POST)',
+    starterFiles: {},
+    defaultManualSectionId: 'mcu-adc0',
+    functionStub: [
+      'bool post_run(void) {',
+      '  // TODO: 1) COIL OFF 상태에서 AUX==0 확인 (고착 시 FAIL)',
+      '  // TODO: 2) ADC0 CP 전압 +12V ± 1V (11000~13000 mV) 확인',
+      '  // TODO: 3) PASS/FAIL LED 및 COIL OFF 제어',
+      '  // TODO: 4) UART0 "POST:PASS CP=<mv>\\n" 또는 "POST:FAIL AUX=<0|1> CP=<mv>\\n" 출력',
+      '  return false;',
+      '}',
+    ].join('\n'),
+    briefing: {
+      context:
+        'Chapter 1의 모든 HAL 모듈(GPIO 출력·AUX 입력·UART0·ADC0)을 단일 코드베이스로 통합해, 충전기 부팅 시 수행하는 보드 자가진단(POST: Power-On Self Test)을 구현합니다. 통과 시 Ch 1 인증이 완료됩니다.',
+      summary:
+        'bool post_run(void)를 구현하고, 기존 1-1 ~ 1-4 모든 누적 계약을 깨뜨리지 않고 Ch 1 Certification을 통과하세요.',
+      constraints: [
+        'CONTACTOR_COIL OFF 후 gpio_read_aux() == 0 확인 (AUX == 1이면 릴레이 고착으로 FAIL)',
+        'adc0_read_cp_mv()가 +12V ± 1V (11000 ~ 13000 mV) 범위인지 판정',
+        'PASS: STATUS_LED ON, FAULT_LED OFF / FAIL: STATUS_LED OFF, FAULT_LED ON, CONTACTOR_COIL OFF',
+        'UART0 출력: "POST:PASS CP=<mv>\\n" 또는 "POST:FAIL AUX=<0|1> CP=<mv>\\n"',
+      ],
+    },
+    checklist: [
+      { id: 'post-aux', label: '코일 OFF 후 AUX == 0 확인 (AUX=1 고착 시 FAIL)' },
+      { id: 'post-cp', label: 'CP 전압 11000~13000 mV (+12V ± 1V) 범위 판정' },
+      { id: 'post-led', label: 'PASS/FAIL에 따른 STATUS_LED, FAULT_LED, COIL 제어' },
+      { id: 'post-uart', label: 'UART0 정확 포맷 출력 (POST:PASS / POST:FAIL)' },
+      { id: 'post-cumul', label: '1-1 ~ 1-4 누적 계약 단일 코드베이스 동시 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 관련 매뉴얼 및 기존 HAL 함수',
+        penalty: 0,
+        manualSectionId: 'mcu-adc0',
+        body: 'post_run() 내부에서 직접 MMIO 레지스터를 다시 건드리기보다 이미 작성한 gpio_set_contactor_coil(), gpio_read_aux(), adc0_read_cp_mv(), gpio_set_status_led(), gpio_set_fault_led(), uart0_puts(), uart0_put_dec(), uart0_putc()를 조합해 호출하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 판정 조건과 안전 출력 순서',
+        penalty: 0,
+        manualSectionId: 'mcu-uart0',
+        body: '먼저 gpio_set_contactor_coil(false)로 코일을 끈 뒤 aux = gpio_read_aux(), cp_mv = adc0_read_cp_mv()를 읽으세요. pass = (!aux) && (cp_mv >= 11000 && cp_mv <= 13000) 입니다. FAIL 시에도 반드시 gpio_set_contactor_coil(false) 상태를 유지하고 FAULT_LED를 켜세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 의사코드 스케치',
+        penalty: 0,
+        body: [
+          'gpio_set_contactor_coil(false);',
+          'bool aux = gpio_read_aux();',
+          'int32_t cp_mv = adc0_read_cp_mv();',
+          'bool pass = (!aux) && (cp_mv >= 11000 && cp_mv <= 13000);',
+          'if (pass) { gpio_set_status_led(true); gpio_set_fault_led(false); uart0_puts("POST:PASS CP="); uart0_put_dec(cp_mv); uart0_putc(\'\\n\'); }',
+          'else { gpio_set_contactor_coil(false); gpio_set_status_led(false); gpio_set_fault_led(true); uart0_puts("POST:FAIL AUX="); uart0_put_dec(aux ? 1 : 0); uart0_puts(" CP="); uart0_put_dec(cp_mv); uart0_putc(\'\\n\'); }',
+          'return pass;',
+        ].join('\n'),
+      },
+    ],
+  },
+  '2-1': {
+    id: '2-1',
+    chapterId: 'ch2',
+    title: '2-1. 깨진 헤더 고치기 (전처리 트러블슈팅)',
+    starterFiles: STAGE_2_1_STARTER_FILES,
+    defaultManualSectionId: 'c-header-guards',
+    functionStub: [
+      '// include/hal/board_defs.h: #ifndef HAL_BOARD_DEFS_H / #define HAL_BOARD_DEFS_H / #endif 추가',
+      '// include/hal/board_helper.h & src/prep_lab.c: #include "hal/board_defs.h" 경로 수정 및 PREP_CP_SCALE_MV 충돌 제거',
+      'uint32_t prep_lab_get_cp_scale(void);',
+      'uint32_t prep_lab_get_baud_div(void);',
+      'uint32_t prep_lab_checksum(void);',
+    ].join('\n'),
+    briefing: {
+      context:
+        'Ch 1에서 단일 main.c에 모든 코드를 넣었으나, Ch 2에서는 모듈화와 전처리 오류 진단을 시작합니다. 기존 src/main.c는 그대로 보존된 채 새 전처리 실습 파일(include/hal/board_defs.h, include/hal/board_helper.h, src/prep_lab.c)이 추가되었습니다.',
+      summary:
+        '누락된 헤더 가드(#ifndef/#define/#endif), 잘못된 #include 상대 경로(-I include 기준), 그리고 매크로 재정의 충돌(PREP_CP_SCALE_MV)을 진단 카드와 C & Build Guide로 해결하고 클린 빌드·검증을 통과하세요.',
+      constraints: [
+        '기존 src/main.c의 Ch 1 함수는 덮어쓰지 않고 그대로 유지합니다.',
+        'include/hal/board_defs.h에 중복 포함 방지용 헤더 가드를 추가하세요.',
+        'src/prep_lab.c와 include/hal/board_helper.h의 #include 경로를 "hal/..." 형태로 맞추고, PREP_CP_SCALE_MV == 8u가 유지되도록 충돌 매크로를 정리하세요.',
+      ],
+    },
+    checklist: [
+      { id: 'inc-path', label: '#include "hal/board_defs.h" 및 "hal/board_helper.h" 경로 오류 해결' },
+      { id: 'hdr-guard', label: 'include/hal/board_defs.h 헤더 가드(#ifndef/#define/#endif) 추가' },
+      { id: 'macro-clean', label: 'board_helper.h의 PREP_CP_SCALE_MV(99u) 매크로 충돌 제거' },
+      { id: 'verify-2-1', label: 'prep_lab_get_cp_scale(8), baud_div(104), checksum(112) 검증 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'c-header-guards',
+        body: 'C & Build Guide -> 7. 전처리 & 헤더 가드 섹션에서 #ifndef 가드와 -I 기준 경로 규칙을 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 진단 원인 3가지',
+        penalty: 0,
+        body: '기본 포함 경로가 -Iinclude이므로 하위 폴더 헤더는 #include "hal/board_defs.h"처럼 지정해야 합니다. 또한 board_defs.h에 가드가 없으면 struct BoardPrepConfig가 두 번 정의됩니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 수정 스케치',
+        penalty: 0,
+        body: [
+          '// 1) include/hal/board_defs.h 상단/하단에 #ifndef HAL_BOARD_DEFS_H / #define HAL_BOARD_DEFS_H ... #endif',
+          '// 2) include/hal/board_helper.h: #include "hal/board_defs.h" 로 수정하고 #define PREP_CP_SCALE_MV 99u 제거',
+          '// 3) src/prep_lab.c: #include "hal/board_defs.h", #include "hal/board_helper.h" 로 수정',
+        ].join('\n'),
+      },
+    ],
+  },
+  '2-2': {
+    id: '2-2',
+    chapterId: 'ch2',
+    title: '2-2. 모듈 쪼개기와 링킹 (Build 3단계 UI 해금)',
+    starterFiles: STAGE_2_2_STARTER_FILES,
+    defaultManualSectionId: 'c-hal-headers',
+    functionStub: [
+      '// include/hal_status.h: extern uint32_t g_hal_duplicate_flag; 선언으로 변경',
+      '// src/hal_status.c: g_hal_duplicate_flag = 1u; / g_hal_status_count = 0u; 정의 및 hal_status_get_count의 static 제거',
+      'void hal_status_reset(void);',
+      'void hal_status_step(void);',
+      'uint32_t hal_status_get_count(void);',
+    ].join('\n'),
+    briefing: {
+      context:
+        '스테이지 2-2 진입과 함께 상단 HUD의 [2. Build Pipeline] UI가 해금됩니다! 이제 다중 .c 파일이 각각 .o로 컴파일되고 ld.lld로 링크되는 과정을 직접 관찰·제어할 수 있습니다.',
+      summary:
+        'include/hal_status.h, src/hal_status.c, src/hal_module_client.c 간에 발생한 duplicate symbol, static 내부 심볼(t) 은닉, extern 미정의(U) 오류를 해결하고 [2. Build Pipeline]에서 모든 .o를 링크해 검증을 통과하세요.',
+      constraints: [
+        '헤더(.h)에는 변수를 직접 정의하지 말고 extern 선언만 두세요.',
+        '외부 모듈에서 호출해야 하는 hal_status_get_count()에는 static을 붙이지 마세요(내부 헬퍼 hal_status_increment만 static 유지).',
+        '[2. Build Pipeline]에서 src/hal_status.c와 src/hal_module_client.c가 모두 컴파일·링크 대상에 포함되어야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'build-ui-unlock', label: '상단 [2. Build Pipeline] 오버레이 열기 및 .o 심볼(T/U/t) 확인' },
+      { id: 'fix-dup-extern', label: 'g_hal_duplicate_flag를 .h에서 extern 선언하고 .c에 단일 정의' },
+      { id: 'fix-static-sym', label: 'hal_status_get_count()의 static 제거 및 g_hal_status_count 정의/동기화' },
+      { id: 'verify-2-2', label: '다중 .c 분할 컴파일·링킹 후 Verify 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'c-hal-headers',
+        body: 'C & Build Guide -> 8. 분할 컴파일 & 링킹 섹션에서 T(전역 정의), t(static 내부), U(미정의 참조) 심볼 규칙을 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 링커 오류 원인',
+        penalty: 0,
+        body: 'hal_status.h에 초기값이 있는 전역 변수를 두면 이를 포함하는 모든 .c의 .o에 같은 심볼이 생겨 duplicate symbol이 발생합니다. 반대로 함수에 static을 붙이면 다른 .o에서 찾을 수 없어 undefined symbol이 됩니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 수정 스케치',
+        penalty: 0,
+        body: [
+          '// include/hal_status.h: extern uint32_t g_hal_duplicate_flag;',
+          '// src/hal_status.c: uint32_t g_hal_duplicate_flag = 1u; uint32_t g_hal_status_count = 0u;',
+          '// hal_status_increment/reset에서 s_hal_internal_steps와 g_hal_status_count 함께 갱신',
+          '// uint32_t hal_status_get_count(void) { return s_hal_internal_steps; } (static 제거)',
+        ].join('\n'),
+      },
+    ],
+  },
+  b1: {
+    id: 'b1',
+    chapterId: 'ch2',
+    title: '⭐ B1. -O2 최적화와 volatile의 배신 (선택 보너스)',
+    starterFiles: STAGE_B1_STARTER_FILES,
+    defaultManualSectionId: 'c-volatile-o2',
+    functionStub: [
+      '// src/b1_volatile.c: -O2 최적화에서 무한 루프를 막기 위해 volatile uint32_t * 사용',
+      'uint32_t b1_wait_sys_cycle_delta(uint32_t min_delta);',
+    ].join('\n'),
+    briefing: {
+      context:
+        '선택 보너스 B1에서는 [2. Build Pipeline]의 최적화 토글(-O0 ↔ -O2)이 해금됩니다. Ch 2 인증(ch2-cert)의 필수 선행 조건은 아니지만, 임베디드 C에서 가장 악명 높은 최적화 버그를 직접 체험할 수 있습니다.',
+      summary:
+        '-O2 최적화 하에서 volatile이 누락된 SYS->CYCLE_LO 폴링 루프가 무한 루프(Verify 타임아웃)로 변하는 현상을 관찰하고, volatile uint32_t * 수정으로 -O2 Verify를 통과하세요.',
+      constraints: [
+        'B1 검증은 항상 -O2 최적화 플래그로 빌드·실행됩니다.',
+        'src/b1_volatile.c의 cycle_lo 포인터에 volatile 한정자를 올바르게 적용하세요.',
+      ],
+    },
+    checklist: [
+      { id: 'observe-o2', label: '[2. Build Pipeline]에서 -O2 활성화 시 volatile 누락 루프 타임아웃 관찰' },
+      { id: 'fix-volatile', label: 'src/b1_volatile.c에서 volatile uint32_t * 포인터로 수정' },
+      { id: 'verify-b1', label: '-O2 최적화 상태에서 Verify 2개 시나리오 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'c-volatile-o2',
+        body: 'C & Build Guide -> 9. -O2 최적화 & volatile의 배신 섹션을 참조하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 왜 -O0에서는 되고 -O2에서는 멈추나요?',
+        penalty: 0,
+        body: '-O2는 일반 포인터(*cycle_lo)가 루프 도중 외부(하드웨어)에 의해 바뀐다고 가정하지 않으므로, 첫 읽기 값을 레지스터에 캐싱해 영원히 같은 값만 비교하는 무한 루프로 최적화합니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 수정 스케치',
+        penalty: 0,
+        body: 'volatile uint32_t *cycle_lo = (volatile uint32_t *)B1_SYS_CYCLE_LO_ADDR;',
+      },
+    ],
+  },
+  '2-3': {
+    id: '2-3',
+    chapterId: 'ch2',
+    title: '2-3. 1kHz 심장박동 (TIM0 PWM & ISR_TIM0)',
+    starterFiles: STAGE_2_3_STARTER_FILES,
+    defaultManualSectionId: 'mcu-tim0',
+    functionStub: [
+      'void tim0_init_pwm_1khz(uint16_t duty_permille);',
+      'void tim0_set_duty_permille(uint16_t duty_permille);',
+      'void tim0_set_dc_mode(bool low_level);',
+      'uint32_t tim0_get_tick_count(void);',
+      'void ISR_TIM0(void);',
+    ].join('\n'),
+    briefing: {
+      context:
+        'EVSE의 CP 파일럿 신호는 1 kHz 구형파 PWM으로 차량에 허용 전류를 알립니다. 이제 폴링 지연 대신 TIM0 하드웨어 타이머와 IRQ_CTRL 인터럽트(ISR_TIM0)로 정확한 1 kHz 심장박동을 구현합니다.',
+      summary:
+        '10 MHz 클럭에서 TIM0->PSC, TIM0->ARR를 직접 계산해 1 kHz PWM(가변 듀티 CCR 및 DC↔PWM 전환)과 1 ms 주기 ISR_TIM0 틱 카운터를 구현하세요.',
+      constraints: [
+        'include/mcu.h는 TIM0 포인터만 제공하며 분주/리로드 상수 매크로는 제공하지 않습니다. 10 MHz 기준 PSC=9, ARR=1000을 직접 계산해 설정하세요.',
+        'ISR_TIM0 내부에서 TIM0->SR(UIF)과 IRQ_CTRL->IPR(bit 0)을 모두 1 쓰기(W1C)로 클리어해야 무한 재진입을 막을 수 있습니다.',
+        's_tim0_ticks 등 ISR과 공유하는 변수는 반드시 volatile로 선언하세요.',
+      ],
+    },
+    checklist: [
+      { id: 'tim0-1khz', label: 'PSC=9, ARR=1000으로 1 kHz 타이밍 및 CCR 듀티 설정' },
+      { id: 'isr-tim0-w1c', label: 'ISR_TIM0에서 TIM0->SR 및 IRQ_CTRL->IPR W1C 클리어' },
+      { id: 'dc-pwm-switch', label: 'tim0_set_dc_mode()로 고정 DC(+12V/-12V) ↔ PWM 전환' },
+      { id: 'verify-2-3', label: '오실로스코프 1 kHz 파형 확인 및 Verify 4개 시나리오 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'mcu-tim0',
+        body: 'Virtual MCU Datasheet -> 6. TIM0 (0x4000_5000) 및 7. IRQ_CTRL 섹션에서 1 kHz 계산 공식과 RW1C 클리어 규칙을 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 1 kHz 분주 계산 및 W1C 함정',
+        penalty: 0,
+        body: '10 MHz에서 1 µs 틱을 만들려면 tick = (PSC + 1) = 10 cycles이므로 PSC = 9입니다. ARR = 1000으로 설정하면 1000 µs = 1 kHz가 됩니다. ISR_TIM0에서 IRQ_CTRL->IPR만 지우고 TIM0->SR = 1u를 빠뜨리면 인터럽트가 무한 재진입합니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 수정 스케치',
+        penalty: 0,
+        body: [
+          'void ISR_TIM0(void) { if (TIM0->SR & 1u) { TIM0->SR = 1u; s_tim0_ticks++; } IRQ_CTRL->IPR = 1u; }',
+          'void tim0_init_pwm_1khz(uint16_t d) { TIM0->PSC = 9u; TIM0->ARR = 1000u; tim0_set_duty_permille(d); TIM0->SR = 3u; TIM0->IER = 1u; IRQ_CTRL->IER |= 1u; TIM0->CR = 0x3u; __enable_irq(); }',
+          'void tim0_set_dc_mode(bool low_level) { TIM0->CR = low_level ? (1u << 4) : 0u; }',
+        ].join('\n'),
+      },
+    ],
+  },
+  '2-4': {
+    id: '2-4',
+    chapterId: 'ch2',
+    title: '2-4. 5µs의 함정 (TIM0 TRGO ↔ ADC0 동기)',
+    starterFiles: STAGE_2_4_STARTER_FILES,
+    defaultManualSectionId: 'mcu-adc0',
+    functionStub: [
+      'void cp_adc_sync_init(uint16_t duty_permille);',
+      'int32_t cp_adc_get_pos_peak_mv(void);',
+      'int32_t cp_adc_get_neg_peak_mv(void);',
+      'uint32_t cp_adc_get_sample_count(void);',
+      'void ISR_ADC0(void);',
+    ].join('\n'),
+    briefing: {
+      context:
+        'CP PWM 파형은 High(+V_pos) ↔ Low(-12V) 전이 직후 약 ~5 µs(50 cycles) 동안 아날로그 슬루/링잉 과도구간을 거칩니다. 비동기 폴링 대신 TIM0 TRGO 하드웨어 트리거와 ISR_ADC0 인터럽트로 안정 구간의 양/음 피크를 분리 캡처하세요.',
+      summary:
+        'TIM0->CR.TRGO_MODE와 ADC0->CR(TRIG_SRC=TIM0_TRGO, EOCIE=1)을 연동해 소프트웨어 START 없이 자동 변환을 구동하고, ISR_ADC0에서 양전압 피크(+9V/+6V)와 음전압 피크(-12V)를 오차 없이 분리 기록하세요.',
+      constraints: [
+        'TIM0->CR.TRGO_MODE(bits 3:2)와 ADC0->CR.TRIG_SRC(bits 7:6 = 01), EOCIE(bit 5 = 1), IRQ_CTRL->IER bit 1을 모두 활성화해야 합니다.',
+        'ISR_ADC0 내부에서 ADC0->DR을 읽어 mV로 환산하고, 현재 위상(TIM0->CNT < TIM0->CCR)에 따라 양/음 피크를 갱신한 뒤 IRQ_CTRL->IPR bit 1을 W1C 클리어하세요.',
+        's_pos_peak_mv, s_neg_peak_mv, s_sample_count는 반드시 volatile로 선언하세요.',
+      ],
+    },
+    checklist: [
+      { id: 'trgo-adc-config', label: 'TIM0 TRGO_MODE 및 ADC0 TRIG_SRC=01, EOCIE=1 설정' },
+      { id: 'isr-adc0-phase', label: 'ISR_ADC0에서 양전압/음전압 위상 분리 캡처 및 IPR W1C' },
+      { id: 'scope-5us', label: '오실로스코프에서 5 µs 에지 과도구간 관찰 및 피크 검증' },
+      { id: 'verify-2-4', label: 'Verify 4개 시나리오(+9V/+6V/-12V 분리 캡처) 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'mcu-adc0',
+        body: 'Virtual MCU Datasheet -> 5. ADC0 섹션에서 CR.TRIG_SRC(bits 7:6), CR.EOCIE(bit 5), CP ~5 µs 정착 시간 특성과 6. TIM0 -> CR.TRGO_MODE(bits 3:2)를 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: TRGO + EOCIE + 위상 분리 원리',
+        penalty: 0,
+        body: 'TIM0->CR = (3u << 2) | 0x3u (Update+Compare TRGO, EN|PWM_EN), ADC0->CR = (1u << 6) | (1u << 5) | 0u (TRIG_SRC=TIM0_TRGO, EOCIE=1, CH0)로 설정하면 에지 시점에 50-cycle 변환이 시작되어 정확히 5 µs 정착 직후 완료됩니다. ISR_ADC0에서 TIM0->CNT < TIM0->CCR이면 양전압, 아니면 음전압 구간입니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 수정 스케치',
+        penalty: 0,
+        body: [
+          'void ISR_ADC0(void) { int32_t mv = ((int32_t)(ADC0->DR & 0x0FFFu) - 2048) * 8; if (TIM0->CNT < TIM0->CCR) s_pos_peak_mv = mv; else s_neg_peak_mv = mv; s_sample_count++; IRQ_CTRL->IPR = (1u << 1); }',
+          'void cp_adc_sync_init(uint16_t d) { TIM0->PSC = 9u; TIM0->ARR = 1000u; TIM0->CCR = (d > 1000u ? 1000u : d); TIM0->SR = 3u; ADC0->CR = (1u << 6) | (1u << 5); IRQ_CTRL->IER |= (1u << 1); TIM0->CR = (3u << 2) | 0x3u; __enable_irq(); }',
+        ].join('\n'),
+      },
+    ],
+  },
+  'ch2-cert': {
+    id: 'ch2-cert',
+    chapterId: 'ch2',
+    title: '2-5. Ch 2 Certification — 나만의 HAL 팩 완성',
+    starterFiles: {},
+    defaultManualSectionId: 'mcu-adc0',
+    functionStub: [
+      '#include <ch2_contract.h>',
+      '',
+      '// 2-3(TIM0 PWM/ISR_TIM0) 및 2-4(TIM0 TRGO <-> ADC0/ISR_ADC0) 모듈을',
+      '// 다중 .h/.c 파일로 분할 구성해 단일 코드베이스로 Ch 2 계약을 동시 검증합니다.',
+    ].join('\n'),
+    briefing: {
+      context:
+        'Chapter 2의 모든 핵심 HAL 모듈(TIM0 1 kHz PWM & ISR_TIM0, TIM0 TRGO ↔ ADC0 위상 동기 양/음 피크 측정 & ISR_ADC0)을 다중 파일(.h/.c) 프로젝트로 통합해 Ch 2 Certification을 통과하세요. (선택 보너스 B1은 인증 필수 대상에서 제외됩니다.)',
+      summary:
+        '읽기 전용 <ch2_contract.h> 계약을 준수하는 다중 파일 HAL 코드베이스로 2-3 및 2-4 누적 시나리오를 동시 통과해 Ch 3(3-1)을 해금하세요.',
+      constraints: [
+        'TIM0 1 kHz PWM(PSC=9, ARR=1000), 듀티 제어, DC(+12V/-12V)↔PWM 전환, 및 ISR_TIM0 주기 틱 카운트가 정상 동작해야 합니다.',
+        'TIM0 TRGO ↔ ADC0(TRIG_SRC=01, EOCIE=1) 및 ISR_ADC0가 5 µs 에지 과도구간을 회피해 양/음 피크(+9V/+6V, -12V)를 정확히 분리 캡처해야 합니다.',
+        '[2. Build Pipeline]에서 분할된 모든 HAL .c 모듈이 컴파일·링크 대상에 포함되어 있어야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'ch2-cert-tim0', label: 'TIM0 1 kHz PWM · 듀티 · DC 전환 및 ISR_TIM0 틱 누적 통과' },
+      { id: 'ch2-cert-adc-sync', label: 'TIM0 TRGO ↔ ADC0 및 ISR_ADC0 양/음 피크 분리 캡처 통과' },
+      { id: 'ch2-cert-multifile', label: '다중 파일 HAL 코드베이스 단일 빌드·링크로 Ch 2 계약 동시 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: <ch2_contract.h> 및 Build Pipeline 확인',
+        penalty: 0,
+        manualSectionId: 'c-hal-headers',
+        body: '시스템 오버레이의 <ch2_contract.h>에 선언된 tim0_* 및 cp_adc_* 함수와 ISR_TIM0, ISR_ADC0 시그니처가 분할한 .c/.h 파일과 정확히 일치하고 모두 링크 대상에 포함되어 있는지 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 공유 상태 volatile 및 IRQ W1C 점검',
+        penalty: 0,
+        manualSectionId: 'mcu-irq-ctrl',
+        body: 'ISR_TIM0과 ISR_ADC0가 갱신하는 틱/피크 변수는 반드시 volatile로 선언하고, 각 ISR 끝에서 IRQ_CTRL->IPR의 해당 비트(TIM0=bit 0, ADC0=bit 1)를 W1C로 클리어하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 모듈 분할 구성 가이드',
+        penalty: 0,
+        body: 'include/tim0.h + src/tim0.c(2-3)와 include/cp_adc.h + src/cp_adc.c(2-4)를 각각 구현하고 [2. Build Pipeline]에서 두 .c 파일 모두 컴파일 및 링크에 포함하세요.',
+      },
+    ],
+  },
+  '3-1': {
+    id: '3-1',
+    chapterId: 'ch3',
+    title: '3-1. Makefile 첫 출항 & Stale .o 버그',
+    starterFiles: STAGE_3_1_STARTER_FILES,
+    defaultManualSectionId: 'c-make-ssot',
+    functionStub: [
+      '#include "make_lab.h"',
+      '',
+      '// 1) include/make_lab.h의 MAKE_LAB_PWM_DUTY_PERMILLE를 500u(50% 듀티)로 갱신하고',
+      '// 2) Makefile에 build/src/make_lab.o: include/make_lab.h 의존성을 추가하세요.',
+      '// 3) main()에서 TIM0 1 kHz PWM (CCR = make_lab_get_duty_permille()) 및 State C CONTACTOR_COIL을 구동하세요.',
+    ].join('\n'),
+    briefing: {
+      context:
+        'Build 4단계에 진입했습니다! 이제 루트 Makefile이 컴파일·링킹의 단일 진실의 원천(SSOT)입니다. 기존 사용자 파일을 덮어쓰지 않고 추가된 include/make_lab.h와 src/make_lab.c를 통해, .h 의존성 누락 시 .o가 Cached로 남아 발생하는 stale .o 버그를 직접 진단하고 해결하세요.',
+      summary:
+        'Makefile에 패턴 규칙(build/%.o: %.c)과 헤더 의존성(build/src/make_lab.o: include/make_lab.h)을 올바르게 구성하고, 1 kHz 50% CP PWM 및 State C CONTACTOR_COIL 동작으로 Verify를 통과해 3-2와 3-3을 동시 해금하세요.',
+      constraints: [
+        'Makefile 레시피 줄은 반드시 Tab(\\t)으로 시작해야 합니다.',
+        '헤더(.h) 수정 시 해당 오브젝트(.o)가 Rebuilt되도록 Makefile에 헤더 선행 조건을 명시해야 합니다.',
+        '정식 _start -> main ELF가 TIM0 1 kHz 50% PWM(STATUS_LED ON) 및 State C CONTACTOR_COIL을 구동해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'make-tab', label: 'Makefile 문법 및 레시피 선행 Tab 규칙 준수' },
+      { id: 'make-stale-o', label: 'include/make_lab.h 수정 시 build/src/make_lab.o Rebuilt 되도록 .h 의존성 추가' },
+      { id: 'verify-3-1', label: 'TIM0 1 kHz 50% PWM 및 State C 물리 핀 검증 통과 (3-2, 3-3 동시 해금)' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'c-make-ssot',
+        body: 'C & Build Guide -> 10. Makefile SSOT · Tab 규칙 & Stale .o 트러블슈팅 섹션을 참조하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 왜 .h를 고쳐도 .o가 Cached로 남나요?',
+        penalty: 0,
+        body: '패턴 규칙 build/%.o: %.c는 .c 파일만 선행 조건(prereq)으로 봅니다. include/make_lab.h가 수정되었을 때 make_lab.o를 다시 빌드하려면 명시적 의존성 줄을 추가해야 합니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: Makefile 의존성 추가 스케치',
+        penalty: 0,
+        body: 'Makefile 하단에 build/src/make_lab.o: include/make_lab.h 를 추가하고, make_lab.h의 듀티 상수를 500u로 맞춰 TIM0->CCR = make_lab_get_duty_permille()로 설정하세요.',
+      },
+    ],
+  },
+  b2: {
+    id: 'b2',
+    chapterId: 'ch3',
+    title: '⭐ B2. 64KB SRAM의 한계 (Linker Overflow 진단)',
+    starterFiles: STAGE_B2_STARTER_FILES,
+    defaultManualSectionId: 'c-sram-overflow',
+    functionStub: [
+      '#include "b2_sram_lab.h"',
+      '',
+      '// 1) Makefile OBJS에 build/src/b2_sram_lab.o를 포함해 빌드 시 64KB SRAM Overflow를 관찰하세요.',
+      '// 2) B2_TRACE_CAP을 64KB SRAM 이내(예: 256u)로 최적화하고 .elf 메모리 맵을 확인하세요.',
+    ].join('\n'),
+    briefing: {
+      context:
+        '선택 보너스 B2에서는 64 KB SRAM을 초과하는 과대 전역/정적 배열(g_b2_trace_buf[20480], 80 KB)로 인해 ld.lld 링크가 실패하는 상황을 재현합니다. B2는 Ch 3 인증(ch3-cert)의 필수 선행 조건 및 누적 회귀 대상에서 제외됩니다.',
+      summary:
+        'ld.lld RAM Overflow 구조화 진단 카드와 [2. Build Pipeline]의 .elf 메모리 맵(.text/.rodata/.data/.bss)으로 원인을 파악한 뒤, SRAM 사용량을 64 KB 이내로 최적화하여 Verify를 통과하세요.',
+      constraints: [
+        '전역/정적 변수(.data + .bss) 합계가 Virtual MCU SRAM 용량(64 KB = 65,536 B)을 초과하지 않아야 합니다.',
+        '최적화된 정식 ELF가 TIM0 1 kHz PWM 및 STATUS_LED ON 상태로 정상 구동되어야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'b2-overflow', label: '과대 배열 링크 시 ld.lld RAM Overflow 진단 카드 확인' },
+      { id: 'b2-optimize', label: 'include/b2_sram_lab.h 버퍼 크기를 64KB SRAM 이내로 최적화' },
+      { id: 'b2-verify', label: '.elf 메모리 맵(.text/.rodata/.data/.bss) 확인 및 Verify 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'c-sram-overflow',
+        body: 'C & Build Guide -> 11. 64KB SRAM 한계 & .elf 메모리 맵 섹션을 참조하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 왜 링크 단계에서 실패하나요?',
+        penalty: 0,
+        body: '컴파일(.o)은 개별 파일 크기만 보지만, 링커(ld.lld)는 모든 .o의 .data와 .bss를 합쳐 64 KB SRAM 영역에 배치하므로 총합이 65,536 B를 넘으면 overflow 오류를 냅니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 최적화 방향',
+        penalty: 0,
+        body: 'include/b2_sram_lab.h의 B2_TRACE_CAP을 256u 등으로 줄여 .bss 점유율을 1 KB 수준으로 낮추고, 읽기 전용 상수 테이블은 const를 붙여 Flash(.rodata)에 배치하세요.',
+      },
+    ],
+  },
+  '3-2': {
+    id: '3-2',
+    chapterId: 'ch3',
+    title: '3-2. Control Pilot 프로토콜',
+    starterFiles: {},
+    defaultManualSectionId: 'iec-cp-states',
+    functionStub: [
+      '// Ch 3부터는 내부 .h/.c 시그니처를 자유롭게 설계·리팩토링할 수 있습니다.',
+      '// 정식 _start -> main ELF가 Virtual MCU 물리 핀으로 채점됩니다.',
+      '// 1) CP 상태 판별: A(+12V), B(+9V), C(+6V), E(0V), F(-12V), 비규격(+3V)',
+      '// 2) 스파이크 글리치 디바운싱 (>= 3 ms / 3 PWM 주기 연속 확인)',
+      '// 3) I_EVSE_rated = 32A 기준 1 kHz PWM (53.3%, CCR = 533) 및 D1(-12V) 감시',
+    ].join('\n'),
+    briefing: {
+      context:
+        '3-1 클리어로 3-2와 3-3이 병렬 해금되었습니다! 이제 규격 헤더 계약 없이 여러분이 직접 설계한 .h/.c 모듈과 Makefile로 IEC 61851-1 Control Pilot(CP) 프로토콜을 구현하세요.',
+      summary:
+        'CP 전압 상태(A/B/C/E/F/+3V) 판별, 3 ms 이상 스파이크 글리치 디바운싱, 1 kHz PWM 듀티 제어(EVSE 정격 32A → 53.3%), 및 D1 다이오드 -12V 음피크 감시를 구현해 물리 핀 검증을 통과하세요.',
+      constraints: [
+        'State A(+12V)에서는 대기(COIL OFF, FAULT OFF), State B(+9V)에서는 1 kHz 53.3% PWM 출력(COIL OFF), State C(+6V) 및 정상 D1(-12V)에서는 CONTACTOR_COIL ON을 유지해야 합니다.',
+        '200 µs 수준의 단기 스파이크 글리치에는 오트립하지 않아야 하며, 지속적인 State E(0V), State F(-12V), 비규격 +3V 또는 D1 다이오드 단락(-12V 미도달) 시 COIL OFF 및 FAULT_LED ON으로 차단해야 합니다.',
+        'Ch 3에서는 영구 폴트 래치(Ch 4) 없이 정상 CP 복귀 시 상태를 재평가합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'cp-states', label: 'CP State A(+12V) → B(+9V) → C(+6V) 핸드셰이크 및 1 kHz 53.3% PWM' },
+      { id: 'cp-debounce', label: '단기 스파이크 글리치(200 µs) 디바운싱 유지' },
+      { id: 'cp-diode-fault', label: 'D1 다이오드 단락(-12V 미도달) 및 State E/F/+3V 차단' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'iec-cp-states',
+        body: 'IEC 61851-1 & Testbed Spec -> 2. IEC 61851-1 Control Pilot 섹션에서 CP 분압, 듀티 공식, D1 다이오드 규격을 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 양/음 피크 분리 샘플링과 디바운싱',
+        penalty: 0,
+        body: 'TIM0 PWM 주기(ARR=1000, 1 ms) 내에서 0~CCR 구간은 양의 반주기(+12/+9/+6/+3/0V), CCR+50~ARR 구간은 음의 반주기(-12V 또는 D1 단락 시 양전압)입니다. 글리치 디바운싱은 SYS->CYCLE_LO(30,000 cycles = 3 ms) 또는 TIM0 주기 카운트로 연속 3회 이상 확인하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 판정 로직 스케치',
+        penalty: 0,
+        body: '음피크가 -8000 mV 이상이거나 양피크가 0V/3V/-12V로 3 ms 이상 지속되면 FAULT_LED ON & COIL OFF, 정상 D1 + State C(+6V)면 COIL ON & FAULT_LED OFF로 구동하세요.',
+      },
+    ],
+  },
+  '3-3': {
+    id: '3-3',
+    chapterId: 'ch3',
+    title: '3-3. Proximity Pilot 케이블 용량 감지',
+    starterFiles: {},
+    defaultManualSectionId: 'iec-pp-table',
+    functionStub: [
+      '// Ch 3부터는 내부 .h/.c 시그니처를 자유롭게 설계·리팩토링할 수 있습니다.',
+      '// 1) ADC0_CH_PP(CH 1)에서 Type 2 코딩 저항 분압(mV)을 판독해 13A/20A/32A/63A/Open/Invalid 구분',
+      '// 2) min(I_EVSE_rated=32A, I_PP_cable) 전류로 1 kHz CP PWM 듀티(CCR) 제한',
+      '// 3) Open(단선) 또는 Invalid(비규격 저항) 시 CONTACTOR_COIL 차단',
+    ].join('\n'),
+    briefing: {
+      context:
+        '3-1 클리어로 3-2와 3-3이 병렬 해금되었습니다! Type 2 충전 케이블은 커넥터 내부의 Proximity Pilot(PP) 코딩 저항을 통해 허용 전류(13A/20A/32A/63A)를 충전기에 알립니다.',
+      summary:
+        'ADC0_CH_PP(CH 1) 분압으로 Type 2 케이블 정격을 판독하고, min(I_EVSE_rated=32A, I_PP_cable) 규칙으로 CP PWM 듀티를 제한하며, 케이블 단선(Open) 및 비규격(Invalid) 저항 시 충전을 거부하세요.',
+      constraints: [
+        'Type 2 저항 테이블: 1500 Ω(1980 mV) → 13A(21.7%), 680 Ω(1320 mV) → 20A(33.3%), 220 Ω(726 mV) → 32A(53.3%), 100 Ω(396 mV) → 63A 케이블.',
+        '본 보드의 EVSE 정격 전류 I_EVSE_rated = 32A이므로 63A 케이블 연결 시에도 출력 PWM은 min(32A, 63A) = 32A(53.3%)로 제한되어야 합니다.',
+        'Open(~3300 mV) 및 Invalid(예: 1050 mV) 저항 입력 시 CONTACTOR_COIL을 OFF(Invalid 시 FAULT_LED ON) 해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'pp-13-20', label: '13A(1500 Ω → 21.7%) 및 20A(680 Ω → 33.3%) PP 전류 제한' },
+      { id: 'pp-32-63', label: '32A(220 Ω) 및 63A(100 Ω)에서 min(32A, I_PP) = 32A(53.3%) 제한' },
+      { id: 'pp-open-invalid', label: 'Open(단선) 및 Invalid(비규격 저항) 시 충전 거부' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'iec-pp-table',
+        body: 'IEC 61851-1 & Testbed Spec -> 3. Type 2 Proximity Pilot(PP) 테이블 섹션을 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: ADC0_CH_PP 스케일링 및 허용 오차 대역',
+        penalty: 0,
+        body: 'ADC0->CR에 채널 1(CH_PP)과 START(1<<4)를 써서 읽은 DR(0~4095)은 그대로 mV 값입니다. 각 공칭 mV(396, 726, 1320, 1980) 주변 ±80~120 mV 허용 대역으로 케이블 정격을 판정하고, 어느 대역에도 속하지 않으면 Open/Invalid(0A)로 처리하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 전류 -> PWM 듀티(CCR) 변환',
+        penalty: 0,
+        body: 'target_amps = (pp_amps < 32u) ? pp_amps : 32u; 로 제한한 뒤 ARR=1000 기준 CCR = (target_amps * 1000u) / 60u (13A→217, 20A→333, 32A→533)로 설정하세요.',
+      },
+    ],
+  },
+  'ch3-cert': {
+    id: 'ch3-cert',
+    chapterId: 'ch3',
+    title: '3-4. Ch 3 Certification — CP·PP 연동 핸드셰이크',
+    starterFiles: {},
+    defaultManualSectionId: 'iec-cp-states',
+    functionStub: [
+      '// Ch 3 Certification: 단일 Makefile SSOT 코드베이스로 CP·PP 연동 핸드셰이크를 완성하세요.',
+      '// 정식 _start -> main ELF가 Virtual MCU 물리 핀으로 채점됩니다.',
+      '// 1) Type 2 PP 케이블(13A/20A/32A/63A) 판독 및 min(32A, I_PP) 듀티 제한',
+      '// 2) EV State A(+12V) -> B(+9V) -> C(+6V) 핸드셰이크 및 200 µs 스파이크 글리치 디바운싱',
+      '// 3) D1 다이오드 단락(-12V 미도달), State E/F/+3V, Open/Invalid PP 차단',
+    ].join('\n'),
+    briefing: {
+      context:
+        '3-2(Control Pilot)와 3-3(Proximity Pilot)을 모두 통과해 Ch 3 Certification 관문에 도달했습니다! 단일 Makefile SSOT 코드베이스로 다양한 케이블 정격(13A~63A), EV 상태 전이(A→B→C), 글리치 및 결함 시나리오를 동시 통과해 Ch 4(4-1)를 해금하세요. (선택 보너스 B2는 인증 필수 대상에서 제외됩니다.)',
+      summary:
+        '단일 Makefile SSOT 기반 정식 ELF로 CP·PP 연동 정상 충전(13A~63A, A→B→C)과 복합 결함(스파이크 글리치, D1 다이오드 단락, State E/F/+3V, Open/Invalid PP) 시나리오를 동시 통과하세요.',
+      constraints: [
+        '유효 PP 케이블(13A: 21.7%, 20A: 33.3%, 32A/63A: min(32A, I_PP)=53.3%)에 따라 1 kHz CP PWM 듀티를 제어하고 EV State A→B→C 전이 시에만 CONTACTOR_COIL을 켜야 합니다.',
+        '200 µs 단발 CP 스파이크 글리치에는 디바운싱으로 오트립 없이 충전을 유지해야 합니다.',
+        'D1 다이오드 단락(-12V 미도달), State E(0V)/F(-12V)/비규격 +3V, PP Open(단선) 및 Invalid(비규격 저항) 입력 시 CONTACTOR_COIL을 차단(결함 시 FAULT_LED ON)해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'ch3-cert-pp-cp', label: '13A~63A 케이블별 min(32A, I_PP) PWM 듀티 및 EV A→B→C 핸드셰이크 통과' },
+      { id: 'ch3-cert-glitch', label: '충전 중 200 µs CP 스파이크 글리치 디바운싱 유지' },
+      { id: 'ch3-cert-faults', label: 'D1 다이오드 단락, State E/F/+3V 및 Open/Invalid PP 차단 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: Makefile SSOT 및 모듈 통합 점검',
+        penalty: 0,
+        manualSectionId: 'c-make-ssot',
+        body: 'Makefile에 CP·PP 모듈 .c/.o와 헤더 의존성(.h)이 모두 포함되어 단일 빌드로 링크되는지 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: CP·PP 연동 순서',
+        penalty: 0,
+        manualSectionId: 'iec-pp-table',
+        body: '매 제어 루프마다 먼저 ADC0_CH_PP(CH 1)로 케이블 정격(13/20/32/63A 또는 Open/Invalid)을 판독해 TIM0->CCR을 min(32A, I_PP) 듀티로 갱신한 뒤, CP 양/음 피크를 샘플링해 상태 및 결함을 판정하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 복합 결함 및 복귀 처리',
+        penalty: 0,
+        manualSectionId: 'iec-cp-states',
+        body: 'CP 이상(E/F/+3V/D1 단락)은 3 ms(30,000 cycles) 디바운싱 후 FAULT_LED ON & COIL OFF로 차단하고, PP Open은 COIL OFF, PP Invalid는 FAULT_LED ON & COIL OFF로 처리하되 정상 복귀 시 다음 시나리오를 위해 상태를 재평가하세요.',
+      },
+    ],
+  },
+  '4-1': {
+    id: '4-1',
+    chapterId: 'ch4',
+    title: '4-1. 100ms 차단 & 릴레이 융착(Fault Latch)',
+    starterFiles: {},
+    defaultManualSectionId: 'iec-fault-latch',
+    functionStub: [
+      '// 4-1: ~20 ms 기계식 컨택터 지연을 감안한 100 ms 이내 차단(t_ACoff1)과 릴레이 융착 감지를 구현하세요.',
+      '// 1) S2/PP 개방 시 100 ms(1,000,000 cycles) 이내 CONTACTOR_COIL OFF 및 주 접점 차단',
+      '// 2) 코일 OFF 후 ~20 ms 경과 뒤에도 Aux(Pin 8) == 1 고착 시 릴레이 융착 판정',
+      '// 3) 치명적 결함 시 영구 State F(-12V, TIM0 DC_LOW) Fault Latch (전원 리셋 전까지 재충전 불허)',
+    ].join('\n'),
+    briefing: {
+      context:
+        '기계식 컨택터는 코일 OFF 명령 후 실제 주 접점과 Aux 접점이 떨어지기까지 ~20 ms(200,000 cycles)의 물리적 지연이 발생합니다. 이 지연을 고려해 IEC 61851-1 100 ms 차단 데드라인을 지키고, 코일이 꺼졌는데도 Aux가 1로 고착된 릴레이 융착을 감지해 영구 State F로 잠그세요.',
+      summary:
+        'S2/PP 개방 시 ~20 ms 컨택터 지연을 포함해 100 ms 이내에 주 접점을 차단하고, 코일 OFF 후 Aux 고착 시 릴레이 융착을 감지해 영구 State F(-12V) Fault Latch를 유지하세요.',
+      constraints: [
+        'S2(State C→B) 또는 PP 단선(Open) 감지 즉시 CONTACTOR_COIL을 OFF해 100 ms 이내에 주 접점이 개방되도록 해야 합니다.',
+        '코일 OFF 후 ~20 ms 기계식 지연(최소 25~30 ms 여유) 이후에도 Aux(Pin 8)가 HIGH로 유지되면 릴레이 융착으로 판정해야 합니다.',
+        '릴레이 융착 판정 시 FAULT_LED를 점등하고 TIM0 PWM을 정지한 채 DC_LOW(-12V, State F)를 출력하며, 케이블 분리·재연결(A→B→C)에도 전원 리셋 전까지 충전을 절대 허용하지 마세요.',
+      ],
+    },
+    checklist: [
+      { id: '4-1-100ms-trip', label: 'S2/PP 개방 시 ~20 ms 지연 포함 100 ms 이내 주 접점 차단(t_ACoff1)' },
+      { id: '4-1-aux-weld', label: '코일 OFF + 기계식 지연 후 Aux==1 고착 시 릴레이 융착 감지' },
+      { id: '4-1-fault-latch', label: '영구 State F(-12V) Fault Latch 및 A→B→C 재연결 차단' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 기계식 지연과 릴레이 융착 판별 시점',
+        penalty: 0,
+        manualSectionId: 'iec-fault-latch',
+        body: '코일을 끈 직후에는 ~20 ms 동안 Aux가 아직 1일 수 있으므로 즉시 융착으로 오판하지 말고, 코일 OFF 후 25~30 ms(250,000~300,000 cycles) 이후에도 Aux==1이면 융착으로 판정하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: State F(-12V) 출력 전환',
+        penalty: 0,
+        manualSectionId: 'mcu-tim0',
+        body: '영구 Fault Latch 진입 시 TIM0->CR의 PWM_EN을 끄고 DC_LOW(bit 4)를 세트해 CP를 -12V(State F)로 고정하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 영구 래치 상태 변수 설계',
+        penalty: 0,
+        manualSectionId: 'iec-fault-latch',
+        body: '정적 변수 g_permanent_fault가 1이 되면 제어 루프 최상단에서 COIL OFF, FAULT_LED ON, TIM0 DC_LOW를 유지하고 State A 복귀 분기를 타지 않도록 조기 반환하세요.',
+      },
+    ],
+  },
+  '4-2': {
+    id: '4-2',
+    chapterId: 'ch4',
+    title: '4-2. EXTI RCD & 과전류/과온도 차단',
+    starterFiles: {},
+    defaultManualSectionId: 'mcu-exti',
+    functionStub: [
+      '// 4-2: EXTI(0x4000_6000) RCD 고우선순위 즉시 차단 및 ADC0 과전류(CH2)/과온도(CH3) 보호를 구현하세요.',
+      '// 1) EXTI CR(EN|RISING), IER=1, IRQ_CTRL PRIO0에서 EXTI(IRQ2) 최고 우선순위(0) 설정 및 ISR_EXTI 구현',
+      '// 2) RCD 트립 시 ISR_EXTI에서 즉시 코일 OFF + State F(-12V) 영구 래치',
+      '// 3) ADC0 CH2(20 mA/LSB) 과전류(>35 A) 및 CH3(20 mV/°C + 500 mV) 과온도(>85 °C) 차단 및 영구 래치',
+    ].join('\n'),
+    briefing: {
+      context:
+        '누전(RCD 트립)은 메인 루프 폴링을 기다릴 여유가 없는 즉각적인 감전 위험입니다. 고우선순위 EXTI 인터럽트(ISR_EXTI)로 즉시 코일을 차단하고, ADC0 채널 2(전류)와 채널 3(NTC 온도)을 감시해 과전류·과온도 시 영구 State F로 래치하세요.',
+      summary:
+        'RCD 트립 발생 시 최고 우선순위 ISR_EXTI가 즉시 컨택터를 차단하고 영구 State F를 래치하며, ADC0 과전류(>35 A) 및 과온도(>85 °C) 감지 시에도 동일하게 차단·래치하세요.',
+      constraints: [
+        'EXTI->CR에 EN|RISING을 설정하고 EXTI->IER 및 IRQ_CTRL(IRQ2, 우선순위 0)을 활성화해 ISR_EXTI가 즉시 선점해야 합니다.',
+        'ISR_EXTI 진입 시 즉시 CONTACTOR_COIL OFF, FAULT_LED ON, TIM0 DC_LOW(-12V) 및 영구 Fault Latch를 설정하고 EXTI->SR / IRQ_CTRL->IPR을 W1C 클리어해야 합니다.',
+        'ADC0 CH2(전류, raw * 20 mA) > 35,000 mA 또는 CH3(온도, raw > 2200 mV ≈ 85 °C) 감지 시 즉시 차단 및 영구 Fault Latch에 진입해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: '4-2-exti-rcd', label: 'RCD 트립 시 ISR_EXTI 고우선순위 선점 및 즉시 코일 차단' },
+      { id: '4-2-overcurrent', label: 'ADC0 CH2 과전류(>35 A) 감지 및 차단' },
+      { id: '4-2-overtemp', label: 'ADC0 CH3 NTC 과온도(>85 °C) 감지 및 영구 State F 래치' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: EXTI 및 IRQ_CTRL 설정',
+        penalty: 0,
+        manualSectionId: 'mcu-exti',
+        body: 'EXTI->CR에 EN(bit 0)과 RISING(bit 1)을 설정하고 EXTI->IER = 1, IRQ_CTRL->PRIO0에서 IRQ2 우선순위를 0으로 설정한 뒤 IRQ_CTRL->IER bit 2와 __enable_irq()를 활성화하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: ADC0 전류·온도 선형 스케일',
+        penalty: 0,
+        manualSectionId: 'mcu-adc0',
+        body: 'ADC0 CH2는 20 mA/LSB이므로 raw > 1750이면 35 A 초과입니다. CH3는 temp_c * 20 + 500 mV이므로 raw > 2200이면 85 °C 초과입니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: ISR_EXTI W1C 클리어 및 영구 래치 공유',
+        penalty: 0,
+        manualSectionId: 'iec-fault-latch',
+        body: 'ISR_EXTI 안에서 영구 폴트 플래그를 세트하고 EXTI->SR = 1과 IRQ_CTRL->IPR = (1 << 2)를 W1C로 지우세요. 과전류·과온도도 동일한 영구 래치 헬퍼를 호출하면 됩니다.',
+      },
+    ],
+  },
+  '4-3': {
+    id: '4-3',
+    chapterId: 'ch4',
+    title: '4-3. WDT 워치독 & 리셋 안전 복구',
+    starterFiles: {},
+    defaultManualSectionId: 'mcu-wdt',
+    functionStub: [
+      '// 4-3: WDT(0x4000_7000) 활성화·주기적 킥 및 SYS->RST_SR 판별 기반 안전 상태 복구를 구현하세요.',
+      '// 1) 부팅 직후 SYS->RST_SR을 읽고 W1C 클리어해 WDT 리셋(bit 1)과 POR(bit 0) 구분',
+      '// 2) WDT 리셋으로 재부팅된 경우 충전을 재개하지 않고 FAULT_LED ON + State F(-12V) 안전 상태 유지',
+      '// 3) 정상 POR 부팅 시 WDT 언락(0x5555) -> PR/RLR 설정 -> 활성화(0xCCCC) 후 메인 루프에서 킥(0xAAAA)',
+    ].join('\n'),
+    briefing: {
+      context:
+        '펌웨어가 무한 루프나 데드락에 빠지면 SW 기반 보호 로직이 모두 멈춥니다. 독립 워치독(WDT)을 켜고 정상 루프마다 킥(0xAAAA)해 리셋을 방지하되, 행(Hang) 발생 시 WDT 하드웨어 리셋이 모든 GPIO를 0으로 내리고 재부팅 후 SYS->RST_SR을 통해 안전 상태로 잠그도록 구현하세요.',
+      summary:
+        '정상 루프 중 WDT 킥을 유지하고, 무한 루프 행 주입 시 워치독 하드웨어 리셋(GPIO 0 자동 개방) 후 SYS->RST_SR WDT 비트를 판별해 안전 상태(State F)로 진입하세요.',
+      constraints: [
+        '부팅 시 가장 먼저 SYS->RST_SR을 읽어 저장한 뒤, 읽은 값을 그대로 써서(W1C) 리셋 원인 비트를 클리어해야 합니다.',
+        'SYS->RST_SR의 WDT_FLAG(bit 1)가 세트되어 있으면 컨택터 코일을 켜지 않고 FAULT_LED ON 및 State F(-12V) 안전 상태를 유지해야 합니다.',
+        'POR 부팅 시에는 WDT를 활성화하고 메인 루프마다 타임아웃 이전에 KR = 0xAAAA로 킥해 정상 충전을 유지해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: '4-3-wdt-kick', label: '정상 제어 루프 중 WDT 활성화 및 주기적 킥(0xAAAA) 유지' },
+      { id: '4-3-wdt-reset', label: '행(Hang) 주입 시 WDT 타임아웃 하드웨어 리셋 및 GPIO 0 자동 개방' },
+      { id: '4-3-rst-sr', label: '재부팅 후 SYS->RST_SR WDT_FLAG 판별 및 안전 상태(State F) 진입' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: SYS->RST_SR W1C 읽기·클리어 순서',
+        penalty: 0,
+        manualSectionId: 'mcu-sys',
+        body: 'main() 진입 직후 uint32_t rst = SYS->RST_SR; 로 원인 비트를 읽고 SYS->RST_SR = rst; 로 W1C 클리어한 뒤 (rst & (1u << 1)) 여부를 검사하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: WDT 키 레지스터(KR) 시퀀스',
+        penalty: 0,
+        manualSectionId: 'mcu-wdt',
+        body: 'WDT->KR에 0x5555를 써서 PR/RLR 쓰기 잠금을 해제하고, 타임아웃(예: PR=9, RLR=50000 → ~50 ms)을 설정한 뒤 0xCCCC로 시작하세요. 루프마다 0xAAAA로 킥합니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: WDT 리셋 후 안전 상태 진입',
+        penalty: 0,
+        manualSectionId: 'iec-fault-latch',
+        body: 'rst에 WDT 비트가 있으면 GPIO 출력 방향을 켠 뒤 COIL OFF, FAULT_LED ON, TIM0 DC_LOW(-12V)를 유지하는 무한 안전 루프(또는 영구 폴트 상태)로 진입하세요.',
+      },
+    ],
+  },
+  'ch4-cert': {
+    id: 'ch4-cert',
+    chapterId: 'ch4',
+    title: '4-4. Ch 4 Certification — 안전 보호 완전체 스트레스 테스트',
+    starterFiles: {},
+    defaultManualSectionId: 'iec-fault-latch',
+    functionStub: [
+      '// Ch 4 Certification: 단일 정식 ELF로 Ch 3 프로토콜 + Ch 4 안전 보호 전체 시나리오를 동시 통과하세요.',
+      '// 1) Ch 3 누적: 13A~63A PP 제한, A->B->C, 200us 글리치 디바운싱, D1 단락 및 State E/F/+3V 차단',
+      '// 2) 4-1: ~20 ms 지연 포함 100 ms 차단 및 릴레이 융착 영구 State F 래치',
+      '// 3) 4-2: EXTI RCD 즉시 차단 + 과전류(>35 A)/과온도(>85 °C) 영구 State F 래치',
+      '// 4) 4-3: WDT 주기적 킥 및 행(Hang) 리셋 후 SYS->RST_SR 판별 안전 상태 진입',
+    ].join('\n'),
+    briefing: {
+      context:
+        '4-1(100ms 차단 & 릴레이 융착), 4-2(EXTI RCD & 과전류/과온도), 4-3(WDT 워치독)을 모두 통과해 Ch 4 Certification 관문에 도달했습니다! 단일 Makefile SSOT 코드베이스로 Ch 3 누적 프로토콜과 Ch 4 전체 안전 스트레스 시나리오를 동시 통과해 Ch 5(5-1)를 해금하세요.',
+      summary:
+        '단일 정식 ELF로 Ch 3 누적 CP/PP 프로토콜 시나리오와 Ch 4 전체 안전 스트레스 시나리오(100ms 차단, 릴레이 융착, RCD 트립, 과전류, 과온도, WDT 행 리셋)를 동시 통과하세요.',
+      constraints: [
+        '1단계 일시 오류(D1 단락, 비규격 PP, +3V)는 State A 복귀 시 해제되지만, 2단계 치명적 결함(릴레이 융착, RCD 트립, 과전류, 과온도)은 전원 리셋 전까지 State F(-12V)로 영구 래치되어야 합니다.',
+        'WDT는 정상 루프 중 킥을 유지하다가 행 발생 시 하드웨어 리셋 후 SYS->RST_SR WDT_FLAG를 판별해 안전 상태(State F)로 진입해야 합니다.',
+        'Ch 3 누적 시나리오(13A~63A, A→B→C, 200 µs 글리치 디바운싱)와 Ch 4 안전 시나리오가 단일 빌드에서 충돌 없이 동작해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'ch4-cert-ch3', label: 'Ch 3 누적 CP/PP 프로토콜(13A~63A, 글리치, D1 단락) 동시 통과' },
+      { id: 'ch4-cert-latch', label: '100 ms 차단, 릴레이 융착, RCD, 과전류/과온도 2단계 Fault Latch 통과' },
+      { id: 'ch4-cert-wdt', label: 'WDT 킥 유지 및 행 리셋 후 SYS->RST_SR 안전 상태 복구 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 모듈 분리 및 Makefile 통합',
+        penalty: 0,
+        manualSectionId: 'c-make-ssot',
+        body: 'Makefile에 Ch 3 파일럿 모듈과 Ch 4 안전(EXTI/WDT/센서/융착) 모듈이 모두 링크되어 있는지 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 1단계 vs 2단계 Fault Latch 구분',
+        penalty: 0,
+        manualSectionId: 'iec-fault-latch',
+        body: '일시 오류(CP 비규격/D1 단락/PP Open)는 State A 복귀 시 재충전을 허용하되, 치명적 결함(융착/RCD/과전류/과온도)은 영구 래치 플래그로 잠그세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: WDT 타임아웃과 글리치/전환 시간 조화',
+        penalty: 0,
+        manualSectionId: 'mcu-wdt',
+        body: 'WDT 타임아웃(예: 50 ms)이 한 제어 루프 주기보다 충분히 길고, 매 루프마다 킥이 호출되도록 배치하세요.',
+      },
+    ],
+  },
+  '5-1': {
+    id: '5-1',
+    chapterId: 'ch5',
+    title: '5-1. 통합 EVSE 상태 머신 & 2단계 Fault Latch',
+    starterFiles: {},
+    defaultManualSectionId: 'iec-fault-latch',
+    functionStub: [
+      '// 5-1: State A <-> B <-> C <-> E <-> F 통합 EVSE 상태 머신을 완성하세요.',
+      '// 1단계 일시 오류(D1 단락, 비규격 PP, +3V)는 State A(+12V) 복귀 시 해제되어 재충전을 허용합니다.',
+      '// 2단계 치명적 결함(릴레이 융착, RCD 트립, 과전류/과온도)은 케이블 분리/재연결(A->B->C)에도',
+      '// 영구 State F(-12V, TIM0 DC_LOW)를 유지하며 하드웨어 전원 리셋으로만 해제됩니다.',
+    ].join('\n'),
+    briefing: {
+      context:
+        'Ch 4에서 구축한 개별 안전 보호 모듈(100 ms 차단·릴레이 융착, EXTI RCD, 과전류·과온도, WDT)을 하나의 일관된 IEC 61851-1 EVSE 상태 머신(State A ↔ B ↔ C ↔ E ↔ F)으로 통합할 차례입니다.',
+      summary:
+        '단일 정식 ELF에서 1단계 일시 오류(State A 복귀 시 해제·재충전 허용)와 2단계 치명적 결함(영구 State F -12V 래치, 전원 리셋 전까지 재충전 불허)을 엄격히 구분해 동작시키세요.',
+      constraints: [
+        '1단계 일시 오류(D1 다이오드 단락, 비규격 PP 저항, 비규격 +3V)는 즉시 컨택터를 차단하고 FAULT_LED를 켜되, State A(+12V) 및 정상 PP 복귀 시 오류를 해제해 B → C 재충전을 허용해야 합니다.',
+        '2단계 치명적 결함(릴레이 융착, EXTI RCD 트립, 과전류 > 35 A, 과온도 > 85 °C)은 즉시 코일 OFF + FAULT_LED ON + TIM0 DC_LOW(-12V State F)로 잠가야 합니다.',
+        '2단계 Fault Latch 상태에서는 케이블 분리·재연결(A → B → C)을 반복해도 재충전이 절대 허용되지 않으며, 오직 MCU 하드웨어 전원 리셋으로만 해제되어야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'sm-transitions', label: 'State A ↔ B ↔ C ↔ E ↔ F 통합 상태 전이 및 정상 충전 주기 동작' },
+      { id: 'tier1-recover', label: '1단계 일시 오류(D1 단락, 비규격 PP, +3V) State A(+12V) 복귀 시 자동 해제' },
+      { id: 'tier2-latch', label: '2단계 치명적 결함(융착/RCD/과전류) A→B→C 재연결 불허 및 전원 리셋 전용 해제' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 일시 오류와 영구 래치 상태 변수 분리',
+        penalty: 0,
+        manualSectionId: 'iec-fault-latch',
+        body: '1단계 일시 오류(g_transient_fault)와 2단계 영구 래치(g_permanent_fault)를 별도 상태로 관리하고, 2단계 래치가 1이면 상태 머신이 다른 상태로 전이하지 않도록 최상단에서 차단하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: State A(+12V) 복귀 시 1단계 오류 해제',
+        penalty: 0,
+        manualSectionId: 'iec-cp-states',
+        body: 'g_permanent_fault가 0인 상태에서 CP가 State A(+12V) 및 정상 PP 범위로 돌아오면 디바운스·일시 오류 플래그와 FAULT_LED를 클리어해 다음 B → C 핸드셰이크를 허용하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 영구 State F(-12V) 출력 고정',
+        penalty: 0,
+        manualSectionId: 'mcu-tim0',
+        body: '2단계 결함 발생 시 GPIO->BSRR로 코일을 끄고 FAULT_LED를 켠 뒤, TIM0->CR을 EN | DC_LOW(PWM_EN=0)로 고정해 매 루프에서 덮어써지지 않게 유지하세요.',
+      },
+    ],
+  },
+  'ch5-cert': {
+    id: 'ch5-cert',
+    chapterId: 'ch5',
+    title: '5-2. Final Certification — AC EVSE 마스터 인증',
+    starterFiles: {},
+    defaultManualSectionId: 'iec-fault-latch',
+    functionStub: [
+      '// Final EVSE Certification: Ch 3~5 전체 누적 스트레스 시나리오를 단일 정식 ELF로 통과하세요.',
+      '// - 정상 충전 전 주기(A->B->C->B->A) 및 충전 중 전류 제한 동적 변경(13A/20A/32A/63A 클램프)',
+      '// - D1 단락 후 State A 케이블 분리 복구 vs RCD/릴레이 융착 영구 State F 래치',
+      '// - 돌발 PP 개방 100 ms 차단 & WDT 행(Hang) 리셋 후 SYS->RST_SR 안전 상태 복구',
+    ].join('\n'),
+    briefing: {
+      context:
+        '드디어 Charge Craft의 최종 관문인 Final EVSE Certification입니다! 지금까지 쌓아 올린 HAL, Makefile SSOT 빌드, CP/PP 프로토콜, 안전 보호, 통합 상태 머신과 2단계 Fault Latch를 단일 펌웨어로 증명하세요.',
+      summary:
+        '단일 정식 ELF로 Ch 3~5의 모든 누적 시나리오와 최종 복합 스트레스 테스트(전 주기 충전, 충전 중 전류 제한 동적 변경, 1단계 복구 vs 2단계 영구 래치, PP 개방 100 ms 차단, WDT 행 복구)를 동시 통과하세요.',
+      constraints: [
+        '충전 중(State C) 케이블/전류 제한(PP 32A ↔ 20A ↔ 13A ↔ 63A 클램프)이 변경될 때 컨택터를 끄지 않고 1 kHz CP PWM 듀티를 즉시 갱신해야 합니다.',
+        '1단계 오류(D1 단락, 비규격 PP, +3V)는 State A 복귀 시 복구되어야 하며, 2단계 결함(릴레이 융착, RCD, 과전류, 과온도)은 전원 리셋 전까지 State F(-12V)를 영구 유지해야 합니다.',
+        'Ch 3~5의 모든 이전 스테이지(3-2, 3-3, ch3-cert, 4-1, 4-2, 4-3, ch4-cert, 5-1)를 단일 빌드로 회귀 없이 동시 만족해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'final-cycle', label: '정상 충전 전 주기(A→B→C→B→A) 및 충전 중 전류 제한 동적 변경 통과' },
+      { id: 'final-two-tier', label: 'D1 단락 State A 복구 vs RCD/융착/과전류/과온도 영구 State F 래치 통과' },
+      { id: 'final-safety', label: '돌발 PP 개방 100 ms 차단 및 WDT 행 리셋 복구 포함 Ch 3~5 전 구간 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 충전 중 PP 변경 시 비파괴 PWM 듀티 갱신',
+        penalty: 0,
+        manualSectionId: 'iec-pp-table',
+        body: 'State C 충전 중에도 매 루프마다 PP ADC0 CH1을 읽어 TIM0->CCR을 재계산하되, 유효 범위 내 변경에서는 코일을 끄지 않도록 유지하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 2단계 Fault Latch와 WDT 킥의 공존',
+        penalty: 0,
+        manualSectionId: 'mcu-sys',
+        body: '영구 폴트 래치 상태에서도 정상 제어 루프가 살아있다면 WDT->KR = 0xAAAA 킥을 계속 수행해 의도치 않은 재부팅 없이 State F(-12V)를 유지하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 단일 Makefile SSOT 회귀 점검',
+        penalty: 0,
+        manualSectionId: 'c-make-ssot',
+        body: 'Ch 3~5의 모든 모듈이 Makefile에 링크되어 있고, 하드웨어 초기화 순서(SYS->RST_SR 확인 → EXTI/WDT 설정 → TIM0/GPIO 초기화)가 충돌하지 않는지 확인하세요.',
+      },
+    ],
+  },
 };
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
@@ -488,39 +2364,46 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
     subtitle: '원시 MMIO 포인터에서 사용자 정의 gpio.h HAL까지',
     nodes: [
       { id: '1-1', title: '1-1. 비트와 LED', chapterId: 'ch1', unlockMilestone: '시작 스테이지', requires: [] },
-      { id: '1-2', title: '1-2. 🔒 디바운스 & Aux 입력', chapterId: 'ch1', unlockMilestone: '1-1 클리어 시 해금', requires: ['1-1'] },
-      { id: '1-3', title: '1-3. 🔒 mcu.h & GPIO 드라이버', chapterId: 'ch1', unlockMilestone: '1-2 클리어 시 해금', requires: ['1-2'] },
-      { id: 'ch1-cert', title: 'Ch 1 Cert 🔒', chapterId: 'ch1', isCert: true, unlockMilestone: '1-3 클리어 시 해금', requires: ['1-3'] },
+      { id: '1-2', title: '1-2. 🔒 접점 읽기', chapterId: 'ch1', unlockMilestone: '1-1 클리어 시 해금', requires: ['1-1'] },
+      { id: '1-3', title: '1-3. 🔒 시리얼 모니터 개통', chapterId: 'ch1', unlockMilestone: '1-2 클리어 시 해금', requires: ['1-2'] },
+      { id: '1-4', title: '1-4. 🔒 아날로그 세계', chapterId: 'ch1', unlockMilestone: '1-3 클리어 시 해금', requires: ['1-3'] },
+      { id: 'ch1-cert', title: 'Ch 1 Cert 🔒', chapterId: 'ch1', isCert: true, unlockMilestone: '1-4 클리어 시 해금', requires: ['1-4'] },
     ],
   },
   {
     id: 'ch2',
-    title: 'Chapter 2. 타이머 · 인터럽트 & 상태 주기',
-    subtitle: 'SYS/TIM0 기반 논블로킹 타이밍과 ISR 안전성',
+    title: 'Chapter 2. 빌드 파이프라인 · 타이머 & 인터럽트',
+    subtitle: '전처리/분할 컴파일·링킹(Build 3단계)과 TIM0·IRQ_CTRL·TRGO 동기 HAL',
     nodes: [
-      { id: '2-1', title: '2-1. 🔒 논블로킹 틱 타이머', chapterId: 'ch2', unlockMilestone: 'Ch 1 인증 시 해금', requires: ['ch1-cert'] },
-      { id: '2-2', title: '2-2. 🔒 타이머 인터럽트 & volatile', chapterId: 'ch2', unlockMilestone: '2-1 클리어 시 해금', requires: ['2-1'] },
-      { id: 'ch2-cert', title: 'Ch 2 Cert 🔒', chapterId: 'ch2', isCert: true, unlockMilestone: '2-2 클리어 시 해금', requires: ['2-2'] },
+      { id: '2-1', title: '2-1. 🔒 깨진 헤더 고치기', chapterId: 'ch2', unlockMilestone: 'Ch 1 인증 시 해금', requires: ['ch1-cert'] },
+      { id: '2-2', title: '2-2. 🔒 모듈 쪼개기와 링킹', chapterId: 'ch2', unlockMilestone: '2-1 클리어 시 해금', requires: ['2-1'] },
+      { id: 'b1', title: '⭐ B1. 🔒 -O2 최적화와 volatile의 배신', chapterId: 'ch2', unlockMilestone: '2-2 클리어 시 해금 (선택 보너스)', requires: ['2-2'] },
+      { id: '2-3', title: '2-3. 🔒 1kHz 심장박동 (TIM0 PWM & ISR)', chapterId: 'ch2', unlockMilestone: '2-2 클리어 시 해금', requires: ['2-2'] },
+      { id: '2-4', title: '2-4. 🔒 5µs의 함정 (TRGO ↔ ADC0 동기)', chapterId: 'ch2', unlockMilestone: '2-3 클리어 시 해금', requires: ['2-3'] },
+      { id: 'ch2-cert', title: 'Ch 2 Cert 🔒', chapterId: 'ch2', isCert: true, unlockMilestone: '2-4 클리어 시 해금', requires: ['2-4'] },
     ],
   },
   {
     id: 'ch3',
-    title: 'Chapter 3. EVSE 파일럿(CP/PP) & 빌드 파이프라인',
-    subtitle: 'IEC 61851-1 PWM/ADC 제어 및 다중 파일 분할 컴파일',
+    title: 'Chapter 3. Makefile SSOT · EVSE 파일럿(CP/PP)',
+    subtitle: 'Makefile SSOT(Build 4단계) 및 IEC 61851-1 Control/Proximity Pilot 프로토콜',
     nodes: [
-      { id: '3-1', title: '3-1. 🔒 CP 1kHz PWM & 듀티', chapterId: 'ch3', unlockMilestone: 'Ch 2 인증 시 해금', requires: ['ch2-cert'] },
-      { id: '3-2', title: '3-2. 🔒 State A~C & PP 케이블 전류', chapterId: 'ch3', unlockMilestone: '3-1 클리어 시 해금', requires: ['3-1'] },
-      { id: 'ch3-cert', title: 'Ch 3 Cert 🔒', chapterId: 'ch3', isCert: true, unlockMilestone: '3-2 클리어 시 해금', requires: ['3-2'] },
+      { id: '3-1', title: '3-1. 🔒 Makefile 첫 출항 & Stale .o 버그', chapterId: 'ch3', unlockMilestone: 'Ch 2 인증 시 해금', requires: ['ch2-cert'] },
+      { id: 'b2', title: '⭐ B2. 🔒 64KB SRAM의 한계 (Linker Overflow)', chapterId: 'ch3', unlockMilestone: '3-1 클리어 시 해금 (선택 보너스)', requires: ['3-1'] },
+      { id: '3-2', title: '3-2. 🔒 Control Pilot 프로토콜', chapterId: 'ch3', unlockMilestone: '3-1 클리어 시 해금', requires: ['3-1'] },
+      { id: '3-3', title: '3-3. 🔒 Proximity Pilot 케이블 용량 감지', chapterId: 'ch3', unlockMilestone: '3-1 클리어 시 해금', requires: ['3-1'] },
+      { id: 'ch3-cert', title: 'Ch 3 Cert 🔒', chapterId: 'ch3', isCert: true, unlockMilestone: '3-2 및 3-3 클리어 시 해금', requires: ['3-2', '3-3'] },
     ],
   },
   {
     id: 'ch4',
     title: 'Chapter 4. 안전 보호 · 폴트 래치 & Make',
-    subtitle: '100ms 차단, 릴레이 융착 감지 및 Make 서브셋 빌드',
+    subtitle: '100ms 차단, 릴레이 융착, EXTI RCD · 과전류/과온도 & WDT 안전 보호',
     nodes: [
-      { id: '4-1', title: '4-1. 🔒 다이오드 체크 & 100ms 트립', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
-      { id: '4-2', title: '4-2. 🔒 릴레이 융착 & Fault Latch', chapterId: 'ch4', unlockMilestone: '4-1 클리어 시 해금', requires: ['4-1'] },
-      { id: 'ch4-cert', title: 'Ch 4 Cert 🔒', chapterId: 'ch4', isCert: true, unlockMilestone: '4-2 클리어 시 해금', requires: ['4-2'] },
+      { id: '4-1', title: '4-1. 🔒 100ms 차단 & 릴레이 융착', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
+      { id: '4-2', title: '4-2. 🔒 EXTI RCD & 과전류/과온도', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
+      { id: '4-3', title: '4-3. 🔒 WDT 워치독 & 리셋 복구', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
+      { id: 'ch4-cert', title: 'Ch 4 Cert 🔒', chapterId: 'ch4', isCert: true, unlockMilestone: '4-1, 4-2, 4-3 모두 클리어 시 해금', requires: ['4-1', '4-2', '4-3'] },
     ],
   },
   {

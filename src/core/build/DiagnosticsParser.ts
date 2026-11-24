@@ -1,5 +1,12 @@
-export type BuildStage = 'preprocess' | 'compile' | 'link' | 'runtime';
+export type BuildStage = 'makefile' | 'preprocess' | 'compile' | 'link' | 'runtime';
 export type DiagnosticSeverity = 'error' | 'warning';
+
+export interface DiagnosticQuickFix {
+  label: string;
+  file: string;
+  line: number;
+  replacementLine: string;
+}
 
 export interface BuildDiagnostic {
   stage: BuildStage;
@@ -11,9 +18,11 @@ export interface BuildDiagnostic {
   line: number | null;
   column: number | null;
   manualSectionId: string;
+  quickFix?: DiagnosticQuickFix;
 }
 
 const STAGE_LABELS: Record<BuildStage, string> = {
+  makefile: 'Makefile',
   preprocess: '전처리',
   compile: '컴파일',
   link: '링크',
@@ -25,6 +34,10 @@ function normalizeDiagnosticFile(rawPath: string): string {
   const srcIdx = forward.lastIndexOf('/src/');
   if (srcIdx !== -1) {
     return forward.slice(srcIdx + 1);
+  }
+  const incIdx = forward.lastIndexOf('/include/');
+  if (incIdx !== -1) {
+    return forward.slice(incIdx + 1);
   }
   const sysIdx = forward.lastIndexOf('/system/');
   if (sysIdx !== -1) {
@@ -49,6 +62,13 @@ function explainClangMessage(
       explanation:
         '포함(#include)하려는 헤더 파일을 찾을 수 없습니다. 철자와 사용 가능한 표준 헤더(<stdint.h>, <stdbool.h>, <stddef.h>, <limits.h>)를 확인하세요.',
       manualSectionId: 'c-preprocess',
+    };
+  }
+  if (/redefinition of|typedef redefinition|macro redefined/i.test(message)) {
+    return {
+      explanation:
+        '헤더가 중복 포함되어 타입이나 매크로가 재정의되었습니다. 헤더 가드(#ifndef/#define/#endif 또는 #pragma once)와 매크로 이름 충돌을 확인하세요.',
+      manualSectionId: 'c-header-guards',
     };
   }
   if (/expected ';'/i.test(message)) {

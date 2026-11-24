@@ -190,4 +190,171 @@ int main(void) {
     expect(r4.hardFault?.faultAddress).toBe(0x40009990);
     expect(r4.hardFault?.line).toBe(4);
   });
+
+  it('implements UART0 (0x4000_2000) with 100-cycle TX_READY busy, byte drop on unpolled write, and UART_TX scope marker', async () => {
+    const uartElf = await compileC(`#include <stdint.h>
+#define UART0_SR   (*(volatile uint32_t *)0x40002000u)
+#define UART0_TXDR (*(volatile uint32_t *)0x40002004u)
+
+volatile uint32_t initial_sr = 0;
+volatile uint32_t busy_sr = 99;
+volatile uint32_t txdr_readback = 99;
+volatile uint32_t ready_again_sr = 0;
+
+int main(void) {
+  initial_sr = UART0_SR;
+  txdr_readback = UART0_TXDR;
+
+  // Write 'A', then immediately write 'X' without polling SR -> 'X' must be dropped
+  UART0_TXDR = 'A';
+  busy_sr = UART0_SR;
+  UART0_TXDR = 'X';
+
+  // Poll until TX_READY == 1 (~100 cycles), then write 'B'
+  while ((UART0_SR & 1u) == 0u) {}
+  ready_again_sr = UART0_SR;
+  UART0_TXDR = 'B';
+
+  while ((UART0_SR & 1u) == 0u) {}
+  return 0;
+}
+`);
+
+    const session = new SimulationSession();
+    session.loadElf(uartElf);
+    session.beginScopeFrame();
+    const res = session.step(5000);
+    const scopeFrame = session.finishScopeFrame();
+
+    expect(res.status).toBe('halted');
+    expect(session.getUartOutput()).toBe('AB');
+
+    const watch = session.getWatchVariables();
+    const byName = new Map(watch.map((w) => [w.name, w.rawBytes[0] ?? 0]));
+    expect(byName.get('initial_sr')).toBe(1);
+    expect(byName.get('txdr_readback')).toBe(0);
+    expect(byName.get('busy_sr')).toBe(0);
+    expect(byName.get('ready_again_sr')).toBe(1);
+
+    const { unpackScopeBuffer, SCOPE_CH_UART_TX } = await import(
+      '../../src/core/simulation/OscilloscopeTrace'
+    );
+    const unpacked = unpackScopeBuffer(scopeFrame.scopeBuffer);
+    let sawUartMarker = false;
+    for (let i = 0; i < unpacked.bucketCount; i++) {
+      if ((unpacked.maxMasks[i]! & SCOPE_CH_UART_TX) !== 0) {
+        sawUartMarker = true;
+        break;
+      }
+    }
+    expect(sawUartMarker).toBe(true);
+  });
+
+  it('implements ADC0 (0x4000_3000) with ~50-cycle EOC delay, DR read clearing EOC, CH0/CH1/unassigned scaling, and 60Hz analog scope buckets', async () => {
+    const adcElf = await compileC(`
+#include <stdint.h>
+
+#define ADC0_CR (*(volatile uint32_t *)0x40003000u)
+#define ADC0_SR (*(volatile uint32_t *)0x40003004u)
+#define ADC0_DR (*(volatile uint32_t *)0x40003008u)
+
+volatile uint32_t sr_initial = 99;
+volatile uint32_t sr_immediate = 99;
+volatile uint32_t cr_after_start = 99;
+volatile uint32_t sr_after_dr_read = 99;
+volatile uint32_t cp_pos12_raw = 0;
+volatile uint32_t cp_neg12_raw = 0;
+volatile uint32_t pp_raw = 0;
+volatile uint32_t unmapped_ch_raw = 99;
+
+static uint16_t read_adc(uint8_t ch) {
+  ADC0_CR = (uint32_t)(ch & 0x0Fu) | (1u << 4);
+  while ((ADC0_SR & 1u) == 0u) {}
+  return (uint16_t)(ADC0_DR & 0x0FFFu);
+}
+
+int main(void) {
+  sr_initial = ADC0_SR;
+
+  // Start CH0 conversion, check immediate SR (must be 0) and CR (START bit auto-cleared)
+  ADC0_CR = (1u << 4) | 0u;
+  sr_immediate = ADC0_SR;
+  cr_after_start = ADC0_CR;
+  while ((ADC0_SR & 1u) == 0u) {}
+  cp_pos12_raw = ADC0_DR & 0x0FFFu;
+  sr_after_dr_read = ADC0_SR;
+
+  // Unassigned channel 2 must return 0
+  unmapped_ch_raw = read_adc(2u);
+
+  // Read PP (CH1)
+  pp_raw = read_adc(1u);
+
+  // Read CP again (testbed will be at +12V or updated)
+  cp_neg12_raw = read_adc(0u);
+
+  return 0;
+}
+`);
+
+    const session = new SimulationSession();
+    session.loadElf(adcElf);
+    session.setCpVoltageMv(12000);
+    session.setPpVoltageMv(1980);
+    session.beginScopeFrame();
+
+    // Run partway, switch CP to -12V mid-frame to verify Min-Max analog peak preservation
+    const part1 = session.step(300);
+    expect(part1.status).toBe('running');
+    session.setCpVoltageMv(-12000);
+    const part2 = session.step(5000);
+    const scopeFrame = session.finishScopeFrame();
+
+    expect(part2.status).toBe('halted');
+
+    const watch = session.getWatchVariables();
+    const readU32 = (name: string) => {
+      const entry = watch.find((w) => w.name === name);
+      if (!entry) return -1;
+      return (
+        ((entry.rawBytes[0] ?? 0) |
+          ((entry.rawBytes[1] ?? 0) << 8) |
+          ((entry.rawBytes[2] ?? 0) << 16) |
+          ((entry.rawBytes[3] ?? 0) << 24)) >>>
+        0
+      );
+    };
+
+    expect(readU32('sr_initial')).toBe(0);
+    expect(readU32('sr_immediate')).toBe(0);
+    expect(readU32('cr_after_start')).toBe(0);
+    expect(readU32('sr_after_dr_read')).toBe(0);
+    expect(readU32('cp_pos12_raw')).toBe(3548); // 2048 + 12000/8
+    expect(readU32('unmapped_ch_raw')).toBe(0);
+    expect(readU32('pp_raw')).toBe(1980);
+    expect(readU32('cp_neg12_raw')).toBe(548); // 2048 - 12000/8
+
+    const snap = session.getSnapshot();
+    expect(snap.cpVoltageMv).toBe(-12000);
+    expect(snap.ppVoltageMv).toBe(1980);
+    expect(snap.adc0Dr).toBe(548);
+
+    const { buildLiveMmioRegisterMap } = await import('../../src/core/simulation/MmioBitfields');
+    const regMap = buildLiveMmioRegisterMap(snap);
+    expect(regMap['0x4000_3000']).toBe(0);
+    expect(regMap['0x4000_3004']).toBe(0);
+    expect(regMap['0x4000_3008']).toBe(548);
+
+    const { unpackAnalogScopeBuffer } = await import('../../src/core/simulation/OscilloscopeTrace');
+    const analog = unpackAnalogScopeBuffer(scopeFrame.analogScopeBuffer);
+    expect(analog.bucketCount).toBeGreaterThan(0);
+    let minCp = Infinity;
+    let maxCp = -Infinity;
+    for (let i = 0; i < analog.bucketCount; i++) {
+      minCp = Math.min(minCp, analog.cpMinMv[i]!);
+      maxCp = Math.max(maxCp, analog.cpMaxMv[i]!);
+    }
+    expect(minCp).toBe(-12000);
+    expect(maxCp).toBe(12000);
+  });
 });

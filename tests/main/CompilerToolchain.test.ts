@@ -1,8 +1,17 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { resolveToolchainPaths, ToolchainNotFoundError } from '../../src/main/CompilerToolchain';
+import {
+  buildToolchainExecEnv,
+  getDefaultSidecarDirs,
+  NativeCompilerToolchain,
+  resolveToolchainPaths,
+  ToolchainNotFoundError,
+} from '../../src/main/CompilerToolchain';
+import { BuildEngine } from '../../src/core/build/BuildEngine';
+import { getSystemOverlayFilesForStage } from '../../src/core/starter/systemOverlay';
+import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
 
 describe('CompilerToolchain resolution', () => {
   const tempDirs: string[] = [];
@@ -60,5 +69,93 @@ describe('CompilerToolchain resolution', () => {
         pathFallback: false,
       }),
     ).toThrow(ToolchainNotFoundError);
+  });
+
+  it('prioritizes packaged resourcesPath/toolchain/bin over dev .toolchain/llvm/bin', () => {
+    const fakeResources = mkdtempSync(join(tmpdir(), 'cc-res-'));
+    tempDirs.push(fakeResources);
+    const packagedBin = join(fakeResources, 'toolchain', 'bin');
+    mkdirSync(packagedBin, { recursive: true });
+    const ext = process.platform === 'win32' ? '.exe' : '';
+    writeFileSync(join(packagedBin, `clang${ext}`), '');
+    writeFileSync(join(packagedBin, `ld.lld${ext}`), '');
+
+    const dirs = getDefaultSidecarDirs(fakeResources);
+    expect(dirs[0]).toBe(packagedBin);
+
+    const resolved = resolveToolchainPaths({
+      env: {},
+      resourcesPath: fakeResources,
+      pathFallback: false,
+    });
+    expect(resolved.source).toBe('sidecar');
+    expect(resolved.clangPath).toBe(join(packagedBin, `clang${ext}`));
+    expect(resolved.lldPath).toBe(join(packagedBin, `ld.lld${ext}`));
+  });
+
+  it('prepends bundled sidecar lib/ to LD_LIBRARY_PATH on linux when lib/ exists', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cc-linux-tc-'));
+    tempDirs.push(root);
+    const binDir = join(root, 'bin');
+    const libDir = join(root, 'lib');
+    mkdirSync(binDir, { recursive: true });
+    mkdirSync(libDir, { recursive: true });
+    const clangPath = join(binDir, 'clang');
+    writeFileSync(clangPath, '');
+
+    const env = buildToolchainExecEnv(
+      clangPath,
+      { LD_LIBRARY_PATH: '/usr/local/lib' },
+      'linux',
+    );
+    expect(env.LD_LIBRARY_PATH).toBe(`${libDir}:/usr/local/lib`);
+  });
+
+  it('configures package.json extraResources for minimal clang/ld.lld on win and linux', () => {
+    const pkg = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8')) as {
+      build: {
+        extraResources: Array<{ from: string; to: string; filter?: string[] }>;
+        win?: { target: unknown };
+        linux?: { target: unknown };
+      };
+    };
+    const tcResource = pkg.build.extraResources.find((r) => r.to === 'toolchain');
+    expect(tcResource).toBeDefined();
+    expect(tcResource?.from).toBe('.toolchain/llvm');
+    expect(tcResource?.filter).toEqual(
+      expect.arrayContaining([
+        'bin/clang',
+        'bin/clang.exe',
+        'bin/ld.lld',
+        'bin/ld.lld.exe',
+        'lib/lib*.so*',
+      ]),
+    );
+    expect(tcResource?.filter).not.toContain('bin/clang++');
+    expect(tcResource?.filter).not.toContain('bin/clang++.exe');
+    expect(pkg.build.win).toBeDefined();
+    expect(pkg.build.linux).toBeDefined();
+  });
+
+  it('compiles a minimal RV32IM ELF from the sidecar (and packaged output when present)', async () => {
+    const packagedBin = resolve(process.cwd(), 'release', 'win-unpacked', 'resources', 'toolchain', 'bin');
+    const sidecarDirs = existsSync(packagedBin) ? [packagedBin] : undefined;
+    const toolchain = new NativeCompilerToolchain({
+      env: {},
+      sidecarDirs,
+      pathFallback: false,
+    });
+    const engine = new BuildEngine(toolchain);
+    const vfs = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('1-1'),
+      playerFiles: [
+        { path: 'src/main.c', content: 'int main(void) { return 0; }\n', mtimeSeq: 1 },
+      ],
+    });
+    const result = await engine.build(vfs);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.elf.segments.length).toBeGreaterThan(0);
+    }
   });
 });

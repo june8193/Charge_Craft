@@ -1,8 +1,10 @@
-import type { ParsedElf } from '../build/ElfParser';
+import type { ParsedElf, SourceLocation } from '../build/ElfParser';
 import type {
   HardFaultInfo,
   SimulationSnapshot,
   SimulationStatus,
+  SourceBreakpoint,
+  WatchVariableEntry,
 } from './SimulationSession';
 import type { VerificationResult } from './VerificationRunner';
 
@@ -12,18 +14,68 @@ const FLAG_CONTACTOR_COIL = 1 << 0;
 const FLAG_STATUS_LED = 1 << 1;
 const FLAG_FAULT_LED = 1 << 2;
 const FLAG_AUX_INPUT = 1 << 3;
+const FLAG_DIODE_SHORT = 1 << 4;
+const FLAG_CP_GLITCH = 1 << 5;
+const FLAG_RCD_TRIPPED = 1 << 6;
+const FLAG_RELAY_WELDED = 1 << 7;
+const FLAG_CONTACTOR_CLOSED = 1 << 8;
 
 export interface SimulationFrameDelta {
   status: SimulationStatus;
   cycleCount: number;
   elapsedMs: number;
+  pc: number;
+  location: SourceLocation | null;
+  sysRstSr: number;
+  sysCycleLo: number;
+  sysCycleHi: number;
+  uart0Sr: number;
+  adc0Cr: number;
+  adc0Sr: number;
+  adc0Dr: number;
+  irqCtrlIer: number;
+  irqCtrlIpr: number;
+  irqCtrlPrio0: number;
+  irqCtrlGie: number;
+  tim0Cr: number;
+  tim0Psc: number;
+  tim0Arr: number;
+  tim0Ccr: number;
+  tim0Sr: number;
+  tim0Ier: number;
+  tim0Cnt: number;
+  extiCr?: number;
+  extiSr?: number;
+  extiIer?: number;
+  wdtPr?: number;
+  wdtRlr?: number;
+  wdtSr?: number;
+  cpVoltageMv: number;
+  evCpVoltageMv?: number;
+  ppVoltageMv: number;
+  currentMa?: number;
+  tempC?: number;
+  uartTxText: string;
   hardFault: HardFaultInfo | null;
+  watchVariables: WatchVariableEntry[];
   /**
    * Transferable 16-byte Uint32Array buffer:
    * [0] = gpioDir, [1] = gpioOut, [2] = gpioIn,
    * [3] = bitflags (bit 0: contactorCoil, bit 1: statusLed, bit 2: faultLed, bit 3: auxInput)
    */
   telemetryBuffer: ArrayBuffer;
+  scopeFrameStartCycle: number;
+  scopeFrameEndCycle: number;
+  /**
+   * Transferable Uint8Array buffer of interleaved [minMask, maxMask] pairs
+   * for 60Hz Min-Max peak-preserving oscilloscope rendering.
+   */
+  scopeBuffer: ArrayBuffer;
+  /**
+   * Transferable Int16Array buffer of interleaved [cpMinMv, cpMaxMv, ppMinMv, ppMaxMv]
+   * for 60Hz Min-Max peak-preserving analog oscilloscope rendering.
+   */
+  analogScopeBuffer: ArrayBuffer;
 }
 
 export type SimulationWorkerCommand =
@@ -33,6 +85,19 @@ export type SimulationWorkerCommand =
   | { type: 'reset' }
   | { type: 'set_speed'; speed: number }
   | { type: 'set_aux_input'; on: boolean }
+  | { type: 'set_cp_voltage'; mv: number }
+  | { type: 'set_pp_voltage'; mv: number }
+  | { type: 'set_diode_short'; shorted: boolean }
+  | { type: 'inject_cp_glitch'; mv: number; durationCycles: number }
+  | { type: 'set_rcd_trip'; tripped: boolean }
+  | { type: 'set_relay_welded'; welded: boolean }
+  | { type: 'set_current_ma'; ma: number }
+  | { type: 'set_temp_c'; tempC: number }
+  | { type: 'set_breakpoints'; breakpoints: SourceBreakpoint[] }
+  | { type: 'step_instruction' }
+  | { type: 'step_into' }
+  | { type: 'step_over' }
+  | { type: 'query_snapshot'; cycle: number | null }
   | { type: 'verify_elf'; elf: ParsedElf; stageId: string };
 
 export type SimulationWorkerEvent =
@@ -41,13 +106,26 @@ export type SimulationWorkerEvent =
       delta: SimulationFrameDelta;
     }
   | {
+      type: 'snapshot_cursor';
+      snapshot: SimulationSnapshot | null;
+    }
+  | {
       type: 'verify_result';
       result: VerificationResult;
     };
 
+export interface ScopeFrameSlice {
+  frameStartCycle: number;
+  frameEndCycle: number;
+  scopeBuffer: ArrayBuffer;
+  analogScopeBuffer?: ArrayBuffer;
+}
+
 export function packSimulationFrameDelta(
   snapshot: SimulationSnapshot,
   statusOverride?: SimulationStatus,
+  scopeSlice?: ScopeFrameSlice,
+  uartTxText = '',
 ): SimulationFrameDelta {
   const telemetryBuffer = new ArrayBuffer(16);
   const view = new Uint32Array(telemetryBuffer);
@@ -58,14 +136,57 @@ export function packSimulationFrameDelta(
     (snapshot.contactorCoilOn ? FLAG_CONTACTOR_COIL : 0) |
     (snapshot.statusLedOn ? FLAG_STATUS_LED : 0) |
     (snapshot.faultLedOn ? FLAG_FAULT_LED : 0) |
-    (snapshot.auxInputOn ? FLAG_AUX_INPUT : 0);
+    (snapshot.auxInputOn ? FLAG_AUX_INPUT : 0) |
+    (snapshot.diodeShort ? FLAG_DIODE_SHORT : 0) |
+    (snapshot.cpGlitchActive ? FLAG_CP_GLITCH : 0) |
+    (snapshot.rcdTripped ? FLAG_RCD_TRIPPED : 0) |
+    (snapshot.relayWelded ? FLAG_RELAY_WELDED : 0) |
+    (snapshot.contactorClosed ? FLAG_CONTACTOR_CLOSED : 0);
 
+  const effectiveStatus = statusOverride ?? snapshot.status;
   return {
-    status: statusOverride ?? snapshot.status,
+    status: effectiveStatus,
     cycleCount: snapshot.cycleCount,
     elapsedMs: snapshot.elapsedMs,
+    pc: snapshot.pc >>> 0,
+    location: snapshot.location,
+    sysRstSr: snapshot.sysRstSr >>> 0,
+    sysCycleLo: snapshot.sysCycleLo >>> 0,
+    sysCycleHi: snapshot.sysCycleHi >>> 0,
+    uart0Sr: snapshot.uart0Sr >>> 0,
+    adc0Cr: snapshot.adc0Cr >>> 0,
+    adc0Sr: snapshot.adc0Sr >>> 0,
+    adc0Dr: snapshot.adc0Dr >>> 0,
+    irqCtrlIer: snapshot.irqCtrlIer >>> 0,
+    irqCtrlIpr: snapshot.irqCtrlIpr >>> 0,
+    irqCtrlPrio0: snapshot.irqCtrlPrio0 >>> 0,
+    irqCtrlGie: snapshot.irqCtrlGie >>> 0,
+    tim0Cr: snapshot.tim0Cr >>> 0,
+    tim0Psc: snapshot.tim0Psc >>> 0,
+    tim0Arr: snapshot.tim0Arr >>> 0,
+    tim0Ccr: snapshot.tim0Ccr >>> 0,
+    tim0Sr: snapshot.tim0Sr >>> 0,
+    tim0Ier: snapshot.tim0Ier >>> 0,
+    tim0Cnt: snapshot.tim0Cnt >>> 0,
+    extiCr: (snapshot.extiCr ?? 0) >>> 0,
+    extiSr: (snapshot.extiSr ?? 0) >>> 0,
+    extiIer: (snapshot.extiIer ?? 0) >>> 0,
+    wdtPr: (snapshot.wdtPr ?? 0) >>> 0,
+    wdtRlr: (snapshot.wdtRlr ?? 0) >>> 0,
+    wdtSr: (snapshot.wdtSr ?? 0) >>> 0,
+    cpVoltageMv: snapshot.cpVoltageMv,
+    evCpVoltageMv: snapshot.evCpVoltageMv ?? snapshot.cpVoltageMv,
+    ppVoltageMv: snapshot.ppVoltageMv,
+    currentMa: snapshot.currentMa ?? 0,
+    tempC: snapshot.tempC ?? 25,
+    uartTxText,
     hardFault: snapshot.hardFault,
+    watchVariables: effectiveStatus === 'running' ? [] : snapshot.watchVariables,
     telemetryBuffer,
+    scopeFrameStartCycle: scopeSlice?.frameStartCycle ?? snapshot.cycleCount,
+    scopeFrameEndCycle: scopeSlice?.frameEndCycle ?? snapshot.cycleCount,
+    scopeBuffer: scopeSlice?.scopeBuffer ?? new ArrayBuffer(0),
+    analogScopeBuffer: scopeSlice?.analogScopeBuffer ?? new ArrayBuffer(0),
   };
 }
 
@@ -76,13 +197,50 @@ export function unpackSimulationFrameDelta(delta: SimulationFrameDelta): Simulat
     status: delta.status,
     cycleCount: delta.cycleCount,
     elapsedMs: delta.elapsedMs,
+    pc: delta.pc >>> 0,
+    location: delta.location,
+    sysRstSr: delta.sysRstSr >>> 0,
+    sysCycleLo: delta.sysCycleLo >>> 0,
+    sysCycleHi: delta.sysCycleHi >>> 0,
     gpioDir: view[0] ?? 0,
     gpioOut: view[1] ?? 0,
     gpioIn: view[2] ?? 0,
+    uart0Sr: delta.uart0Sr >>> 0,
+    adc0Cr: delta.adc0Cr >>> 0,
+    adc0Sr: delta.adc0Sr >>> 0,
+    adc0Dr: delta.adc0Dr >>> 0,
+    irqCtrlIer: delta.irqCtrlIer >>> 0,
+    irqCtrlIpr: delta.irqCtrlIpr >>> 0,
+    irqCtrlPrio0: delta.irqCtrlPrio0 >>> 0,
+    irqCtrlGie: delta.irqCtrlGie >>> 0,
+    tim0Cr: delta.tim0Cr >>> 0,
+    tim0Psc: delta.tim0Psc >>> 0,
+    tim0Arr: delta.tim0Arr >>> 0,
+    tim0Ccr: delta.tim0Ccr >>> 0,
+    tim0Sr: delta.tim0Sr >>> 0,
+    tim0Ier: delta.tim0Ier >>> 0,
+    tim0Cnt: delta.tim0Cnt >>> 0,
+    extiCr: (delta.extiCr ?? 0) >>> 0,
+    extiSr: (delta.extiSr ?? 0) >>> 0,
+    extiIer: (delta.extiIer ?? 0) >>> 0,
+    wdtPr: (delta.wdtPr ?? 0) >>> 0,
+    wdtRlr: (delta.wdtRlr ?? 0) >>> 0,
+    wdtSr: (delta.wdtSr ?? 0) >>> 0,
+    cpVoltageMv: delta.cpVoltageMv,
+    evCpVoltageMv: delta.evCpVoltageMv ?? delta.cpVoltageMv,
+    ppVoltageMv: delta.ppVoltageMv,
+    currentMa: delta.currentMa ?? 0,
+    tempC: delta.tempC ?? 25,
     contactorCoilOn: (flags & FLAG_CONTACTOR_COIL) !== 0,
+    contactorClosed: (flags & FLAG_CONTACTOR_CLOSED) !== 0,
     statusLedOn: (flags & FLAG_STATUS_LED) !== 0,
     faultLedOn: (flags & FLAG_FAULT_LED) !== 0,
     auxInputOn: (flags & FLAG_AUX_INPUT) !== 0,
+    diodeShort: (flags & FLAG_DIODE_SHORT) !== 0,
+    cpGlitchActive: (flags & FLAG_CP_GLITCH) !== 0,
+    rcdTripped: (flags & FLAG_RCD_TRIPPED) !== 0,
+    relayWelded: (flags & FLAG_RELAY_WELDED) !== 0,
     hardFault: delta.hardFault,
+    watchVariables: delta.watchVariables,
   };
 }

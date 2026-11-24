@@ -43,6 +43,35 @@ describe('CurriculumRegistry', () => {
       '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
     });
     expect(clearedTree.chapters[0].nodes[0].status).toBe('cleared');
+    expect(clearedTree.chapters[0].nodes[1].id).toBe('1-2');
+    expect(clearedTree.chapters[0].nodes[1].status).toBe('active');
+    expect(clearedTree.chapters[0].nodes[2].status).toBe('locked');
+
+    const cleared12Tree = registry.getTechTree({
+      '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
+      '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
+    });
+    expect(cleared12Tree.chapters[0].nodes[1].status).toBe('cleared');
+    expect(cleared12Tree.chapters[0].nodes[2].id).toBe('1-3');
+    expect(cleared12Tree.chapters[0].nodes[2].status).toBe('active');
+  });
+
+  it('provides stage 1-2 definition with gpio_read_aux function stub, checklist, and 3-tier penalty-free hints', () => {
+    const stage11 = registry.getStage('1-1');
+    expect(stage11?.functionStub).toContain('void gpio_init_outputs(void)');
+
+    const stage12 = registry.getStage('1-2');
+    expect(stage12).toBeDefined();
+    expect(stage12!.title).toContain('1-2');
+    expect(stage12!.functionStub).toContain('bool gpio_read_aux(void)');
+    expect(stage12!.briefing.summary.length).toBeGreaterThan(20);
+    expect(stage12!.checklist.length).toBeGreaterThanOrEqual(2);
+
+    const hints = registry.getHints('1-2');
+    expect(hints).toHaveLength(3);
+    expect(hints.every((h) => h.penalty === 0)).toBe(true);
+    expect(hints[0].manualSectionId).toBe('mcu-gpio');
+    expect(hints[2].body).not.toMatch(/\*\s*\(\s*volatile\s+uint32_t\s*\*\s*\)\s*0x4000/i);
   });
 
   it('provides 3 Reference Manual tabs with memory map, SYS/GPIO 32-bit bitfields, locked sections, and unlocked keyword search', () => {
@@ -111,5 +140,256 @@ describe('CurriculumRegistry', () => {
       expect(resolved).toBeDefined();
       expect(resolved!.unlocked).toBe(true);
     }
+  });
+
+  it('unlocks stage 1-3 definition, UART0 Datasheet bitfields, and Build Stage 2 (#include) guide when on stage 1-3', () => {
+    const stage13 = registry.getStage('1-3');
+    expect(stage13).toBeDefined();
+    expect(stage13!.title).toContain('1-3');
+    expect(stage13!.functionStub).toContain('uart0_putc');
+    expect(stage13!.functionStub).toContain('uart0_puts');
+    expect(stage13!.functionStub).toContain('uart0_put_dec');
+    expect(registry.getHints('1-3')).toHaveLength(3);
+
+    // Locked in 1-1 / 1-2
+    expect(registry.getManualSection('mcu-uart0', '1-2')?.unlocked).toBe(false);
+    expect(registry.getManualSection('c-build-stage-2', '1-2')?.unlocked).toBe(false);
+
+    // Unlocked in 1-3
+    const uartSec = registry.getManualSection('mcu-uart0', '1-3');
+    expect(uartSec?.unlocked).toBe(true);
+    expect(uartSec?.registers?.map((r) => r.name)).toEqual(['SR', 'TXDR']);
+    expect(uartSec?.registers?.[0]?.bitfields.some((b) => b.name === 'TX_READY')).toBe(true);
+
+    const build2Sec = registry.getManualSection('c-build-stage-2', '1-3');
+    expect(build2Sec?.unlocked).toBe(true);
+    expect(registry.searchManualSections('UART0', '1-3').some((s) => s.id === 'mcu-uart0')).toBe(
+      true,
+    );
+  });
+
+  it('unlocks stage 1-4 definition, ADC0 Datasheet bitfields, and Tech Tree node 1-4 after 1-3 clear', () => {
+    const stage14 = registry.getStage('1-4');
+    expect(stage14).toBeDefined();
+    expect(stage14!.title).toContain('1-4');
+    expect(stage14!.functionStub).toContain('adc0_read_raw');
+    expect(stage14!.functionStub).toContain('adc0_read_cp_mv');
+    expect(stage14!.functionStub).toContain('adc0_read_pp_mv');
+    expect(registry.getHints('1-4')).toHaveLength(3);
+
+    // ADC0 manual locked in 1-3, unlocked in 1-4
+    expect(registry.getManualSection('mcu-adc0', '1-3')?.unlocked).toBe(false);
+    const adcSec = registry.getManualSection('mcu-adc0', '1-4');
+    expect(adcSec?.unlocked).toBe(true);
+    expect(adcSec?.registers?.map((r) => r.name)).toEqual(['CR', 'SR', 'DR']);
+    expect(adcSec?.registers?.[1]?.bitfields.some((b) => b.name === 'EOC')).toBe(true);
+
+    const tree = registry.getTechTree({
+      '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
+      '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
+      '1-3': { status: 'cleared', clearedAt: '2026-11-23T00:02:00Z' },
+    });
+    const node14 = tree.chapters[0].nodes.find((n) => n.id === '1-4');
+    expect(node14).toBeDefined();
+    expect(node14!.status).toBe('active');
+  });
+
+  it('unlocks ch1-cert (1-5 POST) after 1-4 clear and exposes needs_reverify non-blockingly in Tech Tree', () => {
+    const certStage = registry.getStage('ch1-cert');
+    expect(certStage).toBeDefined();
+    expect(certStage!.title).toContain('1-5');
+    expect(certStage!.functionStub).toContain('post_run');
+    expect(registry.getHints('ch1-cert')).toHaveLength(3);
+    expect(registry.getStage('1-5')?.id).toBe('ch1-cert');
+
+    const tree = registry.getTechTree({
+      '1-1': { status: 'needs_reverify', clearedAt: '2026-11-23T00:00:00Z' },
+      '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
+      '1-3': { status: 'cleared', clearedAt: '2026-11-23T00:02:00Z' },
+      '1-4': { status: 'cleared', clearedAt: '2026-11-23T00:03:00Z' },
+    });
+
+    const node11 = tree.chapters[0].nodes.find((n) => n.id === '1-1');
+    const node12 = tree.chapters[0].nodes.find((n) => n.id === '1-2');
+    const nodeCert = tree.chapters[0].nodes.find((n) => n.id === 'ch1-cert');
+
+    expect(node11?.status).toBe('needs_reverify');
+    expect(node12?.status).toBe('cleared');
+    expect(nodeCert?.status).toBe('active');
+    expect(nodeCert?.isCert).toBe(true);
+  });
+
+  it('provides Ch 2 tech tree 2-1 -> 2-2 -> (b1 optional) / 2-3 -> 2-4 -> ch2-cert without b1 blocking cert', () => {
+    const ch1Done = {
+      '1-1': { status: 'cleared' as const },
+      '1-2': { status: 'cleared' as const },
+      '1-3': { status: 'cleared' as const },
+      '1-4': { status: 'cleared' as const },
+      'ch1-cert': { status: 'cleared' as const },
+    };
+
+    const tree21 = registry.getTechTree(ch1Done);
+    const ch2Nodes = tree21.chapters[1].nodes;
+    expect(ch2Nodes.map((n) => n.id)).toEqual(['2-1', '2-2', 'b1', '2-3', '2-4', 'ch2-cert']);
+    expect(ch2Nodes.find((n) => n.id === '2-1')?.status).toBe('active');
+    expect(ch2Nodes.find((n) => n.id === '2-2')?.status).toBe('locked');
+    expect(ch2Nodes.find((n) => n.id === 'b1')?.status).toBe('locked');
+
+    const tree22 = registry.getTechTree({
+      ...ch1Done,
+      '2-1': { status: 'cleared' },
+    });
+    expect(tree22.chapters[1].nodes.find((n) => n.id === '2-2')?.status).toBe('active');
+
+    const treeB1 = registry.getTechTree({
+      ...ch1Done,
+      '2-1': { status: 'cleared' },
+      '2-2': { status: 'cleared' },
+    });
+    expect(treeB1.chapters[1].nodes.find((n) => n.id === 'b1')?.status).toBe('active');
+    expect(treeB1.chapters[1].nodes.find((n) => n.id === 'b1')?.requires).toEqual(['2-2']);
+    expect(treeB1.chapters[1].nodes.find((n) => n.id === 'ch2-cert')?.requires).toEqual(['2-4']);
+  });
+
+  it('unlocks Ch 2 C & Build Guide sections (header guards, split compile/link T/U/t, -O2 & volatile) progressively', () => {
+    // Locked on 1-4
+    expect(registry.getManualSection('c-header-guards', '1-4')?.unlocked).toBe(false);
+    expect(registry.getManualSection('c-hal-headers', '1-4')?.unlocked).toBe(false);
+    expect(registry.getManualSection('c-volatile-o2', '1-4')?.unlocked).toBe(false);
+
+    // 2-1 unlocks c-header-guards and keeps c-build-stage-2 unlocked
+    expect(registry.getManualSection('c-build-stage-2', '2-1')?.unlocked).toBe(true);
+    expect(registry.getManualSection('c-header-guards', '2-1')?.unlocked).toBe(true);
+    expect(registry.getManualSection('c-hal-headers', '2-1')?.unlocked).toBe(false);
+
+    // 2-2 unlocks c-hal-headers (T/U/t symbols)
+    const halSec = registry.getManualSection('c-hal-headers', '2-2');
+    expect(halSec?.unlocked).toBe(true);
+    expect(halSec?.paragraphs.join(' ')).toMatch(/static|extern/);
+
+    // b1 unlocks c-volatile-o2
+    const o2Sec = registry.getManualSection('c-volatile-o2', 'b1');
+    expect(o2Sec?.unlocked).toBe(true);
+    expect(o2Sec?.paragraphs.join(' ')).toContain('volatile');
+  });
+
+  it('provides stage 2-1, 2-2, and b1 definitions with starterFiles, functionStub, briefing, and 3-tier hints', () => {
+    for (const id of ['2-1', '2-2', 'b1']) {
+      const stage = registry.getStage(id);
+      expect(stage).toBeDefined();
+      expect(Object.keys(stage!.starterFiles).length).toBeGreaterThanOrEqual(2);
+      expect(stage!.functionStub.length).toBeGreaterThan(10);
+      expect(stage!.briefing.summary.length).toBeGreaterThan(20);
+      expect(stage!.checklist.length).toBeGreaterThanOrEqual(3);
+      const hints = registry.getHints(id);
+      expect(hints).toHaveLength(3);
+      expect(hints.every((h) => h.penalty === 0)).toBe(true);
+    }
+  });
+
+  it('provides IRQ_CTRL (0x4000_4000) Datasheet registers, bitfields, and C vector table guide unlocked from 2-3', () => {
+    expect(registry.getManualSection('mcu-irq-ctrl', '1-1')?.unlocked).toBe(false);
+
+    const irqSec = registry.getManualSection('mcu-irq-ctrl', '2-3');
+    expect(irqSec?.unlocked).toBe(true);
+    expect(irqSec?.registers?.map((r) => r.name)).toEqual(['IER', 'IPR', 'PRIO0', 'GIE']);
+    const ipr = irqSec?.registers?.find((r) => r.name === 'IPR');
+    expect(ipr?.access).toBe('R/W1C');
+    expect(ipr?.address).toBe('0x4000_4004');
+    const codeText = (irqSec?.codeExamples ?? []).map((e) => e.code).join('\n');
+    expect(codeText).toContain('ISR_TIM0');
+    expect(codeText).toContain('ISR_ADC0');
+    expect(codeText).toContain('__enable_irq');
+    expect(codeText).toContain('__disable_irq');
+  });
+
+  it('provides playable ch2-cert (2-5) definition, unlocks 3-1 after ch2-cert clear without requiring b1', () => {
+    const cert2 = registry.getStage('ch2-cert');
+    expect(cert2).toBeDefined();
+    expect(cert2!.id).toBe('ch2-cert');
+    expect(cert2!.title).toContain('2-5');
+    expect(registry.getStage('2-5')?.id).toBe('ch2-cert');
+    expect(registry.getHints('ch2-cert')).toHaveLength(3);
+    expect(registry.getPlayableStageIds()).toContain('ch2-cert');
+
+    const treeAfterCert2 = registry.getTechTree({
+      '1-1': { status: 'cleared' },
+      '1-2': { status: 'cleared' },
+      '1-3': { status: 'cleared' },
+      '1-4': { status: 'cleared' },
+      'ch1-cert': { status: 'cleared' },
+      '2-1': { status: 'cleared' },
+      '2-2': { status: 'cleared' },
+      '2-3': { status: 'cleared' },
+      '2-4': { status: 'cleared' },
+      'ch2-cert': { status: 'cleared' },
+    });
+
+    const nodeCh2Cert = treeAfterCert2.chapters[1].nodes.find((n) => n.id === 'ch2-cert');
+    const node31 = treeAfterCert2.chapters[2].nodes.find((n) => n.id === '3-1');
+    expect(nodeCh2Cert?.status).toBe('cleared');
+    expect(nodeCh2Cert?.isCert).toBe(true);
+    expect(node31?.requires).toEqual(['ch2-cert']);
+  });
+
+  it('completes all Ch 4~5 Reference Manual sections, 32-bit bitfields, 100% unlock progression, and Ch 4~5 deep-links', () => {
+    // Locked before Ch 4
+    expect(registry.getManualSection('mcu-exti', '3-3')?.unlocked).toBe(false);
+    expect(registry.getManualSection('mcu-wdt', '3-3')?.unlocked).toBe(false);
+    expect(registry.getManualSection('iec-fault-latch', '3-3')?.unlocked).toBe(false);
+    expect(registry.getManualSection('iec-evse-state-machine', '4-3')?.unlocked).toBe(false);
+    expect(registry.getManualSection('c-safety-isr-wdt', '3-3')?.unlocked).toBe(false);
+
+    // Parallel Ch 4 stages (4-1, 4-2, 4-3) unlock Ch 4 safety manual sections
+    for (const ch4Stage of ['4-1', '4-2', '4-3', 'ch4-cert'] as const) {
+      expect(registry.getManualSection('mcu-exti', ch4Stage)?.unlocked).toBe(true);
+      expect(registry.getManualSection('mcu-wdt', ch4Stage)?.unlocked).toBe(true);
+      expect(registry.getManualSection('iec-fault-latch', ch4Stage)?.unlocked).toBe(true);
+      expect(registry.getManualSection('c-safety-isr-wdt', ch4Stage)?.unlocked).toBe(true);
+    }
+
+    // Ch 5 unlocks 100% of all Reference Manual tabs with zero locked (🔒) slots
+    for (const tab of registry.getManualTabs()) {
+      const sections = registry.getManualSectionsByTab(tab.id, 'ch5-cert');
+      expect(sections.length).toBeGreaterThan(0);
+      expect(sections.every((s) => s.unlocked && !s.title.includes('🔒'))).toBe(true);
+    }
+
+    // EXTI (0x4000_6000) & WDT (0x4000_7000) 32-bit bitfields
+    const exti = registry.getManualSection('mcu-exti', '4-2');
+    expect(exti?.registers?.map((r) => r.name)).toEqual(['CR', 'SR', 'IER']);
+    expect(exti?.registers?.find((r) => r.name === 'SR')?.access).toBe('R/W1C');
+    expect(exti?.registers?.find((r) => r.name === 'SR')?.address).toBe('0x4000_6004');
+
+    const wdt = registry.getManualSection('mcu-wdt', '4-3');
+    expect(wdt?.registers?.map((r) => r.name)).toEqual(['KR', 'PR', 'RLR', 'SR']);
+    expect(wdt?.registers?.find((r) => r.name === 'KR')?.address).toBe('0x4000_7000');
+    expect(wdt?.registers?.find((r) => r.name === 'SR')?.bitfields.some((b) => b.name === 'UNLOCKED')).toBe(true);
+
+    // SYS->RST_SR WDT_FLAG, ADC0 CH2/CH3, IRQ_CTRL IRQ 2 (EXTI)
+    const sys = registry.getManualSection('mcu-sys', '4-3');
+    expect(sys?.registers?.[0].bitfields.some((b) => b.bits === '1' && b.name.includes('WDT_FLAG'))).toBe(true);
+
+    const adc0 = registry.getManualSection('mcu-adc0', '4-2');
+    const chSel = adc0?.registers?.find((r) => r.name === 'CR')?.bitfields.find((b) => b.bits === '3:0');
+    expect(chSel?.description).toContain('CURRENT');
+    expect(chSel?.description).toContain('TEMP');
+
+    const irq = registry.getManualSection('mcu-irq-ctrl', '4-2');
+    expect(irq?.registers?.find((r) => r.name === 'IER')?.bitfields.some((b) => b.bits === '2' && b.name.includes('EXTI'))).toBe(true);
+
+    // All Ch 4~5 stage defaultManualSectionId & hint manualSectionIds resolve & unlock for that stage
+    for (const stageId of ['4-1', '4-2', '4-3', 'ch4-cert', '5-1', 'ch5-cert'] as const) {
+      const stage = registry.getStage(stageId)!;
+      expect(stage.defaultManualSectionId).toBeDefined();
+      expect(registry.resolveManualSection(stage.defaultManualSectionId!, stageId)?.unlocked).toBe(true);
+      for (const hint of stage.hints) {
+        if (hint.manualSectionId) {
+          expect(registry.resolveManualSection(hint.manualSectionId, stageId)?.unlocked).toBe(true);
+        }
+      }
+    }
+    expect(registry.getStage('4-2')?.defaultManualSectionId).toBe('mcu-exti');
+    expect(registry.getStage('4-3')?.defaultManualSectionId).toBe('mcu-wdt');
   });
 });

@@ -5,11 +5,26 @@ import {
   clampWorkbenchLayout,
   computeResizedBounds,
   createDefaultWorkbenchLayout,
+  toggleOscilloscopeSnapBottom,
   toggleWindowMaximize,
+  upcastSaveEnvelope,
   withFocusedWindow,
   type SaveEnvelopeV1,
+  type SaveEnvelopeV2,
 } from '../../src/core/persistence/WorkspacePersistence';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
+import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
+import {
+  createMilestoneSnapshot,
+  diffSnapshotFiles,
+  isCertStageId,
+  restoreSnapshotFiles,
+} from '../../src/core/persistence/MilestoneSnapshots';
+import {
+  exportWorkspaceZip,
+  importWorkspaceZip,
+  parseZipArchive,
+} from '../../src/core/persistence/ZipArchive';
 
 describe('WorkspacePersistence', () => {
   it('saves and restores SaveEnvelope v1 excluding binary artifacts', async () => {
@@ -33,8 +48,9 @@ describe('WorkspacePersistence', () => {
 
     const raw = await storage.readText('workspace.json');
     expect(raw).not.toBeNull();
-    const parsed = JSON.parse(raw!) as SaveEnvelopeV1;
-    expect(parsed.schemaVersion).toBe(1);
+    const parsed = JSON.parse(raw!) as SaveEnvelopeV2;
+    expect(parsed.schemaVersion).toBe(2);
+    expect(parsed.milestoneSnapshots).toEqual({});
     expect(parsed.playerFiles.map((f) => f.path)).toEqual(['src/main.c']);
 
     const restored = await persistence.load({
@@ -120,6 +136,23 @@ describe('WorkspacePersistence', () => {
     expect(legacyLoaded.layout.windows.testbed.isMinimized).toBe(false);
     expect(legacyLoaded.layout.windows.testbed.isMaximized).toBe(false);
     expect(legacyLoaded.layout.windows.mainEditor.isMaximized).toBe(false);
+    expect(legacyLoaded.layout.activeStageId).toBe('1-1');
+
+    // Persists activeStageId when switched to 1-2
+    const nextLayout = createDefaultWorkbenchLayout({ width: 1440, height: 900 });
+    nextLayout.activeStageId = '1-2';
+    nextLayout.windows.oscilloscope.isOpen = true;
+    nextLayout.windows.oscilloscope.isMinimized = false;
+    const snapped = toggleOscilloscopeSnapBottom(nextLayout, { width: 1440, height: 900 });
+    expect(snapped.windows.oscilloscope.isSnappedBottom).toBe(true);
+    expect(snapped.windows.oscilloscope.y + snapped.windows.oscilloscope.height).toBeGreaterThanOrEqual(800);
+
+    await persistence.save({ vfs, layout: snapped, stageProgress: { '1-1': { status: 'cleared' } } });
+    const stage12Loaded = await persistence.load({ viewport: { width: 1440, height: 900 } });
+    expect(stage12Loaded.layout.activeStageId).toBe('1-2');
+    expect(stage12Loaded.layout.windows.oscilloscope.isOpen).toBe(true);
+    expect(stage12Loaded.layout.windows.oscilloscope.isSnappedBottom).toBe(true);
+    expect(legacyLoaded.layout.windows.oscilloscope.isOpen).toBe(false);
   });
 
   it('creates default testbed window within viewport and supports maximize/restore toggle', () => {
@@ -159,7 +192,7 @@ describe('WorkspacePersistence', () => {
     expect(restWin.height).toBe(prevBounds.height);
   });
 
-  it('normalizes zIndex across all three windows without exceeding HUD zIndex (40)', () => {
+  it('normalizes zIndex across all windows without exceeding HUD zIndex (40)', () => {
     const layout = createDefaultWorkbenchLayout({ width: 1440, height: 900 });
     const focusedTestbed = withFocusedWindow(layout.windows, 'testbed');
 
@@ -192,5 +225,278 @@ describe('WorkspacePersistence', () => {
     // Northwest resize
     const nw = computeResizedBounds(origin, 'nw', -40, -30, viewport);
     expect(nw).toEqual({ x: 160, y: 90, width: 540, height: 430 });
+  });
+
+  it('persists secondaryEditor tear-off window, secondaryFilePath, and BuildConfiguration', async () => {
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    const vfs = new WorkspaceVfs();
+    vfs.write('src/main.c', 'int main(void) { return 0; }\n');
+    vfs.write('include/hal.h', '#pragma once\n');
+
+    const layout = createDefaultWorkbenchLayout({ width: 1440, height: 900 });
+    layout.windows.secondaryEditor.isOpen = true;
+    layout.windows.secondaryEditor.x = 1300;
+    layout.windows.secondaryEditor.y = 780;
+    layout.secondaryFilePath = 'include/hal.h';
+
+    const buildConfig = {
+      compileSources: ['src/main.c', 'src/hal.c'],
+      linkObjects: ['build/src/main.o', 'build/src/hal.o'],
+      includeDirs: ['include'],
+      defines: ['USE_HAL=1'],
+      wall: true,
+      optLevel: '-O2' as const,
+    };
+
+    await persistence.save({
+      vfs,
+      layout,
+      stageProgress: {},
+      buildConfig,
+    });
+
+    const restored = await persistence.load({ viewport: { width: 1000, height: 600 } });
+    expect(restored.layout.windows.secondaryEditor.isOpen).toBe(true);
+    expect(restored.layout.windows.secondaryEditor.x + restored.layout.windows.secondaryEditor.width).toBeLessThanOrEqual(1000);
+    expect(restored.layout.windows.secondaryEditor.y + restored.layout.windows.secondaryEditor.height).toBeLessThanOrEqual(600);
+    expect(restored.layout.secondaryFilePath).toBe('include/hal.h');
+    expect(restored.buildConfig).toEqual(buildConfig);
+  });
+
+  it('upcasts SaveEnvelope v1 to v2 losslessly via pure upcastSaveEnvelope chain', async () => {
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    const layout = createDefaultWorkbenchLayout({ width: 1280, height: 720 });
+    const v1Payload: SaveEnvelopeV1 = {
+      schemaVersion: 1,
+      playerFiles: [
+        { path: 'src/main.c', content: 'int main(void) { return 7; }\n', mtimeSeq: 3 },
+      ],
+      stageProgress: {
+        '1-1': { status: 'cleared', clearedAt: '2026-11-20T00:00:00Z' },
+      },
+      workbenchLayout: layout,
+      buildConfig: {
+        compileSources: ['src/main.c'],
+        linkObjects: ['build/src/main.o'],
+        includeDirs: ['include'],
+        defines: ['FOO=1'],
+        wall: true,
+        optLevel: '-O0',
+      },
+    };
+
+    const upcasted = upcastSaveEnvelope(v1Payload, { width: 1280, height: 720 });
+    expect(upcasted).not.toBeNull();
+    expect(upcasted?.schemaVersion).toBe(2);
+    expect(upcasted?.playerFiles).toEqual(v1Payload.playerFiles);
+    expect(upcasted?.stageProgress).toEqual(v1Payload.stageProgress);
+    expect(upcasted?.milestoneSnapshots).toEqual({});
+    expect(upcasted?.buildConfig).toEqual(v1Payload.buildConfig);
+
+    await storage.writeTextAtomic('workspace.json', JSON.stringify(v1Payload));
+    const loaded = await persistence.load({ viewport: { width: 1280, height: 720 } });
+    expect(loaded.vfs.read('src/main.c')?.content).toBe('int main(void) { return 7; }\n');
+    expect(loaded.stageProgress['1-1']?.status).toBe('cleared');
+    expect(loaded.milestoneSnapshots).toEqual({});
+    expect(loaded.buildConfig?.defines).toEqual(['FOO=1']);
+  });
+
+  it('transitions cleared stages to needs_reverify non-blockingly when scenarioRev exceeds verifiedScenarioRev', async () => {
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    const vfs = new WorkspaceVfs();
+    vfs.write('src/main.c', 'int main(void) { return 0; }\n');
+
+    await persistence.save({
+      vfs,
+      layout: createDefaultWorkbenchLayout({ width: 1280, height: 720 }),
+      stageProgress: {
+        '1-1': { status: 'cleared', clearedAt: '2026-11-20T00:00:00Z', verifiedScenarioRev: 1 },
+        '1-2': { status: 'cleared', clearedAt: '2026-11-21T00:00:00Z', verifiedScenarioRev: 1 },
+        '1-3': { status: 'not_started' },
+      },
+    });
+
+    const loaded = await persistence.load({
+      viewport: { width: 1280, height: 720 },
+      stageScenarioRevs: { '1-1': 2, '1-2': 1, '1-3': 2 },
+    });
+
+    expect(loaded.stageProgress['1-1']).toEqual({
+      status: 'needs_reverify',
+      clearedAt: '2026-11-20T00:00:00Z',
+      verifiedScenarioRev: 1,
+    });
+    expect(loaded.stageProgress['1-2']?.status).toBe('cleared');
+    expect(loaded.stageProgress['1-3']?.status).toBe('not_started');
+
+    const registry = new CurriculumRegistry();
+    const tree = registry.getTechTree(loaded.stageProgress);
+    const ch1Nodes = tree.chapters[0]!.nodes;
+    expect(ch1Nodes.find((n) => n.id === '1-1')?.status).toBe('needs_reverify');
+    expect(ch1Nodes.find((n) => n.id === '1-2')?.status).toBe('cleared');
+    expect(ch1Nodes.find((n) => n.id === '1-3')?.status).toBe('active');
+  });
+
+  it('captures read-only Chapter Certification milestone snapshots, computes line diffs, and selectively restores files', async () => {
+    expect(isCertStageId('ch1-cert')).toBe(true);
+    expect(isCertStageId('ch5-cert')).toBe(true);
+    expect(isCertStageId('1-4')).toBe(false);
+
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    const vfs = new WorkspaceVfs();
+    vfs.write('include/hal.h', '#pragma once\nvoid hal_init(void);\n');
+    vfs.write('src/main.c', 'int main(void) {\n  return 0;\n}\n');
+    vfs.write('build/main.o', 'OBJ');
+
+    const snapshot = createMilestoneSnapshot(
+      'ch1-cert',
+      vfs.getPlayerFiles(),
+      '2026-11-25T00:00:00Z',
+    );
+    expect(snapshot.files.map((f) => f.path)).toEqual(['include/hal.h', 'src/main.c']);
+
+    // Mutate current workspace after certification
+    vfs.write('src/main.c', 'int main(void) {\n  int x = 1;\n  return x;\n}\n');
+    vfs.write('include/hal.h', '#pragma once\nvoid hal_init(int mode);\n');
+
+    await persistence.save({
+      vfs,
+      layout: createDefaultWorkbenchLayout({ width: 1280, height: 720 }),
+      stageProgress: {
+        'ch1-cert': { status: 'cleared', clearedAt: '2026-11-25T00:00:00Z', verifiedScenarioRev: 1 },
+      },
+      milestoneSnapshots: { 'ch1-cert': snapshot },
+    });
+
+    const loaded = await persistence.load({ viewport: { width: 1280, height: 720 } });
+    const loadedSnap = loaded.milestoneSnapshots['ch1-cert'];
+    expect(loadedSnap).toBeDefined();
+
+    const diffs = diffSnapshotFiles(loaded.vfs.getPlayerFiles(), loadedSnap!);
+    const mainDiff = diffs.find((d) => d.path === 'src/main.c');
+    expect(mainDiff?.status).toBe('modified');
+    expect(mainDiff?.lines.some((l) => l.type === 'removed' && l.text.includes('int x = 1;'))).toBe(true);
+    expect(mainDiff?.lines.some((l) => l.type === 'added' && l.text.includes('return 0;'))).toBe(true);
+
+    // Selectively restore only src/main.c, leaving include/hal.h modified
+    const restoredFiles = restoreSnapshotFiles(loaded.vfs.getPlayerFiles(), loadedSnap!, [
+      'src/main.c',
+    ]);
+    expect(restoredFiles.find((f) => f.path === 'src/main.c')?.content).toBe(
+      'int main(void) {\n  return 0;\n}\n',
+    );
+    expect(restoredFiles.find((f) => f.path === 'include/hal.h')?.content).toBe(
+      '#pragma once\nvoid hal_init(int mode);\n',
+    );
+  });
+
+  it('exports and imports standard .zip backup preserving include/, src/, Makefile, and .chargecraft/save.json', async () => {
+    const vfs = new WorkspaceVfs();
+    vfs.write('include/evse.h', '#pragma once\nvoid evse_step(void);\n');
+    vfs.write('src/main.c', '#include "evse.h"\nint main(void) { evse_step(); return 0; }\n');
+    vfs.write('Makefile', 'all: build/firmware.elf\n');
+    vfs.write('build/firmware.elf', 'BINARY_SHOULD_BE_EXCLUDED');
+
+    const layout = createDefaultWorkbenchLayout({ width: 1440, height: 900 });
+    layout.activeStageId = 'ch2-cert';
+    const snapshot = createMilestoneSnapshot(
+      'ch1-cert',
+      vfs.getPlayerFiles(),
+      '2026-11-24T12:00:00Z',
+    );
+
+    const zipBytes = exportWorkspaceZip({
+      playerFiles: vfs.getPlayerFiles(),
+      layout,
+      stageProgress: {
+        '1-1': { status: 'cleared', clearedAt: '2026-11-20T00:00:00Z', verifiedScenarioRev: 1 },
+        'ch1-cert': { status: 'cleared', clearedAt: '2026-11-24T12:00:00Z', verifiedScenarioRev: 1 },
+      },
+      milestoneSnapshots: { 'ch1-cert': snapshot },
+    });
+
+    // Verify standard PKZIP header & directory structure
+    expect(zipBytes[0]).toBe(0x50); // 'P'
+    expect(zipBytes[1]).toBe(0x4b); // 'K'
+    const rawEntries = parseZipArchive(zipBytes);
+    expect(Array.from(rawEntries.keys()).sort()).toEqual([
+      '.chargecraft/save.json',
+      'Makefile',
+      'include/evse.h',
+      'src/main.c',
+    ]);
+
+    const imported = await importWorkspaceZip(zipBytes, {
+      viewport: { width: 1440, height: 900 },
+      stageScenarioRevs: { '1-1': 2, 'ch1-cert': 1 },
+    });
+
+    expect(imported.vfs.read('include/evse.h')?.content).toBe(
+      '#pragma once\nvoid evse_step(void);\n',
+    );
+    expect(imported.vfs.read('src/main.c')?.content).toBe(
+      '#include "evse.h"\nint main(void) { evse_step(); return 0; }\n',
+    );
+    expect(imported.vfs.read('Makefile')?.content).toBe('all: build/firmware.elf\n');
+    expect(imported.vfs.read('build/firmware.elf')).toBeNull();
+    expect(imported.layout.activeStageId).toBe('ch2-cert');
+    expect(imported.stageProgress['1-1']?.status).toBe('needs_reverify');
+    expect(imported.stageProgress['ch1-cert']?.status).toBe('cleared');
+    expect(imported.milestoneSnapshots['ch1-cert']?.capturedAt).toBe('2026-11-24T12:00:00Z');
+  });
+
+  it('imports DEFLATE-compressed (method 8) .zip archives cleanly', async () => {
+    const deflateRaw = async (text: string): Promise<Uint8Array> => {
+      const stream = new Blob([text])
+        .stream()
+        .pipeThrough(new CompressionStream('deflate-raw'));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    };
+
+    const srcContent = 'int main(void) { return 55; }\n';
+    const compData = await deflateRaw(srcContent);
+    const nameBytes = new TextEncoder().encode('src/main.c');
+    const local = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(8, 8, true); // DEFLATE
+    lv.setUint32(18, compData.length, true);
+    lv.setUint32(22, srcContent.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    local.set(nameBytes, 30);
+
+    const central = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(central.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(10, 8, true); // DEFLATE
+    cv.setUint32(20, compData.length, true);
+    cv.setUint32(24, srcContent.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    central.set(nameBytes, 46);
+
+    const localOffset = local.length + compData.length;
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, 1, true);
+    ev.setUint16(10, 1, true);
+    ev.setUint32(12, central.length, true);
+    ev.setUint32(16, localOffset, true);
+
+    const zipBytes = new Uint8Array(localOffset + central.length + eocd.length);
+    zipBytes.set(local, 0);
+    zipBytes.set(compData, local.length);
+    zipBytes.set(central, localOffset);
+    zipBytes.set(eocd, localOffset + central.length);
+
+    const imported = await importWorkspaceZip(zipBytes, { viewport: { width: 1280, height: 720 } });
+    expect(imported.vfs.read('src/main.c')?.content).toBe(srcContent);
   });
 });

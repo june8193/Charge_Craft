@@ -6,16 +6,24 @@ import {
   type SimulationWorkerCommand,
   type SimulationWorkerEvent,
 } from '../../core/simulation/SimulationProtocol';
-import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
+import type {
+  SimulationSnapshot,
+  SourceBreakpoint,
+} from '../../core/simulation/SimulationSession';
 import type { VerificationResult } from '../../core/simulation/VerificationRunner';
 
-export type SimulationFrameListener = (snapshot: SimulationSnapshot) => void;
+export type SimulationFrameListener = (
+  snapshot: SimulationSnapshot,
+  delta: SimulationFrameDelta,
+) => void;
 export type SimulationVerifyListener = (result: VerificationResult) => void;
+export type SimulationSnapshotCursorListener = (snapshot: SimulationSnapshot | null) => void;
 
 export interface SimulationTransport {
   send(command: SimulationWorkerCommand): void;
   setFrameHandler(handler: (delta: SimulationFrameDelta) => void): void;
   setVerifyHandler(handler: (result: VerificationResult) => void): void;
+  setSnapshotCursorHandler(handler: (snapshot: SimulationSnapshot | null) => void): void;
   dispose(): void;
 }
 
@@ -23,6 +31,7 @@ class WorkerSimulationTransport implements SimulationTransport {
   private readonly worker: Worker;
   private frameHandler: ((delta: SimulationFrameDelta) => void) | null = null;
   private verifyHandler: ((result: VerificationResult) => void) | null = null;
+  private snapshotCursorHandler: ((snapshot: SimulationSnapshot | null) => void) | null = null;
 
   constructor(worker: Worker) {
     this.worker = worker;
@@ -31,6 +40,8 @@ class WorkerSimulationTransport implements SimulationTransport {
         this.frameHandler(event.data.delta);
       } else if (event.data?.type === 'verify_result' && this.verifyHandler) {
         this.verifyHandler(event.data.result);
+      } else if (event.data?.type === 'snapshot_cursor' && this.snapshotCursorHandler) {
+        this.snapshotCursorHandler(event.data.snapshot);
       }
     };
   }
@@ -47,9 +58,14 @@ class WorkerSimulationTransport implements SimulationTransport {
     this.verifyHandler = handler;
   }
 
+  setSnapshotCursorHandler(handler: (snapshot: SimulationSnapshot | null) => void): void {
+    this.snapshotCursorHandler = handler;
+  }
+
   dispose(): void {
     this.frameHandler = null;
     this.verifyHandler = null;
+    this.snapshotCursorHandler = null;
     this.worker.terminate();
   }
 }
@@ -58,6 +74,7 @@ class InProcessSimulationTransport implements SimulationTransport {
   private readonly scheduler: SimulationFrameScheduler;
   private frameHandler: ((delta: SimulationFrameDelta) => void) | null = null;
   private verifyHandler: ((result: VerificationResult) => void) | null = null;
+  private snapshotCursorHandler: ((snapshot: SimulationSnapshot | null) => void) | null = null;
 
   constructor() {
     this.scheduler = new SimulationFrameScheduler(
@@ -67,6 +84,9 @@ class InProcessSimulationTransport implements SimulationTransport {
       16,
       (result) => {
         this.verifyHandler?.(result);
+      },
+      (snapshot) => {
+        this.snapshotCursorHandler?.(snapshot);
       },
     );
   }
@@ -83,9 +103,14 @@ class InProcessSimulationTransport implements SimulationTransport {
     this.verifyHandler = handler;
   }
 
+  setSnapshotCursorHandler(handler: (snapshot: SimulationSnapshot | null) => void): void {
+    this.snapshotCursorHandler = handler;
+  }
+
   dispose(): void {
     this.frameHandler = null;
     this.verifyHandler = null;
+    this.snapshotCursorHandler = null;
     this.scheduler.dispose();
   }
 }
@@ -94,6 +119,7 @@ export class SimulationClient {
   private readonly transport: SimulationTransport;
   private readonly listeners = new Set<SimulationFrameListener>();
   private readonly verifyListeners = new Set<SimulationVerifyListener>();
+  private readonly snapshotCursorListeners = new Set<SimulationSnapshotCursorListener>();
 
   constructor(transport?: SimulationTransport) {
     if (transport) {
@@ -110,13 +136,19 @@ export class SimulationClient {
     this.transport.setFrameHandler((delta) => {
       const snapshot = unpackSimulationFrameDelta(delta);
       for (const listener of this.listeners) {
-        listener(snapshot);
+        listener(snapshot, delta);
       }
     });
 
     this.transport.setVerifyHandler((result) => {
       for (const listener of this.verifyListeners) {
         listener(result);
+      }
+    });
+
+    this.transport.setSnapshotCursorHandler((snapshot) => {
+      for (const listener of this.snapshotCursorListeners) {
+        listener(snapshot);
       }
     });
   }
@@ -145,8 +177,60 @@ export class SimulationClient {
     this.transport.send({ type: 'set_aux_input', on });
   }
 
+  setCpVoltageMv(mv: number): void {
+    this.transport.send({ type: 'set_cp_voltage', mv });
+  }
+
+  setPpVoltageMv(mv: number): void {
+    this.transport.send({ type: 'set_pp_voltage', mv });
+  }
+
+  setDiodeShort(shorted: boolean): void {
+    this.transport.send({ type: 'set_diode_short', shorted });
+  }
+
+  injectCpGlitch(mv: number, durationCycles: number): void {
+    this.transport.send({ type: 'inject_cp_glitch', mv, durationCycles });
+  }
+
+  setRcdTrip(tripped: boolean): void {
+    this.transport.send({ type: 'set_rcd_trip', tripped });
+  }
+
+  setRelayWelded(welded: boolean): void {
+    this.transport.send({ type: 'set_relay_welded', welded });
+  }
+
+  setCurrentMa(ma: number): void {
+    this.transport.send({ type: 'set_current_ma', ma });
+  }
+
+  setTempC(tempC: number): void {
+    this.transport.send({ type: 'set_temp_c', tempC });
+  }
+
+  setBreakpoints(breakpoints: SourceBreakpoint[]): void {
+    this.transport.send({ type: 'set_breakpoints', breakpoints });
+  }
+
+  stepInstruction(): void {
+    this.transport.send({ type: 'step_instruction' });
+  }
+
+  stepInto(): void {
+    this.transport.send({ type: 'step_into' });
+  }
+
+  stepOver(): void {
+    this.transport.send({ type: 'step_over' });
+  }
+
   verifyElf(elf: ParsedElf, stageId: string): void {
     this.transport.send({ type: 'verify_elf', elf, stageId });
+  }
+
+  querySnapshotAtCycle(cycle: number | null): void {
+    this.transport.send({ type: 'query_snapshot', cycle });
   }
 
   subscribe(listener: SimulationFrameListener): () => void {
@@ -163,9 +247,17 @@ export class SimulationClient {
     };
   }
 
+  subscribeSnapshotCursor(listener: SimulationSnapshotCursorListener): () => void {
+    this.snapshotCursorListeners.add(listener);
+    return () => {
+      this.snapshotCursorListeners.delete(listener);
+    };
+  }
+
   dispose(): void {
     this.listeners.clear();
     this.verifyListeners.clear();
+    this.snapshotCursorListeners.clear();
     this.transport.dispose();
   }
 }

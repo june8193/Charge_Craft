@@ -1,10 +1,15 @@
 import { CYCLES_PER_MS } from './MemoryMap';
 import {
   packSimulationFrameDelta,
+  type ScopeFrameSlice,
   type SimulationFrameDelta,
   type SimulationWorkerCommand,
 } from './SimulationProtocol';
-import { SimulationSession, type SimulationStatus } from './SimulationSession';
+import {
+  SimulationSession,
+  type SimulationSnapshot,
+  type SimulationStatus,
+} from './SimulationSession';
 import { VerificationRunner, type VerificationResult } from './VerificationRunner';
 
 export class SimulationLoopController {
@@ -50,6 +55,41 @@ export class SimulationLoopController {
       case 'set_aux_input':
         this.session.setAuxInput(command.on);
         break;
+      case 'set_cp_voltage':
+        this.session.setCpVoltageMv(command.mv);
+        break;
+      case 'set_pp_voltage':
+        this.session.setPpVoltageMv(command.mv);
+        break;
+      case 'set_diode_short':
+        this.session.setDiodeShort(command.shorted);
+        break;
+      case 'inject_cp_glitch':
+        this.session.injectCpGlitch(command.mv, command.durationCycles);
+        break;
+      case 'set_rcd_trip':
+        this.session.setRcdTrip(command.tripped);
+        break;
+      case 'set_relay_welded':
+        this.session.setRelayWelded(command.welded);
+        break;
+      case 'set_current_ma':
+        this.session.setCurrentMa(command.ma);
+        break;
+      case 'set_temp_c':
+        this.session.setTempC(command.tempC);
+        break;
+      case 'set_breakpoints':
+        this.session.setBreakpoints(command.breakpoints);
+        break;
+      case 'step_instruction':
+        return this.executeScopedStep(() => this.session.stepInstruction());
+      case 'step_into':
+        return this.executeScopedStep(() => this.session.stepInto());
+      case 'step_over':
+        return this.executeScopedStep(() => this.session.stepOver());
+      case 'query_snapshot':
+        break;
       case 'verify_elf':
         return this.handleVerifyCommand(command).delta;
     }
@@ -57,41 +97,64 @@ export class SimulationLoopController {
     return this.createDelta();
   }
 
+  private executeScopedStep(stepFn: () => void): SimulationFrameDelta {
+    this.running = false;
+    this.session.beginScopeFrame();
+    stepFn();
+    return this.createDelta(this.session.finishScopeFrame());
+  }
+
+  querySnapshotAtCycle(cycle: number | null): SimulationSnapshot | null {
+    if (cycle === null) {
+      return null;
+    }
+    return this.session.getSnapshotAtCycle(cycle);
+  }
+
   handleVerifyCommand(command: Extract<SimulationWorkerCommand, { type: 'verify_elf' }>): {
     delta: SimulationFrameDelta;
     verifyResult: VerificationResult;
   } {
     this.running = false;
+    this.session.beginScopeFrame();
     const verifyResult = this.verifier.runStage(this.session, command.elf, command.stageId);
     return {
-      delta: this.createDelta(),
+      delta: this.createDelta(this.session.finishScopeFrame()),
       verifyResult,
     };
   }
 
   tickFrame(frameIntervalMs = 16): SimulationFrameDelta {
+    let scopeSlice: ScopeFrameSlice | undefined;
     if (this.running) {
       const cyclesToRun = Math.max(
         1,
         Math.round(CYCLES_PER_MS * frameIntervalMs * this.speedMultiplier),
       );
+      this.session.beginScopeFrame();
       const outcome = this.session.step(cyclesToRun);
-      if (outcome.status === 'halted' || outcome.status === 'fault') {
+      scopeSlice = this.session.finishScopeFrame();
+      if (
+        outcome.status === 'halted' ||
+        outcome.status === 'fault' ||
+        outcome.status === 'paused'
+      ) {
         this.running = false;
       }
     }
-    return this.createDelta();
+    return this.createDelta(scopeSlice);
   }
 
-  private createDelta(): SimulationFrameDelta {
+  private createDelta(scopeSlice?: ScopeFrameSlice): SimulationFrameDelta {
     const snap = this.session.getSnapshot();
+    const uartTxText = this.session.drainUartTxText();
     let status: SimulationStatus = snap.status;
     if (this.running && snap.status !== 'fault' && snap.status !== 'halted') {
       status = 'running';
     } else if (!this.running && snap.status === 'running') {
       status = 'paused';
     }
-    return packSimulationFrameDelta(snap, status);
+    return packSimulationFrameDelta(snap, status, scopeSlice, uartTxText);
   }
 }
 
@@ -99,6 +162,7 @@ export class SimulationFrameScheduler {
   private readonly controller = new SimulationLoopController();
   private readonly onFrame: (delta: SimulationFrameDelta) => void;
   private readonly onVerifyResult?: (result: VerificationResult) => void;
+  private readonly onSnapshotCursor?: (snapshot: SimulationSnapshot | null) => void;
   private readonly frameIntervalMs: number;
   private timerId: ReturnType<typeof setInterval> | null = null;
 
@@ -106,13 +170,19 @@ export class SimulationFrameScheduler {
     onFrame: (delta: SimulationFrameDelta) => void,
     frameIntervalMs = 16,
     onVerifyResult?: (result: VerificationResult) => void,
+    onSnapshotCursor?: (snapshot: SimulationSnapshot | null) => void,
   ) {
     this.onFrame = onFrame;
     this.frameIntervalMs = frameIntervalMs;
     this.onVerifyResult = onVerifyResult;
+    this.onSnapshotCursor = onSnapshotCursor;
   }
 
   dispatch(command: SimulationWorkerCommand): void {
+    if (command.type === 'query_snapshot') {
+      this.onSnapshotCursor?.(this.controller.querySnapshotAtCycle(command.cycle));
+      return;
+    }
     if (command.type === 'verify_elf') {
       const { delta, verifyResult } = this.controller.handleVerifyCommand(command);
       this.onFrame(delta);

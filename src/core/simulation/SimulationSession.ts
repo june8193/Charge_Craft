@@ -1,16 +1,58 @@
 import {
   resolveAddressToLocation,
+  resolveLocationToAddresses,
+  type ElfSymbol,
   type LineTableEntry,
   type ParsedElf,
+  type SourceLocation,
 } from '../build/ElfParser';
 import {
   CYCLES_PER_MS,
+  DEFAULT_CP_VOLTAGE_MV,
+  DEFAULT_PP_VOLTAGE_MV,
   FLASH_BASE,
+  FLASH_END,
+  SRAM_BASE,
+  SRAM_END,
 } from './MemoryMap';
+import {
+  OscilloscopeDecimator,
+  packPinMask,
+  SCOPE_CH_AUX,
+  SCOPE_CH_COIL,
+  SCOPE_CH_FAULT,
+  SCOPE_CH_STATUS,
+  SCOPE_CH_UART_TX,
+  SNAPSHOT_REASON_ADC_EOC,
+  SNAPSHOT_REASON_AUX,
+  SNAPSHOT_REASON_BREAKPOINT,
+  SNAPSHOT_REASON_FAULT,
+  SNAPSHOT_REASON_GPIO,
+  SNAPSHOT_REASON_HALTED,
+  SNAPSHOT_REASON_STEP,
+  SNAPSHOT_REASON_UART_TX,
+  SnapshotRingBuffer,
+  type SnapshotReason,
+  type SnapshotRecordInput,
+  type SnapshotRingSummary,
+} from './OscilloscopeTrace';
+import {
+  getEvCpVoltageMv,
+  getPpCableVoltageMv,
+  type EvCpState,
+  type PpCableState,
+} from './EvseTestbedModel';
 import { PeripheralBus } from './Peripherals';
 import { Rv32imCore, type HardFaultKind } from './Rv32imCore';
 
 export type SimulationStatus = 'idle' | 'running' | 'paused' | 'halted' | 'fault';
+
+export type StopReason = 'none' | 'breakpoint' | 'step' | 'halted' | 'fault';
+
+export interface SourceBreakpoint {
+  file: string;
+  line: number;
+}
 
 export interface HardFaultInfo {
   kind: HardFaultKind;
@@ -22,18 +64,91 @@ export interface HardFaultInfo {
   column: number | null;
 }
 
+export type WatchVariableFormat = 'uint' | 'int' | 'hex';
+
+export interface WatchVariableEntry {
+  name: string;
+  address: number;
+  size: number;
+  rawBytes: number[];
+  isScalar: boolean;
+}
+
+export function formatWatchValue(
+  entry: WatchVariableEntry,
+  format: WatchVariableFormat,
+): string {
+  const bytes = entry.rawBytes;
+  if (!entry.isScalar || (entry.size !== 1 && entry.size !== 2 && entry.size !== 4)) {
+    return bytes.map((b) => (b & 0xff).toString(16).padStart(2, '0')).join(' ');
+  }
+
+  let u = 0;
+  for (let i = 0; i < entry.size; i++) {
+    u |= ((bytes[i] ?? 0) & 0xff) << (i * 8);
+  }
+  u = u >>> 0;
+
+  if (format === 'uint') {
+    return String(u);
+  }
+  if (format === 'int') {
+    const shift = 32 - entry.size * 8;
+    const signed = (u << shift) >> shift;
+    return String(signed);
+  }
+  return `0x${u.toString(16).padStart(entry.size * 2, '0')}`;
+}
+
 export interface SimulationSnapshot {
   status: SimulationStatus;
   cycleCount: number;
   elapsedMs: number;
+  pc: number;
+  location: SourceLocation | null;
+  sysRstSr: number;
+  sysCycleLo: number;
+  sysCycleHi: number;
   gpioDir: number;
   gpioOut: number;
   gpioIn: number;
+  uart0Sr: number;
+  adc0Cr: number;
+  adc0Sr: number;
+  adc0Dr: number;
+  irqCtrlIer: number;
+  irqCtrlIpr: number;
+  irqCtrlPrio0: number;
+  irqCtrlGie: number;
+  tim0Cr: number;
+  tim0Psc: number;
+  tim0Arr: number;
+  tim0Ccr: number;
+  tim0Sr: number;
+  tim0Ier: number;
+  tim0Cnt: number;
+  extiCr?: number;
+  extiSr?: number;
+  extiIer?: number;
+  wdtPr?: number;
+  wdtRlr?: number;
+  wdtSr?: number;
+  cpVoltageMv: number;
+  evCpVoltageMv?: number;
+  ppVoltageMv: number;
+  currentMa?: number;
+  tempC?: number;
   contactorCoilOn: boolean;
+  contactorClosed?: boolean;
   statusLedOn: boolean;
   faultLedOn: boolean;
   auxInputOn: boolean;
+  diodeShort: boolean;
+  cpGlitchActive: boolean;
+  rcdTripped?: boolean;
+  relayWelded?: boolean;
   hardFault: HardFaultInfo | null;
+  watchVariables: WatchVariableEntry[];
 }
 
 export interface VerifyReportRegisters {
@@ -47,6 +162,7 @@ export interface StepResult {
   status: SimulationStatus;
   cyclesExecuted: number;
   hardFault: HardFaultInfo | null;
+  stopReason?: StopReason;
 }
 
 function formatFaultReason(kind: HardFaultKind, faultAddress: number): string {
@@ -71,38 +187,310 @@ function formatFaultReason(kind: HardFaultKind, faultAddress: number): string {
   }
 }
 
+const STT_OBJECT = 1;
+const MAX_WATCH_DUMP_BYTES = 64;
+
 export class SimulationSession {
   private readonly peripherals = new PeripheralBus();
   private readonly core = new Rv32imCore(this.peripherals);
+  private readonly decimator = new OscilloscopeDecimator();
+  private readonly snapshotRing = new SnapshotRingBuffer();
   private loadedElf: ParsedElf | null = null;
   private lineTable: readonly LineTableEntry[] = [];
+  private watchSymbols: ElfSymbol[] = [];
   private status: SimulationStatus = 'idle';
+  private sourceBreakpoints: SourceBreakpoint[] = [];
+  private breakpointAddresses = new Set<number>();
+  private frameInitialMask = 0;
+  private lastObservedMask = 0;
+  private frameInitialCpMv = DEFAULT_CP_VOLTAGE_MV;
+  private frameInitialPpMv = DEFAULT_PP_VOLTAGE_MV;
+  private cpuHung = false;
+  private uartTxBytes: number[] = [];
+  private uartTxPendingCursor = 0;
+  private readonly ringRecordInput: SnapshotRecordInput = {
+    cycleCount: 0,
+    pc: 0,
+    sysRstSr: 0,
+    sysCycleLo: 0,
+    sysCycleHi: 0,
+    gpioDir: 0,
+    gpioOut: 0,
+    gpioIn: 0,
+    uart0Sr: 1,
+    adc0Cr: 0,
+    adc0Sr: 0,
+    adc0Dr: 0,
+    irqCtrlIer: 0,
+    irqCtrlIpr: 0,
+    irqCtrlPrio0: 0,
+    irqCtrlGie: 0,
+    tim0Cr: 0,
+    tim0Psc: 0,
+    tim0Arr: 1000,
+    tim0Ccr: 500,
+    tim0Sr: 0,
+    tim0Ier: 0,
+    tim0Cnt: 0,
+    cpVoltageMv: DEFAULT_CP_VOLTAGE_MV,
+    ppVoltageMv: DEFAULT_PP_VOLTAGE_MV,
+    pinMask: 0,
+    reason: SNAPSHOT_REASON_GPIO,
+  };
+
+  constructor() {
+    this.peripherals.setOnGpioWrite(() => {
+      this.handleSignalChange(SNAPSHOT_REASON_GPIO);
+    });
+    this.peripherals.setOnCpVoltageChange((cycle, cpMv, ppMv) => {
+      this.decimator.recordAnalogChange(cycle, cpMv, ppMv);
+    });
+    this.peripherals.setOnUartTx((byte, cycle) => {
+      this.handleUartTx(byte, cycle);
+    });
+    this.peripherals.setOnAdc0Eoc((cycle) => {
+      this.recordRingSnapshot(cycle, this.readCurrentPinMask(), SNAPSHOT_REASON_ADC_EOC);
+    });
+    this.peripherals.setOnWatchdogTimeout(() => {
+      this.handleWatchdogReset();
+    });
+    this.peripherals.setOnContactorStateChange(() => {
+      this.handleSignalChange(SNAPSHOT_REASON_AUX);
+    });
+  }
+
+  private handleWatchdogReset(): void {
+    this.cpuHung = false;
+    const cycle = this.core.cycleCount;
+    this.peripherals.watchdogReset(cycle);
+    this.core.hardwareReset(this.loadedElf ? this.loadedElf.entryPoint : FLASH_BASE);
+    this.handleSignalChange(SNAPSHOT_REASON_GPIO);
+  }
 
   loadElf(elf: ParsedElf): void {
     this.loadedElf = elf;
     this.lineTable = elf.lineTable;
+    this.watchSymbols = this.extractWatchSymbols(elf.symbols);
     this.core.clearMemory();
 
     for (const seg of elf.segments) {
       this.core.loadSegment(seg.paddr, seg.data);
     }
 
+    this.resolveBreakpoints();
     this.reset();
   }
 
+  setBreakpoints(breakpoints: readonly SourceBreakpoint[]): void {
+    this.sourceBreakpoints = breakpoints.map((bp) => ({ file: bp.file, line: bp.line }));
+    this.resolveBreakpoints();
+  }
+
+  getBreakpoints(): readonly SourceBreakpoint[] {
+    return this.sourceBreakpoints;
+  }
+
+  private resolveBreakpoints(): void {
+    this.breakpointAddresses.clear();
+    for (const bp of this.sourceBreakpoints) {
+      const addrs = resolveLocationToAddresses(this.lineTable, bp.file, bp.line);
+      for (const addr of addrs) {
+        this.breakpointAddresses.add(addr >>> 0);
+      }
+    }
+  }
+
   reset(): void {
+    this.cpuHung = false;
     this.peripherals.reset();
+    this.snapshotRing.clear();
+    this.uartTxBytes = [];
+    this.uartTxPendingCursor = 0;
     if (!this.loadedElf) {
       this.core.reset(FLASH_BASE);
       this.status = 'idle';
-      return;
+    } else {
+      this.core.reset(this.loadedElf.entryPoint);
+      this.status = 'paused';
     }
-    this.core.reset(this.loadedElf.entryPoint);
-    this.status = 'paused';
+    this.lastObservedMask = this.readCurrentPinMask();
+    this.frameInitialMask = this.lastObservedMask;
+    this.frameInitialCpMv = this.peripherals.getCpVoltageMv();
+    this.frameInitialPpMv = this.peripherals.getPpVoltageMv();
+    this.decimator.reset(
+      this.lastObservedMask,
+      this.core.cycleCount,
+      this.frameInitialCpMv,
+      this.frameInitialPpMv,
+    );
   }
 
   setAuxInput(on: boolean): void {
     this.peripherals.setAuxInput(on);
+    this.handleSignalChange(SNAPSHOT_REASON_AUX);
+  }
+
+  setCpVoltageMv(mv: number): void {
+    this.peripherals.setCpVoltageMv(mv);
+    this.recordAnalogPresetChange();
+  }
+
+  setPpVoltageMv(mv: number): void {
+    this.peripherals.setPpVoltageMv(mv);
+    this.recordAnalogPresetChange();
+  }
+
+  setEvState(state: EvCpState): void {
+    this.setCpVoltageMv(getEvCpVoltageMv(state));
+  }
+
+  setPpCableState(state: PpCableState): void {
+    this.setPpVoltageMv(getPpCableVoltageMv(state));
+  }
+
+  setDiodeShort(shorted: boolean): void {
+    this.peripherals.setDiodeShort(shorted);
+    this.recordAnalogPresetChange();
+  }
+
+  isDiodeShort(): boolean {
+    return this.peripherals.isDiodeShort();
+  }
+
+  injectCpGlitch(glitchMv: number, durationCycles: number, startCycle?: number): void {
+    this.peripherals.injectCpGlitch(glitchMv, durationCycles, startCycle);
+    this.recordAnalogPresetChange();
+  }
+
+  isCpGlitchActive(): boolean {
+    return this.peripherals.isCpGlitchActive();
+  }
+
+  setRcdTrip(tripped: boolean): void {
+    this.peripherals.setRcdTrip(tripped);
+    this.recordAnalogPresetChange();
+  }
+
+  isRcdTripped(): boolean {
+    return this.peripherals.isRcdTripped();
+  }
+
+  setCurrentMa(ma: number): void {
+    this.peripherals.setCurrentMa(ma);
+  }
+
+  setTempC(tempC: number): void {
+    this.peripherals.setTempC(tempC);
+  }
+
+  setRelayWelded(welded: boolean): void {
+    this.peripherals.setRelayWelded(welded);
+    this.handleSignalChange(SNAPSHOT_REASON_AUX);
+  }
+
+  isRelayWelded(): boolean {
+    return this.peripherals.isRelayWelded();
+  }
+
+  raiseIrq(irqNum: number): void {
+    this.peripherals.raiseIrq(irqNum);
+  }
+
+  setCpuHang(hung: boolean): void {
+    this.cpuHung = hung;
+  }
+
+  private recordAnalogPresetChange(): void {
+    this.decimator.recordAnalogChange(
+      this.core.cycleCount,
+      this.peripherals.getCpVoltageMv(),
+      this.peripherals.getPpVoltageMv(),
+    );
+    this.recordRingSnapshot(this.core.cycleCount, this.readCurrentPinMask(), SNAPSHOT_REASON_AUX);
+  }
+
+  beginScopeFrame(): void {
+    this.frameInitialMask = this.readCurrentPinMask();
+    this.lastObservedMask = this.frameInitialMask;
+    this.frameInitialCpMv = this.peripherals.getCpVoltageMv();
+    this.frameInitialPpMv = this.peripherals.getPpVoltageMv();
+    this.decimator.beginFrame(
+      this.core.cycleCount,
+      this.frameInitialMask,
+      this.frameInitialCpMv,
+      this.frameInitialPpMv,
+    );
+  }
+
+  finishScopeFrame(): {
+    frameStartCycle: number;
+    frameEndCycle: number;
+    scopeBuffer: ArrayBuffer;
+    analogScopeBuffer: ArrayBuffer;
+  } {
+    return this.decimator.finishFrame(
+      this.core.cycleCount,
+      this.frameInitialMask,
+      this.frameInitialCpMv,
+      this.frameInitialPpMv,
+    );
+  }
+
+  getSnapshotHistoryMeta(): { minCycle: number; maxCycle: number; count: number } {
+    return this.snapshotRing.getMeta();
+  }
+
+  listSnapshotSummaries(): SnapshotRingSummary[] {
+    return this.snapshotRing.listSummaries();
+  }
+
+  getSnapshotAtCycle(targetCycle: number): SimulationSnapshot | null {
+    const entry = this.snapshotRing.findAtOrBeforeCycle(targetCycle);
+    if (!entry) {
+      return null;
+    }
+    const watchVariables = this.decodeWatchSlice(entry.watchSliceData);
+    return {
+      status: 'paused',
+      cycleCount: entry.cycleCount,
+      elapsedMs: entry.cycleCount / CYCLES_PER_MS,
+      pc: entry.pc,
+      location: this.loadedElf ? resolveAddressToLocation(this.lineTable, entry.pc) : null,
+      sysRstSr: entry.sysRstSr,
+      sysCycleLo: entry.sysCycleLo,
+      sysCycleHi: entry.sysCycleHi,
+      gpioDir: entry.gpioDir,
+      gpioOut: entry.gpioOut,
+      gpioIn: entry.gpioIn,
+      uart0Sr: entry.uart0Sr,
+      adc0Cr: entry.adc0Cr,
+      adc0Sr: entry.adc0Sr,
+      adc0Dr: entry.adc0Dr,
+      irqCtrlIer: entry.irqCtrlIer,
+      irqCtrlIpr: entry.irqCtrlIpr,
+      irqCtrlPrio0: entry.irqCtrlPrio0,
+      irqCtrlGie: entry.irqCtrlGie,
+      tim0Cr: entry.tim0Cr,
+      tim0Psc: entry.tim0Psc,
+      tim0Arr: entry.tim0Arr,
+      tim0Ccr: entry.tim0Ccr,
+      tim0Sr: entry.tim0Sr,
+      tim0Ier: entry.tim0Ier,
+      tim0Cnt: entry.tim0Cnt,
+      cpVoltageMv: entry.cpVoltageMv,
+      ppVoltageMv: entry.ppVoltageMv,
+      currentMa: this.peripherals.getCurrentMa(),
+      tempC: this.peripherals.getTempC(),
+      contactorCoilOn: (entry.pinMask & SCOPE_CH_COIL) !== 0,
+      statusLedOn: (entry.pinMask & SCOPE_CH_STATUS) !== 0,
+      faultLedOn: (entry.pinMask & SCOPE_CH_FAULT) !== 0,
+      auxInputOn: (entry.pinMask & SCOPE_CH_AUX) !== 0,
+      diodeShort: this.peripherals.isDiodeShort(),
+      cpGlitchActive: false,
+      rcdTripped: this.peripherals.isRcdTripped(),
+      hardFault: null,
+      watchVariables,
+    };
   }
 
   hasLoadedElf(): boolean {
@@ -121,43 +509,427 @@ export class SimulationSession {
     };
   }
 
-  step(maxCycles: number): StepResult {
+  consumeEcall(): { syscallId: number; arg0: number; arg1: number } | null {
+    if (!this.core.ecallHit) {
+      return null;
+    }
+    const syscallId = this.core.regs[17] >>> 0;
+    const arg0 = this.core.regs[10] >>> 0;
+    const arg1 = this.core.regs[11] >>> 0;
+    this.core.ecallHit = false;
+    this.core.halted = false;
+    this.status = 'paused';
+    return { syscallId, arg0, arg1 };
+  }
+
+  setEcallReturn(value: number): void {
+    this.core.regs[10] = value >>> 0;
+  }
+
+  private guardSteppable(): StepResult | null {
     if (!this.loadedElf) {
-      return { status: 'idle', cyclesExecuted: 0, hardFault: null };
+      return { status: 'idle', cyclesExecuted: 0, hardFault: null, stopReason: 'none' };
     }
     if (this.status === 'halted' || this.status === 'fault') {
       return {
         status: this.status,
         cyclesExecuted: 0,
         hardFault: this.buildHardFaultInfo(),
+        stopReason: this.status,
       };
     }
+    return null;
+  }
 
-    const outcome = this.core.step(maxCycles);
-    this.status = outcome.status;
-    const hardFault = outcome.status === 'fault' ? this.buildHardFaultInfo() : null;
+  private finishStep(
+    nextStatus: SimulationStatus,
+    cyclesExecuted: number,
+    stopReason: StopReason,
+  ): StepResult {
+    this.status = nextStatus;
+    if (nextStatus === 'paused' || nextStatus === 'halted' || nextStatus === 'fault') {
+      const reasonCode =
+        stopReason === 'breakpoint'
+          ? SNAPSHOT_REASON_BREAKPOINT
+          : stopReason === 'halted'
+            ? SNAPSHOT_REASON_HALTED
+            : stopReason === 'fault'
+              ? SNAPSHOT_REASON_FAULT
+              : SNAPSHOT_REASON_STEP;
+      this.recordRingSnapshot(this.core.cycleCount, this.readCurrentPinMask(), reasonCode);
+    }
     return {
-      status: this.status,
-      cyclesExecuted: outcome.cyclesExecuted,
-      hardFault,
+      status: nextStatus,
+      cyclesExecuted,
+      hardFault: nextStatus === 'fault' ? this.buildHardFaultInfo() : null,
+      stopReason,
     };
   }
 
+  private readCurrentPinMask(): number {
+    const pins = this.peripherals.getTestbedPins();
+    return packPinMask(
+      pins.contactorCoilOn,
+      pins.statusLedOn,
+      pins.faultLedOn,
+      pins.auxInputOn,
+    );
+  }
+
+  getUartOutput(): string {
+    return new TextDecoder().decode(new Uint8Array(this.uartTxBytes));
+  }
+
+  getUartByteLength(): number {
+    return this.uartTxBytes.length;
+  }
+
+  getUartByteAt(index: number): number {
+    return this.uartTxBytes[index] ?? 0;
+  }
+
+  clearUartOutput(): void {
+    this.uartTxBytes = [];
+    this.uartTxPendingCursor = 0;
+  }
+
+  drainUartTxText(): string {
+    if (this.uartTxPendingCursor >= this.uartTxBytes.length) {
+      return '';
+    }
+    const slice = this.uartTxBytes.slice(this.uartTxPendingCursor);
+    this.uartTxPendingCursor = this.uartTxBytes.length;
+    return new TextDecoder().decode(new Uint8Array(slice));
+  }
+
+  private handleUartTx(byte: number, cycle: number): void {
+    this.uartTxBytes.push(byte & 0xff);
+    const baseMask = this.lastObservedMask & ~SCOPE_CH_UART_TX;
+    this.decimator.recordTransition(cycle, baseMask | SCOPE_CH_UART_TX);
+    this.decimator.recordTransition(cycle + 1, baseMask);
+    this.recordRingSnapshot(cycle, baseMask | SCOPE_CH_UART_TX, SNAPSHOT_REASON_UART_TX);
+  }
+
+  private handleSignalChange(reason: SnapshotReason): void {
+    const nextMask = this.readCurrentPinMask();
+    if (nextMask === this.lastObservedMask) {
+      return;
+    }
+    const cycle = this.core.cycleCount;
+    this.decimator.recordTransition(cycle, nextMask);
+    this.lastObservedMask = nextMask;
+    this.recordRingSnapshot(cycle, nextMask, reason);
+  }
+
+  private recordRingSnapshot(cycle: number, pinMask: number, reason: SnapshotReason): void {
+    this.peripherals.setCycleCount(cycle);
+    const gpio = this.peripherals.getGpioRegisters();
+    const sys = this.peripherals.getSysRegisters();
+    const uart0 = this.peripherals.getUart0Registers();
+    const adc0 = this.peripherals.getAdc0Registers();
+    const irqCtrl = this.peripherals.getIrqCtrlRegisters();
+    const tim0 = this.peripherals.getTim0Registers();
+    const input = this.ringRecordInput;
+    input.cycleCount = cycle;
+    input.pc = this.core.pc >>> 0;
+    input.sysRstSr = sys.rstSr;
+    input.sysCycleLo = sys.cycleLo;
+    input.sysCycleHi = sys.cycleHi;
+    input.gpioDir = gpio.dir;
+    input.gpioOut = gpio.out;
+    input.gpioIn = gpio.in;
+    input.uart0Sr = uart0.sr;
+    input.adc0Cr = adc0.cr;
+    input.adc0Sr = adc0.sr;
+    input.adc0Dr = adc0.dr;
+    input.irqCtrlIer = irqCtrl.ier;
+    input.irqCtrlIpr = irqCtrl.ipr;
+    input.irqCtrlPrio0 = irqCtrl.prio0;
+    input.irqCtrlGie = irqCtrl.gie;
+    input.tim0Cr = tim0.cr;
+    input.tim0Psc = tim0.psc;
+    input.tim0Arr = tim0.arr;
+    input.tim0Ccr = tim0.ccr;
+    input.tim0Sr = tim0.sr;
+    input.tim0Ier = tim0.ier;
+    input.tim0Cnt = tim0.cnt;
+    input.cpVoltageMv = this.peripherals.getCpVoltageMv();
+    input.ppVoltageMv = this.peripherals.getPpVoltageMv();
+    input.pinMask = pinMask;
+    input.reason = reason;
+    this.snapshotRing.record(input, (dest, destOffset, maxBytes) => {
+      let cursor = 0;
+      for (const sym of this.watchSymbols) {
+        const len = Math.min(sym.size, MAX_WATCH_DUMP_BYTES);
+        if (cursor + len > maxBytes) {
+          break;
+        }
+        this.core.copyMemoryBytes(sym.address, dest, destOffset + cursor, len);
+        cursor += len;
+      }
+    });
+  }
+
+  private buildWatchVariableEntry(sym: ElfSymbol, rawBytes: number[]): WatchVariableEntry {
+    return {
+      name: sym.name,
+      address: sym.address >>> 0,
+      size: sym.size,
+      rawBytes,
+      isScalar: sym.size === 1 || sym.size === 2 || sym.size === 4,
+    };
+  }
+
+  private decodeWatchSlice(slice: Uint8Array): WatchVariableEntry[] {
+    if (!this.loadedElf) {
+      return [];
+    }
+    const result: WatchVariableEntry[] = [];
+    let cursor = 0;
+    for (const sym of this.watchSymbols) {
+      const len = Math.min(sym.size, MAX_WATCH_DUMP_BYTES);
+      if (cursor + len > slice.length) {
+        break;
+      }
+      result.push(this.buildWatchVariableEntry(sym, Array.from(slice.subarray(cursor, cursor + len))));
+      cursor += len;
+    }
+    return result;
+  }
+
+  private stepSingleCycleAndCheckStop(cyclesExecuted: number): {
+    cyclesExecuted: number;
+    stopResult: StepResult | null;
+  } {
+    const outcome = this.core.step(1);
+    const nextCycles = cyclesExecuted + outcome.cyclesExecuted;
+    if (outcome.status === 'fault' || outcome.status === 'halted') {
+      return {
+        cyclesExecuted: nextCycles,
+        stopResult: this.finishStep(outcome.status, nextCycles, outcome.status),
+      };
+    }
+    if (this.breakpointAddresses.has(this.core.pc >>> 0)) {
+      return {
+        cyclesExecuted: nextCycles,
+        stopResult: this.finishStep('paused', nextCycles, 'breakpoint'),
+      };
+    }
+    return { cyclesExecuted: nextCycles, stopResult: null };
+  }
+
+  step(maxCycles: number): StepResult {
+    const guard = this.guardSteppable();
+    if (guard) {
+      return guard;
+    }
+
+    if (this.cpuHung) {
+      let cyclesExecuted = 0;
+      while (cyclesExecuted < maxCycles && this.cpuHung) {
+        this.core.cycleCount++;
+        this.peripherals.setCycleCount(this.core.cycleCount);
+        cyclesExecuted++;
+      }
+      if (cyclesExecuted < maxCycles && !this.cpuHung) {
+        const rest = this.step(maxCycles - cyclesExecuted);
+        return {
+          ...rest,
+          cyclesExecuted: cyclesExecuted + rest.cyclesExecuted,
+        };
+      }
+      return this.finishStep('running', cyclesExecuted, 'none');
+    }
+
+    if (this.breakpointAddresses.size === 0) {
+      const outcome = this.core.step(maxCycles);
+      const stopReason: StopReason =
+        outcome.status === 'halted' || outcome.status === 'fault' ? outcome.status : 'none';
+      return this.finishStep(outcome.status, outcome.cyclesExecuted, stopReason);
+    }
+
+    let cyclesExecuted = 0;
+    while (cyclesExecuted < maxCycles) {
+      const res = this.stepSingleCycleAndCheckStop(cyclesExecuted);
+      cyclesExecuted = res.cyclesExecuted;
+      if (res.stopResult) {
+        return res.stopResult;
+      }
+    }
+
+    return this.finishStep('running', cyclesExecuted, 'none');
+  }
+
+  stepInstruction(): StepResult {
+    const guard = this.guardSteppable();
+    if (guard) {
+      return guard;
+    }
+
+    const outcome = this.core.step(1);
+    if (outcome.status === 'fault' || outcome.status === 'halted') {
+      return this.finishStep(outcome.status, outcome.cyclesExecuted, outcome.status);
+    }
+
+    return this.finishStep('paused', outcome.cyclesExecuted, 'step');
+  }
+
+  stepInto(maxCycles = 100_000): StepResult {
+    return this.runSourceStep(false, maxCycles);
+  }
+
+  stepOver(maxCycles = 100_000): StepResult {
+    return this.runSourceStep(true, maxCycles);
+  }
+
+  private runSourceStep(trackCallDepth: boolean, maxCycles: number): StepResult {
+    const guard = this.guardSteppable();
+    if (guard) {
+      return guard;
+    }
+
+    const startLoc = resolveAddressToLocation(this.lineTable, this.core.pc >>> 0);
+    let callDepth = 0;
+    let cyclesExecuted = 0;
+
+    while (cyclesExecuted < maxCycles) {
+      if (trackCallDepth) {
+        const insn = this.core.peekInstruction(this.core.pc);
+        if (insn !== null) {
+          const opcode = insn & 0x7f;
+          const rd = (insn >>> 7) & 0x1f;
+          const rs1 = (insn >>> 15) & 0x1f;
+          if ((opcode === 0x6f || opcode === 0x67) && (rd === 1 || rd === 5)) {
+            callDepth++;
+          } else if (opcode === 0x67 && rd === 0 && (rs1 === 1 || rs1 === 5)) {
+            callDepth--;
+          }
+        }
+      }
+
+      const res = this.stepSingleCycleAndCheckStop(cyclesExecuted);
+      cyclesExecuted = res.cyclesExecuted;
+      if (res.stopResult) {
+        return res.stopResult;
+      }
+
+      if (!trackCallDepth || callDepth <= 0) {
+        const nextLoc = resolveAddressToLocation(this.lineTable, this.core.pc >>> 0);
+        if (
+          nextLoc !== null &&
+          (!startLoc || nextLoc.file !== startLoc.file || nextLoc.line !== startLoc.line)
+        ) {
+          return this.finishStep('paused', cyclesExecuted, 'step');
+        }
+      }
+    }
+
+    return this.finishStep('paused', cyclesExecuted, 'step');
+  }
+
+  private extractWatchSymbols(symbols: readonly ElfSymbol[]): ElfSymbol[] {
+    const seen = new Set<string>();
+    const out: ElfSymbol[] = [];
+    for (const sym of symbols) {
+      if (sym.type !== STT_OBJECT || sym.size <= 0 || sym.name.startsWith('__')) {
+        continue;
+      }
+      const addr = sym.address >>> 0;
+      const inSram = addr >= SRAM_BASE && addr < SRAM_END;
+      const inFlash = addr >= FLASH_BASE && addr < FLASH_END;
+      if (!inSram && !inFlash) {
+        continue;
+      }
+      if (seen.has(sym.name)) {
+        continue;
+      }
+      seen.add(sym.name);
+      out.push(sym);
+    }
+    out.sort((a, b) => a.address - b.address);
+    return out;
+  }
+
+  getWatchVariables(): WatchVariableEntry[] {
+    if (!this.loadedElf) {
+      return [];
+    }
+    const result: WatchVariableEntry[] = [];
+    for (const sym of this.watchSymbols) {
+      const readLen = Math.min(sym.size, MAX_WATCH_DUMP_BYTES);
+      const bytes = this.core.readMemoryBytes(sym.address, readLen);
+      if (!bytes) {
+        continue;
+      }
+      result.push(this.buildWatchVariableEntry(sym, Array.from(bytes)));
+    }
+    return result;
+  }
+
   getSnapshot(): SimulationSnapshot {
+    this.peripherals.setCycleCount(this.core.cycleCount);
     const pins = this.peripherals.getTestbedPins();
     const gpio = this.peripherals.getGpioRegisters();
+    const sys = this.peripherals.getSysRegisters();
+    const uart0 = this.peripherals.getUart0Registers();
+    const adc0 = this.peripherals.getAdc0Registers();
+    const irqCtrl = this.peripherals.getIrqCtrlRegisters();
+    const tim0 = this.peripherals.getTim0Registers();
+    const exti = this.peripherals.getExtiRegisters();
+    const wdt = this.peripherals.getWdtRegisters();
+    const pc = this.core.pc >>> 0;
+    const location = this.loadedElf ? resolveAddressToLocation(this.lineTable, pc) : null;
+    const watchVariables =
+      this.status !== 'running' ? this.getWatchVariables() : [];
     return {
       status: this.status,
       cycleCount: this.core.cycleCount,
       elapsedMs: this.core.cycleCount / CYCLES_PER_MS,
+      pc,
+      location,
+      sysRstSr: sys.rstSr,
+      sysCycleLo: sys.cycleLo,
+      sysCycleHi: sys.cycleHi,
       gpioDir: gpio.dir,
       gpioOut: gpio.out,
       gpioIn: gpio.in,
+      uart0Sr: uart0.sr,
+      adc0Cr: adc0.cr,
+      adc0Sr: adc0.sr,
+      adc0Dr: adc0.dr,
+      irqCtrlIer: irqCtrl.ier,
+      irqCtrlIpr: irqCtrl.ipr,
+      irqCtrlPrio0: irqCtrl.prio0,
+      irqCtrlGie: irqCtrl.gie,
+      tim0Cr: tim0.cr,
+      tim0Psc: tim0.psc,
+      tim0Arr: tim0.arr,
+      tim0Ccr: tim0.ccr,
+      tim0Sr: tim0.sr,
+      tim0Ier: tim0.ier,
+      tim0Cnt: tim0.cnt,
+      extiCr: exti.cr,
+      extiSr: exti.sr,
+      extiIer: exti.ier,
+      wdtPr: wdt.pr,
+      wdtRlr: wdt.rlr,
+      wdtSr: wdt.sr,
+      cpVoltageMv: this.peripherals.getCpVoltageMv(),
+      evCpVoltageMv: this.peripherals.getBaseCpVoltageMv(),
+      ppVoltageMv: this.peripherals.getPpVoltageMv(),
+      currentMa: this.peripherals.getCurrentMa(),
+      tempC: this.peripherals.getTempC(),
       contactorCoilOn: pins.contactorCoilOn,
+      contactorClosed: pins.contactorClosed,
       statusLedOn: pins.statusLedOn,
       faultLedOn: pins.faultLedOn,
       auxInputOn: pins.auxInputOn,
+      diodeShort: this.peripherals.isDiodeShort(),
+      cpGlitchActive: this.peripherals.isCpGlitchActive(),
+      rcdTripped: this.peripherals.isRcdTripped(),
+      relayWelded: pins.relayWelded,
       hardFault: this.buildHardFaultInfo(),
+      watchVariables,
     };
   }
 

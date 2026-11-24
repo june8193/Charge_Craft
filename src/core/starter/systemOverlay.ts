@@ -136,7 +136,8 @@ function buildCrt0Assembly(
   extraAfterCall = '',
   extraFunctions = '',
 ): string {
-  return `.section .text.startup, "ax", @progbits
+  return `.option arch, +zicsr
+.section .text.startup, "ax", @progbits
 .globl ${entrySymbol}
 .type ${entrySymbol}, @function
 
@@ -166,12 +167,103 @@ ${entrySymbol}:
   bltu t0, t1, 3b
 4:
 
+  /* Install preemptive IRQ trap entry into mtvec */
+  la t0, _irq_trap_entry
+  csrw mtvec, t0
+
   call ${targetCall}
 ${extraAfterCall}
 5:
   ebreak
   j 5b
 .size ${entrySymbol}, . - ${entrySymbol}
+
+.section .text.irq, "ax", @progbits
+.align 2
+.globl _irq_trap_entry
+.type _irq_trap_entry, @function
+_irq_trap_entry:
+  addi sp, sp, -64
+  sw ra, 0(sp)
+  sw t0, 4(sp)
+  sw t1, 8(sp)
+  sw t2, 12(sp)
+  sw t3, 16(sp)
+  sw t4, 20(sp)
+  sw t5, 24(sp)
+  sw t6, 28(sp)
+  sw a0, 32(sp)
+  sw a1, 36(sp)
+  sw a2, 40(sp)
+  sw a3, 44(sp)
+  sw a4, 48(sp)
+  sw a5, 52(sp)
+  sw a6, 56(sp)
+  sw a7, 60(sp)
+
+  csrr t0, mcause
+  andi t0, t0, 7
+  slli t0, t0, 2
+  la t1, _isr_vector_table
+  add t1, t1, t0
+  lw t1, 0(t1)
+  jalr ra, t1, 0
+
+  lw ra, 0(sp)
+  lw t0, 4(sp)
+  lw t1, 8(sp)
+  lw t2, 12(sp)
+  lw t3, 16(sp)
+  lw t4, 20(sp)
+  lw t5, 24(sp)
+  lw t6, 28(sp)
+  lw a0, 32(sp)
+  lw a1, 36(sp)
+  lw a2, 40(sp)
+  lw a3, 44(sp)
+  lw a4, 48(sp)
+  lw a5, 52(sp)
+  lw a6, 56(sp)
+  lw a7, 60(sp)
+  addi sp, sp, 64
+  mret
+.size _irq_trap_entry, . - _irq_trap_entry
+
+.globl _default_isr_handler
+.type _default_isr_handler, @function
+_default_isr_handler:
+  ret
+.size _default_isr_handler, . - _default_isr_handler
+
+.weak ISR_TIM0
+.set ISR_TIM0, _default_isr_handler
+.weak ISR_ADC0
+.set ISR_ADC0, _default_isr_handler
+.weak ISR_EXTI
+.set ISR_EXTI, _default_isr_handler
+.weak ISR_IRQ3
+.set ISR_IRQ3, _default_isr_handler
+.weak ISR_IRQ4
+.set ISR_IRQ4, _default_isr_handler
+.weak ISR_IRQ5
+.set ISR_IRQ5, _default_isr_handler
+.weak ISR_IRQ6
+.set ISR_IRQ6, _default_isr_handler
+.weak ISR_IRQ7
+.set ISR_IRQ7, _default_isr_handler
+
+.section .rodata.vectors, "a", @progbits
+.align 2
+.globl _isr_vector_table
+_isr_vector_table:
+  .word ISR_TIM0
+  .word ISR_ADC0
+  .word ISR_EXTI
+  .word ISR_IRQ3
+  .word ISR_IRQ4
+  .word ISR_IRQ5
+  .word ISR_IRQ6
+  .word ISR_IRQ7
 ${extraFunctions}`;
 }
 
@@ -194,6 +286,58 @@ __verify_report:
   ebreak
   ret
 .size __verify_report, . - __verify_report
+
+.globl __verify_set_aux
+.type __verify_set_aux, @function
+__verify_set_aux:
+  /* a0: on (0=LOW, 1=HIGH) */
+  li a7, 1
+  ecall
+  ret
+.size __verify_set_aux, . - __verify_set_aux
+
+.globl __verify_uart_len
+.type __verify_uart_len, @function
+__verify_uart_len:
+  li a7, 2
+  ecall
+  ret
+.size __verify_uart_len, . - __verify_uart_len
+
+.globl __verify_uart_byte
+.type __verify_uart_byte, @function
+__verify_uart_byte:
+  /* a0: byte index */
+  li a7, 3
+  ecall
+  ret
+.size __verify_uart_byte, . - __verify_uart_byte
+
+.globl __verify_uart_clear
+.type __verify_uart_clear, @function
+__verify_uart_clear:
+  li a7, 4
+  ecall
+  ret
+.size __verify_uart_clear, . - __verify_uart_clear
+
+.globl __verify_set_cp_mv
+.type __verify_set_cp_mv, @function
+__verify_set_cp_mv:
+  /* a0: CP voltage in mV (int32_t) */
+  li a7, 5
+  ecall
+  ret
+.size __verify_set_cp_mv, . - __verify_set_cp_mv
+
+.globl __verify_set_pp_mv
+.type __verify_set_pp_mv, @function
+__verify_set_pp_mv:
+  /* a0: PP voltage in mV (int32_t) */
+  li a7, 6
+  ecall
+  ret
+.size __verify_set_pp_mv, . - __verify_set_pp_mv
 `,
 );
 
@@ -282,6 +426,977 @@ int verify_main(void) {
 }
 `;
 
+const VERIFY_CONTRACT_1_2_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_1_2_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_1_2_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+bool gpio_read_aux(void);
+
+#endif
+`;
+
+const VERIFY_HARNESS_1_2_C = `#include <stdbool.h>
+#include <stdint.h>
+#include "verify_contract_1_2.h"
+
+#define GPIO_DIR (*(volatile uint32_t *)0x40001000u)
+#define GPIO_OUT (*(volatile uint32_t *)0x40001004u)
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+extern void __verify_set_aux(uint32_t on);
+
+static void assert_bool(uint32_t scenario_id, bool expected, bool actual) {
+  if (actual != expected) {
+    __verify_report(1u, scenario_id, expected ? 1u : 0u, actual ? 1u : 0u);
+  }
+}
+
+int verify_main(void) {
+  /* Scenario 1: AUX LOW (0) while output pins 0..2 are HIGH (must not confuse Pin 0..2 with Pin 8) */
+  GPIO_DIR = 0x00000007u;
+  GPIO_OUT = 0x00000007u;
+  __verify_set_aux(0u);
+  assert_bool(1u, false, gpio_read_aux());
+
+  /* Scenario 2: AUX HIGH (1) while output pins are LOW */
+  GPIO_OUT = 0x00000000u;
+  __verify_set_aux(1u);
+  assert_bool(2u, true, gpio_read_aux());
+
+  /* Scenario 3: AUX HIGH (1) while output pins 0..2 are HIGH */
+  GPIO_OUT = 0x00000007u;
+  __verify_set_aux(1u);
+  assert_bool(3u, true, gpio_read_aux());
+
+  /* Scenario 4: Real-time LOW <-> HIGH toggle tracking without stale caching */
+  __verify_set_aux(0u);
+  assert_bool(4u, false, gpio_read_aux());
+  __verify_set_aux(1u);
+  assert_bool(4u, true, gpio_read_aux());
+  __verify_set_aux(0u);
+  assert_bool(4u, false, gpio_read_aux());
+
+  __verify_report(0u, 4u, 0u, 0u);
+  return 0;
+}
+`;
+
+const MCU_H = `#ifndef _CHARGECRAFT_MCU_H
+#define _CHARGECRAFT_MCU_H
+
+#include <stdint.h>
+
+#define SYS_BASE      0x40000000UL
+#define GPIO_BASE     0x40001000UL
+#define UART0_BASE    0x40002000UL
+#define ADC0_BASE     0x40003000UL
+#define IRQ_CTRL_BASE 0x40004000UL
+#define TIM0_BASE     0x40005000UL
+#define EXTI_BASE     0x40006000UL
+#define WDT_BASE      0x40007000UL
+
+typedef struct {
+  volatile uint32_t RST_SR;
+  volatile uint32_t CYCLE_LO;
+  volatile uint32_t CYCLE_HI;
+} SYS_TypeDef;
+
+typedef struct {
+  volatile uint32_t DIR;
+  volatile uint32_t OUT;
+  volatile uint32_t IN;
+  volatile uint32_t BSRR;
+} GPIO_TypeDef;
+
+typedef struct {
+  volatile uint32_t SR;
+  volatile uint32_t TXDR;
+} UART0_TypeDef;
+
+typedef struct {
+  volatile uint32_t CR;
+  volatile uint32_t SR;
+  volatile uint32_t DR;
+} ADC0_TypeDef;
+
+typedef struct {
+  volatile uint32_t IER;
+  volatile uint32_t IPR;
+  volatile uint32_t PRIO0;
+  volatile uint32_t GIE;
+} IRQ_CTRL_TypeDef;
+
+typedef struct {
+  volatile uint32_t CR;
+  volatile uint32_t PSC;
+  volatile uint32_t ARR;
+  volatile uint32_t CCR;
+  volatile uint32_t SR;
+  volatile uint32_t IER;
+  volatile uint32_t CNT;
+} TIM0_TypeDef;
+
+typedef struct {
+  volatile uint32_t CR;
+  volatile uint32_t SR;
+  volatile uint32_t IER;
+} EXTI_TypeDef;
+
+typedef struct {
+  volatile uint32_t KR;
+  volatile uint32_t PR;
+  volatile uint32_t RLR;
+  volatile uint32_t SR;
+} WDT_TypeDef;
+
+#define SYS      ((SYS_TypeDef *)SYS_BASE)
+#define GPIO     ((GPIO_TypeDef *)GPIO_BASE)
+#define UART0    ((UART0_TypeDef *)UART0_BASE)
+#define ADC0     ((ADC0_TypeDef *)ADC0_BASE)
+#define IRQ_CTRL ((IRQ_CTRL_TypeDef *)IRQ_CTRL_BASE)
+#define TIM0     ((TIM0_TypeDef *)TIM0_BASE)
+#define EXTI     ((EXTI_TypeDef *)EXTI_BASE)
+#define WDT      ((WDT_TypeDef *)WDT_BASE)
+
+static inline void __enable_irq(void) {
+  IRQ_CTRL->GIE = 1u;
+}
+
+static inline void __disable_irq(void) {
+  IRQ_CTRL->GIE = 0u;
+}
+
+#endif
+`;
+
+const CH1_CONTRACT_H = `#ifndef _CHARGECRAFT_CH1_CONTRACT_H
+#define _CHARGECRAFT_CH1_CONTRACT_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+void gpio_init_outputs(void);
+void gpio_set_status_led(bool on);
+void gpio_set_fault_led(bool on);
+void gpio_set_contactor_coil(bool on);
+bool gpio_read_aux(void);
+
+void uart0_putc(char c);
+void uart0_puts(const char *s);
+void uart0_put_dec(int32_t v);
+
+uint16_t adc0_read_raw(uint8_t ch);
+int32_t adc0_read_cp_mv(void);
+int32_t adc0_read_pp_mv(void);
+
+bool post_run(void);
+
+#endif
+`;
+
+const CH2_CONTRACT_H = `#ifndef _CHARGECRAFT_CH2_CONTRACT_H
+#define _CHARGECRAFT_CH2_CONTRACT_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+void tim0_init_pwm_1khz(uint16_t duty_permille);
+void tim0_set_duty_permille(uint16_t duty_permille);
+void tim0_set_dc_mode(bool low_level);
+uint32_t tim0_get_tick_count(void);
+void ISR_TIM0(void);
+
+void cp_adc_sync_init(uint16_t duty_permille);
+int32_t cp_adc_get_pos_peak_mv(void);
+int32_t cp_adc_get_neg_peak_mv(void);
+uint32_t cp_adc_get_sample_count(void);
+void ISR_ADC0(void);
+
+#endif
+`;
+
+const VERIFY_CONTRACT_1_3_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_1_3_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_1_3_H
+
+#include <stdint.h>
+
+void uart0_putc(char c);
+void uart0_puts(const char *s);
+void uart0_put_dec(int32_t v);
+
+#endif
+`;
+
+const VERIFY_HARNESS_1_3_C = `#include <stdint.h>
+#include "verify_contract_1_3.h"
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+extern uint32_t __verify_uart_len(void);
+extern uint32_t __verify_uart_byte(uint32_t index);
+extern void __verify_uart_clear(void);
+
+static void assert_uart_str(uint32_t scenario_id, const char *expected) {
+  uint32_t exp_len = 0u;
+  while (expected[exp_len] != '\\0') {
+    exp_len++;
+  }
+  uint32_t act_len = __verify_uart_len();
+  if (act_len != exp_len) {
+    __verify_report(1u, scenario_id, exp_len, act_len);
+  }
+  for (uint32_t i = 0u; i < exp_len; i++) {
+    uint32_t exp_b = (uint8_t)expected[i];
+    uint32_t act_b = __verify_uart_byte(i);
+    if (act_b != exp_b) {
+      __verify_report(1u, scenario_id, exp_b, act_b);
+    }
+  }
+}
+
+int verify_main(void) {
+  /* Scenario 1: Back-to-back uart0_putc (forces UART0->SR TX_READY polling) */
+  __verify_uart_clear();
+  uart0_putc('A');
+  uart0_putc('B');
+  uart0_putc('C');
+  assert_uart_str(1u, "ABC");
+
+  /* Scenario 2: uart0_puts string + empty string */
+  __verify_uart_clear();
+  uart0_puts("");
+  uart0_puts("EVSE:OK\\n");
+  assert_uart_str(2u, "EVSE:OK\\n");
+
+  /* Scenario 3: uart0_put_dec(0) */
+  __verify_uart_clear();
+  uart0_put_dec(0);
+  assert_uart_str(3u, "0");
+
+  /* Scenario 4: uart0_put_dec positive integer */
+  __verify_uart_clear();
+  uart0_put_dec(12345);
+  assert_uart_str(4u, "12345");
+
+  /* Scenario 5: uart0_put_dec negative integer & INT32_MIN */
+  __verify_uart_clear();
+  uart0_put_dec(-9876);
+  uart0_putc(',');
+  uart0_put_dec((int32_t)(-2147483647 - 1));
+  assert_uart_str(5u, "-9876,-2147483648");
+
+  __verify_report(0u, 5u, 0u, 0u);
+  return 0;
+}
+`;
+
+const VERIFY_CONTRACT_1_4_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_1_4_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_1_4_H
+
+#include <stdint.h>
+
+uint16_t adc0_read_raw(uint8_t ch);
+int32_t adc0_read_cp_mv(void);
+int32_t adc0_read_pp_mv(void);
+
+#endif
+`;
+
+const VERIFY_HARNESS_1_4_C = `#include <stdint.h>
+#include "verify_contract_1_4.h"
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+extern void __verify_set_cp_mv(int32_t mv);
+extern void __verify_set_pp_mv(int32_t mv);
+
+static void assert_i32_eq(uint32_t scenario_id, int32_t expected, int32_t actual) {
+  if (actual != expected) {
+    __verify_report(1u, scenario_id, (uint32_t)expected, (uint32_t)actual);
+  }
+}
+
+int verify_main(void) {
+  /* Scenario 1: Raw CH0 (+12V = 3548) & EOC polling (back-to-back voltage change) */
+  __verify_set_cp_mv(12000);
+  assert_i32_eq(1u, 3548, (int32_t)adc0_read_raw(0u));
+  __verify_set_cp_mv(0);
+  assert_i32_eq(1u, 2048, (int32_t)adc0_read_raw(0u));
+
+  /* Scenario 2: CP bipolar mV scaling (+12V / +9V / +6V / 0V / -12V) */
+  __verify_set_cp_mv(12000);
+  assert_i32_eq(2u, 12000, adc0_read_cp_mv());
+  __verify_set_cp_mv(9000);
+  assert_i32_eq(2u, 9000, adc0_read_cp_mv());
+  __verify_set_cp_mv(6000);
+  assert_i32_eq(2u, 6000, adc0_read_cp_mv());
+  __verify_set_cp_mv(0);
+  assert_i32_eq(2u, 0, adc0_read_cp_mv());
+  __verify_set_cp_mv(-12000);
+  assert_i32_eq(2u, -12000, adc0_read_cp_mv());
+
+  /* Scenario 3: PP unipolar mV scaling (3300 mV, 1980 mV, 726 mV, 0 mV) */
+  __verify_set_pp_mv(3300);
+  assert_i32_eq(3u, 3300, adc0_read_pp_mv());
+  __verify_set_pp_mv(1980);
+  assert_i32_eq(3u, 1980, adc0_read_pp_mv());
+  __verify_set_pp_mv(726);
+  assert_i32_eq(3u, 726, adc0_read_pp_mv());
+  __verify_set_pp_mv(0);
+  assert_i32_eq(3u, 0, adc0_read_pp_mv());
+
+  /* Scenario 4: Unassigned channel returns 0 & CH0/CH1 isolation */
+  __verify_set_cp_mv(9000);
+  __verify_set_pp_mv(1320);
+  assert_i32_eq(4u, 0, (int32_t)adc0_read_raw(2u));
+  assert_i32_eq(4u, 9000, adc0_read_cp_mv());
+  assert_i32_eq(4u, 1320, adc0_read_pp_mv());
+
+  __verify_report(0u, 4u, 0u, 0u);
+  return 0;
+}
+`;
+
+const VERIFY_HARNESS_1_5_C = `#include <stdbool.h>
+#include <stdint.h>
+#include "ch1_contract.h"
+
+#define HARNESS_GPIO_DIR (*(volatile uint32_t *)0x40001000u)
+#define HARNESS_GPIO_OUT (*(volatile uint32_t *)0x40001004u)
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+extern void __verify_set_aux(uint32_t on);
+extern uint32_t __verify_uart_len(void);
+extern uint32_t __verify_uart_byte(uint32_t index);
+extern void __verify_uart_clear(void);
+extern void __verify_set_cp_mv(int32_t mv);
+extern void __verify_set_pp_mv(int32_t mv);
+
+static void assert_u32_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  if (actual != expected) {
+    __verify_report(1u, scenario_id, expected, actual);
+  }
+}
+
+static void assert_i32_eq(uint32_t scenario_id, int32_t expected, int32_t actual) {
+  if (actual != expected) {
+    __verify_report(1u, scenario_id, (uint32_t)expected, (uint32_t)actual);
+  }
+}
+
+static void assert_uart_eq(uint32_t scenario_id, const char *expected) {
+  uint32_t exp_len = 0u;
+  while (expected[exp_len] != '\\0') {
+    exp_len++;
+  }
+  uint32_t actual_len = __verify_uart_len();
+  if (actual_len != exp_len) {
+    __verify_report(1u, scenario_id, exp_len, actual_len);
+  }
+  for (uint32_t i = 0u; i < exp_len; i++) {
+    uint32_t ch = __verify_uart_byte(i);
+    if (ch != (uint32_t)(uint8_t)expected[i]) {
+      __verify_report(1u, scenario_id, (uint32_t)(uint8_t)expected[i], ch);
+    }
+  }
+}
+
+int verify_main(void) {
+  /* Scenario 1 (1-1 cumulative): GPIO outputs & neighbor bit preservation */
+  HARNESS_GPIO_DIR = (0xA0u << 16);
+  gpio_init_outputs();
+  assert_u32_eq(1u, (0xA0u << 16) | 0x7u, HARNESS_GPIO_DIR & 0xFFFF0007u);
+
+  HARNESS_GPIO_OUT = 0x5500u;
+  gpio_set_status_led(true);
+  assert_u32_eq(1u, 0x5502u, HARNESS_GPIO_OUT);
+  gpio_set_fault_led(true);
+  assert_u32_eq(1u, 0x5506u, HARNESS_GPIO_OUT);
+  gpio_set_contactor_coil(true);
+  assert_u32_eq(1u, 0x5507u, HARNESS_GPIO_OUT);
+  gpio_set_status_led(false);
+  gpio_set_fault_led(false);
+  gpio_set_contactor_coil(false);
+  assert_u32_eq(1u, 0x5500u, HARNESS_GPIO_OUT);
+
+  /* Scenario 2 (1-2 cumulative): gpio_read_aux() LOW/HIGH toggle */
+  __verify_set_aux(0u);
+  assert_u32_eq(2u, 0u, gpio_read_aux() ? 1u : 0u);
+  __verify_set_aux(1u);
+  assert_u32_eq(2u, 1u, gpio_read_aux() ? 1u : 0u);
+  __verify_set_aux(0u);
+  assert_u32_eq(2u, 0u, gpio_read_aux() ? 1u : 0u);
+
+  /* Scenario 3 (1-3 cumulative): UART0 putc/puts/put_dec */
+  __verify_uart_clear();
+  uart0_puts("CH1:");
+  uart0_put_dec(-42);
+  uart0_putc('\\n');
+  assert_uart_eq(3u, "CH1:-42\\n");
+
+  /* Scenario 4 (1-4 cumulative): ADC0 CP/PP scaling & unassigned channel */
+  __verify_set_cp_mv(9000);
+  __verify_set_pp_mv(1980);
+  assert_i32_eq(4u, 9000, adc0_read_cp_mv());
+  assert_i32_eq(4u, 1980, adc0_read_pp_mv());
+  assert_u32_eq(4u, 0u, (uint32_t)adc0_read_raw(2u));
+
+  /* Scenario 5 (1-5 POST PASS): AUX=0, CP=+12V+-1V (12000, 11000, 13000) */
+  __verify_set_aux(0u);
+  __verify_set_cp_mv(12000);
+  gpio_set_fault_led(true);
+  gpio_set_contactor_coil(true);
+  __verify_uart_clear();
+  assert_u32_eq(5u, 1u, post_run() ? 1u : 0u);
+  assert_u32_eq(5u, 0x2u, HARNESS_GPIO_OUT & 0x7u);
+  assert_uart_eq(5u, "POST:PASS CP=12000\\n");
+
+  __verify_set_cp_mv(11000);
+  __verify_uart_clear();
+  assert_u32_eq(5u, 1u, post_run() ? 1u : 0u);
+  assert_uart_eq(5u, "POST:PASS CP=11000\\n");
+
+  __verify_set_cp_mv(13000);
+  __verify_uart_clear();
+  assert_u32_eq(5u, 1u, post_run() ? 1u : 0u);
+  assert_uart_eq(5u, "POST:PASS CP=13000\\n");
+
+  /* Scenario 6 (1-5 POST FAIL): AUX=1 stuck relay detected */
+  __verify_set_aux(1u);
+  __verify_set_cp_mv(12000);
+  gpio_set_status_led(true);
+  gpio_set_contactor_coil(true);
+  __verify_uart_clear();
+  assert_u32_eq(6u, 0u, post_run() ? 1u : 0u);
+  assert_u32_eq(6u, 0x4u, HARNESS_GPIO_OUT & 0x7u);
+  assert_uart_eq(6u, "POST:FAIL AUX=1 CP=12000\\n");
+
+  /* Scenario 7 (1-5 POST FAIL): CP out of +12V+-1V range */
+  __verify_set_aux(0u);
+  __verify_set_cp_mv(10992);
+  gpio_set_status_led(true);
+  __verify_uart_clear();
+  assert_u32_eq(7u, 0u, post_run() ? 1u : 0u);
+  assert_u32_eq(7u, 0x4u, HARNESS_GPIO_OUT & 0x7u);
+  assert_uart_eq(7u, "POST:FAIL AUX=0 CP=10992\\n");
+
+  __verify_set_cp_mv(13008);
+  __verify_uart_clear();
+  assert_u32_eq(7u, 0u, post_run() ? 1u : 0u);
+  assert_uart_eq(7u, "POST:FAIL AUX=0 CP=13008\\n");
+
+  __verify_set_cp_mv(-12000);
+  __verify_uart_clear();
+  assert_u32_eq(7u, 0u, post_run() ? 1u : 0u);
+  assert_uart_eq(7u, "POST:FAIL AUX=0 CP=-12000\\n");
+
+  __verify_report(0u, 7u, 0u, 0u);
+  return 0;
+}
+`;
+
+const VERIFY_CONTRACT_2_1_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_2_1_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_2_1_H
+
+#include <stdint.h>
+
+uint32_t prep_lab_get_cp_scale(void);
+uint32_t prep_lab_get_baud_div(void);
+uint32_t prep_lab_checksum(void);
+
+#endif
+`;
+
+const VERIFY_HARNESS_2_1_C = `#include <stdint.h>
+#include "verify_contract_2_1.h"
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+
+static void assert_u32_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  if (expected != actual) {
+    __verify_report(1u, scenario_id, expected, actual);
+  }
+}
+
+int verify_main(void) {
+  /* Scenario 1: Macro collision resolved (PREP_CP_SCALE_MV == 8u) */
+  assert_u32_eq(1u, 8u, prep_lab_get_cp_scale());
+
+  /* Scenario 2: Header guard & -I include path resolved (BoardPrepConfig.baud_div == 104u) */
+  assert_u32_eq(2u, 104u, prep_lab_get_baud_div());
+
+  /* Scenario 3: Combined checksum == 112u */
+  assert_u32_eq(3u, 112u, prep_lab_checksum());
+
+  __verify_report(0u, 3u, 0u, 0u);
+  return 0;
+}
+`;
+
+const VERIFY_CONTRACT_2_2_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_2_2_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_2_2_H
+
+#include <stdint.h>
+
+extern uint32_t g_hal_duplicate_flag;
+extern uint32_t g_hal_status_count;
+
+void hal_status_reset(void);
+void hal_status_step(void);
+uint32_t hal_status_get_count(void);
+uint32_t hal_client_probe(void);
+
+#endif
+`;
+
+const VERIFY_HARNESS_2_2_C = `#include <stdint.h>
+#include "verify_contract_2_2.h"
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+
+static void assert_u32_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  if (expected != actual) {
+    __verify_report(1u, scenario_id, expected, actual);
+  }
+}
+
+int verify_main(void) {
+  /* Scenario 1: Reset clears internal & extern counters */
+  hal_status_reset();
+  assert_u32_eq(1u, 0u, hal_status_get_count());
+  assert_u32_eq(1u, 0u, g_hal_status_count);
+
+  /* Scenario 2: Step increments both getter and extern counter */
+  hal_status_step();
+  hal_status_step();
+  hal_status_step();
+  assert_u32_eq(2u, 3u, hal_status_get_count());
+  assert_u32_eq(2u, 3u, g_hal_status_count);
+
+  /* Scenario 3: Shared extern flag across split .c modules */
+  assert_u32_eq(3u, 1u, hal_client_probe());
+  assert_u32_eq(3u, 1u, g_hal_duplicate_flag);
+
+  __verify_report(0u, 3u, 0u, 0u);
+  return 0;
+}
+`;
+
+const VERIFY_CONTRACT_B1_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_B1_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_B1_H
+
+#include <stdint.h>
+
+uint32_t b1_wait_sys_cycle_delta(uint32_t min_delta);
+
+#endif
+`;
+
+const VERIFY_HARNESS_B1_C = `#include <stdint.h>
+#include "verify_contract_b1.h"
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+
+int verify_main(void) {
+  /* Scenario 1: Poll SYS->CYCLE_LO under -O2 without hanging */
+  uint32_t delta = b1_wait_sys_cycle_delta(40u);
+  if (delta < 40u) {
+    __verify_report(1u, 1u, 40u, delta);
+  }
+
+  /* Scenario 2: Second poll succeeds deterministically */
+  uint32_t delta2 = b1_wait_sys_cycle_delta(60u);
+  if (delta2 < 60u) {
+    __verify_report(1u, 2u, 60u, delta2);
+  }
+
+  __verify_report(0u, 2u, 0u, 0u);
+  return 0;
+}
+`;
+
+const VERIFY_CONTRACT_2_3_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_2_3_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_2_3_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+void tim0_init_pwm_1khz(uint16_t duty_permille);
+void tim0_set_duty_permille(uint16_t duty_permille);
+void tim0_set_dc_mode(bool low_level);
+uint32_t tim0_get_tick_count(void);
+void ISR_TIM0(void);
+
+#endif
+`;
+
+const VERIFY_HARNESS_2_3_C = `#include <stdbool.h>
+#include <stdint.h>
+#include "verify_contract_2_3.h"
+
+#define SYS_CYCLE_LO  (*(volatile uint32_t *)0x40000004u)
+#define ADC0_CR       (*(volatile uint32_t *)0x40003000u)
+#define ADC0_SR       (*(volatile uint32_t *)0x40003004u)
+#define ADC0_DR       (*(volatile uint32_t *)0x40003008u)
+#define IRQ_CTRL_IER  (*(volatile uint32_t *)0x40004000u)
+#define IRQ_CTRL_GIE  (*(volatile uint32_t *)0x4000400Cu)
+#define TIM0_CR       (*(volatile uint32_t *)0x40005000u)
+#define TIM0_PSC      (*(volatile uint32_t *)0x40005004u)
+#define TIM0_ARR      (*(volatile uint32_t *)0x40005008u)
+#define TIM0_CCR      (*(volatile uint32_t *)0x4000500Cu)
+#define TIM0_CNT      (*(volatile uint32_t *)0x40005018u)
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+
+static void assert_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  if (actual != expected) {
+    __verify_report(1u, scenario_id, expected, actual);
+  }
+}
+
+static void wait_cycles(uint32_t cycles) {
+  uint32_t start = SYS_CYCLE_LO;
+  while ((SYS_CYCLE_LO - start) < cycles) {
+  }
+}
+
+static int32_t sample_cp_mv_sync(void) {
+  ADC0_CR = 0x10u; /* CH0 (CP) | START */
+  while ((ADC0_SR & 1u) == 0u) {
+  }
+  int32_t raw = (int32_t)(ADC0_DR & 0x0FFFu);
+  return (raw - 2048) * 8;
+}
+
+static void wait_cnt_range(uint32_t min_cnt, uint32_t max_cnt) {
+  for (;;) {
+    uint32_t c = TIM0_CNT;
+    if (c >= min_cnt && c <= max_cnt) {
+      return;
+    }
+  }
+}
+
+int verify_main(void) {
+  /* Scenario 1: TIM0 1kHz config (PSC=9, ARR=1000, EN|PWM_EN) & 50% initial duty */
+  tim0_init_pwm_1khz(500u);
+  assert_eq(1u, 9u, TIM0_PSC);
+  assert_eq(1u, 1000u, TIM0_ARR);
+  assert_eq(1u, 500u, TIM0_CCR);
+  assert_eq(1u, 0x3u, TIM0_CR & 0x3u);
+  assert_eq(1u, 1u, IRQ_CTRL_IER & 1u);
+  assert_eq(1u, 1u, IRQ_CTRL_GIE & 1u);
+
+  /* Scenario 2: 1kHz periodic ISR_TIM0 tick count (no missed IRQ or infinite W1C re-entry) */
+  uint32_t t0 = tim0_get_tick_count();
+  wait_cycles(35000u); /* 3.5 ms -> 3 or 4 ticks */
+  uint32_t t1 = tim0_get_tick_count();
+  uint32_t delta1 = t1 - t0;
+  if (delta1 < 2u || delta1 > 5u) {
+    __verify_report(1u, 2u, 3u, delta1);
+  }
+  wait_cycles(20000u); /* +2.0 ms -> 1 to 3 more ticks */
+  uint32_t t2 = tim0_get_tick_count();
+  uint32_t delta2 = t2 - t1;
+  if (delta2 < 1u || delta2 > 3u) {
+    __verify_report(1u, 2u, 2u, delta2);
+  }
+
+  /* Scenario 3: Duty precision (25% = 250, 80% = 800, 50% = 500) & CP PWM polarity */
+  tim0_set_duty_permille(250u);
+  assert_eq(3u, 250u, TIM0_CCR);
+  wait_cnt_range(50u, 180u);
+  int32_t cp_hi_25 = sample_cp_mv_sync();
+  if (cp_hi_25 < 11000) {
+    __verify_report(1u, 3u, 12000u, (uint32_t)cp_hi_25);
+  }
+  wait_cnt_range(350u, 850u);
+  int32_t cp_lo_25 = sample_cp_mv_sync();
+  if (cp_lo_25 > -11000) {
+    __verify_report(1u, 3u, (uint32_t)(-12000), (uint32_t)cp_lo_25);
+  }
+
+  tim0_set_duty_permille(800u);
+  assert_eq(3u, 800u, TIM0_CCR);
+  wait_cnt_range(600u, 740u);
+  int32_t cp_hi_80 = sample_cp_mv_sync();
+  if (cp_hi_80 < 11000) {
+    __verify_report(1u, 3u, 12000u, (uint32_t)cp_hi_80);
+  }
+  wait_cnt_range(850u, 960u);
+  int32_t cp_lo_80 = sample_cp_mv_sync();
+  if (cp_lo_80 > -11000) {
+    __verify_report(1u, 3u, (uint32_t)(-12000), (uint32_t)cp_lo_80);
+  }
+
+  /* Scenario 4: DC (+12V/-12V) <-> PWM mode switching */
+  tim0_set_dc_mode(false);
+  assert_eq(4u, 0u, TIM0_CR & 0x2u);
+  int32_t dc_pos = sample_cp_mv_sync();
+  if (dc_pos < 11000) {
+    __verify_report(1u, 4u, 12000u, (uint32_t)dc_pos);
+  }
+
+  tim0_set_dc_mode(true);
+  assert_eq(4u, 0u, TIM0_CR & 0x2u);
+  int32_t dc_neg = sample_cp_mv_sync();
+  if (dc_neg > -11000) {
+    __verify_report(1u, 4u, (uint32_t)(-12000), (uint32_t)dc_neg);
+  }
+
+  tim0_init_pwm_1khz(500u);
+  assert_eq(4u, 0x3u, TIM0_CR & 0x3u);
+
+  __verify_report(0u, 4u, 0u, 0u);
+  return 0;
+}
+`;
+
+const VERIFY_CONTRACT_2_4_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_2_4_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_2_4_H
+
+#include <stdint.h>
+
+void cp_adc_sync_init(uint16_t duty_permille);
+int32_t cp_adc_get_pos_peak_mv(void);
+int32_t cp_adc_get_neg_peak_mv(void);
+uint32_t cp_adc_get_sample_count(void);
+void ISR_ADC0(void);
+
+#endif
+`;
+
+const VERIFY_HARNESS_2_4_C = `#include <stdbool.h>
+#include <stdint.h>
+#include "verify_contract_2_4.h"
+
+#define SYS_CYCLE_LO  (*(volatile uint32_t *)0x40000004u)
+#define ADC0_CR       (*(volatile uint32_t *)0x40003000u)
+#define IRQ_CTRL_IER  (*(volatile uint32_t *)0x40004000u)
+#define IRQ_CTRL_GIE  (*(volatile uint32_t *)0x4000400Cu)
+#define TIM0_CR       (*(volatile uint32_t *)0x40005000u)
+#define TIM0_PSC      (*(volatile uint32_t *)0x40005004u)
+#define TIM0_ARR      (*(volatile uint32_t *)0x40005008u)
+#define TIM0_CCR      (*(volatile uint32_t *)0x4000500Cu)
+
+#define VERIFY_SYSCALL_SET_CP_MV 5u
+
+static inline void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  register uint32_t a0 __asm__("a0") = status;
+  register uint32_t a1 __asm__("a1") = scenario_id;
+  register uint32_t a2 __asm__("a2") = expected;
+  register uint32_t a3 __asm__("a3") = actual;
+  __asm__ volatile("ebreak" : : "r"(a0), "r"(a1), "r"(a2), "r"(a3) : "memory");
+  for (;;) {}
+}
+
+static inline void __verify_set_cp_mv(int32_t mv) {
+  register uint32_t a7 __asm__("a7") = VERIFY_SYSCALL_SET_CP_MV;
+  register uint32_t a0 __asm__("a0") = (uint32_t)mv;
+  __asm__ volatile("ecall" : : "r"(a7), "r"(a0) : "memory");
+}
+
+static void assert_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  if (expected != actual) {
+    __verify_report(1u, scenario_id, expected, actual);
+  }
+}
+
+static void wait_cycles(uint32_t cycles) {
+  uint32_t start = SYS_CYCLE_LO;
+  while ((uint32_t)(SYS_CYCLE_LO - start) < cycles) {
+  }
+}
+
+int verify_main(void) {
+  /* Scenario 1: TIM0 TRGO + ADC0 TRIG_SRC=01, EOCIE=1, IRQ_CTRL ADC0 enabled */
+  __verify_set_cp_mv(9000);
+  cp_adc_sync_init(250u);
+  assert_eq(1u, 9u, TIM0_PSC);
+  assert_eq(1u, 1000u, TIM0_ARR);
+  assert_eq(1u, 250u, TIM0_CCR);
+  assert_eq(1u, 0x3u, TIM0_CR & 0x3u);
+  if ((TIM0_CR & (0x3u << 2)) == 0u) {
+    __verify_report(1u, 1u, 1u, 0u);
+  }
+  assert_eq(1u, 1u, (ADC0_CR >> 6) & 0x3u);
+  assert_eq(1u, 1u, (ADC0_CR >> 5) & 0x1u);
+  assert_eq(1u, 1u, (IRQ_CTRL_IER >> 1) & 0x1u);
+  assert_eq(1u, 1u, IRQ_CTRL_GIE & 0x1u);
+
+  /* Scenario 2: Periodic ISR_ADC0 triggers without software START */
+  uint32_t c0 = cp_adc_get_sample_count();
+  wait_cycles(35000u); /* 3.5 ms -> multiple TRGO-driven ADC0 samples */
+  uint32_t c1 = cp_adc_get_sample_count();
+  uint32_t delta = c1 - c0;
+  if (delta < 3u || delta > 10u) {
+    __verify_report(1u, 2u, 6u, delta);
+  }
+
+  /* Scenario 3: +9V EV state (25% duty) peak separation (+9000mV / -12000mV) */
+  int32_t pos9 = cp_adc_get_pos_peak_mv();
+  int32_t neg9 = cp_adc_get_neg_peak_mv();
+  if (pos9 < 8700 || pos9 > 9300) {
+    __verify_report(1u, 3u, 9000u, (uint32_t)pos9);
+  }
+  if (neg9 < -12300 || neg9 > -11700) {
+    __verify_report(1u, 3u, (uint32_t)(-12000), (uint32_t)neg9);
+  }
+
+  /* Scenario 4: +6V EV state (50% duty) dynamic peak tracking (+6000mV / -12000mV) */
+  __verify_set_cp_mv(6000);
+  cp_adc_sync_init(500u);
+  wait_cycles(25000u); /* 2.5 ms */
+  int32_t pos6 = cp_adc_get_pos_peak_mv();
+  int32_t neg6 = cp_adc_get_neg_peak_mv();
+  if (pos6 < 5700 || pos6 > 6300) {
+    __verify_report(1u, 4u, 6000u, (uint32_t)pos6);
+  }
+  if (neg6 < -12300 || neg6 > -11700) {
+    __verify_report(1u, 4u, (uint32_t)(-12000), (uint32_t)neg6);
+  }
+
+  __verify_report(0u, 4u, 0u, 0u);
+  return 0;
+}
+`;
+
+const VERIFY_HARNESS_2_5_C = `#include <stdbool.h>
+#include <stdint.h>
+#include "ch2_contract.h"
+
+#define SYS_CYCLE_LO  (*(volatile uint32_t *)0x40000004u)
+#define ADC0_CR       (*(volatile uint32_t *)0x40003000u)
+#define ADC0_SR       (*(volatile uint32_t *)0x40003004u)
+#define ADC0_DR       (*(volatile uint32_t *)0x40003008u)
+#define IRQ_CTRL_IER  (*(volatile uint32_t *)0x40004000u)
+#define IRQ_CTRL_GIE  (*(volatile uint32_t *)0x4000400Cu)
+#define TIM0_CR       (*(volatile uint32_t *)0x40005000u)
+#define TIM0_PSC      (*(volatile uint32_t *)0x40005004u)
+#define TIM0_ARR      (*(volatile uint32_t *)0x40005008u)
+#define TIM0_CCR      (*(volatile uint32_t *)0x4000500Cu)
+
+#define VERIFY_SYSCALL_SET_CP_MV 5u
+
+static inline void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  register uint32_t a0 __asm__("a0") = status;
+  register uint32_t a1 __asm__("a1") = scenario_id;
+  register uint32_t a2 __asm__("a2") = expected;
+  register uint32_t a3 __asm__("a3") = actual;
+  __asm__ volatile("ebreak" : : "r"(a0), "r"(a1), "r"(a2), "r"(a3) : "memory");
+  for (;;) {}
+}
+
+static inline void __verify_set_cp_mv(int32_t mv) {
+  register uint32_t a7 __asm__("a7") = VERIFY_SYSCALL_SET_CP_MV;
+  register uint32_t a0 __asm__("a0") = (uint32_t)mv;
+  __asm__ volatile("ecall" : : "r"(a7), "r"(a0) : "memory");
+}
+
+static void assert_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  if (expected != actual) {
+    __verify_report(1u, scenario_id, expected, actual);
+  }
+}
+
+static void wait_cycles(uint32_t cycles) {
+  uint32_t start = SYS_CYCLE_LO;
+  while ((uint32_t)(SYS_CYCLE_LO - start) < cycles) {
+  }
+}
+
+static int32_t sample_cp_mv_sync(void) {
+  ADC0_CR = (1u << 4); /* START=1, CH=0 */
+  while ((ADC0_SR & 1u) == 0u) {
+  }
+  uint32_t raw = ADC0_DR & 0x0FFFu;
+  return ((int32_t)raw - 2048) * 8;
+}
+
+int verify_main(void) {
+  /* Scenario 1 (2-3 cumulative): TIM0 1 kHz PWM & ISR_TIM0 periodic ticks */
+  __verify_set_cp_mv(12000);
+  tim0_init_pwm_1khz(500u);
+  assert_eq(1u, 9u, TIM0_PSC);
+  assert_eq(1u, 1000u, TIM0_ARR);
+  assert_eq(1u, 500u, TIM0_CCR);
+  assert_eq(1u, 0x3u, TIM0_CR & 0x3u);
+  assert_eq(1u, 1u, IRQ_CTRL_IER & 0x1u);
+  assert_eq(1u, 1u, IRQ_CTRL_GIE & 0x1u);
+
+  uint32_t t0 = tim0_get_tick_count();
+  wait_cycles(30000u);
+  uint32_t t1 = tim0_get_tick_count();
+  uint32_t tick_delta = t1 - t0;
+  if (tick_delta < 2u || tick_delta > 4u) {
+    __verify_report(1u, 1u, 3u, tick_delta);
+  }
+
+  /* Scenario 2 (2-3 cumulative): Duty precision & DC (+12V/-12V) mode switching */
+  tim0_set_duty_permille(250u);
+  assert_eq(2u, 250u, TIM0_CCR);
+  tim0_set_dc_mode(false);
+  assert_eq(2u, 0u, TIM0_CR & 0x2u);
+  int32_t dc_pos = sample_cp_mv_sync();
+  if (dc_pos < 11000) {
+    __verify_report(1u, 2u, 12000u, (uint32_t)dc_pos);
+  }
+  tim0_set_dc_mode(true);
+  assert_eq(2u, 0u, TIM0_CR & 0x2u);
+  int32_t dc_neg = sample_cp_mv_sync();
+  if (dc_neg > -11000) {
+    __verify_report(1u, 2u, (uint32_t)(-12000), (uint32_t)dc_neg);
+  }
+
+  /* Scenario 3 (2-4 cumulative): TIM0 TRGO -> ADC0 hardware trigger & ISR_ADC0 */
+  __verify_set_cp_mv(9000);
+  cp_adc_sync_init(250u);
+  if ((TIM0_CR & (0x3u << 2)) == 0u) {
+    __verify_report(1u, 3u, 1u, 0u);
+  }
+  assert_eq(3u, 1u, (ADC0_CR >> 6) & 0x3u);
+  assert_eq(3u, 1u, (ADC0_CR >> 5) & 0x1u);
+  assert_eq(3u, 1u, (IRQ_CTRL_IER >> 1) & 0x1u);
+  assert_eq(3u, 1u, IRQ_CTRL_GIE & 0x1u);
+
+  uint32_t c0 = cp_adc_get_sample_count();
+  wait_cycles(35000u);
+  uint32_t c1 = cp_adc_get_sample_count();
+  uint32_t sample_delta = c1 - c0;
+  if (sample_delta < 3u || sample_delta > 10u) {
+    __verify_report(1u, 3u, 6u, sample_delta);
+  }
+
+  /* Scenario 4 (2-4 cumulative): +9V EV state peak separation (5us settling avoided) */
+  int32_t pos9 = cp_adc_get_pos_peak_mv();
+  int32_t neg9 = cp_adc_get_neg_peak_mv();
+  if (pos9 < 8700 || pos9 > 9300) {
+    __verify_report(1u, 4u, 9000u, (uint32_t)pos9);
+  }
+  if (neg9 < -12300 || neg9 > -11700) {
+    __verify_report(1u, 4u, (uint32_t)(-12000), (uint32_t)neg9);
+  }
+
+  /* Scenario 5 (2-5 integrated): +6V dynamic tracking + live duty update */
+  __verify_set_cp_mv(6000);
+  cp_adc_sync_init(500u);
+  wait_cycles(25000u);
+  int32_t pos6 = cp_adc_get_pos_peak_mv();
+  int32_t neg6 = cp_adc_get_neg_peak_mv();
+  if (pos6 < 5700 || pos6 > 6300) {
+    __verify_report(1u, 5u, 6000u, (uint32_t)pos6);
+  }
+  if (neg6 < -12300 || neg6 > -11700) {
+    __verify_report(1u, 5u, (uint32_t)(-12000), (uint32_t)neg6);
+  }
+  tim0_set_duty_permille(800u);
+  assert_eq(5u, 800u, TIM0_CCR);
+
+  __verify_report(0u, 5u, 0u, 0u);
+  return 0;
+}
+`;
+
 const LINKER_LD = `ENTRY(_start)
 
 MEMORY
@@ -334,5 +1449,104 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/crt0_verify.s': CRT0_VERIFY_S,
   'system/verify_contract_1_1.h': VERIFY_CONTRACT_1_1_H,
   'system/verify_harness_1_1.c': VERIFY_HARNESS_1_1_C,
+  'system/verify_contract_1_2.h': VERIFY_CONTRACT_1_2_H,
+  'system/verify_harness_1_2.c': VERIFY_HARNESS_1_2_C,
+  'system/verify_contract_1_3.h': VERIFY_CONTRACT_1_3_H,
+  'system/verify_harness_1_3.c': VERIFY_HARNESS_1_3_C,
+  'system/verify_contract_1_4.h': VERIFY_CONTRACT_1_4_H,
+  'system/verify_harness_1_4.c': VERIFY_HARNESS_1_4_C,
+  'system/verify_harness_1_5.c': VERIFY_HARNESS_1_5_C,
+  'system/verify_contract_2_1.h': VERIFY_CONTRACT_2_1_H,
+  'system/verify_harness_2_1.c': VERIFY_HARNESS_2_1_C,
+  'system/verify_contract_2_2.h': VERIFY_CONTRACT_2_2_H,
+  'system/verify_harness_2_2.c': VERIFY_HARNESS_2_2_C,
+  'system/verify_contract_b1.h': VERIFY_CONTRACT_B1_H,
+  'system/verify_harness_b1.c': VERIFY_HARNESS_B1_C,
+  'system/verify_contract_2_3.h': VERIFY_CONTRACT_2_3_H,
+  'system/verify_harness_2_3.c': VERIFY_HARNESS_2_3_C,
+  'system/verify_contract_2_4.h': VERIFY_CONTRACT_2_4_H,
+  'system/verify_harness_2_4.c': VERIFY_HARNESS_2_4_C,
+  'system/verify_harness_2_5.c': VERIFY_HARNESS_2_5_C,
   'system/linker.ld': LINKER_LD,
 };
+
+export const BUILD_STAGE_2_OVERLAY_FILES: Record<string, string> = {
+  'system/include/mcu.h': MCU_H,
+  'system/include/ch1_contract.h': CH1_CONTRACT_H,
+};
+
+export const CH2_OVERLAY_FILES: Record<string, string> = {
+  'system/include/ch2_contract.h': CH2_CONTRACT_H,
+};
+
+const STAGE_PROGRESS_RANK: Record<string, number> = {
+  '1-1': 1,
+  '1-2': 2,
+  '1-3': 3,
+  '1-4': 4,
+  '1-5': 5,
+  'ch1-cert': 5,
+  '2-1': 6,
+  '2-2': 7,
+  b1: 8,
+  '2-3': 9,
+  '2-4': 10,
+  '2-5': 11,
+  'ch2-cert': 11,
+  '3-1': 12,
+  b2: 13,
+  '3-2': 14,
+  '3-3': 15,
+  '3-4': 16,
+  'ch3-cert': 16,
+  '4-1': 17,
+  '4-2': 18,
+  '4-3': 19,
+  '4-4': 20,
+  'ch4-cert': 20,
+  '5-1': 21,
+  '5-2': 22,
+  'ch5-cert': 22,
+};
+
+export function getStageRank(stageId?: string): number {
+  if (!stageId) {
+    return 0;
+  }
+  if (STAGE_PROGRESS_RANK[stageId] !== undefined) {
+    return STAGE_PROGRESS_RANK[stageId];
+  }
+  if (/^(?:[3-9]|ch[3-9])/.test(stageId)) {
+    return 100;
+  }
+  return 0;
+}
+
+export function isBuildStage2(stageId?: string): boolean {
+  return getStageRank(stageId) >= STAGE_PROGRESS_RANK['1-3'];
+}
+
+export function hasAdc0AnalogStage(stageId?: string): boolean {
+  return getStageRank(stageId) >= STAGE_PROGRESS_RANK['1-4'];
+}
+
+export function hasCh2ContractStage(stageId?: string): boolean {
+  return getStageRank(stageId) >= STAGE_PROGRESS_RANK['2-1'];
+}
+
+export function getSystemOverlayFilesForStage(stageId?: string): Record<string, string> {
+  if (hasCh2ContractStage(stageId)) {
+    return {
+      ...SYSTEM_OVERLAY_FILES,
+      ...BUILD_STAGE_2_OVERLAY_FILES,
+      ...CH2_OVERLAY_FILES,
+    };
+  }
+  if (isBuildStage2(stageId)) {
+    return {
+      ...SYSTEM_OVERLAY_FILES,
+      ...BUILD_STAGE_2_OVERLAY_FILES,
+    };
+  }
+  return SYSTEM_OVERLAY_FILES;
+}

@@ -11,7 +11,11 @@ describe('Editor Build & Dual-View Diagnostics Drawer', () => {
     const successResult: BuildResult = {
       ok: true,
       preprocessedSource: 'typedef unsigned int uint32_t;\nint main(void) { return 0; }\n',
+      preprocessedByFile: {
+        'src/main.c': 'typedef unsigned int uint32_t;\nint main(void) { return 0; }\n',
+      },
       objectBytes: new Uint8Array([1, 2, 3]),
+      objectSymbolsByPath: { 'build/src/main.o': [] },
       elfBytes: new Uint8Array([0x7f, 0x45, 0x4c, 0x46]),
       elf: {
         entryPoint: 0x08000000,
@@ -26,6 +30,19 @@ describe('Editor Build & Dual-View Diagnostics Drawer', () => {
           sramTotalBytes: 64 * 1024,
         },
       },
+      memoryMap: {
+        sections: [
+          { name: '.text', region: 'flash', addr: 0x08000000, size: 512 },
+          { name: '.rodata', region: 'flash', addr: 0, size: 0 },
+          { name: '.data', region: 'sram', addr: 0x20000000, size: 64 },
+          { name: '.bss', region: 'sram', addr: 0, size: 0 },
+        ],
+        flashUsedBytes: 512,
+        flashTotalBytes: 256 * 1024,
+        sramUsedBytes: 64,
+        sramTotalBytes: 64 * 1024,
+      },
+      makefilePreview: '# preview\n',
       rawLog: '',
     };
     vi.spyOn(bridge, 'buildProject').mockResolvedValue(successResult);
