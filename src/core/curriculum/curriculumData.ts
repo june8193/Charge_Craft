@@ -112,6 +112,7 @@ export function normalizeStageId(stageId: string): string {
   if (stageId === '1-5') return 'ch1-cert';
   if (stageId === '2-5') return 'ch2-cert';
   if (stageId === '3-4') return 'ch3-cert';
+  if (stageId === '4-4') return 'ch4-cert';
   return stageId;
 }
 
@@ -1805,6 +1806,215 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  '4-1': {
+    id: '4-1',
+    chapterId: 'ch4',
+    title: '4-1. 100ms 차단 & 릴레이 융착(Fault Latch)',
+    starterFiles: {},
+    defaultManualSectionId: 'iec-fault-latch',
+    functionStub: [
+      '// 4-1: ~20 ms 기계식 컨택터 지연을 감안한 100 ms 이내 차단(t_ACoff1)과 릴레이 융착 감지를 구현하세요.',
+      '// 1) S2/PP 개방 시 100 ms(1,000,000 cycles) 이내 CONTACTOR_COIL OFF 및 주 접점 차단',
+      '// 2) 코일 OFF 후 ~20 ms 경과 뒤에도 Aux(Pin 8) == 1 고착 시 릴레이 융착 판정',
+      '// 3) 치명적 결함 시 영구 State F(-12V, TIM0 DC_LOW) Fault Latch (전원 리셋 전까지 재충전 불허)',
+    ].join('\n'),
+    briefing: {
+      context:
+        '기계식 컨택터는 코일 OFF 명령 후 실제 주 접점과 Aux 접점이 떨어지기까지 ~20 ms(200,000 cycles)의 물리적 지연이 발생합니다. 이 지연을 고려해 IEC 61851-1 100 ms 차단 데드라인을 지키고, 코일이 꺼졌는데도 Aux가 1로 고착된 릴레이 융착을 감지해 영구 State F로 잠그세요.',
+      summary:
+        'S2/PP 개방 시 ~20 ms 컨택터 지연을 포함해 100 ms 이내에 주 접점을 차단하고, 코일 OFF 후 Aux 고착 시 릴레이 융착을 감지해 영구 State F(-12V) Fault Latch를 유지하세요.',
+      constraints: [
+        'S2(State C→B) 또는 PP 단선(Open) 감지 즉시 CONTACTOR_COIL을 OFF해 100 ms 이내에 주 접점이 개방되도록 해야 합니다.',
+        '코일 OFF 후 ~20 ms 기계식 지연(최소 25~30 ms 여유) 이후에도 Aux(Pin 8)가 HIGH로 유지되면 릴레이 융착으로 판정해야 합니다.',
+        '릴레이 융착 판정 시 FAULT_LED를 점등하고 TIM0 PWM을 정지한 채 DC_LOW(-12V, State F)를 출력하며, 케이블 분리·재연결(A→B→C)에도 전원 리셋 전까지 충전을 절대 허용하지 마세요.',
+      ],
+    },
+    checklist: [
+      { id: '4-1-100ms-trip', label: 'S2/PP 개방 시 ~20 ms 지연 포함 100 ms 이내 주 접점 차단(t_ACoff1)' },
+      { id: '4-1-aux-weld', label: '코일 OFF + 기계식 지연 후 Aux==1 고착 시 릴레이 융착 감지' },
+      { id: '4-1-fault-latch', label: '영구 State F(-12V) Fault Latch 및 A→B→C 재연결 차단' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 기계식 지연과 릴레이 융착 판별 시점',
+        penalty: 0,
+        manualSectionId: 'iec-fault-latch',
+        body: '코일을 끈 직후에는 ~20 ms 동안 Aux가 아직 1일 수 있으므로 즉시 융착으로 오판하지 말고, 코일 OFF 후 25~30 ms(250,000~300,000 cycles) 이후에도 Aux==1이면 융착으로 판정하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: State F(-12V) 출력 전환',
+        penalty: 0,
+        manualSectionId: 'mcu-tim0',
+        body: '영구 Fault Latch 진입 시 TIM0->CR의 PWM_EN을 끄고 DC_LOW(bit 4)를 세트해 CP를 -12V(State F)로 고정하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 영구 래치 상태 변수 설계',
+        penalty: 0,
+        manualSectionId: 'iec-fault-latch',
+        body: '정적 변수 g_permanent_fault가 1이 되면 제어 루프 최상단에서 COIL OFF, FAULT_LED ON, TIM0 DC_LOW를 유지하고 State A 복귀 분기를 타지 않도록 조기 반환하세요.',
+      },
+    ],
+  },
+  '4-2': {
+    id: '4-2',
+    chapterId: 'ch4',
+    title: '4-2. EXTI RCD & 과전류/과온도 차단',
+    starterFiles: {},
+    defaultManualSectionId: 'mcu-irq-ctrl',
+    functionStub: [
+      '// 4-2: EXTI(0x4000_6000) RCD 고우선순위 즉시 차단 및 ADC0 과전류(CH2)/과온도(CH3) 보호를 구현하세요.',
+      '// 1) EXTI CR(EN|RISING), IER=1, IRQ_CTRL PRIO0에서 EXTI(IRQ2) 최고 우선순위(0) 설정 및 ISR_EXTI 구현',
+      '// 2) RCD 트립 시 ISR_EXTI에서 즉시 코일 OFF + State F(-12V) 영구 래치',
+      '// 3) ADC0 CH2(20 mA/LSB) 과전류(>35 A) 및 CH3(20 mV/°C + 500 mV) 과온도(>85 °C) 차단 및 영구 래치',
+    ].join('\n'),
+    briefing: {
+      context:
+        '누전(RCD 트립)은 메인 루프 폴링을 기다릴 여유가 없는 즉각적인 감전 위험입니다. 고우선순위 EXTI 인터럽트(ISR_EXTI)로 즉시 코일을 차단하고, ADC0 채널 2(전류)와 채널 3(NTC 온도)을 감시해 과전류·과온도 시 영구 State F로 래치하세요.',
+      summary:
+        'RCD 트립 발생 시 최고 우선순위 ISR_EXTI가 즉시 컨택터를 차단하고 영구 State F를 래치하며, ADC0 과전류(>35 A) 및 과온도(>85 °C) 감지 시에도 동일하게 차단·래치하세요.',
+      constraints: [
+        'EXTI->CR에 EN|RISING을 설정하고 EXTI->IER 및 IRQ_CTRL(IRQ2, 우선순위 0)을 활성화해 ISR_EXTI가 즉시 선점해야 합니다.',
+        'ISR_EXTI 진입 시 즉시 CONTACTOR_COIL OFF, FAULT_LED ON, TIM0 DC_LOW(-12V) 및 영구 Fault Latch를 설정하고 EXTI->SR / IRQ_CTRL->IPR을 W1C 클리어해야 합니다.',
+        'ADC0 CH2(전류, raw * 20 mA) > 35,000 mA 또는 CH3(온도, raw > 2200 mV ≈ 85 °C) 감지 시 즉시 차단 및 영구 Fault Latch에 진입해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: '4-2-exti-rcd', label: 'RCD 트립 시 ISR_EXTI 고우선순위 선점 및 즉시 코일 차단' },
+      { id: '4-2-overcurrent', label: 'ADC0 CH2 과전류(>35 A) 감지 및 차단' },
+      { id: '4-2-overtemp', label: 'ADC0 CH3 NTC 과온도(>85 °C) 감지 및 영구 State F 래치' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: EXTI 및 IRQ_CTRL 설정',
+        penalty: 0,
+        manualSectionId: 'mcu-irq-ctrl',
+        body: 'EXTI->CR에 EN(bit 0)과 RISING(bit 1)을 설정하고 EXTI->IER = 1, IRQ_CTRL->PRIO0에서 IRQ2 우선순위를 0으로 설정한 뒤 IRQ_CTRL->IER bit 2와 __enable_irq()를 활성화하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: ADC0 전류·온도 선형 스케일',
+        penalty: 0,
+        manualSectionId: 'mcu-adc0',
+        body: 'ADC0 CH2는 20 mA/LSB이므로 raw > 1750이면 35 A 초과입니다. CH3는 temp_c * 20 + 500 mV이므로 raw > 2200이면 85 °C 초과입니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: ISR_EXTI W1C 클리어 및 영구 래치 공유',
+        penalty: 0,
+        manualSectionId: 'iec-fault-latch',
+        body: 'ISR_EXTI 안에서 영구 폴트 플래그를 세트하고 EXTI->SR = 1과 IRQ_CTRL->IPR = (1 << 2)를 W1C로 지우세요. 과전류·과온도도 동일한 영구 래치 헬퍼를 호출하면 됩니다.',
+      },
+    ],
+  },
+  '4-3': {
+    id: '4-3',
+    chapterId: 'ch4',
+    title: '4-3. WDT 워치독 & 리셋 안전 복구',
+    starterFiles: {},
+    defaultManualSectionId: 'mcu-sys',
+    functionStub: [
+      '// 4-3: WDT(0x4000_7000) 활성화·주기적 킥 및 SYS->RST_SR 판별 기반 안전 상태 복구를 구현하세요.',
+      '// 1) 부팅 직후 SYS->RST_SR을 읽고 W1C 클리어해 WDT 리셋(bit 1)과 POR(bit 0) 구분',
+      '// 2) WDT 리셋으로 재부팅된 경우 충전을 재개하지 않고 FAULT_LED ON + State F(-12V) 안전 상태 유지',
+      '// 3) 정상 POR 부팅 시 WDT 언락(0x5555) -> PR/RLR 설정 -> 활성화(0xCCCC) 후 메인 루프에서 킥(0xAAAA)',
+    ].join('\n'),
+    briefing: {
+      context:
+        '펌웨어가 무한 루프나 데드락에 빠지면 SW 기반 보호 로직이 모두 멈춥니다. 독립 워치독(WDT)을 켜고 정상 루프마다 킥(0xAAAA)해 리셋을 방지하되, 행(Hang) 발생 시 WDT 하드웨어 리셋이 모든 GPIO를 0으로 내리고 재부팅 후 SYS->RST_SR을 통해 안전 상태로 잠그도록 구현하세요.',
+      summary:
+        '정상 루프 중 WDT 킥을 유지하고, 무한 루프 행 주입 시 워치독 하드웨어 리셋(GPIO 0 자동 개방) 후 SYS->RST_SR WDT 비트를 판별해 안전 상태(State F)로 진입하세요.',
+      constraints: [
+        '부팅 시 가장 먼저 SYS->RST_SR을 읽어 저장한 뒤, 읽은 값을 그대로 써서(W1C) 리셋 원인 비트를 클리어해야 합니다.',
+        'SYS->RST_SR의 WDT_FLAG(bit 1)가 세트되어 있으면 컨택터 코일을 켜지 않고 FAULT_LED ON 및 State F(-12V) 안전 상태를 유지해야 합니다.',
+        'POR 부팅 시에는 WDT를 활성화하고 메인 루프마다 타임아웃 이전에 KR = 0xAAAA로 킥해 정상 충전을 유지해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: '4-3-wdt-kick', label: '정상 제어 루프 중 WDT 활성화 및 주기적 킥(0xAAAA) 유지' },
+      { id: '4-3-wdt-reset', label: '행(Hang) 주입 시 WDT 타임아웃 하드웨어 리셋 및 GPIO 0 자동 개방' },
+      { id: '4-3-rst-sr', label: '재부팅 후 SYS->RST_SR WDT_FLAG 판별 및 안전 상태(State F) 진입' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: SYS->RST_SR W1C 읽기·클리어 순서',
+        penalty: 0,
+        manualSectionId: 'mcu-sys',
+        body: 'main() 진입 직후 uint32_t rst = SYS->RST_SR; 로 원인 비트를 읽고 SYS->RST_SR = rst; 로 W1C 클리어한 뒤 (rst & (1u << 1)) 여부를 검사하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: WDT 키 레지스터(KR) 시퀀스',
+        penalty: 0,
+        manualSectionId: 'mcu-sys',
+        body: 'WDT->KR에 0x5555를 써서 PR/RLR 쓰기 잠금을 해제하고, 타임아웃(예: PR=9, RLR=50000 → ~50 ms)을 설정한 뒤 0xCCCC로 시작하세요. 루프마다 0xAAAA로 킥합니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: WDT 리셋 후 안전 상태 진입',
+        penalty: 0,
+        manualSectionId: 'iec-fault-latch',
+        body: 'rst에 WDT 비트가 있으면 GPIO 출력 방향을 켠 뒤 COIL OFF, FAULT_LED ON, TIM0 DC_LOW(-12V)를 유지하는 무한 안전 루프(또는 영구 폴트 상태)로 진입하세요.',
+      },
+    ],
+  },
+  'ch4-cert': {
+    id: 'ch4-cert',
+    chapterId: 'ch4',
+    title: '4-4. Ch 4 Certification — 안전 보호 완전체 스트레스 테스트',
+    starterFiles: {},
+    defaultManualSectionId: 'iec-fault-latch',
+    functionStub: [
+      '// Ch 4 Certification: 단일 정식 ELF로 Ch 3 프로토콜 + Ch 4 안전 보호 전체 시나리오를 동시 통과하세요.',
+      '// 1) Ch 3 누적: 13A~63A PP 제한, A->B->C, 200us 글리치 디바운싱, D1 단락 및 State E/F/+3V 차단',
+      '// 2) 4-1: ~20 ms 지연 포함 100 ms 차단 및 릴레이 융착 영구 State F 래치',
+      '// 3) 4-2: EXTI RCD 즉시 차단 + 과전류(>35 A)/과온도(>85 °C) 영구 State F 래치',
+      '// 4) 4-3: WDT 주기적 킥 및 행(Hang) 리셋 후 SYS->RST_SR 판별 안전 상태 진입',
+    ].join('\n'),
+    briefing: {
+      context:
+        '4-1(100ms 차단 & 릴레이 융착), 4-2(EXTI RCD & 과전류/과온도), 4-3(WDT 워치독)을 모두 통과해 Ch 4 Certification 관문에 도달했습니다! 단일 Makefile SSOT 코드베이스로 Ch 3 누적 프로토콜과 Ch 4 전체 안전 스트레스 시나리오를 동시 통과해 Ch 5(5-1)를 해금하세요.',
+      summary:
+        '단일 정식 ELF로 Ch 3 누적 CP/PP 프로토콜 시나리오와 Ch 4 전체 안전 스트레스 시나리오(100ms 차단, 릴레이 융착, RCD 트립, 과전류, 과온도, WDT 행 리셋)를 동시 통과하세요.',
+      constraints: [
+        '1단계 일시 오류(D1 단락, 비규격 PP, +3V)는 State A 복귀 시 해제되지만, 2단계 치명적 결함(릴레이 융착, RCD 트립, 과전류, 과온도)은 전원 리셋 전까지 State F(-12V)로 영구 래치되어야 합니다.',
+        'WDT는 정상 루프 중 킥을 유지하다가 행 발생 시 하드웨어 리셋 후 SYS->RST_SR WDT_FLAG를 판별해 안전 상태(State F)로 진입해야 합니다.',
+        'Ch 3 누적 시나리오(13A~63A, A→B→C, 200 µs 글리치 디바운싱)와 Ch 4 안전 시나리오가 단일 빌드에서 충돌 없이 동작해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'ch4-cert-ch3', label: 'Ch 3 누적 CP/PP 프로토콜(13A~63A, 글리치, D1 단락) 동시 통과' },
+      { id: 'ch4-cert-latch', label: '100 ms 차단, 릴레이 융착, RCD, 과전류/과온도 2단계 Fault Latch 통과' },
+      { id: 'ch4-cert-wdt', label: 'WDT 킥 유지 및 행 리셋 후 SYS->RST_SR 안전 상태 복구 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 모듈 분리 및 Makefile 통합',
+        penalty: 0,
+        manualSectionId: 'c-make-ssot',
+        body: 'Makefile에 Ch 3 파일럿 모듈과 Ch 4 안전(EXTI/WDT/센서/융착) 모듈이 모두 링크되어 있는지 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 1단계 vs 2단계 Fault Latch 구분',
+        penalty: 0,
+        manualSectionId: 'iec-fault-latch',
+        body: '일시 오류(CP 비규격/D1 단락/PP Open)는 State A 복귀 시 재충전을 허용하되, 치명적 결함(융착/RCD/과전류/과온도)은 영구 래치 플래그로 잠그세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: WDT 타임아웃과 글리치/전환 시간 조화',
+        penalty: 0,
+        manualSectionId: 'mcu-sys',
+        body: 'WDT 타임아웃(예: 50 ms)이 한 제어 루프 주기보다 충분히 길고, 매 루프마다 킥이 호출되도록 배치하세요.',
+      },
+    ],
+  },
 };
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
@@ -1848,11 +2058,12 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
   {
     id: 'ch4',
     title: 'Chapter 4. 안전 보호 · 폴트 래치 & Make',
-    subtitle: '100ms 차단, 릴레이 융착 감지 및 Make 서브셋 빌드',
+    subtitle: '100ms 차단, 릴레이 융착, EXTI RCD · 과전류/과온도 & WDT 안전 보호',
     nodes: [
-      { id: '4-1', title: '4-1. 🔒 다이오드 체크 & 100ms 트립', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
-      { id: '4-2', title: '4-2. 🔒 릴레이 융착 & Fault Latch', chapterId: 'ch4', unlockMilestone: '4-1 클리어 시 해금', requires: ['4-1'] },
-      { id: 'ch4-cert', title: 'Ch 4 Cert 🔒', chapterId: 'ch4', isCert: true, unlockMilestone: '4-2 클리어 시 해금', requires: ['4-2'] },
+      { id: '4-1', title: '4-1. 🔒 100ms 차단 & 릴레이 융착', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
+      { id: '4-2', title: '4-2. 🔒 EXTI RCD & 과전류/과온도', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
+      { id: '4-3', title: '4-3. 🔒 WDT 워치독 & 리셋 복구', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
+      { id: 'ch4-cert', title: 'Ch 4 Cert 🔒', chapterId: 'ch4', isCert: true, unlockMilestone: '4-1, 4-2, 4-3 모두 클리어 시 해금', requires: ['4-1', '4-2', '4-3'] },
     ],
   },
   {

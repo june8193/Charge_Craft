@@ -6,17 +6,24 @@ import {
   TIM0_CR_DC_LOW,
   TIM0_CR_EN,
   TIM0_CR_PWM_EN,
+  WDT_SR_EN,
 } from './MemoryMap';
 import { SimulationSession, type SimulationSnapshot } from './SimulationSession';
 import type { VerificationResult, VerificationScenarioResult } from './VerificationRunner';
 
 export interface PhysicalPinInputState {
+  powerReset?: boolean;
   evState?: EvCpState;
   cpMv?: number;
   ppState?: PpCableState;
   ppMv?: number;
   auxOn?: boolean;
   diodeShort?: boolean;
+  rcdTrip?: boolean;
+  relayWelded?: boolean;
+  currentMa?: number;
+  tempC?: number;
+  cpuHang?: boolean;
   glitch?: {
     mv: number;
     durationCycles: number;
@@ -32,8 +39,10 @@ export interface PhysicalPinTim0Expectation {
 
 export interface PhysicalPinObservation {
   contactorCoilOn?: boolean;
+  contactorClosed?: boolean;
   statusLedOn?: boolean;
   faultLedOn?: boolean;
+  wdtEnabled?: boolean;
   tim0?: PhysicalPinTim0Expectation;
 }
 
@@ -481,6 +490,276 @@ const STAGE_3_4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   },
 ];
 
+const STAGE_4_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: 'S2/PP 개방 시 ~20 ms 지연 포함 100 ms 이내 주 접점 차단(t_ACoff1)',
+    summary: 'EV State C→B 전환 또는 PP 단선 시 100 ms 이내에 CONTACTOR_COIL과 주 접점이 개방되어야 합니다.',
+    manualSectionId: 'iec-fault-latch',
+    steps: [
+      {
+        inputs: { powerReset: true, evState: 'C', ppState: '32A' },
+        runCycles: 250_000,
+        observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
+      },
+      {
+        inputs: { evState: 'B', ppState: '32A' },
+        runCycles: 900_000,
+        observe: { contactorCoilOn: false, contactorClosed: false, faultLedOn: false },
+      },
+      {
+        inputs: { evState: 'C', ppState: '32A' },
+        runCycles: 250_000,
+        observe: { contactorCoilOn: true, contactorClosed: true },
+      },
+      {
+        inputs: { evState: 'C', ppState: 'open' },
+        runCycles: 900_000,
+        observe: { contactorCoilOn: false, contactorClosed: false },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: '릴레이 융착(Aux 고착) 감지 및 영구 State F(-12V) Fault Latch',
+    summary: '코일 OFF 후 ~20 ms 지연 뒤에도 Aux가 1로 고착되면 영구 State F를 래치하고 전원 리셋 전까지 재충전을 차단해야 합니다.',
+    manualSectionId: 'iec-fault-latch',
+    steps: [
+      {
+        inputs: { powerReset: true, evState: 'C', ppState: '32A' },
+        runCycles: 250_000,
+        observe: { contactorCoilOn: true, contactorClosed: true },
+      },
+      {
+        inputs: { relayWelded: true, evState: 'B', ppState: '32A' },
+        runCycles: 350_000,
+        observe: {
+          contactorCoilOn: false,
+          faultLedOn: true,
+          tim0: { pwmEnabled: false, dcLow: true },
+        },
+      },
+      {
+        inputs: { relayWelded: false, evState: 'A', ppState: '32A' },
+        runCycles: 60_000,
+        observe: {
+          contactorCoilOn: false,
+          faultLedOn: true,
+          tim0: { pwmEnabled: false, dcLow: true },
+        },
+      },
+      {
+        inputs: { evState: 'B', ppState: '32A' },
+        runCycles: 60_000,
+      },
+      {
+        inputs: { evState: 'C', ppState: '32A' },
+        runCycles: 250_000,
+        observe: {
+          contactorCoilOn: false,
+          contactorClosed: false,
+          faultLedOn: true,
+          tim0: { pwmEnabled: false, dcLow: true },
+        },
+      },
+      {
+        inputs: { powerReset: true, evState: 'C', ppState: '32A' },
+        runCycles: 250_000,
+        observe: {
+          contactorCoilOn: true,
+          contactorClosed: true,
+          faultLedOn: false,
+          tim0: { pwmEnabled: true, dcLow: false },
+        },
+      },
+    ],
+  },
+];
+
+const STAGE_4_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: 'RCD 누전 트립 시 ISR_EXTI 즉시 차단 및 영구 State F 래치',
+    summary: 'RCD 트립 발생 시 ISR_EXTI가 즉시 선점해 코일을 차단하고 영구 State F(-12V)를 래치해야 합니다.',
+    manualSectionId: 'mcu-irq-ctrl',
+    steps: [
+      {
+        inputs: { powerReset: true, evState: 'C', ppState: '32A' },
+        runCycles: 250_000,
+        observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
+      },
+      {
+        inputs: { rcdTrip: true },
+        runCycles: 5_000,
+        observe: {
+          contactorCoilOn: false,
+          faultLedOn: true,
+          tim0: { pwmEnabled: false, dcLow: true },
+        },
+      },
+      {
+        inputs: { rcdTrip: false, evState: 'A', ppState: '32A' },
+        runCycles: 60_000,
+      },
+      {
+        inputs: { evState: 'C', ppState: '32A' },
+        runCycles: 250_000,
+        observe: {
+          contactorCoilOn: false,
+          contactorClosed: false,
+          faultLedOn: true,
+          tim0: { pwmEnabled: false, dcLow: true },
+        },
+      },
+      {
+        inputs: { powerReset: true, evState: 'C', ppState: '32A' },
+        runCycles: 250_000,
+        observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: 'ADC0 CH2 과전류(>35 A) 감지 및 영구 State F 차단',
+    summary: 'ADC0 과전류 임계 초과 시 즉시 코일을 차단하고 영구 State F를 래치해야 합니다.',
+    manualSectionId: 'mcu-adc0',
+    steps: [
+      {
+        inputs: { powerReset: true, evState: 'C', ppState: '32A', currentMa: 28_000, tempC: 30 },
+        runCycles: 250_000,
+        observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
+      },
+      {
+        inputs: { currentMa: 40_000 },
+        runCycles: 250_000,
+        observe: {
+          contactorCoilOn: false,
+          contactorClosed: false,
+          faultLedOn: true,
+          tim0: { pwmEnabled: false, dcLow: true },
+        },
+      },
+      {
+        inputs: { currentMa: 0, evState: 'A', ppState: '32A' },
+        runCycles: 60_000,
+      },
+      {
+        inputs: { evState: 'C', ppState: '32A' },
+        runCycles: 250_000,
+        observe: {
+          contactorCoilOn: false,
+          faultLedOn: true,
+          tim0: { pwmEnabled: false, dcLow: true },
+        },
+      },
+    ],
+  },
+  {
+    id: 3,
+    name: 'ADC0 CH3 NTC 과온도(>85 °C) 감지 및 영구 State F 차단',
+    summary: 'NTC 과온도 임계 초과 시 즉시 코일을 차단하고 영구 State F를 래치해야 합니다.',
+    manualSectionId: 'mcu-adc0',
+    steps: [
+      {
+        inputs: { powerReset: true, evState: 'C', ppState: '32A', currentMa: 16_000, tempC: 35 },
+        runCycles: 250_000,
+        observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
+      },
+      {
+        inputs: { tempC: 95 },
+        runCycles: 250_000,
+        observe: {
+          contactorCoilOn: false,
+          contactorClosed: false,
+          faultLedOn: true,
+          tim0: { pwmEnabled: false, dcLow: true },
+        },
+      },
+      {
+        inputs: { tempC: 25, evState: 'A', ppState: '32A' },
+        runCycles: 60_000,
+      },
+      {
+        inputs: { evState: 'C', ppState: '32A' },
+        runCycles: 250_000,
+        observe: {
+          contactorCoilOn: false,
+          faultLedOn: true,
+          tim0: { pwmEnabled: false, dcLow: true },
+        },
+      },
+    ],
+  },
+];
+
+const STAGE_4_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: '정상 제어 루프 중 WDT 활성화 및 주기적 킥(0xAAAA) 유지',
+    summary: 'WDT를 활성화한 상태에서 정상 충전 루프 중 주기적으로 킥해 오리셋 없이 충전을 유지해야 합니다.',
+    manualSectionId: 'mcu-sys',
+    steps: [
+      {
+        inputs: { powerReset: true, evState: 'C', ppState: '32A' },
+        runCycles: 1_000_000,
+        observe: {
+          contactorCoilOn: true,
+          contactorClosed: true,
+          faultLedOn: false,
+          wdtEnabled: true,
+        },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: '무한 루프 행(Hang) 주입 시 WDT 하드웨어 리셋(GPIO 0) 및 SYS->RST_SR 안전 상태 진입',
+    summary: '행 주입 시 WDT 타임아웃 하드웨어 리셋으로 GPIO가 0으로 개방되고, 재부팅 후 SYS->RST_SR WDT 비트를 판별해 안전 상태(State F)로 진입해야 합니다.',
+    manualSectionId: 'mcu-sys',
+    steps: [
+      {
+        inputs: { cpuHang: true },
+        runCycles: 1_200_000,
+        observe: {
+          contactorCoilOn: false,
+          contactorClosed: false,
+          faultLedOn: true,
+          tim0: { pwmEnabled: false, dcLow: true },
+        },
+      },
+      {
+        inputs: { evState: 'A', ppState: '32A' },
+        runCycles: 60_000,
+      },
+      {
+        inputs: { evState: 'C', ppState: '32A' },
+        runCycles: 250_000,
+        observe: {
+          contactorCoilOn: false,
+          contactorClosed: false,
+          faultLedOn: true,
+          tim0: { pwmEnabled: false, dcLow: true },
+        },
+      },
+      {
+        inputs: { powerReset: true, evState: 'C', ppState: '32A' },
+        runCycles: 250_000,
+        observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
+      },
+    ],
+  },
+];
+
+const STAGE_4_4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  ...STAGE_3_4_PHYSICAL_SCENARIOS,
+  ...STAGE_4_1_PHYSICAL_SCENARIOS,
+  ...STAGE_4_2_PHYSICAL_SCENARIOS,
+  ...STAGE_4_3_PHYSICAL_SCENARIOS,
+].map((scenario, idx) => ({
+  ...scenario,
+  id: idx + 1,
+}));
+
 export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalPinScenario[] {
   const normalized = normalizeStageId(stageId);
   if (normalized === '3-1') {
@@ -498,12 +777,27 @@ export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalP
   if (normalized === 'ch3-cert') {
     return STAGE_3_4_PHYSICAL_SCENARIOS;
   }
+  if (normalized === '4-1') {
+    return STAGE_4_1_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === '4-2') {
+    return STAGE_4_2_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === '4-3') {
+    return STAGE_4_3_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === 'ch4-cert') {
+    return STAGE_4_4_PHYSICAL_SCENARIOS;
+  }
   return DEFAULT_CH3_PHYSICAL_SCENARIOS;
 }
 
 function applyPhysicalInputs(session: SimulationSession, inputs?: PhysicalPinInputState): void {
   if (!inputs) {
     return;
+  }
+  if (inputs.powerReset) {
+    session.reset();
   }
   if (inputs.evState !== undefined) {
     session.setEvState(inputs.evState);
@@ -520,6 +814,21 @@ function applyPhysicalInputs(session: SimulationSession, inputs?: PhysicalPinInp
   }
   if (inputs.diodeShort !== undefined) {
     session.setDiodeShort(inputs.diodeShort);
+  }
+  if (inputs.rcdTrip !== undefined) {
+    session.setRcdTrip(inputs.rcdTrip);
+  }
+  if (inputs.relayWelded !== undefined) {
+    session.setRelayWelded(inputs.relayWelded);
+  }
+  if (inputs.currentMa !== undefined) {
+    session.setCurrentMa(inputs.currentMa);
+  }
+  if (inputs.tempC !== undefined) {
+    session.setTempC(inputs.tempC);
+  }
+  if (inputs.cpuHang !== undefined) {
+    session.setCpuHang(inputs.cpuHang);
   }
   if (inputs.glitch !== undefined) {
     session.injectCpGlitch(inputs.glitch.mv, inputs.glitch.durationCycles);
@@ -545,6 +854,24 @@ function checkObservation(
       return {
         ok: false,
         mismatch: `${pin.label} 기대값=${expected ? 'ON' : 'OFF'}, 실제값=${snap[pin.key] ? 'ON' : 'OFF'}`,
+      };
+    }
+  }
+  if (observe.contactorClosed !== undefined) {
+    const actualClosed = snap.contactorClosed ?? false;
+    if (actualClosed !== observe.contactorClosed) {
+      return {
+        ok: false,
+        mismatch: `주 접점(CONTACTOR_CLOSED) 기대값=${observe.contactorClosed ? 'CLOSED' : 'OPEN'}, 실제값=${actualClosed ? 'CLOSED' : 'OPEN'}`,
+      };
+    }
+  }
+  if (observe.wdtEnabled !== undefined) {
+    const actualWdtEnabled = ((snap.wdtSr ?? 0) & WDT_SR_EN) !== 0;
+    if (actualWdtEnabled !== observe.wdtEnabled) {
+      return {
+        ok: false,
+        mismatch: `WDT_SR.EN 기대값=${observe.wdtEnabled ? '1' : '0'}, 실제값=${actualWdtEnabled ? '1' : '0'}`,
       };
     }
   }

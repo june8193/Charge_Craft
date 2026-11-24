@@ -205,6 +205,7 @@ export class SimulationSession {
   private lastObservedMask = 0;
   private frameInitialCpMv = DEFAULT_CP_VOLTAGE_MV;
   private frameInitialPpMv = DEFAULT_PP_VOLTAGE_MV;
+  private cpuHung = false;
   private uartTxBytes: number[] = [];
   private uartTxPendingCursor = 0;
   private readonly ringRecordInput: SnapshotRecordInput = {
@@ -259,6 +260,7 @@ export class SimulationSession {
   }
 
   private handleWatchdogReset(): void {
+    this.cpuHung = false;
     const cycle = this.core.cycleCount;
     this.peripherals.watchdogReset(cycle);
     this.core.hardwareReset(this.loadedElf ? this.loadedElf.entryPoint : FLASH_BASE);
@@ -299,6 +301,7 @@ export class SimulationSession {
   }
 
   reset(): void {
+    this.cpuHung = false;
     this.peripherals.reset();
     this.snapshotRing.clear();
     this.uartTxBytes = [];
@@ -391,6 +394,10 @@ export class SimulationSession {
 
   raiseIrq(irqNum: number): void {
     this.peripherals.raiseIrq(irqNum);
+  }
+
+  setCpuHang(hung: boolean): void {
+    this.cpuHung = hung;
   }
 
   private recordAnalogPresetChange(): void {
@@ -715,6 +722,23 @@ export class SimulationSession {
     const guard = this.guardSteppable();
     if (guard) {
       return guard;
+    }
+
+    if (this.cpuHung) {
+      let cyclesExecuted = 0;
+      while (cyclesExecuted < maxCycles && this.cpuHung) {
+        this.core.cycleCount++;
+        this.peripherals.setCycleCount(this.core.cycleCount);
+        cyclesExecuted++;
+      }
+      if (cyclesExecuted < maxCycles && !this.cpuHung) {
+        const rest = this.step(maxCycles - cyclesExecuted);
+        return {
+          ...rest,
+          cyclesExecuted: cyclesExecuted + rest.cyclesExecuted,
+        };
+      }
+      return this.finishStep('running', cyclesExecuted, 'none');
     }
 
     if (this.breakpointAddresses.size === 0) {

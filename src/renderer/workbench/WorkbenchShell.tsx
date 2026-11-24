@@ -31,9 +31,11 @@ import {
   CH1_GENERAL_STAGE_IDS,
   CH2_GENERAL_STAGE_IDS,
   CH3_GENERAL_STAGE_IDS,
+  CH4_GENERAL_STAGE_IDS,
   recheckCh1Stages,
   recheckCh2Stages,
   recheckCh3Stages,
+  recheckCh4Stages,
 } from '../../core/simulation/VerificationRunner';
 import { buildLiveMmioRegisterMap } from '../../core/simulation/MmioBitfields';
 import {
@@ -301,6 +303,10 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         .then(
           (recheckedCh1Or2) =>
             recheckedCh1Or2 ?? recheckCh3Stages(result.stageId, nextProgress, runRecheckBuild),
+        )
+        .then(
+          (recheckedCh1To3) =>
+            recheckedCh1To3 ?? recheckCh4Stages(result.stageId, nextProgress, runRecheckBuild),
         )
         .then((recheckedProgress) => {
           if (!disposed && recheckedProgress) {
@@ -894,9 +900,12 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   const regressedStages = useMemo(
     () =>
-      [...CH1_GENERAL_STAGE_IDS, ...CH2_GENERAL_STAGE_IDS, ...CH3_GENERAL_STAGE_IDS].filter(
-        (id) => stageProgress[id]?.status === 'needs_reverify',
-      ),
+      [
+        ...CH1_GENERAL_STAGE_IDS,
+        ...CH2_GENERAL_STAGE_IDS,
+        ...CH3_GENERAL_STAGE_IDS,
+        ...CH4_GENERAL_STAGE_IDS,
+      ].filter((id) => stageProgress[id]?.status === 'needs_reverify'),
     [stageProgress],
   );
 
@@ -922,6 +931,13 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         certTestId: 'hud-ch3-cert-badge',
         generalIds: CH3_GENERAL_STAGE_IDS,
         regressionOkLabel: 'Ch 3 회귀: 통과',
+      },
+      {
+        certId: 'ch4-cert',
+        certLabel: 'Ch 4 Certified',
+        certTestId: 'hud-ch4-cert-badge',
+        generalIds: CH4_GENERAL_STAGE_IDS,
+        regressionOkLabel: 'Ch 4 회귀: 통과',
       },
     ],
     [],

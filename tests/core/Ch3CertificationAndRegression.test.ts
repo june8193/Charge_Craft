@@ -62,7 +62,9 @@ describe('Ch 3 Certification (3-4 / ch3-cert) & 4-1 Unlock Transition', () => {
     const node41 = ch4ChapterAfter?.nodes.find((n) => n.id === '4-1');
     expect(node41?.status).toBe('active');
     expect(node41?.requires).toEqual(['ch3-cert']);
-    expect(ch4ChapterAfter?.nodes.find((n) => n.id === '4-2')?.status).toBe('locked');
+    expect(ch4ChapterAfter?.nodes.find((n) => n.id === '4-2')?.status).toBe('active');
+    expect(ch4ChapterAfter?.nodes.find((n) => n.id === '4-3')?.status).toBe('active');
+    expect(ch4ChapterAfter?.nodes.find((n) => n.id === 'ch4-cert')?.status).toBe('locked');
   });
 
   it('passes ch3-cert (3-4) with unified Makefile SSOT firmware across 13A~63A, A->B->C, glitch, D1 short, and PP faults', async () => {
