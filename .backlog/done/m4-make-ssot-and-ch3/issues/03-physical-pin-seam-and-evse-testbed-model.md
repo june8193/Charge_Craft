@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `VerificationRunner`가 Ch 3+ 스테이지에 대해 `crt0_verify` 하네스 없이 플레이어 정식 ELF(`_start -> main`)를 `SimulationSession`에 로드하고, 가상 시간 타임라인에 따라 Testbed 물리 입력을 주입하며 `TIM0` CP PWM(주파수·듀티·DC 레벨) 및 `GPIO` 출력을 관찰해 합격/실패 및 실패 지점 스냅샷을 반환한다.
 - [ ] `PeripheralBus` / Testbed 준물리 모델이 EV 상태별 CP 분압(`A: +12V`, `B: +9V`, `C: +6V`, `E: 0V`, `F: -12V`, 비규격 `+3V`), $D_1$ 다이오드 단락(음의 반주기 `-12V` 소실), 결정론적 스파이크 글리치 펄스를 정확히 모델링한다.

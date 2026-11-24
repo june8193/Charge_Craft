@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-make-subset-runner-and-incremental-build
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `3-1` 이상 스테이지 진입 시 워크스페이스에 `Makefile`이 없을 때만 기본 `Makefile`을 비파괴적으로 추가하며, Build 4단계 활성화 시 `BuildConfiguration` 대신 `Makefile`이 빌드의 SSOT로 사용되고 `WorkspacePersistence`에 영속 저장된다.
 - [ ] 에디터에서 `Makefile`을 열면 `Tab` 문자가 시각적으로 구분 표시되며, `missing separator` 진단 발생 시 진단 드로어 또는 에디터에서 선행 공백을 `\t`로 교정하는 원클릭 Quick Fix를 실행할 수 있다.

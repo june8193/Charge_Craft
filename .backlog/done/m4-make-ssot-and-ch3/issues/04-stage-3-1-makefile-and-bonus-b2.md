@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-makefile-ssot-editor-and-readonly-pipeline, 03-physical-pin-seam-and-evse-testbed-model
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `CurriculumRegistry`가 Ch 3 노드를 `3-1` → (`b2` 선택 분기) / (`3-2` || `3-3` 병렬 해금) → `ch3-cert` 토폴로지로 제공하고, `b2`는 `ch3-cert` 선행 조건 및 누적 회귀 대상에서 제외된다.
 - [ ] `3-1` 진입 시 기존 사용자 파일을 덮어쓰지 않고 `.h` 의존성 누락에 의한 stale `.o` 문제를 체험할 수 있는 비파괴 스타터 `Makefile`/소스를 제공하며, `Verify` 시 `Makefile` SSOT 빌드·증분 빌드 규칙 및 물리 핀 동작을 검증해 통과 시 `3-2`와 `3-3`을 동시 해금한다.

@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `MakeSubsetRunner`가 변수(`=`, `:=`, `+=`, `$(VAR)`), 명시적 규칙(`target: prereqs`), 패턴 규칙(`%.o: %.c`), 자동 변수(`$@`, `$<`, `$^`), `.PHONY`, 주석(`#`), 줄 연속(`\`)을 파싱하고 의존성 그래프와 레시피를 해석한다.
 - [ ] 레시피 줄이 `Tab`(`\t`)이 아닌 공백으로 시작할 때 Make 표준 `missing separator` 오류를 파일·줄 번호 및 Quick Fix 적용 가능한 구조화된 진단으로 보고한다.
