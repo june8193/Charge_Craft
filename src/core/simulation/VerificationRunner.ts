@@ -1,6 +1,9 @@
 import type { BuildDiagnostic } from '../build/DiagnosticsParser';
+import type { BuildResult } from '../build/BuildEngine';
 import type { ParsedElf } from '../build/ElfParser';
-import type { SimulationSession, SimulationSnapshot } from './SimulationSession';
+import { normalizeStageId } from '../curriculum/curriculumData';
+import type { StageProgressEntry } from '../persistence/WorkspacePersistence';
+import { SimulationSession, type SimulationSnapshot } from './SimulationSession';
 
 export type VerificationHaltReason =
   | 'ebreak_pass'
@@ -171,12 +174,96 @@ const STAGE_1_4_SCENARIOS: readonly ScenarioMeta[] = [
   },
 ];
 
+const STAGE_1_5_SCENARIOS: readonly ScenarioMeta[] = [
+  {
+    id: 1,
+    name: '누적 1-1: GPIO 출력 설정 및 인접 비트 보존',
+    summary: '단일 코드베이스의 gpio_init_outputs 및 LED/코일 제어 함수가 기존 1-1 비트 보존 계약을 유지해야 합니다.',
+    manualSectionId: 'mcu-gpio',
+  },
+  {
+    id: 2,
+    name: '누적 1-2: gpio_read_aux() 입력 판독',
+    summary: '단일 코드베이스의 gpio_read_aux()가 Pin 8(CONTACTOR_AUX) 토글을 정확히 반환해야 합니다.',
+    manualSectionId: 'mcu-gpio',
+  },
+  {
+    id: 3,
+    name: '누적 1-3: UART0 문자열 및 정수 전송',
+    summary: '단일 코드베이스의 uart0_putc/uart0_puts/uart0_put_dec()가 TX_READY 폴링으로 정확히 출력해야 합니다.',
+    manualSectionId: 'mcu-uart0',
+  },
+  {
+    id: 4,
+    name: '누적 1-4: ADC0 CP/PP 정수 mV 환산',
+    summary: '단일 코드베이스의 adc0_read_raw/adc0_read_cp_mv/adc0_read_pp_mv()가 1-4 계약을 유지해야 합니다.',
+    manualSectionId: 'mcu-adc0',
+  },
+  {
+    id: 5,
+    name: 'POST PASS: AUX=0 & CP +12V ± 1V 판정 및 UART 리포트',
+    summary: 'AUX==0이고 CP가 11000~13000 mV일 때 post_run()은 true를 반환하고 STATUS_LED ON, FAULT_LED OFF, UART0 "POST:PASS CP=<mv>\\n"을 출력해야 합니다.',
+    manualSectionId: 'mcu-adc0',
+  },
+  {
+    id: 6,
+    name: 'POST FAIL: 코일 OFF 시 AUX==1 고착 감지',
+    summary: 'CONTACTOR_COIL OFF 후 AUX==1이면 post_run()은 false를 반환하고 COIL OFF, FAULT_LED ON, UART0 "POST:FAIL AUX=1 CP=<mv>\\n"을 출력해야 합니다.',
+    manualSectionId: 'mcu-gpio',
+  },
+  {
+    id: 7,
+    name: 'POST FAIL: CP 전압 범위(11000~13000 mV) 이탈 감지',
+    summary: 'CP가 11000~13000 mV 범위를 벗어나면 post_run()은 false를 반환하고 COIL OFF, FAULT_LED ON, UART0 "POST:FAIL AUX=0 CP=<mv>\\n"을 출력해야 합니다.',
+    manualSectionId: 'mcu-adc0',
+  },
+];
+
 const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   '1-1': STAGE_1_1_SCENARIOS,
   '1-2': STAGE_1_2_SCENARIOS,
   '1-3': STAGE_1_3_SCENARIOS,
   '1-4': STAGE_1_4_SCENARIOS,
+  'ch1-cert': STAGE_1_5_SCENARIOS,
 };
+
+export const CH1_GENERAL_STAGE_IDS = ['1-1', '1-2', '1-3', '1-4'] as const;
+
+/**
+ * Re-verifies previously cleared (or needs_reverify) Ch 1 general stages
+ * after a Verify run on another general Ch 1 stage, returning updated progress
+ * or null if no rechecks were needed.
+ */
+export async function recheckCh1Stages(
+  activeStageId: string,
+  progress: Record<string, StageProgressEntry>,
+  buildStageVerify: (stageId: string) => Promise<BuildResult>,
+): Promise<Record<string, StageProgressEntry> | null> {
+  if (!(CH1_GENERAL_STAGE_IDS as readonly string[]).includes(activeStageId)) {
+    return null;
+  }
+  const stagesToRecheck = CH1_GENERAL_STAGE_IDS.filter(
+    (id) =>
+      id !== activeStageId &&
+      (progress[id]?.status === 'cleared' || progress[id]?.status === 'needs_reverify'),
+  );
+  if (stagesToRecheck.length === 0) {
+    return null;
+  }
+
+  const runner = new VerificationRunner();
+  const nextProgress: Record<string, StageProgressEntry> = { ...progress };
+  for (const prevStageId of stagesToRecheck) {
+    const prevEntry = nextProgress[prevStageId];
+    const buildRes = await buildStageVerify(prevStageId);
+    const passed =
+      buildRes.ok && runner.runStage(new SimulationSession(), buildRes.elf, prevStageId).passed;
+    nextProgress[prevStageId] = passed
+      ? { status: 'cleared', clearedAt: prevEntry?.clearedAt ?? new Date().toISOString() }
+      : { ...prevEntry, status: 'needs_reverify' };
+  }
+  return nextProgress;
+}
 
 const VERIFY_SYSCALL_SET_AUX = 1;
 const VERIFY_SYSCALL_UART_GET_LEN = 2;
@@ -231,7 +318,7 @@ export class VerificationRunner {
     stageId: string,
     options: RunVerifyOptions = {},
   ): VerificationResult {
-    const stageScenarios = SCENARIOS_BY_STAGE[stageId] ?? STAGE_1_1_SCENARIOS;
+    const stageScenarios = SCENARIOS_BY_STAGE[normalizeStageId(stageId)] ?? STAGE_1_1_SCENARIOS;
     const maxCycles = options.maxCycles ?? DEFAULT_MAX_VERIFY_CYCLES;
     session.loadElf(elf);
 

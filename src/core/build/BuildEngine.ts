@@ -1,3 +1,4 @@
+import { normalizeStageId } from '../curriculum/curriculumData';
 import type { WorkspaceVfs } from '../vfs/WorkspaceVfs';
 import {
   parseBuildDiagnostics,
@@ -90,6 +91,10 @@ const VERIFY_STAGE_HARNESS: Record<
     harnessSourcePath: 'system/verify_harness_1_4.c',
     contractHeaderPath: 'system/verify_contract_1_4.h',
   },
+  'ch1-cert': {
+    harnessSourcePath: 'system/verify_harness_1_5.c',
+    contractHeaderPath: 'system/include/ch1_contract.h',
+  },
 };
 
 /**
@@ -124,7 +129,7 @@ export class BuildEngine {
     stageId: string,
     cachedMainObjectBytes?: Uint8Array,
   ): Promise<BuildResult> {
-    const harness = VERIFY_STAGE_HARNESS[stageId];
+    const harness = VERIFY_STAGE_HARNESS[normalizeStageId(stageId)];
     if (!harness) {
       return {
         ok: false,

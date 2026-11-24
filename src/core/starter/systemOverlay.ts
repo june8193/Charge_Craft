@@ -598,6 +598,144 @@ int verify_main(void) {
 }
 `;
 
+const VERIFY_HARNESS_1_5_C = `#include <stdbool.h>
+#include <stdint.h>
+#include "ch1_contract.h"
+
+#define HARNESS_GPIO_DIR (*(volatile uint32_t *)0x40001000u)
+#define HARNESS_GPIO_OUT (*(volatile uint32_t *)0x40001004u)
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+extern void __verify_set_aux(uint32_t on);
+extern uint32_t __verify_uart_len(void);
+extern uint32_t __verify_uart_byte(uint32_t index);
+extern void __verify_uart_clear(void);
+extern void __verify_set_cp_mv(int32_t mv);
+extern void __verify_set_pp_mv(int32_t mv);
+
+static void assert_u32_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  if (actual != expected) {
+    __verify_report(1u, scenario_id, expected, actual);
+  }
+}
+
+static void assert_i32_eq(uint32_t scenario_id, int32_t expected, int32_t actual) {
+  if (actual != expected) {
+    __verify_report(1u, scenario_id, (uint32_t)expected, (uint32_t)actual);
+  }
+}
+
+static void assert_uart_eq(uint32_t scenario_id, const char *expected) {
+  uint32_t exp_len = 0u;
+  while (expected[exp_len] != '\\0') {
+    exp_len++;
+  }
+  uint32_t actual_len = __verify_uart_len();
+  if (actual_len != exp_len) {
+    __verify_report(1u, scenario_id, exp_len, actual_len);
+  }
+  for (uint32_t i = 0u; i < exp_len; i++) {
+    uint32_t ch = __verify_uart_byte(i);
+    if (ch != (uint32_t)(uint8_t)expected[i]) {
+      __verify_report(1u, scenario_id, (uint32_t)(uint8_t)expected[i], ch);
+    }
+  }
+}
+
+int verify_main(void) {
+  /* Scenario 1 (1-1 cumulative): GPIO outputs & neighbor bit preservation */
+  HARNESS_GPIO_DIR = (0xA0u << 16);
+  gpio_init_outputs();
+  assert_u32_eq(1u, (0xA0u << 16) | 0x7u, HARNESS_GPIO_DIR & 0xFFFF0007u);
+
+  HARNESS_GPIO_OUT = 0x5500u;
+  gpio_set_status_led(true);
+  assert_u32_eq(1u, 0x5502u, HARNESS_GPIO_OUT);
+  gpio_set_fault_led(true);
+  assert_u32_eq(1u, 0x5506u, HARNESS_GPIO_OUT);
+  gpio_set_contactor_coil(true);
+  assert_u32_eq(1u, 0x5507u, HARNESS_GPIO_OUT);
+  gpio_set_status_led(false);
+  gpio_set_fault_led(false);
+  gpio_set_contactor_coil(false);
+  assert_u32_eq(1u, 0x5500u, HARNESS_GPIO_OUT);
+
+  /* Scenario 2 (1-2 cumulative): gpio_read_aux() LOW/HIGH toggle */
+  __verify_set_aux(0u);
+  assert_u32_eq(2u, 0u, gpio_read_aux() ? 1u : 0u);
+  __verify_set_aux(1u);
+  assert_u32_eq(2u, 1u, gpio_read_aux() ? 1u : 0u);
+  __verify_set_aux(0u);
+  assert_u32_eq(2u, 0u, gpio_read_aux() ? 1u : 0u);
+
+  /* Scenario 3 (1-3 cumulative): UART0 putc/puts/put_dec */
+  __verify_uart_clear();
+  uart0_puts("CH1:");
+  uart0_put_dec(-42);
+  uart0_putc('\\n');
+  assert_uart_eq(3u, "CH1:-42\\n");
+
+  /* Scenario 4 (1-4 cumulative): ADC0 CP/PP scaling & unassigned channel */
+  __verify_set_cp_mv(9000);
+  __verify_set_pp_mv(1980);
+  assert_i32_eq(4u, 9000, adc0_read_cp_mv());
+  assert_i32_eq(4u, 1980, adc0_read_pp_mv());
+  assert_u32_eq(4u, 0u, (uint32_t)adc0_read_raw(2u));
+
+  /* Scenario 5 (1-5 POST PASS): AUX=0, CP=+12V+-1V (12000, 11000, 13000) */
+  __verify_set_aux(0u);
+  __verify_set_cp_mv(12000);
+  gpio_set_fault_led(true);
+  gpio_set_contactor_coil(true);
+  __verify_uart_clear();
+  assert_u32_eq(5u, 1u, post_run() ? 1u : 0u);
+  assert_u32_eq(5u, 0x2u, HARNESS_GPIO_OUT & 0x7u);
+  assert_uart_eq(5u, "POST:PASS CP=12000\\n");
+
+  __verify_set_cp_mv(11000);
+  __verify_uart_clear();
+  assert_u32_eq(5u, 1u, post_run() ? 1u : 0u);
+  assert_uart_eq(5u, "POST:PASS CP=11000\\n");
+
+  __verify_set_cp_mv(13000);
+  __verify_uart_clear();
+  assert_u32_eq(5u, 1u, post_run() ? 1u : 0u);
+  assert_uart_eq(5u, "POST:PASS CP=13000\\n");
+
+  /* Scenario 6 (1-5 POST FAIL): AUX=1 stuck relay detected */
+  __verify_set_aux(1u);
+  __verify_set_cp_mv(12000);
+  gpio_set_status_led(true);
+  gpio_set_contactor_coil(true);
+  __verify_uart_clear();
+  assert_u32_eq(6u, 0u, post_run() ? 1u : 0u);
+  assert_u32_eq(6u, 0x4u, HARNESS_GPIO_OUT & 0x7u);
+  assert_uart_eq(6u, "POST:FAIL AUX=1 CP=12000\\n");
+
+  /* Scenario 7 (1-5 POST FAIL): CP out of +12V+-1V range */
+  __verify_set_aux(0u);
+  __verify_set_cp_mv(10992);
+  gpio_set_status_led(true);
+  __verify_uart_clear();
+  assert_u32_eq(7u, 0u, post_run() ? 1u : 0u);
+  assert_u32_eq(7u, 0x4u, HARNESS_GPIO_OUT & 0x7u);
+  assert_uart_eq(7u, "POST:FAIL AUX=0 CP=10992\\n");
+
+  __verify_set_cp_mv(13008);
+  __verify_uart_clear();
+  assert_u32_eq(7u, 0u, post_run() ? 1u : 0u);
+  assert_uart_eq(7u, "POST:FAIL AUX=0 CP=13008\\n");
+
+  __verify_set_cp_mv(-12000);
+  __verify_uart_clear();
+  assert_u32_eq(7u, 0u, post_run() ? 1u : 0u);
+  assert_uart_eq(7u, "POST:FAIL AUX=0 CP=-12000\\n");
+
+  __verify_report(0u, 7u, 0u, 0u);
+  return 0;
+}
+`;
+
 const LINKER_LD = `ENTRY(_start)
 
 MEMORY
@@ -656,6 +794,7 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/verify_harness_1_3.c': VERIFY_HARNESS_1_3_C,
   'system/verify_contract_1_4.h': VERIFY_CONTRACT_1_4_H,
   'system/verify_harness_1_4.c': VERIFY_HARNESS_1_4_C,
+  'system/verify_harness_1_5.c': VERIFY_HARNESS_1_5_C,
   'system/linker.ld': LINKER_LD,
 };
 

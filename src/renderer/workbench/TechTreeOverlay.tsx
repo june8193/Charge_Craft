@@ -53,10 +53,14 @@ export function TechTreeOverlay({
                     <div className="cc-tech-node-title">{node.title}</div>
                     <div className="cc-tech-node-meta">
                       {node.status === 'cleared'
-                        ? 'CLEARED'
-                        : node.status === 'active'
-                          ? 'ACTIVE'
-                          : node.unlockMilestone}
+                        ? node.isCert
+                          ? 'CERTIFIED · 인증 완료'
+                          : 'CLEARED'
+                        : node.status === 'needs_reverify'
+                          ? '회귀 경고 (재검증 필요)'
+                          : node.status === 'active'
+                            ? 'ACTIVE'
+                            : node.unlockMilestone}
                     </div>
                   </button>
                 );

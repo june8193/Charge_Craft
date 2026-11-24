@@ -12,6 +12,10 @@ import type {
   SimulationSnapshot,
   SourceBreakpoint,
 } from '../../core/simulation/SimulationSession';
+import {
+  CH1_GENERAL_STAGE_IDS,
+  recheckCh1Stages,
+} from '../../core/simulation/VerificationRunner';
 import { buildLiveMmioRegisterMap } from '../../core/simulation/MmioBitfields';
 import {
   unpackAnalogScopeBuffer,
@@ -188,40 +192,14 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         }
       }
     });
+    let disposed = false;
     const unsubVerify = client.subscribeVerify((result) => {
       setIsVerifying(false);
       setSimSnapshot(result.snapshot);
       if (result.passed) {
         setDiagnostics([]);
         setDrawerOpen(false);
-        const latest = latestWorkspaceRef.current;
-        const nextProgress: Record<string, StageProgressEntry> = {
-          ...latest.stageProgress,
-          [result.stageId]: {
-            status: 'cleared',
-            clearedAt: new Date().toISOString(),
-          },
-        };
-        const updatedTree = registry.getTechTree(nextProgress);
-        for (const chapter of updatedTree.chapters) {
-          for (const node of chapter.nodes) {
-            if (node.status === 'active' && !nextProgress[node.id]) {
-              nextProgress[node.id] = { status: 'not_started' };
-            }
-          }
-        }
-        setStageProgress(nextProgress);
-        if (latest.layout) {
-          void bridge.saveWorkspace({
-            playerFiles: latest.playerFiles,
-            layout: latest.layout,
-            stageProgress: nextProgress,
-          });
-        }
-        return;
-      }
-
-      if (result.failureDiagnostic) {
+      } else if (result.failureDiagnostic) {
         setDiagnostics([result.failureDiagnostic]);
         setDrawerTab('diag');
         setDrawerOpen(true);
@@ -233,12 +211,53 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           }));
         }
       }
+
+      const latest = latestWorkspaceRef.current;
+      const nextProgress: Record<string, StageProgressEntry> = {
+        ...latest.stageProgress,
+      };
+      if (result.passed) {
+        nextProgress[result.stageId] = {
+          status: 'cleared',
+          clearedAt: new Date().toISOString(),
+        };
+      }
+
+      const commitProgress = (progress: Record<string, StageProgressEntry>) => {
+        const reconciled = registry.withUnlockedDefaults(progress);
+        setStageProgress(reconciled);
+        const currentLatest = latestWorkspaceRef.current;
+        if (currentLatest.layout) {
+          void bridge.saveWorkspace({
+            playerFiles: currentLatest.playerFiles,
+            layout: currentLatest.layout,
+            stageProgress: reconciled,
+          });
+        }
+      };
+
+      if (result.passed) {
+        commitProgress(nextProgress);
+      }
+
+      void recheckCh1Stages(result.stageId, nextProgress, (prevStageId) =>
+        bridge.buildVerify(
+          latest.playerFiles,
+          prevStageId,
+          cachedMainObjectRef.current ?? undefined,
+        ),
+      ).then((recheckedProgress) => {
+        if (!disposed && recheckedProgress) {
+          commitProgress(recheckedProgress);
+        }
+      });
     });
     const unsubCursor = client.subscribeSnapshotCursor((snap) => {
       setCursorSnapshot(snap);
     });
 
     return () => {
+      disposed = true;
       unsubscribe();
       unsubVerify();
       unsubCursor();
@@ -581,6 +600,19 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     [registry, stageProgress],
   );
 
+  const regressedCh1Stages = useMemo(
+    () =>
+      CH1_GENERAL_STAGE_IDS.filter((id) => stageProgress[id]?.status === 'needs_reverify'),
+    [stageProgress],
+  );
+
+  const hasClearedCh1General = useMemo(
+    () => CH1_GENERAL_STAGE_IDS.some((id) => stageProgress[id]?.status === 'cleared'),
+    [stageProgress],
+  );
+
+  const isCh1Certified = stageProgress['ch1-cert']?.status === 'cleared';
+
   return (
     <div className="cc-workbench-root">
       {/* 100% Fullscreen Testbed Background Stage */}
@@ -628,6 +660,32 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         </nav>
 
         <div className="cc-hud-right">
+          {isCh1Certified && (
+            <span className="cc-hud-badge is-cert" data-testid="hud-ch1-cert-badge">
+              Ch 1 Certified
+            </span>
+          )}
+          {regressedCh1Stages.length > 0 ? (
+            <button
+              type="button"
+              className="cc-hud-badge is-warning"
+              data-testid="hud-regression-badge"
+              onClick={() => updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }))}
+            >
+              회귀 경고: {regressedCh1Stages.join(', ')}
+            </button>
+          ) : (
+            hasClearedCh1General && (
+              <button
+                type="button"
+                className="cc-hud-badge is-ok"
+                data-testid="hud-regression-badge"
+                onClick={() => updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }))}
+              >
+                Ch 1 회귀: 통과
+              </button>
+            )
+          )}
           <button
             type="button"
             className={`cc-peek-btn ${layout?.peekActive ? 'is-active' : ''}`}

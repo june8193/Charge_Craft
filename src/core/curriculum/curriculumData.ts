@@ -99,6 +99,10 @@ export interface TechTreeChapterDefinition {
 export const DEFAULT_STAGE_ID = '1-1' as const;
 export type StageId = typeof DEFAULT_STAGE_ID | (string & {});
 
+export function normalizeStageId(stageId: string): string {
+  return stageId === '1-5' ? 'ch1-cert' : stageId;
+}
+
 export const MANUAL_TABS: readonly ManualTabMeta[] = [
   { id: 'mcu', label: 'Virtual MCU Datasheet' },
   { id: 'iec', label: 'IEC 61851-1 & Testbed Spec' },
@@ -789,6 +793,71 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
           '1) adc0_read_raw(ch): ADC0->CR = (ch & 0xF) | (1 << 4); while ((ADC0->SR & 1) == 0) {} return ADC0->DR & 0xFFF;',
           '2) adc0_read_cp_mv(): raw = adc0_read_raw(0); return ((int32_t)raw - 2048) * 8;',
           '3) adc0_read_pp_mv(): return (int32_t)adc0_read_raw(1);',
+        ].join('\n'),
+      },
+    ],
+  },
+  'ch1-cert': {
+    id: 'ch1-cert',
+    chapterId: 'ch1',
+    title: '1-5. Ch 1 Certification — 보드 자가진단(POST)',
+    starterFiles: {},
+    defaultManualSectionId: 'mcu-adc0',
+    functionStub: [
+      'bool post_run(void) {',
+      '  // TODO: 1) COIL OFF 상태에서 AUX==0 확인 (고착 시 FAIL)',
+      '  // TODO: 2) ADC0 CP 전압 +12V ± 1V (11000~13000 mV) 확인',
+      '  // TODO: 3) PASS/FAIL LED 및 COIL OFF 제어',
+      '  // TODO: 4) UART0 "POST:PASS CP=<mv>\\n" 또는 "POST:FAIL AUX=<0|1> CP=<mv>\\n" 출력',
+      '  return false;',
+      '}',
+    ].join('\n'),
+    briefing: {
+      context:
+        'Chapter 1의 모든 HAL 모듈(GPIO 출력·AUX 입력·UART0·ADC0)을 단일 코드베이스로 통합해, 충전기 부팅 시 수행하는 보드 자가진단(POST: Power-On Self Test)을 구현합니다. 통과 시 Ch 1 인증이 완료됩니다.',
+      summary:
+        'bool post_run(void)를 구현하고, 기존 1-1 ~ 1-4 모든 누적 계약을 깨뜨리지 않고 Ch 1 Certification을 통과하세요.',
+      constraints: [
+        'CONTACTOR_COIL OFF 후 gpio_read_aux() == 0 확인 (AUX == 1이면 릴레이 고착으로 FAIL)',
+        'adc0_read_cp_mv()가 +12V ± 1V (11000 ~ 13000 mV) 범위인지 판정',
+        'PASS: STATUS_LED ON, FAULT_LED OFF / FAIL: STATUS_LED OFF, FAULT_LED ON, CONTACTOR_COIL OFF',
+        'UART0 출력: "POST:PASS CP=<mv>\\n" 또는 "POST:FAIL AUX=<0|1> CP=<mv>\\n"',
+      ],
+    },
+    checklist: [
+      { id: 'post-aux', label: '코일 OFF 후 AUX == 0 확인 (AUX=1 고착 시 FAIL)' },
+      { id: 'post-cp', label: 'CP 전압 11000~13000 mV (+12V ± 1V) 범위 판정' },
+      { id: 'post-led', label: 'PASS/FAIL에 따른 STATUS_LED, FAULT_LED, COIL 제어' },
+      { id: 'post-uart', label: 'UART0 정확 포맷 출력 (POST:PASS / POST:FAIL)' },
+      { id: 'post-cumul', label: '1-1 ~ 1-4 누적 계약 단일 코드베이스 동시 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 관련 매뉴얼 및 기존 HAL 함수',
+        penalty: 0,
+        manualSectionId: 'mcu-adc0',
+        body: 'post_run() 내부에서 직접 MMIO 레지스터를 다시 건드리기보다 이미 작성한 gpio_set_contactor_coil(), gpio_read_aux(), adc0_read_cp_mv(), gpio_set_status_led(), gpio_set_fault_led(), uart0_puts(), uart0_put_dec(), uart0_putc()를 조합해 호출하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 판정 조건과 안전 출력 순서',
+        penalty: 0,
+        manualSectionId: 'mcu-uart0',
+        body: '먼저 gpio_set_contactor_coil(false)로 코일을 끈 뒤 aux = gpio_read_aux(), cp_mv = adc0_read_cp_mv()를 읽으세요. pass = (!aux) && (cp_mv >= 11000 && cp_mv <= 13000) 입니다. FAIL 시에도 반드시 gpio_set_contactor_coil(false) 상태를 유지하고 FAULT_LED를 켜세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 의사코드 스케치',
+        penalty: 0,
+        body: [
+          'gpio_set_contactor_coil(false);',
+          'bool aux = gpio_read_aux();',
+          'int32_t cp_mv = adc0_read_cp_mv();',
+          'bool pass = (!aux) && (cp_mv >= 11000 && cp_mv <= 13000);',
+          'if (pass) { gpio_set_status_led(true); gpio_set_fault_led(false); uart0_puts("POST:PASS CP="); uart0_put_dec(cp_mv); uart0_putc(\'\\n\'); }',
+          'else { gpio_set_contactor_coil(false); gpio_set_status_led(false); gpio_set_fault_led(true); uart0_puts("POST:FAIL AUX="); uart0_put_dec(aux ? 1 : 0); uart0_puts(" CP="); uart0_put_dec(cp_mv); uart0_putc(\'\\n\'); }',
+          'return pass;',
         ].join('\n'),
       },
     ],

@@ -440,3 +440,184 @@ int32_t adc0_read_pp_mv(void) { return (int32_t)adc0_read_raw(1u); }
     expect(result.failureDiagnostic?.manualSectionId).toBe('mcu-adc0');
   });
 });
+
+const GOLDEN_CH1_MAIN_C = `#include <stdbool.h>
+#include <stdint.h>
+#include <mcu.h>
+#include <ch1_contract.h>
+
+void gpio_init_outputs(void) {
+  GPIO->DIR |= (1u << 0) | (1u << 1) | (1u << 2);
+}
+
+void gpio_set_status_led(bool on) {
+  GPIO->BSRR = on ? (1u << 1) : (1u << (16 + 1));
+}
+
+void gpio_set_fault_led(bool on) {
+  GPIO->BSRR = on ? (1u << 2) : (1u << (16 + 2));
+}
+
+void gpio_set_contactor_coil(bool on) {
+  GPIO->BSRR = on ? (1u << 0) : (1u << (16 + 0));
+}
+
+bool gpio_read_aux(void) {
+  return (GPIO->IN & (1u << 8)) != 0u;
+}
+
+void uart0_putc(char c) {
+  while ((UART0->SR & 1u) == 0u) {}
+  UART0->TXDR = (uint8_t)c;
+}
+
+void uart0_puts(const char *s) {
+  while (*s != '\\0') {
+    uart0_putc(*s++);
+  }
+}
+
+void uart0_put_dec(int32_t v) {
+  char buf[12];
+  uint32_t mag;
+  int idx = 0;
+  if (v == 0) {
+    uart0_putc('0');
+    return;
+  }
+  if (v < 0) {
+    uart0_putc('-');
+    mag = (uint32_t)(-(v + 1)) + 1u;
+  } else {
+    mag = (uint32_t)v;
+  }
+  while (mag > 0u) {
+    buf[idx++] = (char)('0' + (mag % 10u));
+    mag /= 10u;
+  }
+  while (idx > 0) {
+    uart0_putc(buf[--idx]);
+  }
+}
+
+uint16_t adc0_read_raw(uint8_t ch) {
+  ADC0->CR = (uint32_t)(ch & 0x0Fu) | (1u << 4);
+  while ((ADC0->SR & 1u) == 0u) {}
+  return (uint16_t)(ADC0->DR & 0x0FFFu);
+}
+
+int32_t adc0_read_cp_mv(void) {
+  return ((int32_t)adc0_read_raw(0u) - 2048) * 8;
+}
+
+int32_t adc0_read_pp_mv(void) {
+  return (int32_t)adc0_read_raw(1u);
+}
+
+bool post_run(void) {
+  gpio_set_contactor_coil(false);
+  bool aux = gpio_read_aux();
+  int32_t cp_mv = adc0_read_cp_mv();
+  bool pass = (!aux) && (cp_mv >= 11000 && cp_mv <= 13000);
+  if (pass) {
+    gpio_set_status_led(true);
+    gpio_set_fault_led(false);
+    uart0_puts("POST:PASS CP=");
+    uart0_put_dec(cp_mv);
+    uart0_putc('\\n');
+  } else {
+    gpio_set_contactor_coil(false);
+    gpio_set_status_led(false);
+    gpio_set_fault_led(true);
+    uart0_puts("POST:FAIL AUX=");
+    uart0_put_dec(aux ? 1 : 0);
+    uart0_puts(" CP=");
+    uart0_put_dec(cp_mv);
+    uart0_putc('\\n');
+  }
+  return pass;
+}
+
+int main(void) {
+  gpio_init_outputs();
+  (void)post_run();
+  while (1) {}
+  return 0;
+}
+`;
+
+describe('VerificationRunner (Stage 1-5 / Ch 1 Certification POST E2E)', () => {
+  async function run15Verification(mainC: string, stageId = 'ch1-cert') {
+    const { getSystemOverlayFilesForStage } = await import(
+      '../../src/core/starter/starterFiles'
+    );
+    const toolchain = new NativeCompilerToolchain();
+    const engine = new BuildEngine(toolchain);
+    const vfs = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage(stageId),
+      playerFiles: [{ path: 'src/main.c', content: mainC, mtimeSeq: 1 }],
+    });
+    const build = await engine.buildVerify(vfs, stageId);
+    if (!build.ok) {
+      throw new Error(`Verify 1-5 build failed (${build.failedStage}): ${build.rawLog}`);
+    }
+    const runner = new VerificationRunner();
+    return runner.runStage(new SimulationSession(), build.elf, stageId, {
+      maxCycles: 1_000_000,
+    });
+  }
+
+  it('passes all cumulative 1-1~1-5 scenarios for golden Ch 1 firmware', async () => {
+    const result = await run15Verification(GOLDEN_CH1_MAIN_C);
+    expect(result.stageId).toBe('ch1-cert');
+    expect(result.passed).toBe(true);
+    expect(result.haltReason).toBe('ebreak_pass');
+    expect(result.failureDiagnostic).toBeNull();
+    expect(result.scenarios.length).toBeGreaterThanOrEqual(7);
+    expect(result.scenarios.every((s) => s.status === 'passed')).toBe(true);
+  });
+
+  it('fails when post_run does not detect stuck AUX==1', async () => {
+    const ignoreAux = GOLDEN_CH1_MAIN_C.replace(
+      'bool aux = gpio_read_aux();',
+      'bool aux = false;',
+    );
+    const result = await run15Verification(ignoreAux);
+    expect(result.passed).toBe(false);
+    expect(result.haltReason).toBe('ebreak_fail');
+    expect(result.failedScenarioId).toBe(6);
+  });
+
+  it('fails when post_run accepts out-of-range CP voltage', async () => {
+    const wideCp = GOLDEN_CH1_MAIN_C.replace(
+      'cp_mv >= 11000 && cp_mv <= 13000',
+      'cp_mv >= 8000 && cp_mv <= 15000',
+    );
+    const result = await run15Verification(wideCp);
+    expect(result.passed).toBe(false);
+    expect(result.haltReason).toBe('ebreak_fail');
+    expect(result.failedScenarioId).toBe(7);
+  });
+
+  it('fails when post_run outputs wrong UART0 report format', async () => {
+    const badFormat = GOLDEN_CH1_MAIN_C.replace(
+      'uart0_puts("POST:PASS CP=");',
+      'uart0_puts("POST:OK CP=");',
+    );
+    const result = await run15Verification(badFormat);
+    expect(result.passed).toBe(false);
+    expect(result.haltReason).toBe('ebreak_fail');
+    expect(result.failedScenarioId).toBe(5);
+  });
+
+  it('fails at cumulative stage 1-1 scenario when gpio_set_status_led regresses', async () => {
+    const regressed11 = GOLDEN_CH1_MAIN_C.replace(
+      'GPIO->BSRR = on ? (1u << 1) : (1u << (16 + 1));',
+      'GPIO->OUT = on ? (1u << 1) : 0u;',
+    );
+    const result = await run15Verification(regressed11);
+    expect(result.passed).toBe(false);
+    expect(result.haltReason).toBe('ebreak_fail');
+    expect(result.failedScenarioId).toBe(1);
+  });
+});

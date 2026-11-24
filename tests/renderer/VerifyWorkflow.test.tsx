@@ -486,3 +486,216 @@ describe('Stage 1-4 Testbed CP/PP Presets, Oscilloscope Analog Channels & Verify
     );
   });
 });
+
+const GOLDEN_CH1_CERT_FIRMWARE = `#include <stdbool.h>
+#include <stdint.h>
+#include <mcu.h>
+#include <ch1_contract.h>
+
+void gpio_init_outputs(void) {
+  GPIO->DIR |= (1u << 0) | (1u << 1) | (1u << 2);
+}
+
+void gpio_set_status_led(bool on) {
+  GPIO->BSRR = on ? (1u << 1) : (1u << (16 + 1));
+}
+
+void gpio_set_fault_led(bool on) {
+  GPIO->BSRR = on ? (1u << 2) : (1u << (16 + 2));
+}
+
+void gpio_set_contactor_coil(bool on) {
+  GPIO->BSRR = on ? (1u << 0) : (1u << (16 + 0));
+}
+
+bool gpio_read_aux(void) {
+  return (GPIO->IN & (1u << 8)) != 0u;
+}
+
+void uart0_putc(char c) {
+  while ((UART0->SR & 1u) == 0u) {}
+  UART0->TXDR = (uint8_t)c;
+}
+
+void uart0_puts(const char *s) {
+  while (*s != '\\0') {
+    uart0_putc(*s++);
+  }
+}
+
+void uart0_put_dec(int32_t v) {
+  char buf[12];
+  uint32_t mag;
+  int idx = 0;
+  if (v == 0) {
+    uart0_putc('0');
+    return;
+  }
+  if (v < 0) {
+    uart0_putc('-');
+    mag = (uint32_t)(-(v + 1)) + 1u;
+  } else {
+    mag = (uint32_t)v;
+  }
+  while (mag > 0u) {
+    buf[idx++] = (char)('0' + (mag % 10u));
+    mag /= 10u;
+  }
+  while (idx > 0) {
+    uart0_putc(buf[--idx]);
+  }
+}
+
+uint16_t adc0_read_raw(uint8_t ch) {
+  ADC0->CR = (uint32_t)(ch & 0x0Fu) | (1u << 4);
+  while ((ADC0->SR & 1u) == 0u) {}
+  return (uint16_t)(ADC0->DR & 0x0FFFu);
+}
+
+int32_t adc0_read_cp_mv(void) {
+  return ((int32_t)adc0_read_raw(0u) - 2048) * 8;
+}
+
+int32_t adc0_read_pp_mv(void) {
+  return (int32_t)adc0_read_raw(1u);
+}
+
+bool post_run(void) {
+  gpio_set_contactor_coil(false);
+  bool aux = gpio_read_aux();
+  int32_t cp_mv = adc0_read_cp_mv();
+  bool pass = (!aux) && (cp_mv >= 11000 && cp_mv <= 13000);
+  if (pass) {
+    gpio_set_status_led(true);
+    gpio_set_fault_led(false);
+    uart0_puts("POST:PASS CP=");
+    uart0_put_dec(cp_mv);
+    uart0_putc('\\n');
+  } else {
+    gpio_set_contactor_coil(false);
+    gpio_set_status_led(false);
+    gpio_set_fault_led(true);
+    uart0_puts("POST:FAIL AUX=");
+    uart0_put_dec(aux ? 1 : 0);
+    uart0_puts(" CP=");
+    uart0_put_dec(cp_mv);
+    uart0_putc('\\n');
+  }
+  return pass;
+}
+
+int main(void) {
+  gpio_init_outputs();
+  (void)post_run();
+  while (1) {}
+  return 0;
+}
+`;
+
+describe('Stage 1-5 Ch 1 Certification & Non-Blocking Regression Badge E2E', () => {
+  it('completes Ch 1 Certification on 1-5 Verify, persists it, and activates Tech Tree & HUD cert badges', async () => {
+    const storage = new InMemoryStorage();
+    const bridge = createPersistentRealBridge(storage);
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: { ...initial.layout, activeStageId: 'ch1-cert' },
+      stageProgress: {
+        '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
+        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
+        '1-3': { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
+        '1-4': { status: 'cleared', clearedAt: '2026-11-24T00:03:00Z' },
+      },
+      playerFiles: [{ path: 'src/main.c', content: GOLDEN_CH1_CERT_FIRMWARE, mtimeSeq: 5 }],
+    });
+
+    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-5. Ch 1 Certification');
+    });
+
+    fireEvent.click(screen.getByTestId('verify-btn'));
+
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('hud-ch1-cert-badge')).toBeInTheDocument();
+      },
+      { timeout: 6000 },
+    );
+
+    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-node-ch1-cert')).toHaveTextContent('CERTIFIED');
+    });
+
+    unmount();
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('hud-ch1-cert-badge')).toHaveTextContent('Ch 1 Certified');
+    });
+  });
+
+  it('auto-rechecks previously cleared Ch 1 stages after Verify, updates non-blocking regression badges in HUD & Tech Tree, and persists', async () => {
+    const storage = new InMemoryStorage();
+    const bridge = createPersistentRealBridge(storage);
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+
+    // 1-2 is valid, but 1-1 gpio_set_status_led regressed (clobbers GPIO_OUT)
+    const regressed11Firmware = `${GOLDEN_1_1_FIRMWARE.replace(
+      'GPIO_BSRR = on ? (1u << 1) : (1u << (16 + 1));',
+      '(*(volatile uint32_t *)0x40001004u) = on ? (1u << 1) : 0u;',
+    )}
+#define GPIO_IN (*(volatile uint32_t *)0x40001008u)
+bool gpio_read_aux(void) {
+  return (GPIO_IN & (1u << 8)) != 0u;
+}
+`;
+
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: { ...initial.layout, activeStageId: '1-2' },
+      stageProgress: {
+        '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
+        '1-2': { status: 'not_started' },
+      },
+      playerFiles: [{ path: 'src/main.c', content: regressed11Firmware, mtimeSeq: 6 }],
+    });
+
+    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('verify-btn')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('verify-btn'));
+
+    // 1-2 passes AND non-blocking regression badge warns about 1-1
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('hud-regression-badge')).toHaveTextContent('회귀 경고: 1-1');
+      },
+      { timeout: 6000 },
+    );
+
+    expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
+
+    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-node-1-1')).toHaveTextContent('회귀 경고');
+    });
+    // Non-blocking: 1-1 remains selectable and 1-3 is unlocked
+    expect(screen.getByTestId('tech-node-1-1')).not.toBeDisabled();
+    expect(screen.getByTestId('tech-node-1-2')).toHaveTextContent('CLEARED');
+    expect(screen.getByTestId('tech-node-1-3')).not.toBeDisabled();
+
+    unmount();
+
+    // Persistence retains needs_reverify after remount
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('hud-regression-badge')).toHaveTextContent('회귀 경고: 1-1');
+    });
+  });
+});

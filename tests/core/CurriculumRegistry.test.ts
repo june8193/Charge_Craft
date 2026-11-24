@@ -193,4 +193,29 @@ describe('CurriculumRegistry', () => {
     expect(node14).toBeDefined();
     expect(node14!.status).toBe('active');
   });
+
+  it('unlocks ch1-cert (1-5 POST) after 1-4 clear and exposes needs_reverify non-blockingly in Tech Tree', () => {
+    const certStage = registry.getStage('ch1-cert');
+    expect(certStage).toBeDefined();
+    expect(certStage!.title).toContain('1-5');
+    expect(certStage!.functionStub).toContain('post_run');
+    expect(registry.getHints('ch1-cert')).toHaveLength(3);
+    expect(registry.getStage('1-5')?.id).toBe('ch1-cert');
+
+    const tree = registry.getTechTree({
+      '1-1': { status: 'needs_reverify', clearedAt: '2026-11-23T00:00:00Z' },
+      '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
+      '1-3': { status: 'cleared', clearedAt: '2026-11-23T00:02:00Z' },
+      '1-4': { status: 'cleared', clearedAt: '2026-11-23T00:03:00Z' },
+    });
+
+    const node11 = tree.chapters[0].nodes.find((n) => n.id === '1-1');
+    const node12 = tree.chapters[0].nodes.find((n) => n.id === '1-2');
+    const nodeCert = tree.chapters[0].nodes.find((n) => n.id === 'ch1-cert');
+
+    expect(node11?.status).toBe('needs_reverify');
+    expect(node12?.status).toBe('cleared');
+    expect(nodeCert?.status).toBe('active');
+    expect(nodeCert?.isCert).toBe(true);
+  });
 });

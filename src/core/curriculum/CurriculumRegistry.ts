@@ -7,6 +7,7 @@ import {
   MANUAL_TABS,
   STAGE_DEFINITIONS,
   TECH_TREE_CHAPTERS,
+  normalizeStageId,
   type ManualSection,
   type ManualTabId,
   type ManualTabMeta,
@@ -32,7 +33,7 @@ export type {
   TechTreeNodeDefinition,
 } from './curriculumData';
 
-export type TechTreeNodeStatus = 'active' | 'cleared' | 'locked';
+export type TechTreeNodeStatus = 'active' | 'cleared' | 'needs_reverify' | 'locked';
 
 export interface TechTreeNodeState {
   id: string;
@@ -55,7 +56,13 @@ export interface TechTreeSnapshot {
   chapters: readonly TechTreeChapterState[];
 }
 
-const ACTIVE_PLAYABLE_STAGES = new Set<StageId>([DEFAULT_STAGE_ID, '1-2', '1-3', '1-4']);
+const ACTIVE_PLAYABLE_STAGES = new Set<StageId>([
+  DEFAULT_STAGE_ID,
+  '1-2',
+  '1-3',
+  '1-4',
+  'ch1-cert',
+]);
 
 function isRequirementSatisfied(
   requires: readonly string[],
@@ -136,7 +143,7 @@ export class CurriculumRegistry {
   }
 
   getStage(stageId: string): StageDefinition | undefined {
-    return STAGE_DEFINITIONS[stageId];
+    return STAGE_DEFINITIONS[normalizeStageId(stageId)];
   }
 
   getPlayableStageIds(): string[] {
@@ -144,7 +151,7 @@ export class CurriculumRegistry {
   }
 
   getHints(stageId: string): readonly StageHint[] {
-    return STAGE_DEFINITIONS[stageId]?.hints ?? [];
+    return STAGE_DEFINITIONS[normalizeStageId(stageId)]?.hints ?? [];
   }
 
   getTechTree(stageProgress: Record<string, StageProgressEntry>): TechTreeSnapshot {
@@ -159,7 +166,14 @@ export class CurriculumRegistry {
             ACTIVE_PLAYABLE_STAGES.has(node.id) &&
             isRequirementSatisfied(node.requires, stageProgress)
           ) {
-            status = stageProgress[node.id]?.status === 'cleared' ? 'cleared' : 'active';
+            const entryStatus = stageProgress[node.id]?.status;
+            if (entryStatus === 'cleared') {
+              status = 'cleared';
+            } else if (entryStatus === 'needs_reverify') {
+              status = 'needs_reverify';
+            } else {
+              status = 'active';
+            }
           }
           const title = status === 'locked' ? node.title : node.title.replace('🔒 ', '');
           return {
@@ -174,6 +188,25 @@ export class CurriculumRegistry {
         }),
       })),
     };
+  }
+
+  /**
+   * Returns a shallow copy of stageProgress with newly unlocked Tech Tree nodes
+   * initialized to 'not_started' when not yet present.
+   */
+  withUnlockedDefaults(
+    stageProgress: Record<string, StageProgressEntry>,
+  ): Record<string, StageProgressEntry> {
+    const next: Record<string, StageProgressEntry> = { ...stageProgress };
+    const tree = this.getTechTree(next);
+    for (const chapter of tree.chapters) {
+      for (const node of chapter.nodes) {
+        if (node.status === 'active' && !next[node.id]) {
+          next[node.id] = { status: 'not_started' };
+        }
+      }
+    }
+    return next;
   }
 
   getManualTabs(): readonly ManualTabMeta[] {
