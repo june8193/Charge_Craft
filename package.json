@@ -12,6 +12,7 @@
     "test:watch": "vitest",
     "electron:build": "tsc -p tsconfig.main.json && vite build",
     "electron:start": "npm run electron:build && electron .",
+    "electron:dist": "npm run electron:build && electron-builder",
     "toolchain:setup": "node scripts/setup-llvm-sidecar.mjs"
   },
   "dependencies": {
@@ -31,9 +32,36 @@
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.4.1",
     "electron": "^35.1.5",
+    "electron-builder": "^26.18.0",
     "jsdom": "^26.1.0",
     "typescript": "^5.8.2",
     "vite": "^6.2.5",
     "vitest": "^3.1.1"
+  },
+  "build": {
+    "appId": "com.chargecraft.app",
+    "productName": "Charge Craft",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": ".toolchain/llvm",
+        "to": "toolchain",
+        "filter": [
+          "**/*",
+          "!bin/clang++.exe",
+          "!bin/clang++"
+        ]
+      }
+    ],
+    "win": {
+      "target": ["dir"],
+      "signAndEditExecutable": false
+    }
   }
 }

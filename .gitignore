@@ -3,6 +3,7 @@ work
 node_modules
 dist
 dist-electron
+release
 .vite
 .toolchain
 *.local
