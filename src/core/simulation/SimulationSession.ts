@@ -114,6 +114,13 @@ export interface SimulationSnapshot {
   irqCtrlIpr: number;
   irqCtrlPrio0: number;
   irqCtrlGie: number;
+  tim0Cr: number;
+  tim0Psc: number;
+  tim0Arr: number;
+  tim0Ccr: number;
+  tim0Sr: number;
+  tim0Ier: number;
+  tim0Cnt: number;
   cpVoltageMv: number;
   ppVoltageMv: number;
   contactorCoilOn: boolean;
@@ -197,6 +204,13 @@ export class SimulationSession {
     irqCtrlIpr: 0,
     irqCtrlPrio0: 0,
     irqCtrlGie: 0,
+    tim0Cr: 0,
+    tim0Psc: 0,
+    tim0Arr: 1000,
+    tim0Ccr: 500,
+    tim0Sr: 0,
+    tim0Ier: 0,
+    tim0Cnt: 0,
     cpVoltageMv: DEFAULT_CP_VOLTAGE_MV,
     ppVoltageMv: DEFAULT_PP_VOLTAGE_MV,
     pinMask: 0,
@@ -206,6 +220,9 @@ export class SimulationSession {
   constructor() {
     this.peripherals.setOnGpioWrite(() => {
       this.handleSignalChange(SNAPSHOT_REASON_GPIO);
+    });
+    this.peripherals.setOnCpVoltageChange((cycle, cpMv, ppMv) => {
+      this.decimator.recordAnalogChange(cycle, cpMv, ppMv);
     });
     this.peripherals.setOnUartTx((byte, cycle) => {
       this.handleUartTx(byte, cycle);
@@ -361,6 +378,13 @@ export class SimulationSession {
       irqCtrlIpr: entry.irqCtrlIpr,
       irqCtrlPrio0: entry.irqCtrlPrio0,
       irqCtrlGie: entry.irqCtrlGie,
+      tim0Cr: entry.tim0Cr,
+      tim0Psc: entry.tim0Psc,
+      tim0Arr: entry.tim0Arr,
+      tim0Ccr: entry.tim0Ccr,
+      tim0Sr: entry.tim0Sr,
+      tim0Ier: entry.tim0Ier,
+      tim0Cnt: entry.tim0Cnt,
       cpVoltageMv: entry.cpVoltageMv,
       ppVoltageMv: entry.ppVoltageMv,
       contactorCoilOn: (entry.pinMask & SCOPE_CH_COIL) !== 0,
@@ -507,6 +531,7 @@ export class SimulationSession {
     const uart0 = this.peripherals.getUart0Registers();
     const adc0 = this.peripherals.getAdc0Registers();
     const irqCtrl = this.peripherals.getIrqCtrlRegisters();
+    const tim0 = this.peripherals.getTim0Registers();
     const input = this.ringRecordInput;
     input.cycleCount = cycle;
     input.pc = this.core.pc >>> 0;
@@ -524,6 +549,13 @@ export class SimulationSession {
     input.irqCtrlIpr = irqCtrl.ipr;
     input.irqCtrlPrio0 = irqCtrl.prio0;
     input.irqCtrlGie = irqCtrl.gie;
+    input.tim0Cr = tim0.cr;
+    input.tim0Psc = tim0.psc;
+    input.tim0Arr = tim0.arr;
+    input.tim0Ccr = tim0.ccr;
+    input.tim0Sr = tim0.sr;
+    input.tim0Ier = tim0.ier;
+    input.tim0Cnt = tim0.cnt;
     input.cpVoltageMv = this.peripherals.getCpVoltageMv();
     input.ppVoltageMv = this.peripherals.getPpVoltageMv();
     input.pinMask = pinMask;
@@ -728,6 +760,7 @@ export class SimulationSession {
     const uart0 = this.peripherals.getUart0Registers();
     const adc0 = this.peripherals.getAdc0Registers();
     const irqCtrl = this.peripherals.getIrqCtrlRegisters();
+    const tim0 = this.peripherals.getTim0Registers();
     const pc = this.core.pc >>> 0;
     const location = this.loadedElf ? resolveAddressToLocation(this.lineTable, pc) : null;
     const watchVariables =
@@ -752,6 +785,13 @@ export class SimulationSession {
       irqCtrlIpr: irqCtrl.ipr,
       irqCtrlPrio0: irqCtrl.prio0,
       irqCtrlGie: irqCtrl.gie,
+      tim0Cr: tim0.cr,
+      tim0Psc: tim0.psc,
+      tim0Arr: tim0.arr,
+      tim0Ccr: tim0.ccr,
+      tim0Sr: tim0.sr,
+      tim0Ier: tim0.ier,
+      tim0Cnt: tim0.cnt,
       cpVoltageMv: this.peripherals.getCpVoltageMv(),
       ppVoltageMv: this.peripherals.getPpVoltageMv(),
       contactorCoilOn: pins.contactorCoilOn,

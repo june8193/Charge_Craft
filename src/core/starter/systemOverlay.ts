@@ -493,6 +493,7 @@ const MCU_H = `#ifndef _CHARGECRAFT_MCU_H
 #define UART0_BASE    0x40002000UL
 #define ADC0_BASE     0x40003000UL
 #define IRQ_CTRL_BASE 0x40004000UL
+#define TIM0_BASE     0x40005000UL
 
 typedef struct {
   volatile uint32_t RST_SR;
@@ -525,11 +526,22 @@ typedef struct {
   volatile uint32_t GIE;
 } IRQ_CTRL_TypeDef;
 
+typedef struct {
+  volatile uint32_t CR;
+  volatile uint32_t PSC;
+  volatile uint32_t ARR;
+  volatile uint32_t CCR;
+  volatile uint32_t SR;
+  volatile uint32_t IER;
+  volatile uint32_t CNT;
+} TIM0_TypeDef;
+
 #define SYS      ((SYS_TypeDef *)SYS_BASE)
 #define GPIO     ((GPIO_TypeDef *)GPIO_BASE)
 #define UART0    ((UART0_TypeDef *)UART0_BASE)
 #define ADC0     ((ADC0_TypeDef *)ADC0_BASE)
 #define IRQ_CTRL ((IRQ_CTRL_TypeDef *)IRQ_CTRL_BASE)
+#define TIM0     ((TIM0_TypeDef *)TIM0_BASE)
 
 static inline void __enable_irq(void) {
   IRQ_CTRL->GIE = 1u;
@@ -965,6 +977,143 @@ int verify_main(void) {
 }
 `;
 
+const VERIFY_CONTRACT_2_3_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_2_3_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_2_3_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+void tim0_init_pwm_1khz(uint16_t duty_permille);
+void tim0_set_duty_permille(uint16_t duty_permille);
+void tim0_set_dc_mode(bool low_level);
+uint32_t tim0_get_tick_count(void);
+void ISR_TIM0(void);
+
+#endif
+`;
+
+const VERIFY_HARNESS_2_3_C = `#include <stdbool.h>
+#include <stdint.h>
+#include "verify_contract_2_3.h"
+
+#define SYS_CYCLE_LO  (*(volatile uint32_t *)0x40000004u)
+#define ADC0_CR       (*(volatile uint32_t *)0x40003000u)
+#define ADC0_SR       (*(volatile uint32_t *)0x40003004u)
+#define ADC0_DR       (*(volatile uint32_t *)0x40003008u)
+#define IRQ_CTRL_IER  (*(volatile uint32_t *)0x40004000u)
+#define IRQ_CTRL_GIE  (*(volatile uint32_t *)0x4000400Cu)
+#define TIM0_CR       (*(volatile uint32_t *)0x40005000u)
+#define TIM0_PSC      (*(volatile uint32_t *)0x40005004u)
+#define TIM0_ARR      (*(volatile uint32_t *)0x40005008u)
+#define TIM0_CCR      (*(volatile uint32_t *)0x4000500Cu)
+#define TIM0_CNT      (*(volatile uint32_t *)0x40005018u)
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+
+static void assert_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  if (actual != expected) {
+    __verify_report(1u, scenario_id, expected, actual);
+  }
+}
+
+static void wait_cycles(uint32_t cycles) {
+  uint32_t start = SYS_CYCLE_LO;
+  while ((SYS_CYCLE_LO - start) < cycles) {
+  }
+}
+
+static int32_t sample_cp_mv_sync(void) {
+  ADC0_CR = 0x10u; /* CH0 (CP) | START */
+  while ((ADC0_SR & 1u) == 0u) {
+  }
+  int32_t raw = (int32_t)(ADC0_DR & 0x0FFFu);
+  return (raw - 2048) * 8;
+}
+
+static void wait_cnt_range(uint32_t min_cnt, uint32_t max_cnt) {
+  for (;;) {
+    uint32_t c = TIM0_CNT;
+    if (c >= min_cnt && c <= max_cnt) {
+      return;
+    }
+  }
+}
+
+int verify_main(void) {
+  /* Scenario 1: TIM0 1kHz config (PSC=9, ARR=1000, EN|PWM_EN) & 50% initial duty */
+  tim0_init_pwm_1khz(500u);
+  assert_eq(1u, 9u, TIM0_PSC);
+  assert_eq(1u, 1000u, TIM0_ARR);
+  assert_eq(1u, 500u, TIM0_CCR);
+  assert_eq(1u, 0x3u, TIM0_CR & 0x3u);
+  assert_eq(1u, 1u, IRQ_CTRL_IER & 1u);
+  assert_eq(1u, 1u, IRQ_CTRL_GIE & 1u);
+
+  /* Scenario 2: 1kHz periodic ISR_TIM0 tick count (no missed IRQ or infinite W1C re-entry) */
+  uint32_t t0 = tim0_get_tick_count();
+  wait_cycles(35000u); /* 3.5 ms -> 3 or 4 ticks */
+  uint32_t t1 = tim0_get_tick_count();
+  uint32_t delta1 = t1 - t0;
+  if (delta1 < 2u || delta1 > 5u) {
+    __verify_report(1u, 2u, 3u, delta1);
+  }
+  wait_cycles(20000u); /* +2.0 ms -> 1 to 3 more ticks */
+  uint32_t t2 = tim0_get_tick_count();
+  uint32_t delta2 = t2 - t1;
+  if (delta2 < 1u || delta2 > 3u) {
+    __verify_report(1u, 2u, 2u, delta2);
+  }
+
+  /* Scenario 3: Duty precision (25% = 250, 80% = 800, 50% = 500) & CP PWM polarity */
+  tim0_set_duty_permille(250u);
+  assert_eq(3u, 250u, TIM0_CCR);
+  wait_cnt_range(50u, 180u);
+  int32_t cp_hi_25 = sample_cp_mv_sync();
+  if (cp_hi_25 < 11000) {
+    __verify_report(1u, 3u, 12000u, (uint32_t)cp_hi_25);
+  }
+  wait_cnt_range(350u, 850u);
+  int32_t cp_lo_25 = sample_cp_mv_sync();
+  if (cp_lo_25 > -11000) {
+    __verify_report(1u, 3u, (uint32_t)(-12000), (uint32_t)cp_lo_25);
+  }
+
+  tim0_set_duty_permille(800u);
+  assert_eq(3u, 800u, TIM0_CCR);
+  wait_cnt_range(600u, 740u);
+  int32_t cp_hi_80 = sample_cp_mv_sync();
+  if (cp_hi_80 < 11000) {
+    __verify_report(1u, 3u, 12000u, (uint32_t)cp_hi_80);
+  }
+  wait_cnt_range(850u, 960u);
+  int32_t cp_lo_80 = sample_cp_mv_sync();
+  if (cp_lo_80 > -11000) {
+    __verify_report(1u, 3u, (uint32_t)(-12000), (uint32_t)cp_lo_80);
+  }
+
+  /* Scenario 4: DC (+12V/-12V) <-> PWM mode switching */
+  tim0_set_dc_mode(false);
+  assert_eq(4u, 0u, TIM0_CR & 0x2u);
+  int32_t dc_pos = sample_cp_mv_sync();
+  if (dc_pos < 11000) {
+    __verify_report(1u, 4u, 12000u, (uint32_t)dc_pos);
+  }
+
+  tim0_set_dc_mode(true);
+  assert_eq(4u, 0u, TIM0_CR & 0x2u);
+  int32_t dc_neg = sample_cp_mv_sync();
+  if (dc_neg > -11000) {
+    __verify_report(1u, 4u, (uint32_t)(-12000), (uint32_t)dc_neg);
+  }
+
+  tim0_init_pwm_1khz(500u);
+  assert_eq(4u, 0x3u, TIM0_CR & 0x3u);
+
+  __verify_report(0u, 4u, 0u, 0u);
+  return 0;
+}
+`;
+
 const LINKER_LD = `ENTRY(_start)
 
 MEMORY
@@ -1030,6 +1179,8 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/verify_harness_2_2.c': VERIFY_HARNESS_2_2_C,
   'system/verify_contract_b1.h': VERIFY_CONTRACT_B1_H,
   'system/verify_harness_b1.c': VERIFY_HARNESS_B1_C,
+  'system/verify_contract_2_3.h': VERIFY_CONTRACT_2_3_H,
+  'system/verify_harness_2_3.c': VERIFY_HARNESS_2_3_C,
   'system/linker.ld': LINKER_LD,
 };
 

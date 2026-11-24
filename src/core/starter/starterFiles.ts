@@ -150,6 +150,51 @@ uint32_t b1_wait_sys_cycle_delta(uint32_t min_delta) {
 `,
 };
 
+export const STAGE_2_3_STARTER_FILES: Record<string, string> = {
+  'include/tim0_hal.h': `#ifndef TIM0_HAL_H
+#define TIM0_HAL_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+void tim0_init_pwm_1khz(uint16_t duty_permille);
+void tim0_set_duty_permille(uint16_t duty_permille);
+void tim0_set_dc_mode(bool low_level);
+uint32_t tim0_get_tick_count(void);
+void ISR_TIM0(void);
+
+#endif
+`,
+  'src/tim0_hal.c': `#include "tim0_hal.h"
+#include <mcu.h>
+
+static volatile uint32_t s_tim0_ticks = 0u;
+
+void ISR_TIM0(void) {
+  // TODO: Clear TIM0->SR UIF (W1C) and IRQ_CTRL->IPR bit 0, then increment s_tim0_ticks
+}
+
+void tim0_set_duty_permille(uint16_t duty_permille) {
+  // TODO: Clamp duty_permille (0..1000) and update TIM0->CCR
+  (void)duty_permille;
+}
+
+void tim0_init_pwm_1khz(uint16_t duty_permille) {
+  // TODO: Configure TIM0 PSC/ARR for 1 kHz on 10 MHz clock, enable UIE, IRQ_CTRL, PWM_EN, and __enable_irq()
+  (void)duty_permille;
+}
+
+void tim0_set_dc_mode(bool low_level) {
+  // TODO: Disable PWM_EN and drive fixed DC (+12V when low_level=false, -12V when low_level=true)
+  (void)low_level;
+}
+
+uint32_t tim0_get_tick_count(void) {
+  return s_tim0_ticks;
+}
+`,
+};
+
 export {
   getSystemOverlayFilesForStage,
   isBuildStage2,

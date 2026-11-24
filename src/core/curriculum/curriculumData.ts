@@ -2,6 +2,7 @@ import {
   STAGE_1_1_STARTER_MAIN_C,
   STAGE_2_1_STARTER_FILES,
   STAGE_2_2_STARTER_FILES,
+  STAGE_2_3_STARTER_FILES,
   STAGE_B1_STARTER_FILES,
 } from '../starter/starterFiles';
 
@@ -397,12 +398,135 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
   {
     id: 'mcu-tim0',
     tabId: 'mcu',
-    title: '6. 🔒 TIM0 & PWM — 타이머/파일럿 (Ch 2 해금)',
+    title: '6. TIM0 — 1 kHz PWM 타이머 (0x4000_5000)',
     unlocked: false,
-    unlockMilestone: 'Chapter 2',
-    summary: '1 kHz CP PWM 및 정밀 주기 타이머 주변장치입니다.',
-    keywords: [],
-    paragraphs: ['이 섹션은 Chapter 2에서 해금됩니다.'],
+    unlockedFromStage: '2-3',
+    unlockMilestone: '2-3 스테이지 진입 시 해금',
+    summary:
+      '10 MHz 시스템 클럭 기반의 16-bit 프리스케일러·자동 리로드 타이머입니다. 고정 DC(+12V/-12V)와 1 kHz CP PWM(듀티 CCR/ARR) 및 주기 인터럽트(UIF/CCIF)를 생성합니다.',
+    keywords: ['tim0', 'pwm', 'psc', 'arr', 'ccr', 'uif', 'ccif', '1khz', '10mhz', '0x4000_5000'],
+    paragraphs: [
+      'TIM0는 0x4000_5000 베이스 주소에 매핑되며, 프리스케일러(PSC)로 틱 주기를 tick = (PSC + 1) 코어 사이클로 분주합니다. 10 MHz(10 cycles/µs)에서 PSC = 9를 설정하면 1 µs 틱이 됩니다.',
+      '1 kHz(주기 1000 µs) PWM 계산 공식: f_pwm = f_clk / ((PSC + 1) * ARR) = 10,000,000 / ((9 + 1) * 1000) = 1000 Hz (1 kHz). 듀티 사이클은 CCR / ARR (0 ~ ARR)이며 CNT < CCR 구간은 High(+12V/+9V/+6V), CNT >= CCR 구간은 Low(-12V)가 출력됩니다.',
+      'SR의 UIF(bit 0) 및 CCIF(bit 1)는 R/W1C(1 쓰기로 클리어)입니다. ISR_TIM0 내부에서 TIM0->SR = 1u로 플래그를 클리어하지 않으면 인터럽트 라인이 계속 활성화되어 무한 재진입이 발생합니다.',
+    ],
+    codeExamples: [
+      {
+        label: '1 kHz PWM 초기화 및 ISR_TIM0 W1C 클리어 예제',
+        code: `#include <mcu.h>
+
+static volatile uint32_t g_ticks = 0u;
+
+void ISR_TIM0(void) {
+  if ((TIM0->SR & 1u) != 0u) {
+    TIM0->SR = 1u; /* R/W1C: UIF 클리어 */
+    g_ticks++;
+  }
+  IRQ_CTRL->IPR = 1u; /* R/W1C: TIM0 IRQ 클리어 */
+}
+
+void pwm_init_50pct(void) {
+  TIM0->PSC = 9u;     /* 10 MHz / (9 + 1) = 1 MHz (1 us tick) */
+  TIM0->ARR = 1000u;  /* 1000 us = 1 kHz */
+  TIM0->CCR = 500u;   /* 50% duty */
+  TIM0->IER = 1u;     /* UIE */
+  IRQ_CTRL->IER |= 1u;
+  TIM0->CR = 0x3u;    /* EN | PWM_EN */
+  __enable_irq();
+}`,
+      },
+    ],
+    registers: [
+      {
+        name: 'TIM0->CR',
+        offset: '+0x00',
+        address: '0x4000_5000',
+        baseAddress: '0x4000_5000',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'TIM0 제어 레지스터',
+        bitfields: [
+          { bits: '4', name: 'DC_LOW', access: 'RW', resetValue: '0', description: 'PWM_EN=0일 때 고정 DC 레벨 (0: +12V, 1: -12V)' },
+          { bits: '3:2', name: 'TRGO_MODE', access: 'RW', resetValue: '0', description: 'TRGO 트리거 출력 모드 (00: 비활성, 01: Update, 10: Compare)' },
+          { bits: '1', name: 'PWM_EN', access: 'RW', resetValue: '0', description: 'CP PWM 출력 활성화 (0: 고정 DC, 1: 1 kHz PWM)' },
+          { bits: '0', name: 'EN', access: 'RW', resetValue: '0', description: '타이머 카운터 활성화' },
+        ],
+      },
+      {
+        name: 'TIM0->PSC',
+        offset: '+0x04',
+        address: '0x4000_5004',
+        baseAddress: '0x4000_5000',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: '16-bit 프리스케일러 (tick = (PSC + 1) cycles)',
+        bitfields: [
+          { bits: '15:0', name: 'PSC', access: 'RW', resetValue: '0', description: '분주비 값 (10 MHz에서 9 설정 시 1 µs 틱)' },
+        ],
+      },
+      {
+        name: 'TIM0->ARR',
+        offset: '+0x08',
+        address: '0x4000_5008',
+        baseAddress: '0x4000_5000',
+        access: 'RW',
+        resetValue: '0x0000_03E8',
+        summary: '16-bit 자동 리로드 주기 (기본값 1000)',
+        bitfields: [
+          { bits: '15:0', name: 'ARR', access: 'RW', resetValue: '1000', description: '카운터 주기 (1000 틱 = 1000 µs = 1 kHz)' },
+        ],
+      },
+      {
+        name: 'TIM0->CCR',
+        offset: '+0x0C',
+        address: '0x4000_500C',
+        baseAddress: '0x4000_5000',
+        access: 'RW',
+        resetValue: '0x0000_01F4',
+        summary: '16-bit 비교 일치값 (듀티 = CCR / ARR)',
+        bitfields: [
+          { bits: '15:0', name: 'CCR', access: 'RW', resetValue: '500', description: 'High 구간 틱 수 (0 ~ ARR)' },
+        ],
+      },
+      {
+        name: 'TIM0->SR',
+        offset: '+0x10',
+        address: '0x4000_5010',
+        baseAddress: '0x4000_5000',
+        access: 'R/W1C',
+        resetValue: '0x0000_0000',
+        summary: 'TIM0 상태 레지스터 (1 쓰기로 클리어)',
+        bitfields: [
+          { bits: '1', name: 'CCIF', access: 'R/W1C', resetValue: '0', description: '비교 일치 플래그 (1 쓰기로 클리어)' },
+          { bits: '0', name: 'UIF', access: 'R/W1C', resetValue: '0', description: '주기 업데이트 플래그 (1 쓰기로 클리어)' },
+        ],
+      },
+      {
+        name: 'TIM0->IER',
+        offset: '+0x14',
+        address: '0x4000_5014',
+        baseAddress: '0x4000_5000',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'TIM0 인터럽트 활성화 레지스터',
+        bitfields: [
+          { bits: '1', name: 'CCIE', access: 'RW', resetValue: '0', description: '비교 일치 인터럽트 활성화' },
+          { bits: '0', name: 'UIE', access: 'RW', resetValue: '0', description: '주기 업데이트 인터럽트 활성화' },
+        ],
+      },
+      {
+        name: 'TIM0->CNT',
+        offset: '+0x18',
+        address: '0x4000_5018',
+        baseAddress: '0x4000_5000',
+        access: 'R',
+        resetValue: '0x0000_0000',
+        summary: '현재 타이머 카운터 값 (0 ~ ARR-1)',
+        bitfields: [
+          { bits: '15:0', name: 'CNT', access: 'R', resetValue: '0', description: '현재 틱 카운트' },
+        ],
+      },
+    ],
   },
   {
     id: 'mcu-irq-ctrl',
@@ -1178,6 +1302,62 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         title: '3단계: 수정 스케치',
         penalty: 0,
         body: 'volatile uint32_t *cycle_lo = (volatile uint32_t *)B1_SYS_CYCLE_LO_ADDR;',
+      },
+    ],
+  },
+  '2-3': {
+    id: '2-3',
+    chapterId: 'ch2',
+    title: '2-3. 1kHz 심장박동 (TIM0 PWM & ISR_TIM0)',
+    starterFiles: STAGE_2_3_STARTER_FILES,
+    defaultManualSectionId: 'mcu-tim0',
+    functionStub: [
+      'void tim0_init_pwm_1khz(uint16_t duty_permille);',
+      'void tim0_set_duty_permille(uint16_t duty_permille);',
+      'void tim0_set_dc_mode(bool low_level);',
+      'uint32_t tim0_get_tick_count(void);',
+      'void ISR_TIM0(void);',
+    ].join('\n'),
+    briefing: {
+      context:
+        'EVSE의 CP 파일럿 신호는 1 kHz 구형파 PWM으로 차량에 허용 전류를 알립니다. 이제 폴링 지연 대신 TIM0 하드웨어 타이머와 IRQ_CTRL 인터럽트(ISR_TIM0)로 정확한 1 kHz 심장박동을 구현합니다.',
+      summary:
+        '10 MHz 클럭에서 TIM0->PSC, TIM0->ARR를 직접 계산해 1 kHz PWM(가변 듀티 CCR 및 DC↔PWM 전환)과 1 ms 주기 ISR_TIM0 틱 카운터를 구현하세요.',
+      constraints: [
+        'include/mcu.h는 TIM0 포인터만 제공하며 분주/리로드 상수 매크로는 제공하지 않습니다. 10 MHz 기준 PSC=9, ARR=1000을 직접 계산해 설정하세요.',
+        'ISR_TIM0 내부에서 TIM0->SR(UIF)과 IRQ_CTRL->IPR(bit 0)을 모두 1 쓰기(W1C)로 클리어해야 무한 재진입을 막을 수 있습니다.',
+        's_tim0_ticks 등 ISR과 공유하는 변수는 반드시 volatile로 선언하세요.',
+      ],
+    },
+    checklist: [
+      { id: 'tim0-1khz', label: 'PSC=9, ARR=1000으로 1 kHz 타이밍 및 CCR 듀티 설정' },
+      { id: 'isr-tim0-w1c', label: 'ISR_TIM0에서 TIM0->SR 및 IRQ_CTRL->IPR W1C 클리어' },
+      { id: 'dc-pwm-switch', label: 'tim0_set_dc_mode()로 고정 DC(+12V/-12V) ↔ PWM 전환' },
+      { id: 'verify-2-3', label: '오실로스코프 1 kHz 파형 확인 및 Verify 4개 시나리오 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 위치 안내',
+        penalty: 0,
+        manualSectionId: 'mcu-tim0',
+        body: 'Virtual MCU Datasheet -> 6. TIM0 (0x4000_5000) 및 7. IRQ_CTRL 섹션에서 1 kHz 계산 공식과 RW1C 클리어 규칙을 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 1 kHz 분주 계산 및 W1C 함정',
+        penalty: 0,
+        body: '10 MHz에서 1 µs 틱을 만들려면 tick = (PSC + 1) = 10 cycles이므로 PSC = 9입니다. ARR = 1000으로 설정하면 1000 µs = 1 kHz가 됩니다. ISR_TIM0에서 IRQ_CTRL->IPR만 지우고 TIM0->SR = 1u를 빠뜨리면 인터럽트가 무한 재진입합니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 수정 스케치',
+        penalty: 0,
+        body: [
+          'void ISR_TIM0(void) { if (TIM0->SR & 1u) { TIM0->SR = 1u; s_tim0_ticks++; } IRQ_CTRL->IPR = 1u; }',
+          'void tim0_init_pwm_1khz(uint16_t d) { TIM0->PSC = 9u; TIM0->ARR = 1000u; tim0_set_duty_permille(d); TIM0->SR = 3u; TIM0->IER = 1u; IRQ_CTRL->IER |= 1u; TIM0->CR = 0x3u; __enable_irq(); }',
+          'void tim0_set_dc_mode(bool low_level) { TIM0->CR = low_level ? (1u << 4) : 0u; }',
+        ].join('\n'),
       },
     ],
   },

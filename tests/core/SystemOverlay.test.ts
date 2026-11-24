@@ -62,7 +62,8 @@ describe('System Overlay (Stage 1-1)', () => {
     expect(mcuH).toContain('GPIO');
     expect(mcuH).toContain('UART0');
     expect(mcuH).toContain('ADC0');
-    expect(mcuH).not.toContain('TIM0');
+    expect(mcuH).toContain('TIM0');
+    expect(mcuH).not.toMatch(/TIM0_PSC_1KHZ|TIM0_ARR_1KHZ/);
     expect(mcuH).not.toContain('TX_READY');
     expect(contractH).toContain('uart0_putc');
     expect(contractH).toContain('uart0_puts');

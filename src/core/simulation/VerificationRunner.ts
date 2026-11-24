@@ -276,6 +276,33 @@ const STAGE_B1_SCENARIOS: readonly ScenarioMeta[] = [
   },
 ];
 
+const STAGE_2_3_SCENARIOS: readonly ScenarioMeta[] = [
+  {
+    id: 1,
+    name: 'TIM0 1 kHz 설정 (PSC=9, ARR=1000, EN|PWM_EN) 및 초기 듀티',
+    summary: '10 MHz 클럭에서 PSC=9(1 µs 틱), ARR=1000(1000 µs = 1 kHz), CCR=duty_permille 및 IRQ_CTRL TIM0 인터럽트를 활성화해야 합니다.',
+    manualSectionId: 'mcu-tim0',
+  },
+  {
+    id: 2,
+    name: 'ISR_TIM0 1 kHz 주기 호출 및 SR W1C 클리어',
+    summary: 'ISR_TIM0는 TIM0->SR UIF(bit 0)와 IRQ_CTRL->IPR bit 0을 W1C로 클리어해 무한 재진입 없이 정확히 1 ms마다 1회씩 틱을 누적해야 합니다.',
+    manualSectionId: 'mcu-tim0',
+  },
+  {
+    id: 3,
+    name: '가변 듀티(25%, 80%, 50%) 정밀도 및 CP PWM 극성',
+    summary: 'tim0_set_duty_permille()은 CCR을 갱신해 High(+12V)와 Low(-12V) 구간 비율을 결정론적으로 제어해야 합니다.',
+    manualSectionId: 'mcu-tim0',
+  },
+  {
+    id: 4,
+    name: '고정 DC(+12V/-12V) ↔ 1 kHz PWM 모드 전환',
+    summary: 'tim0_set_dc_mode()는 PWM_EN을 끄고 +12V 또는 -12V 고정 DC를 출력하며, tim0_init_pwm_1khz() 호출 시 PWM으로 복귀해야 합니다.',
+    manualSectionId: 'mcu-tim0',
+  },
+];
+
 const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   '1-1': STAGE_1_1_SCENARIOS,
   '1-2': STAGE_1_2_SCENARIOS,
@@ -285,6 +312,7 @@ const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   '2-1': STAGE_2_1_SCENARIOS,
   '2-2': STAGE_2_2_SCENARIOS,
   b1: STAGE_B1_SCENARIOS,
+  '2-3': STAGE_2_3_SCENARIOS,
 };
 
 export const CH1_GENERAL_STAGE_IDS = ['1-1', '1-2', '1-3', '1-4'] as const;

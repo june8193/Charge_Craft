@@ -324,6 +324,13 @@ export interface SnapshotRecordInput {
   irqCtrlIpr: number;
   irqCtrlPrio0: number;
   irqCtrlGie: number;
+  tim0Cr: number;
+  tim0Psc: number;
+  tim0Arr: number;
+  tim0Ccr: number;
+  tim0Sr: number;
+  tim0Ier: number;
+  tim0Cnt: number;
   cpVoltageMv: number;
   ppVoltageMv: number;
   pinMask: number;
@@ -347,6 +354,13 @@ export interface SnapshotRingEntry {
   irqCtrlIpr: number;
   irqCtrlPrio0: number;
   irqCtrlGie: number;
+  tim0Cr: number;
+  tim0Psc: number;
+  tim0Arr: number;
+  tim0Ccr: number;
+  tim0Sr: number;
+  tim0Ier: number;
+  tim0Cnt: number;
   cpVoltageMv: number;
   ppVoltageMv: number;
   pinMask: number;
@@ -375,6 +389,13 @@ export class SnapshotRingBuffer {
   private readonly irqCtrlIpr: Uint32Array;
   private readonly irqCtrlPrio0: Uint32Array;
   private readonly irqCtrlGie: Uint32Array;
+  private readonly tim0Cr: Uint32Array;
+  private readonly tim0Psc: Uint32Array;
+  private readonly tim0Arr: Uint32Array;
+  private readonly tim0Ccr: Uint32Array;
+  private readonly tim0Sr: Uint32Array;
+  private readonly tim0Ier: Uint32Array;
+  private readonly tim0Cnt: Uint32Array;
   private readonly cpVoltageMv: Int32Array;
   private readonly ppVoltageMv: Int32Array;
   private readonly pinMasks: Uint8Array;
@@ -402,6 +423,13 @@ export class SnapshotRingBuffer {
     this.irqCtrlIpr = new Uint32Array(capacity);
     this.irqCtrlPrio0 = new Uint32Array(capacity);
     this.irqCtrlGie = new Uint32Array(capacity);
+    this.tim0Cr = new Uint32Array(capacity);
+    this.tim0Psc = new Uint32Array(capacity);
+    this.tim0Arr = new Uint32Array(capacity);
+    this.tim0Ccr = new Uint32Array(capacity);
+    this.tim0Sr = new Uint32Array(capacity);
+    this.tim0Ier = new Uint32Array(capacity);
+    this.tim0Cnt = new Uint32Array(capacity);
     this.cpVoltageMv = new Int32Array(capacity);
     this.ppVoltageMv = new Int32Array(capacity);
     this.pinMasks = new Uint8Array(capacity);
@@ -435,6 +463,13 @@ export class SnapshotRingBuffer {
     this.irqCtrlIpr[slot] = input.irqCtrlIpr >>> 0;
     this.irqCtrlPrio0[slot] = input.irqCtrlPrio0 >>> 0;
     this.irqCtrlGie[slot] = input.irqCtrlGie >>> 0;
+    this.tim0Cr[slot] = input.tim0Cr >>> 0;
+    this.tim0Psc[slot] = input.tim0Psc >>> 0;
+    this.tim0Arr[slot] = input.tim0Arr >>> 0;
+    this.tim0Ccr[slot] = input.tim0Ccr >>> 0;
+    this.tim0Sr[slot] = input.tim0Sr >>> 0;
+    this.tim0Ier[slot] = input.tim0Ier >>> 0;
+    this.tim0Cnt[slot] = input.tim0Cnt >>> 0;
     this.cpVoltageMv[slot] = input.cpVoltageMv | 0;
     this.ppVoltageMv[slot] = input.ppVoltageMv | 0;
     this.pinMasks[slot] = input.pinMask & 0xff;
@@ -513,6 +548,13 @@ export class SnapshotRingBuffer {
       irqCtrlIpr: this.irqCtrlIpr[bestSlot]!,
       irqCtrlPrio0: this.irqCtrlPrio0[bestSlot]!,
       irqCtrlGie: this.irqCtrlGie[bestSlot]!,
+      tim0Cr: this.tim0Cr[bestSlot]!,
+      tim0Psc: this.tim0Psc[bestSlot]!,
+      tim0Arr: this.tim0Arr[bestSlot]!,
+      tim0Ccr: this.tim0Ccr[bestSlot]!,
+      tim0Sr: this.tim0Sr[bestSlot]!,
+      tim0Ier: this.tim0Ier[bestSlot]!,
+      tim0Cnt: this.tim0Cnt[bestSlot]!,
       cpVoltageMv: this.cpVoltageMv[bestSlot]!,
       ppVoltageMv: this.ppVoltageMv[bestSlot]!,
       pinMask: this.pinMasks[bestSlot]!,

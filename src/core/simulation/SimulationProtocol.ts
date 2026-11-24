@@ -32,6 +32,13 @@ export interface SimulationFrameDelta {
   irqCtrlIpr: number;
   irqCtrlPrio0: number;
   irqCtrlGie: number;
+  tim0Cr: number;
+  tim0Psc: number;
+  tim0Arr: number;
+  tim0Ccr: number;
+  tim0Sr: number;
+  tim0Ier: number;
+  tim0Cnt: number;
   cpVoltageMv: number;
   ppVoltageMv: number;
   uartTxText: string;
@@ -129,6 +136,13 @@ export function packSimulationFrameDelta(
     irqCtrlIpr: snapshot.irqCtrlIpr >>> 0,
     irqCtrlPrio0: snapshot.irqCtrlPrio0 >>> 0,
     irqCtrlGie: snapshot.irqCtrlGie >>> 0,
+    tim0Cr: snapshot.tim0Cr >>> 0,
+    tim0Psc: snapshot.tim0Psc >>> 0,
+    tim0Arr: snapshot.tim0Arr >>> 0,
+    tim0Ccr: snapshot.tim0Ccr >>> 0,
+    tim0Sr: snapshot.tim0Sr >>> 0,
+    tim0Ier: snapshot.tim0Ier >>> 0,
+    tim0Cnt: snapshot.tim0Cnt >>> 0,
     cpVoltageMv: snapshot.cpVoltageMv,
     ppVoltageMv: snapshot.ppVoltageMv,
     uartTxText,
@@ -165,6 +179,13 @@ export function unpackSimulationFrameDelta(delta: SimulationFrameDelta): Simulat
     irqCtrlIpr: delta.irqCtrlIpr >>> 0,
     irqCtrlPrio0: delta.irqCtrlPrio0 >>> 0,
     irqCtrlGie: delta.irqCtrlGie >>> 0,
+    tim0Cr: delta.tim0Cr >>> 0,
+    tim0Psc: delta.tim0Psc >>> 0,
+    tim0Arr: delta.tim0Arr >>> 0,
+    tim0Ccr: delta.tim0Ccr >>> 0,
+    tim0Sr: delta.tim0Sr >>> 0,
+    tim0Ier: delta.tim0Ier >>> 0,
+    tim0Cnt: delta.tim0Cnt >>> 0,
     cpVoltageMv: delta.cpVoltageMv,
     ppVoltageMv: delta.ppVoltageMv,
     contactorCoilOn: (flags & FLAG_CONTACTOR_COIL) !== 0,

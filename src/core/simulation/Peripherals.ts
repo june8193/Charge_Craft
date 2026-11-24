@@ -6,6 +6,7 @@ import {
   ADC0_CR_OFFSET,
   ADC0_DR_OFFSET,
   ADC0_SR_OFFSET,
+  CP_LOW_VOLTAGE_MV,
   DEFAULT_CP_VOLTAGE_MV,
   DEFAULT_PP_VOLTAGE_MV,
   GPIO_BASE,
@@ -19,6 +20,7 @@ import {
   IRQ_CTRL_IER_OFFSET,
   IRQ_CTRL_IPR_OFFSET,
   IRQ_CTRL_PRIO0_OFFSET,
+  IRQ_NUM_TIM0,
   PERIPHERAL_WINDOW_SIZE,
   PIN_CONTACTOR_AUX,
   PIN_CONTACTOR_COIL,
@@ -28,6 +30,19 @@ import {
   SYS_CYCLE_HI_OFFSET,
   SYS_CYCLE_LO_OFFSET,
   SYS_RST_SR_OFFSET,
+  TIM0_ARR_OFFSET,
+  TIM0_BASE,
+  TIM0_CCR_OFFSET,
+  TIM0_CNT_OFFSET,
+  TIM0_CR_DC_LOW,
+  TIM0_CR_EN,
+  TIM0_CR_OFFSET,
+  TIM0_CR_PWM_EN,
+  TIM0_IER_OFFSET,
+  TIM0_PSC_OFFSET,
+  TIM0_SR_CCIF,
+  TIM0_SR_OFFSET,
+  TIM0_SR_UIF,
   UART0_BASE,
   UART0_SR_OFFSET,
   UART0_TX_BUSY_CYCLES,
@@ -250,9 +265,14 @@ export class Adc0Peripheral implements MmioDevice {
   private cpVoltageMv = DEFAULT_CP_VOLTAGE_MV;
   private ppVoltageMv = DEFAULT_PP_VOLTAGE_MV;
   private onEoc?: (cycle: number) => void;
+  private cpVoltageProvider?: () => number;
 
   setOnEoc(cb?: (cycle: number) => void): void {
     this.onEoc = cb;
+  }
+
+  setCpVoltageProvider(provider?: () => number): void {
+    this.cpVoltageProvider = provider;
   }
 
   reset(): void {
@@ -288,7 +308,8 @@ export class Adc0Peripheral implements MmioDevice {
 
   private sampleChannel(ch: number): number {
     if (ch === ADC0_CH_CP) {
-      return clamp12Bit(this.cpVoltageMv / 8 + 2048);
+      const effectiveCp = this.cpVoltageProvider ? this.cpVoltageProvider() : this.cpVoltageMv;
+      return clamp12Bit(effectiveCp / 8 + 2048);
     }
     if (ch === ADC0_CH_PP) {
       return clamp12Bit(this.ppVoltageMv);
@@ -455,16 +476,218 @@ export class IrqCtrlPeripheral implements MmioDevice {
   }
 }
 
+export class Tim0Peripheral implements MmioDevice {
+  private cr = 0;
+  private psc = 0;
+  private arr = 1000;
+  private ccr = 500;
+  private sr = 0;
+  private ier = 0;
+  private cnt = 0;
+  private pscCounter = 0;
+  private lastCycle = 0;
+  private onIrqActive?: () => void;
+  private onStateChange?: (cycle: number) => void;
+
+  setOnIrqActive(cb?: () => void): void {
+    this.onIrqActive = cb;
+  }
+
+  setOnStateChange(cb?: (cycle: number) => void): void {
+    this.onStateChange = cb;
+  }
+
+  reset(): void {
+    this.cr = 0;
+    this.psc = 0;
+    this.arr = 1000;
+    this.ccr = 500;
+    this.sr = 0;
+    this.ier = 0;
+    this.cnt = 0;
+    this.pscCounter = 0;
+    this.lastCycle = 0;
+  }
+
+  private checkIrq(): void {
+    if ((this.sr & this.ier) !== 0) {
+      this.onIrqActive?.();
+    }
+  }
+
+  private stepOneTick(cycle: number): void {
+    const period = Math.max(1, this.arr);
+    const prevHigh = this.isPwmHigh();
+    const nextCnt = this.cnt + 1;
+    if (nextCnt >= period) {
+      this.cnt = 0;
+      this.sr = (this.sr | TIM0_SR_UIF) & 0x03;
+    } else {
+      this.cnt = nextCnt;
+    }
+    if (this.cnt === this.ccr) {
+      this.sr = (this.sr | TIM0_SR_CCIF) & 0x03;
+    }
+    this.checkIrq();
+    if ((this.cr & TIM0_CR_PWM_EN) !== 0 && this.isPwmHigh() !== prevHigh) {
+      this.onStateChange?.(cycle);
+    }
+  }
+
+  setCycleCount(cycles: number): void {
+    if (cycles <= this.lastCycle) {
+      this.lastCycle = cycles;
+      this.checkIrq();
+      return;
+    }
+    if ((this.cr & TIM0_CR_EN) === 0) {
+      this.lastCycle = cycles;
+      this.checkIrq();
+      return;
+    }
+    const delta = cycles - this.lastCycle;
+    const baseCycle = this.lastCycle;
+    this.lastCycle = cycles;
+    for (let i = 1; i <= delta; i++) {
+      this.pscCounter++;
+      if (this.pscCounter > this.psc) {
+        this.pscCounter = 0;
+        this.stepOneTick(baseCycle + i);
+      } else {
+        this.checkIrq();
+      }
+    }
+  }
+
+  isPwmHigh(): boolean {
+    if (this.ccr === 0) {
+      return false;
+    }
+    const period = Math.max(1, this.arr);
+    if (this.ccr >= period) {
+      return true;
+    }
+    return this.cnt < this.ccr;
+  }
+
+  getEffectiveCpVoltageMv(baseCpMv: number): number {
+    if ((this.cr & TIM0_CR_PWM_EN) === 0) {
+      return (this.cr & TIM0_CR_DC_LOW) !== 0 ? CP_LOW_VOLTAGE_MV : baseCpMv;
+    }
+    const highMv = baseCpMv > 0 ? baseCpMv : DEFAULT_CP_VOLTAGE_MV;
+    return this.isPwmHigh() ? highMv : CP_LOW_VOLTAGE_MV;
+  }
+
+  getRegisterSnapshot(): {
+    cr: number;
+    psc: number;
+    arr: number;
+    ccr: number;
+    sr: number;
+    ier: number;
+    cnt: number;
+  } {
+    return {
+      cr: this.cr >>> 0,
+      psc: this.psc >>> 0,
+      arr: this.arr >>> 0,
+      ccr: this.ccr >>> 0,
+      sr: this.sr >>> 0,
+      ier: this.ier >>> 0,
+      cnt: this.cnt >>> 0,
+    };
+  }
+
+  read(offset: number): MmioReadResult {
+    switch (offset) {
+      case TIM0_CR_OFFSET:
+        return { ok: true, value: this.cr >>> 0 };
+      case TIM0_PSC_OFFSET:
+        return { ok: true, value: this.psc >>> 0 };
+      case TIM0_ARR_OFFSET:
+        return { ok: true, value: this.arr >>> 0 };
+      case TIM0_CCR_OFFSET:
+        return { ok: true, value: this.ccr >>> 0 };
+      case TIM0_SR_OFFSET:
+        return { ok: true, value: this.sr >>> 0 };
+      case TIM0_IER_OFFSET:
+        return { ok: true, value: this.ier >>> 0 };
+      case TIM0_CNT_OFFSET:
+        return { ok: true, value: this.cnt >>> 0 };
+      default:
+        return { ok: false, value: 0 };
+    }
+  }
+
+  write(offset: number, value: number): boolean {
+    const uval = value >>> 0;
+    switch (offset) {
+      case TIM0_CR_OFFSET:
+        this.cr = uval & 0x1f;
+        if ((this.cr & TIM0_CR_EN) === 0) {
+          this.pscCounter = 0;
+        }
+        this.onStateChange?.(this.lastCycle);
+        return true;
+      case TIM0_PSC_OFFSET:
+        this.psc = uval & 0xffff;
+        this.pscCounter = 0;
+        return true;
+      case TIM0_ARR_OFFSET:
+        this.arr = uval & 0xffff;
+        this.onStateChange?.(this.lastCycle);
+        return true;
+      case TIM0_CCR_OFFSET:
+        this.ccr = uval & 0xffff;
+        this.onStateChange?.(this.lastCycle);
+        return true;
+      case TIM0_SR_OFFSET:
+        this.sr = (this.sr & ~uval) & 0x03;
+        return true;
+      case TIM0_IER_OFFSET:
+        this.ier = uval & 0x03;
+        this.checkIrq();
+        return true;
+      case TIM0_CNT_OFFSET:
+        return true;
+      default:
+        return false;
+    }
+  }
+}
+
 export class PeripheralBus {
   private readonly sys = new SysPeripheral();
   private readonly gpio = new GpioPeripheral();
   private readonly uart0 = new Uart0Peripheral();
   private readonly adc0 = new Adc0Peripheral();
   private readonly irqCtrl = new IrqCtrlPeripheral();
+  private readonly tim0 = new Tim0Peripheral();
   private onGpioWrite?: () => void;
+  private onCpVoltageChange?: (cycle: number, cpMv: number, ppMv: number) => void;
+  private lastCycleCount = -1;
+  private lastNotifiedCpMv = DEFAULT_CP_VOLTAGE_MV;
+
+  constructor() {
+    this.adc0.setCpVoltageProvider(() => this.getCpVoltageMv());
+    this.tim0.setOnIrqActive(() => this.irqCtrl.raiseIrq(IRQ_NUM_TIM0));
+    this.tim0.setOnStateChange((cycle) => this.notifyIfCpChanged(cycle));
+  }
+
+  private notifyIfCpChanged(cycle: number): void {
+    const nextCp = this.getCpVoltageMv();
+    if (nextCp !== this.lastNotifiedCpMv) {
+      this.lastNotifiedCpMv = nextCp;
+      this.onCpVoltageChange?.(cycle, nextCp, this.adc0.getPpVoltageMv());
+    }
+  }
 
   setOnGpioWrite(cb?: () => void): void {
     this.onGpioWrite = cb;
+  }
+
+  setOnCpVoltageChange(cb?: (cycle: number, cpMv: number, ppMv: number) => void): void {
+    this.onCpVoltageChange = cb;
   }
 
   setOnUartTx(cb?: (byte: number, cycle: number) => void): void {
@@ -481,6 +704,9 @@ export class PeripheralBus {
     this.uart0.reset();
     this.adc0.reset();
     this.irqCtrl.reset();
+    this.tim0.reset();
+    this.lastCycleCount = -1;
+    this.lastNotifiedCpMv = this.getCpVoltageMv();
   }
 
   raiseIrq(irqNum: number): void {
@@ -492,8 +718,13 @@ export class PeripheralBus {
   }
 
   setCycleCount(cycles: number): void {
+    if (cycles === this.lastCycleCount) {
+      return;
+    }
+    this.lastCycleCount = cycles;
     this.sys.setCycleCount(cycles);
     this.uart0.setCycleCount(cycles);
+    this.tim0.setCycleCount(cycles);
     this.adc0.setCycleCount(cycles);
   }
 
@@ -503,6 +734,7 @@ export class PeripheralBus {
 
   setCpVoltageMv(mv: number): void {
     this.adc0.setCpVoltageMv(mv);
+    this.lastNotifiedCpMv = this.getCpVoltageMv();
   }
 
   setPpVoltageMv(mv: number): void {
@@ -510,7 +742,7 @@ export class PeripheralBus {
   }
 
   getCpVoltageMv(): number {
-    return this.adc0.getCpVoltageMv();
+    return this.tim0.getEffectiveCpVoltageMv(this.adc0.getCpVoltageMv());
   }
 
   getPpVoltageMv(): number {
@@ -535,6 +767,18 @@ export class PeripheralBus {
 
   getIrqCtrlRegisters(): { ier: number; ipr: number; prio0: number; gie: number } {
     return this.irqCtrl.getRegisterSnapshot();
+  }
+
+  getTim0Registers(): {
+    cr: number;
+    psc: number;
+    arr: number;
+    ccr: number;
+    sr: number;
+    ier: number;
+    cnt: number;
+  } {
+    return this.tim0.getRegisterSnapshot();
   }
 
   getTestbedPins(): {
@@ -567,6 +811,9 @@ export class PeripheralBus {
     }
     if (uaddr >= IRQ_CTRL_BASE && uaddr < IRQ_CTRL_BASE + PERIPHERAL_WINDOW_SIZE) {
       return { device: this.irqCtrl, offset: uaddr - IRQ_CTRL_BASE };
+    }
+    if (uaddr >= TIM0_BASE && uaddr < TIM0_BASE + PERIPHERAL_WINDOW_SIZE) {
+      return { device: this.tim0, offset: uaddr - TIM0_BASE };
     }
     return null;
   }

@@ -319,6 +319,7 @@ export class Rv32imCore {
   }
 
   private stepOne(): void {
+    this.peripherals.setCycleCount(this.cycleCount);
     this.checkAndDispatchIrq();
     const pc = this.pc >>> 0;
     if ((pc & 3) !== 0) {

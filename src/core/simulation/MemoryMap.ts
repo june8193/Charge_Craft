@@ -48,6 +48,25 @@ export const IRQ_NUM_TIM0 = 0;
 export const IRQ_NUM_ADC0 = 1;
 export const IRQ_COUNT = 8;
 
+export const TIM0_BASE = 0x40005000;
+export const TIM0_CR_OFFSET = 0x00;
+export const TIM0_PSC_OFFSET = 0x04;
+export const TIM0_ARR_OFFSET = 0x08;
+export const TIM0_CCR_OFFSET = 0x0c;
+export const TIM0_SR_OFFSET = 0x10;
+export const TIM0_IER_OFFSET = 0x14;
+export const TIM0_CNT_OFFSET = 0x18;
+
+export const TIM0_CR_EN = 1 << 0;
+export const TIM0_CR_PWM_EN = 1 << 1;
+export const TIM0_CR_DC_LOW = 1 << 4;
+export const TIM0_SR_UIF = 1 << 0;
+export const TIM0_SR_CCIF = 1 << 1;
+export const TIM0_IER_UIE = 1 << 0;
+export const TIM0_IER_CCIE = 1 << 1;
+
+export const CP_LOW_VOLTAGE_MV = -12000;
+
 export const PERIPHERAL_WINDOW_SIZE = 0x100;
 
 export const PIN_CONTACTOR_COIL = 0;
