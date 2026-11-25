@@ -22,3 +22,9 @@ Default canonical labels (`needs-triage`, `needs-info`, `ready-for-agent`, `read
 ### Domain docs
 
 Single-context layout (`GLOSSARY.md` + `docs/adr/` at repo root). See `docs/agents/domain.md`.
+
+### UI Glossary
+
+UI layout, floating windows, overlays, controls, and interaction states are documented in `docs/ui-glossary.md`.
+- **참조**: UI 수정·개선 지시를 해석할 때 먼저 `docs/ui-glossary.md`를 읽고 문서의 표준 용어(대표 용어)와 코드 매핑을 기준으로 작업합니다.
+- **자동 갱신**: `src/renderer/workbench/`에서 UI 컴포넌트·영역·화면 라벨·인터랙션 상태가 추가, 변경 또는 삭제되면 같은 작업 내에서 `docs/ui-glossary.md`도 함께 최신화합니다.
