@@ -44,12 +44,15 @@ import {
   unpackScopeBuffer,
 } from '../../core/simulation/OscilloscopeTrace';
 import {
+  applyWindowSnap,
   clampWorkbenchLayout,
+  getSnapTargetBounds,
   toggleOscilloscopeSnapBottom,
   toggleWindowMaximize,
   withFocusedWindow,
   type FloatingWindowState,
   type MilestoneSnapshotRecord,
+  type SnapTarget,
   type StageProgressEntry,
   type WindowBounds,
   type WorkbenchLayout,
@@ -157,6 +160,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [scopeFrames, setScopeFrames] = useState<ScopeWaveformFrame[]>([]);
   const [uartLog, setUartLog] = useState('');
   const [simSpeed, setSimSpeed] = useState(1);
+  const [snapPreviewTarget, setSnapPreviewTarget] = useState<SnapTarget>(null);
   const [breakpoints, setBreakpoints] = useState<SourceBreakpoint[]>([]);
   const breakpointsRef = useRef<SourceBreakpoint[]>([]);
   breakpointsRef.current = breakpoints;
@@ -495,6 +499,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           (win) => ({
             ...win,
             ...patch,
+            snapEdge: null,
             isSnappedLeft: false,
             isSnappedBottom: false,
             isMaximized: false,
@@ -512,6 +517,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         onToggleMaximize: () =>
           updateLayout((prev) => toggleWindowMaximize(prev, windowKey, getViewportSize())),
         onFocusWindow: () => focusWindow(windowKey),
+        onSnapWindow: (target: Exclude<SnapTarget, null>) =>
+          updateLayout((prev) => applyWindowSnap(prev, windowKey, target, getViewportSize())),
+        onSnapPreviewChange: setSnapPreviewTarget,
       };
     },
     [focusWindow, updateLayout, updateWindow],
@@ -1049,8 +1057,25 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     return null;
   }, [chapterBadgeMeta, stageProgress]);
 
+  const snapPreviewBounds = snapPreviewTarget
+    ? getSnapTargetBounds(snapPreviewTarget, getViewportSize())
+    : null;
+
   return (
     <div className="cc-workbench-root">
+      {snapPreviewTarget && snapPreviewBounds && (
+        <div
+          className="cc-snap-ghost-preview"
+          data-testid="snap-ghost-preview"
+          data-snap-target={snapPreviewTarget}
+          style={{
+            left: `${snapPreviewBounds.x}px`,
+            top: `${snapPreviewBounds.y}px`,
+            width: `${snapPreviewBounds.width}px`,
+            height: `${snapPreviewBounds.height}px`,
+          }}
+        />
+      )}
       {/* 100% Fullscreen Testbed Background Stage + Floating Testbed Window */}
       <TestbedStage
         windowState={layout?.windows.testbed ?? null}

@@ -254,4 +254,92 @@ describe('Floating Window Controls (Resize, Maximize, Minimize) & Floating Testb
       dy: 30,
     });
   });
+
+  it('shows 3-way snap ghost preview on titlebar drag, snaps on drop, unsnaps to restoreBounds on drag, and adapts to viewport resize', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    const editorWin = await screen.findByTestId('floating-main-editor');
+    const briefingWin = await screen.findByTestId('mission-briefing-panel');
+    const initialEditorWidth = parseInt(editorWin.style.width, 10);
+    const initialEditorHeight = parseInt(editorWin.style.height, 10);
+
+    const editorTitlebar = editorWin.querySelector('.cc-window-titlebar') as HTMLElement;
+    const vw = window.innerWidth || 1440;
+    const vh = window.innerHeight || 900;
+    const halfW = Math.round(vw * 0.5);
+    const workH = vh - 96;
+
+    // Drag to left edge -> shows left ghost preview -> move away hides it -> back to left & drop snaps left
+    fireEvent.pointerDown(editorTitlebar, { pointerId: 31, clientX: 300, clientY: 80 });
+    fireEvent.pointerMove(editorTitlebar, { pointerId: 31, clientX: 10, clientY: 300 });
+    const preview = screen.getByTestId('snap-ghost-preview');
+    expect(preview).toHaveAttribute('data-snap-target', 'left');
+    expect(preview.style.left).toBe('0px');
+    expect(preview.style.width).toBe(`${halfW}px`);
+
+    fireEvent.pointerMove(editorTitlebar, { pointerId: 31, clientX: 400, clientY: 300 });
+    expect(screen.queryByTestId('snap-ghost-preview')).not.toBeInTheDocument();
+
+    fireEvent.pointerMove(editorTitlebar, { pointerId: 31, clientX: 10, clientY: 300 });
+    expect(screen.getByTestId('snap-ghost-preview')).toHaveAttribute('data-snap-target', 'left');
+    fireEvent.pointerUp(editorTitlebar, { pointerId: 31, clientX: 10, clientY: 300 });
+
+    expect(screen.queryByTestId('snap-ghost-preview')).not.toBeInTheDocument();
+    expect(editorWin).toHaveAttribute('data-snap-edge', 'left');
+    expect(editorWin.style.left).toBe('0px');
+    expect(editorWin.style.top).toBe('44px');
+    expect(editorWin.style.width).toBe(`${halfW}px`);
+    expect(editorWin.style.height).toBe(`${workH}px`);
+
+    // Drag Briefing to right edge -> snaps right
+    const briefingTitlebar = briefingWin.querySelector('.cc-window-titlebar') as HTMLElement;
+    fireEvent.pointerDown(briefingTitlebar, { pointerId: 32, clientX: 700, clientY: 80 });
+    fireEvent.pointerMove(briefingTitlebar, { pointerId: 32, clientX: vw - 10, clientY: 300 });
+    expect(screen.getByTestId('snap-ghost-preview')).toHaveAttribute('data-snap-target', 'right');
+    fireEvent.pointerUp(briefingTitlebar, { pointerId: 32, clientX: vw - 10, clientY: 300 });
+
+    expect(briefingWin).toHaveAttribute('data-snap-edge', 'right');
+    expect(briefingWin.style.left).toBe(`${halfW}px`);
+    expect(briefingWin.style.width).toBe(`${vw - halfW}px`);
+
+    // Drag snapped Main Editor away -> restores original floating size
+    fireEvent.pointerDown(editorTitlebar, { pointerId: 33, clientX: 250, clientY: 60 });
+    fireEvent.pointerMove(editorTitlebar, { pointerId: 33, clientX: 350, clientY: 200 });
+    fireEvent.pointerUp(editorTitlebar, { pointerId: 33, clientX: 350, clientY: 200 });
+
+    expect(editorWin).toHaveAttribute('data-snap-edge', 'none');
+    expect(parseInt(editorWin.style.width, 10)).toBe(initialEditorWidth);
+    expect(parseInt(editorWin.style.height, 10)).toBe(initialEditorHeight);
+
+    // Drag Main Editor to top edge (below HUD) -> maximizes, then drag away -> restores
+    fireEvent.pointerDown(editorTitlebar, { pointerId: 34, clientX: 400, clientY: 200 });
+    fireEvent.pointerMove(editorTitlebar, { pointerId: 34, clientX: 400, clientY: 50 });
+    expect(screen.getByTestId('snap-ghost-preview')).toHaveAttribute('data-snap-target', 'maximized');
+    fireEvent.pointerUp(editorTitlebar, { pointerId: 34, clientX: 400, clientY: 50 });
+
+    expect(editorWin).toHaveAttribute('data-maximized', 'true');
+    expect(editorWin.style.width).toBe(`${vw}px`);
+
+    fireEvent.pointerDown(editorTitlebar, { pointerId: 35, clientX: 400, clientY: 60 });
+    fireEvent.pointerMove(editorTitlebar, { pointerId: 35, clientX: 420, clientY: 200 });
+    fireEvent.pointerUp(editorTitlebar, { pointerId: 35, clientX: 420, clientY: 200 });
+    expect(editorWin).toHaveAttribute('data-maximized', 'false');
+    expect(parseInt(editorWin.style.width, 10)).toBe(initialEditorWidth);
+
+    // Viewport resize recalculates right-snapped Briefing window
+    const prevInnerWidth = window.innerWidth;
+    const prevInnerHeight = window.innerHeight;
+    try {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+      fireEvent(window, new Event('resize'));
+      expect(briefingWin.style.left).toBe('640px');
+      expect(briefingWin.style.width).toBe('640px');
+      expect(briefingWin.style.height).toBe('704px');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: prevInnerWidth });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: prevInnerHeight });
+    }
+  });
 });

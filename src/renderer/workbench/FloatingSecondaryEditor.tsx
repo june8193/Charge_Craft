@@ -1,11 +1,8 @@
-import type {
-  FloatingWindowState,
-  WindowBounds,
-} from '../../core/persistence/WorkspacePersistence';
+import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
 import { CodeMirrorEditor } from './CodeMirrorEditor';
-import { FloatingWindowFrame } from './FloatingWindowFrame';
+import { FloatingWindowFrame, type FloatingWindowControlProps } from './FloatingWindowFrame';
 
-interface FloatingSecondaryEditorProps {
+interface FloatingSecondaryEditorProps extends FloatingWindowControlProps {
   windowState: FloatingWindowState;
   peekActive: boolean;
   filePaths: readonly string[];
@@ -14,12 +11,7 @@ interface FloatingSecondaryEditorProps {
   onSelectFile: (path: string) => void;
   onCodeChange: (nextCode: string) => void;
   onOpenManualSection?: (manualSectionId: string) => void;
-  onMoveWindow: (nextX: number, nextY: number) => void;
-  onResizeWindow: (nextBounds: WindowBounds) => void;
-  onMinimize: () => void;
-  onToggleMaximize: () => void;
   onClose: () => void;
-  onFocusWindow: () => void;
 }
 
 export function FloatingSecondaryEditor({
@@ -37,6 +29,8 @@ export function FloatingSecondaryEditor({
   onToggleMaximize,
   onClose,
   onFocusWindow,
+  onSnapWindow,
+  onSnapPreviewChange,
 }: FloatingSecondaryEditorProps) {
   return (
     <FloatingWindowFrame
@@ -51,6 +45,8 @@ export function FloatingSecondaryEditor({
       onToggleMaximize={onToggleMaximize}
       onClose={onClose}
       onFocusWindow={onFocusWindow}
+      onSnapWindow={onSnapWindow}
+      onSnapPreviewChange={onSnapPreviewChange}
     >
       <div className="cc-editor-main" style={{ height: 'calc(100% - 36px)' }}>
         <div className="cc-tab-bar">

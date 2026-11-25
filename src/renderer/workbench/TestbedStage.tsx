@@ -1,8 +1,5 @@
 import { isBuildStage4Active } from '../../core/build/BuildConfig';
-import type {
-  FloatingWindowState,
-  WindowBounds,
-} from '../../core/persistence/WorkspacePersistence';
+import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
 import {
   CP_EV_STATES,
   PP_CABLE_STATES,
@@ -13,7 +10,7 @@ import { TIM0_CR_DC_LOW, TIM0_CR_PWM_EN } from '../../core/simulation/MemoryMap'
 import { SIMULATION_SPEED_OPTIONS } from '../../core/simulation/SimulationProtocol';
 import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
 import { hasAdc0AnalogStage } from '../../core/starter/systemOverlay';
-import { FloatingWindowFrame } from './FloatingWindowFrame';
+import { FloatingWindowFrame, type FloatingWindowControlProps } from './FloatingWindowFrame';
 
 interface VoltagePreset {
   readonly label: string;
@@ -99,7 +96,7 @@ function VoltagePresetGroup({
   );
 }
 
-interface TestbedStageProps {
+interface TestbedStageProps extends Partial<FloatingWindowControlProps> {
   windowState?: FloatingWindowState | null;
   stageId?: string;
   snapshot: SimulationSnapshot;
@@ -112,11 +109,6 @@ interface TestbedStageProps {
   onVerify: () => void;
   onChangeSpeed: (speed: number) => void;
   onToggleAux: () => void;
-  onMoveWindow?: (nextX: number, nextY: number) => void;
-  onResizeWindow?: (nextBounds: WindowBounds) => void;
-  onMinimize?: () => void;
-  onToggleMaximize?: () => void;
-  onFocusWindow?: () => void;
   onSetCpVoltage?: (mv: number) => void;
   onSetPpVoltage?: (mv: number) => void;
   onSetDiodeShort?: (shorted: boolean) => void;
@@ -145,6 +137,8 @@ export function TestbedStage({
   onMinimize,
   onToggleMaximize,
   onFocusWindow,
+  onSnapWindow,
+  onSnapPreviewChange,
   onSetCpVoltage,
   onSetPpVoltage,
   onSetDiodeShort,
@@ -398,6 +392,8 @@ export function TestbedStage({
           onMinimize={onMinimize ?? noopVoid}
           onToggleMaximize={onToggleMaximize ?? noopVoid}
           onFocusWindow={onFocusWindow ?? noopVoid}
+          onSnapWindow={onSnapWindow}
+          onSnapPreviewChange={onSnapPreviewChange}
         >
           {boardContent}
         </FloatingWindowFrame>

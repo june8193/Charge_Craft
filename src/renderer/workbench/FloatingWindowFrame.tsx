@@ -1,13 +1,25 @@
 import type { ReactNode } from 'react';
-import type {
-  FloatingWindowState,
-  WindowBounds,
+import {
+  getWindowSnapEdge,
+  type FloatingWindowState,
+  type SnapTarget,
+  type WindowBounds,
 } from '../../core/persistence/WorkspacePersistence';
 import { ResizeHandles } from './ResizeHandles';
 import { useWindowDrag } from './useWindowDrag';
 import { useWindowResize } from './useWindowResize';
 
-interface FloatingWindowFrameProps {
+export interface FloatingWindowControlProps {
+  onMoveWindow: (nextX: number, nextY: number) => void;
+  onResizeWindow: (nextBounds: WindowBounds) => void;
+  onMinimize: () => void;
+  onToggleMaximize: () => void;
+  onFocusWindow: () => void;
+  onSnapWindow?: (target: Exclude<SnapTarget, null>) => void;
+  onSnapPreviewChange?: (target: SnapTarget) => void;
+}
+
+interface FloatingWindowFrameProps extends FloatingWindowControlProps {
   windowState: FloatingWindowState;
   title: ReactNode;
   windowLabel: string;
@@ -18,12 +30,7 @@ interface FloatingWindowFrameProps {
   snappedLeft?: boolean;
   snappedBottom?: boolean;
   extraTitlebarActions?: ReactNode;
-  onMoveWindow: (nextX: number, nextY: number) => void;
-  onResizeWindow: (nextBounds: WindowBounds) => void;
-  onMinimize: () => void;
-  onToggleMaximize: () => void;
   onClose?: () => void;
-  onFocusWindow: () => void;
   children: ReactNode;
 }
 
@@ -48,11 +55,20 @@ export function FloatingWindowFrame({
   onToggleMaximize,
   onClose,
   onFocusWindow,
+  onSnapWindow,
+  onSnapPreviewChange,
   children,
 }: FloatingWindowFrameProps) {
-  const drag = useWindowDrag(windowState.x, windowState.y, onMoveWindow, onFocusWindow);
+  const drag = useWindowDrag(windowState, {
+    onMoveWindow,
+    onResizeWindow,
+    onSnapWindow,
+    onSnapPreviewChange,
+    onFocusWindow,
+  });
   const resize = useWindowResize(windowState, onResizeWindow, onFocusWindow);
   const isMaximized = Boolean(windowState.isMaximized);
+  const snapEdge = getWindowSnapEdge(windowState);
 
   if (!windowState.isOpen || windowState.isMinimized) {
     return null;
@@ -66,6 +82,7 @@ export function FloatingWindowFrame({
       data-testid={testId}
       data-peek={String(peekActive)}
       data-maximized={String(isMaximized)}
+      data-snap-edge={snapEdge ?? 'none'}
       {...(snappedLeft !== undefined ? { 'data-snapped-left': String(snappedLeft) } : {})}
       {...(snappedBottom !== undefined ? { 'data-snapped-bottom': String(snappedBottom) } : {})}
       style={{

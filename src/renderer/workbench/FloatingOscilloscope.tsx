@@ -1,8 +1,5 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
-import type {
-  FloatingWindowState,
-  WindowBounds,
-} from '../../core/persistence/WorkspacePersistence';
+import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
 import { formatHex32 } from '../../core/simulation/MmioBitfields';
 import {
   SCOPE_CH_AUX,
@@ -16,7 +13,7 @@ import type {
   SimulationSnapshot,
   SimulationStatus,
 } from '../../core/simulation/SimulationSession';
-import { FloatingWindowFrame } from './FloatingWindowFrame';
+import { FloatingWindowFrame, type FloatingWindowControlProps } from './FloatingWindowFrame';
 
 export interface ScopeWaveformFrame {
   startCycle: number;
@@ -30,7 +27,7 @@ export interface ScopeWaveformFrame {
   ppMaxMv?: Int16Array;
 }
 
-interface FloatingOscilloscopeProps {
+interface FloatingOscilloscopeProps extends FloatingWindowControlProps {
   windowState: FloatingWindowState;
   peekActive: boolean;
   stageId: string;
@@ -38,13 +35,8 @@ interface FloatingOscilloscopeProps {
   frames: readonly ScopeWaveformFrame[];
   cursorSnapshot: SimulationSnapshot | null;
   onSelectSnapshotCycle: (cycle: number | null) => void;
-  onMoveWindow: (nextX: number, nextY: number) => void;
-  onResizeWindow: (nextBounds: WindowBounds) => void;
   onToggleSnapBottom: () => void;
-  onMinimize: () => void;
-  onToggleMaximize: () => void;
   onClose: () => void;
-  onFocusWindow: () => void;
 }
 
 const DIGITAL_CHANNELS = [
@@ -81,6 +73,8 @@ export function FloatingOscilloscope({
   onToggleMaximize,
   onClose,
   onFocusWindow,
+  onSnapWindow,
+  onSnapPreviewChange,
 }: FloatingOscilloscopeProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -261,6 +255,8 @@ export function FloatingOscilloscope({
       onToggleMaximize={onToggleMaximize}
       onClose={onClose}
       onFocusWindow={onFocusWindow}
+      onSnapWindow={onSnapWindow}
+      onSnapPreviewChange={onSnapPreviewChange}
       extraTitlebarActions={
         <button
           type="button"

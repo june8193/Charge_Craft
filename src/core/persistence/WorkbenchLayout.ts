@@ -12,10 +12,14 @@ export interface WindowBounds {
 
 export type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
+export type SnapEdge = 'left' | 'right' | null;
+export type SnapTarget = 'left' | 'right' | 'maximized' | null;
+
 export interface FloatingWindowState extends WindowBounds {
   isOpen: boolean;
   isMinimized: boolean;
   isSnappedLeft: boolean;
+  snapEdge?: SnapEdge;
   isSnappedBottom?: boolean;
   isMaximized?: boolean;
   restoreBounds?: WindowBounds;
@@ -45,6 +49,8 @@ const MIN_WINDOW_WIDTH = 320;
 const MIN_WINDOW_HEIGHT = 220;
 const MAXIMIZED_TOP_INSET = 44;
 const MAXIMIZED_BOTTOM_RESERVE = 52; // 44px top HUD + 52px bottom launcher = 96px total
+const EDGE_SNAP_THRESHOLD = 24;
+const TOP_SNAP_THRESHOLD = 24;
 
 function clampNumber(value: number, min: number, max: number): number {
   if (max < min) {
@@ -89,13 +95,140 @@ export function getMaximizedBounds(viewport: ViewportSize): WindowBounds {
   };
 }
 
+export function getWindowSnapEdge(
+  win: Pick<FloatingWindowState, 'isMaximized' | 'snapEdge' | 'isSnappedLeft'>,
+): SnapEdge {
+  if (win.isMaximized) {
+    return null;
+  }
+  return win.snapEdge ?? (win.isSnappedLeft ? 'left' : null);
+}
+
+export function isWindowSnappedOrMaximized(
+  win: Pick<FloatingWindowState, 'isMaximized' | 'snapEdge' | 'isSnappedLeft'>,
+): boolean {
+  return Boolean(win.isMaximized || getWindowSnapEdge(win));
+}
+
+export function detectSnapTarget(
+  pointerX: number,
+  pointerY: number,
+  viewport: ViewportSize,
+): SnapTarget {
+  const { width: safeViewportW } = normalizeViewport(viewport);
+  if (pointerX <= EDGE_SNAP_THRESHOLD) {
+    return 'left';
+  }
+  if (pointerX >= safeViewportW - EDGE_SNAP_THRESHOLD) {
+    return 'right';
+  }
+  if (pointerY <= MAXIMIZED_TOP_INSET + TOP_SNAP_THRESHOLD) {
+    return 'maximized';
+  }
+  return null;
+}
+
+export function getSnapTargetBounds(
+  target: Exclude<SnapTarget, null>,
+  viewport: ViewportSize,
+): WindowBounds {
+  const workArea = getMaximizedBounds(viewport);
+  if (target === 'maximized') {
+    return workArea;
+  }
+  const leftWidth = Math.round(workArea.width * 0.5);
+  if (target === 'left') {
+    return {
+      x: 0,
+      y: workArea.y,
+      width: leftWidth,
+      height: workArea.height,
+    };
+  }
+  return {
+    x: leftWidth,
+    y: workArea.y,
+    width: workArea.width - leftWidth,
+    height: workArea.height,
+  };
+}
+
+export function applyWindowSnap(
+  layout: WorkbenchLayout,
+  target: WorkbenchWindowId,
+  snapTarget: Exclude<SnapTarget, null>,
+  viewport: ViewportSize,
+): WorkbenchLayout {
+  const win = layout.windows[target];
+  const restoreBounds = isWindowSnappedOrMaximized(win)
+    ? (win.restoreBounds ?? pickWindowBounds(win))
+    : pickWindowBounds(win);
+  const nextBounds = getSnapTargetBounds(snapTarget, viewport);
+  const nextSnapEdge: SnapEdge = snapTarget === 'maximized' ? null : snapTarget;
+
+  return clampWorkbenchLayout(
+    {
+      ...layout,
+      windows: {
+        ...layout.windows,
+        [target]: {
+          ...win,
+          ...nextBounds,
+          snapEdge: nextSnapEdge,
+          isSnappedLeft: nextSnapEdge === 'left',
+          isSnappedBottom: false,
+          isMaximized: snapTarget === 'maximized',
+          restoreBounds,
+        },
+      },
+    },
+    viewport,
+  );
+}
+
+export function unsnapWindowForDrag(
+  win: FloatingWindowState,
+  pointerX: number,
+  pointerY: number,
+  grabRatioX: number,
+  grabOffsetY: number,
+  viewport: ViewportSize,
+): FloatingWindowState {
+  const restored = win.restoreBounds ?? pickWindowBounds(win);
+  const { safeViewportW, safeViewportH, minWidth, minHeight } = getViewportConstraints(viewport);
+  const width = clampNumber(Math.round(restored.width), minWidth, safeViewportW);
+  const height = clampNumber(Math.round(restored.height), minHeight, safeViewportH);
+  const clampedRatioX = clampNumber(grabRatioX, 0.1, 0.9);
+  const clampedOffsetY = clampNumber(grabOffsetY, 0, 34);
+  const x = clampNumber(Math.round(pointerX - width * clampedRatioX), 0, safeViewportW - width);
+  const y = clampNumber(Math.round(pointerY - clampedOffsetY), 0, safeViewportH - height);
+
+  return {
+    ...win,
+    x,
+    y,
+    width,
+    height,
+    isMaximized: false,
+    snapEdge: null,
+    isSnappedLeft: false,
+    isSnappedBottom: false,
+    restoreBounds: undefined,
+  };
+}
+
 export function clampWindowToViewport(
   win: FloatingWindowState,
   viewport: ViewportSize,
 ): FloatingWindowState {
   const { safeViewportW, safeViewportH, minWidth, minHeight } = getViewportConstraints(viewport);
   const isMaximized = Boolean(win.isMaximized);
-  const source = isMaximized ? getMaximizedBounds(viewport) : win;
+  const snapEdge = getWindowSnapEdge(win);
+  const source = isMaximized
+    ? getMaximizedBounds(viewport)
+    : snapEdge
+      ? getSnapTargetBounds(snapEdge, viewport)
+      : win;
 
   const width = clampNumber(Math.round(source.width), minWidth, safeViewportW);
   const height = clampNumber(Math.round(source.height), minHeight, safeViewportH);
@@ -109,6 +242,8 @@ export function clampWindowToViewport(
     width,
     height,
     isMaximized,
+    snapEdge,
+    isSnappedLeft: snapEdge === 'left',
   };
 }
 
@@ -350,16 +485,22 @@ export function toggleWindowMaximize(
     ? {
         ...win,
         ...(win.restoreBounds ?? pickWindowBounds(win)),
+        snapEdge: null,
+        isSnappedLeft: false,
         isMaximized: false,
         restoreBounds: undefined,
       }
     : {
         ...win,
         ...getMaximizedBounds(viewport),
+        snapEdge: null,
         isSnappedLeft: false,
         isSnappedBottom: false,
         isMaximized: true,
-        restoreBounds: pickWindowBounds(win),
+        restoreBounds:
+          (win.snapEdge || win.isSnappedLeft) && win.restoreBounds
+            ? win.restoreBounds
+            : pickWindowBounds(win),
       };
 
   return clampWorkbenchLayout(

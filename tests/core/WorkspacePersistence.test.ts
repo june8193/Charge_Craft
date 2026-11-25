@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   WorkspacePersistence,
   InMemoryStorage,
+  applyWindowSnap,
   clampWorkbenchLayout,
   computeResizedBounds,
   createDefaultWorkbenchLayout,
+  detectSnapTarget,
+  getSnapTargetBounds,
   toggleOscilloscopeSnapBottom,
   toggleWindowMaximize,
+  unsnapWindowForDrag,
   upcastSaveEnvelope,
   withFocusedWindow,
   type SaveEnvelopeV1,
@@ -508,5 +512,126 @@ describe('WorkspacePersistence', () => {
 
     const imported = await importWorkspaceZip(zipBytes, { viewport: { width: 1280, height: 720 } });
     expect(imported.vfs.read('src/main.c')?.content).toBe(srcContent);
+  });
+
+  it('detects 3-way snap zones and applies left/right/maximized snap bounds preserving restoreBounds', () => {
+    const viewport = { width: 1440, height: 900 };
+    expect(detectSnapTarget(10, 300, viewport)).toBe('left');
+    expect(detectSnapTarget(1430, 300, viewport)).toBe('right');
+    expect(detectSnapTarget(700, 52, viewport)).toBe('maximized');
+    expect(detectSnapTarget(700, 300, viewport)).toBeNull();
+
+    expect(getSnapTargetBounds('left', viewport)).toEqual({
+      x: 0,
+      y: 44,
+      width: 720,
+      height: 804,
+    });
+    expect(getSnapTargetBounds('right', viewport)).toEqual({
+      x: 720,
+      y: 44,
+      width: 720,
+      height: 804,
+    });
+    expect(getSnapTargetBounds('maximized', viewport)).toEqual({
+      x: 0,
+      y: 44,
+      width: 1440,
+      height: 804,
+    });
+
+    const layout = createDefaultWorkbenchLayout(viewport);
+    const originalBounds = {
+      x: layout.windows.briefing.x,
+      y: layout.windows.briefing.y,
+      width: layout.windows.briefing.width,
+      height: layout.windows.briefing.height,
+    };
+
+    const snappedRight = applyWindowSnap(layout, 'briefing', 'right', viewport);
+    expect(snappedRight.windows.briefing.snapEdge).toBe('right');
+    expect(snappedRight.windows.briefing.isSnappedLeft).toBe(false);
+    expect(snappedRight.windows.briefing.isMaximized).toBe(false);
+    expect(snappedRight.windows.briefing.restoreBounds).toEqual(originalBounds);
+    expect(snappedRight.windows.briefing.x).toBe(720);
+    expect(snappedRight.windows.briefing.y).toBe(44);
+    expect(snappedRight.windows.briefing.width).toBe(720);
+    expect(snappedRight.windows.briefing.height).toBe(804);
+
+    // Re-snapping from right to left keeps original floating restoreBounds
+    const snappedLeft = applyWindowSnap(snappedRight, 'briefing', 'left', viewport);
+    expect(snappedLeft.windows.briefing.snapEdge).toBe('left');
+    expect(snappedLeft.windows.briefing.isSnappedLeft).toBe(true);
+    expect(snappedLeft.windows.briefing.restoreBounds).toEqual(originalBounds);
+    expect(snappedLeft.windows.briefing.x).toBe(0);
+    expect(snappedLeft.windows.briefing.width).toBe(720);
+  });
+
+  it('unsnaps window to restoreBounds under cursor, normalizes legacy isSnappedLeft, and recalculates snapped bounds on viewport resize', async () => {
+    const viewport = { width: 1440, height: 900 };
+    const layout = createDefaultWorkbenchLayout(viewport);
+    const originalBounds = {
+      x: layout.windows.mainEditor.x,
+      y: layout.windows.mainEditor.y,
+      width: layout.windows.mainEditor.width,
+      height: layout.windows.mainEditor.height,
+    };
+
+    const maximized = applyWindowSnap(layout, 'mainEditor', 'maximized', viewport);
+    const unsnapped = unsnapWindowForDrag(
+      maximized.windows.mainEditor,
+      720,
+      120,
+      0.5,
+      16,
+      viewport,
+    );
+    expect(unsnapped.isMaximized).toBe(false);
+    expect(unsnapped.snapEdge).toBeNull();
+    expect(unsnapped.isSnappedLeft).toBe(false);
+    expect(unsnapped.restoreBounds).toBeUndefined();
+    expect(unsnapped.width).toBe(originalBounds.width);
+    expect(unsnapped.height).toBe(originalBounds.height);
+    expect(unsnapped.x).toBe(720 - Math.round(originalBounds.width * 0.5));
+    expect(unsnapped.y).toBe(120 - 16);
+
+    // Viewport resize recalculates left/right snapped windows
+    const withSnaps = applyWindowSnap(
+      applyWindowSnap(layout, 'mainEditor', 'left', viewport),
+      'briefing',
+      'right',
+      viewport,
+    );
+    const resized = clampWorkbenchLayout(withSnaps, { width: 1200, height: 800 });
+    expect(resized.windows.mainEditor).toMatchObject({
+      x: 0,
+      y: 44,
+      width: 600,
+      height: 704,
+      snapEdge: 'left',
+      isSnappedLeft: true,
+    });
+    expect(resized.windows.briefing).toMatchObject({
+      x: 600,
+      y: 44,
+      width: 600,
+      height: 704,
+      snapEdge: 'right',
+      isSnappedLeft: false,
+    });
+
+    // Legacy save with isSnappedLeft: true and no snapEdge normalizes to snapEdge: 'left'
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    const legacyLayout = createDefaultWorkbenchLayout(viewport);
+    legacyLayout.windows.mainEditor.isSnappedLeft = true;
+    delete legacyLayout.windows.mainEditor.snapEdge;
+    await persistence.save({ vfs: new WorkspaceVfs(), layout: legacyLayout, stageProgress: {} });
+
+    const loaded = await persistence.load({ viewport: { width: 1000, height: 700 } });
+    expect(loaded.layout.windows.mainEditor.snapEdge).toBe('left');
+    expect(loaded.layout.windows.mainEditor.isSnappedLeft).toBe(true);
+    expect(loaded.layout.windows.mainEditor.width).toBe(500);
+    expect(loaded.layout.windows.mainEditor.height).toBe(604);
   });
 });

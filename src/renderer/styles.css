@@ -177,8 +177,20 @@ body,
   transition: opacity 150ms ease;
 }
 
-.cc-floating-window.is-maximized {
+.cc-floating-window.is-maximized,
+.cc-floating-window[data-snap-edge='left'],
+.cc-floating-window[data-snap-edge='right'] {
   border-radius: 0;
+}
+
+.cc-snap-ghost-preview {
+  position: fixed;
+  z-index: 35;
+  pointer-events: none;
+  background: rgba(56, 189, 248, 0.14);
+  border: 2px dashed rgba(56, 189, 248, 0.72);
+  border-radius: 6px;
+  box-sizing: border-box;
 }
 
 .cc-floating-window.is-peek {
