@@ -2,7 +2,7 @@ import { app, BrowserWindow, Menu, nativeImage } from 'electron';
 import { join } from 'node:path';
 import { LocalFsStorage } from './LocalFsStorage';
 import { registerWorkspaceIpcHandlers } from './ipcHandlers';
-import { applyApplicationMenuPolicy, configureWindowChrome } from './windowChrome';
+import { applyApplicationMenuPolicy, configureWindowChrome, formatWindowTitle } from './windowChrome';
 
 function resolveAppIcon() {
   const distIcon = nativeImage.createFromPath(join(__dirname, '../../dist/icon.png'));
@@ -21,7 +21,7 @@ function createMainWindow(): BrowserWindow {
     minHeight: 600,
     backgroundColor: '#0b0f17',
     icon: resolveAppIcon(),
-    title: 'Charge Craft — EVSE Firmware Workbench',
+    title: formatWindowTitle(app.getVersion()),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
