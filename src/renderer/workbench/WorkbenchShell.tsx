@@ -48,6 +48,7 @@ import {
   clampWorkbenchLayout,
   getSnapTargetBounds,
   getSplitDividerBounds,
+  toggleLauncherWindowFocusFirst,
   toggleOscilloscopeSnapBottom,
   toggleWindowMaximize,
   updateSplitRatio,
@@ -534,7 +535,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     setManualSectionId,
     selectManualTab,
     openManualSection,
-    toggleDatasheet,
   } = useDatasheetNavigation(registry, updateLayout);
 
   const updateFileContent = useCallback(
@@ -900,13 +900,12 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   const toggleLauncherWindow = useCallback(
     (windowKey: WorkbenchWindowId) => {
-      updateWindow(windowKey, (win) => ({
-        ...win,
-        isOpen: true,
-        isMinimized: win.isOpen && !win.isMinimized,
+      updateLayout((prev) => ({
+        ...prev,
+        windows: toggleLauncherWindowFocusFirst(prev.windows, windowKey),
       }));
     },
-    [updateWindow],
+    [updateLayout],
   );
 
   const isLauncherWindowActive = (windowKey: WorkbenchWindowId) =>
@@ -1470,15 +1469,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           <button
             type="button"
             className={`cc-launcher-btn ${
-              !layout.windows.secondaryEditor.isMinimized ? 'is-active' : ''
+              isLauncherWindowActive('secondaryEditor') ? 'is-active' : ''
             }`}
-            onClick={() =>
-              updateWindow('secondaryEditor', (win) => ({
-                ...win,
-                isOpen: true,
-                isMinimized: !win.isMinimized ? win.isOpen : false,
-              }))
-            }
+            onClick={() => toggleLauncherWindow('secondaryEditor')}
           >
             Secondary Editor
           </button>
@@ -1496,17 +1489,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           <button
             type="button"
             className={`cc-launcher-btn ${
-              layout?.windows.oscilloscope.isOpen && !layout.windows.oscilloscope.isMinimized
-                ? 'is-active'
-                : ''
+              isLauncherWindowActive('oscilloscope') ? 'is-active' : ''
             }`}
-            onClick={() =>
-              updateWindow('oscilloscope', (win) => ({
-                ...win,
-                isOpen: true,
-                isMinimized: !win.isMinimized ? win.isOpen : false,
-              }))
-            }
+            onClick={() => toggleLauncherWindow('oscilloscope')}
           >
             Oscilloscope
           </button>
@@ -1514,7 +1499,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         <button
           type="button"
           className={`cc-launcher-btn ${isLauncherWindowActive('datasheet') ? 'is-active' : ''}`}
-          onClick={toggleDatasheet}
+          onClick={() => toggleLauncherWindow('datasheet')}
         >
           Datasheet
         </button>

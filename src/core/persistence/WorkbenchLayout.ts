@@ -483,20 +483,20 @@ export function createDefaultWorkbenchLayout(viewport: ViewportSize): WorkbenchL
 
 export type WorkbenchWindowId = keyof WorkbenchLayout['windows'];
 
+const ALL_WORKBENCH_WINDOW_IDS: readonly WorkbenchWindowId[] = [
+  'mainEditor',
+  'secondaryEditor',
+  'datasheet',
+  'oscilloscope',
+  'testbed',
+  'briefing',
+];
+
 export function withFocusedWindow(
   windows: WorkbenchLayout['windows'],
   target: WorkbenchWindowId,
 ): WorkbenchLayout['windows'] {
-  const others = (
-    [
-      'mainEditor',
-      'secondaryEditor',
-      'datasheet',
-      'oscilloscope',
-      'testbed',
-      'briefing',
-    ] as WorkbenchWindowId[]
-  )
+  const others = ALL_WORKBENCH_WINDOW_IDS
     .filter((id) => id !== target)
     .sort((a, b) => windows[a].zIndex - windows[b].zIndex);
 
@@ -506,6 +506,52 @@ export function withFocusedWindow(
   });
   next[target] = { ...windows[target], zIndex: 25 };
   return next;
+}
+
+/**
+ * Applies focus-first launcher switching for a floating window:
+ * - Closed or minimized: opens/restores and raises to the top zIndex.
+ * - Open and visible but buried behind another visible window: raises to the top zIndex.
+ * - Open and already top-most among visible windows: minimizes the window.
+ */
+export function toggleLauncherWindowFocusFirst(
+  windows: WorkbenchLayout['windows'],
+  target: WorkbenchWindowId,
+): WorkbenchLayout['windows'] {
+  const win = windows[target];
+  const isVisible = win.isOpen && !win.isMinimized;
+
+  if (!isVisible) {
+    const focused = withFocusedWindow(windows, target);
+    return {
+      ...focused,
+      [target]: {
+        ...focused[target],
+        isOpen: true,
+        isMinimized: false,
+      },
+    };
+  }
+
+  const isTopMostVisible = ALL_WORKBENCH_WINDOW_IDS.every(
+    (id) =>
+      id === target ||
+      !windows[id].isOpen ||
+      windows[id].isMinimized ||
+      win.zIndex > windows[id].zIndex,
+  );
+
+  if (isTopMostVisible) {
+    return {
+      ...windows,
+      [target]: {
+        ...win,
+        isMinimized: true,
+      },
+    };
+  }
+
+  return withFocusedWindow(windows, target);
 }
 
 export function toggleOscilloscopeSnapBottom(

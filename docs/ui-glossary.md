@@ -64,7 +64,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **챕터 인증 배지** | `Ch 1~4 Certified`, `Final EVSE Certified` | `WorkbenchShell.tsx` (`.cc-hud-badge.is-cert`) | 챕터 인증(`ch1-cert` ~ `ch5-cert`) 통과 시 상단 HUD 우측에 표시되는 인증 배지 |
 | **회귀 상태 배지** | `회귀 경고: ...` / `Ch N 회귀: 통과` | `WorkbenchShell.tsx` (`.cc-hud-badge`) | 누적 스테이지 회귀 발생 여부 표시 및 클릭 시 테크 트리 오버레이로 이동 |
 | **Peek 버튼** | `Peek` | `WorkbenchShell.tsx` (`.cc-peek-btn`) | 모든 플로팅 창(테스트베드 창 제외)을 일시 투명화해 배경 테스트베드를 확인하는 토글 버튼 |
-| **하단 도구 런처 바 (Tool Launcher Bar)** | `Main Editor`, `Testbed`, `Secondary Editor`, `Oscilloscope`, `Datasheet`, `Briefing` | `WorkbenchShell.tsx` (`.cc-launcher-bar`) | 좌측 하단 고정 바. 각 플로팅 창을 열거나 최소화·복원하는 런처 버튼 모음 (`1-1`에서는 `🔒 Oscilloscope`) |
+| **하단 도구 런처 바 (Tool Launcher Bar)** | `Main Editor`, `Testbed`, `Secondary Editor`, `Oscilloscope`, `Datasheet`, `Briefing` | `WorkbenchShell.tsx` (`.cc-launcher-bar`), `toggleLauncherWindowFocusFirst` | 좌측 하단 고정 바. 6개 플로팅 창 모두 포커스 우선(Focus-first) 규칙으로 동작해 닫힘/최소화 상태는 열고 최상단 포커스, 가려진 창은 최상단 포커스, 이미 최상단인 창만 최소화함 (`1-1`에서는 `🔒 Oscilloscope`) |
 | **플로팅 창 프레임 (FloatingWindowFrame)** | 창별 타이틀바, `_`, `□`/`❐`, 선택적 `×` | `src/renderer/workbench/FloatingWindowFrame.tsx` | 6개 플로팅 창(`Main Editor`, `Secondary Editor`, `Datasheet`, `Oscilloscope`, `Testbed`, `Briefing`)에 드래그 이동, 3방향 드래그 모서리 스냅·언스냅, 더블클릭 최대화, 최소화/복원, 포커스, 선택적 닫기(`×`)·추가 액션 슬롯을 제공하는 공용 창 프레임 |
 | **스냅 고스트 프리뷰 (Snap Ghost Preview)** | — | `WorkbenchShell.tsx` (`.cc-snap-ghost-preview`) | 플로팅 창 타이틀바를 화면 좌·우·상단 스냅 존으로 드래그할 때 배치될 영역을 미리 보여주는 반투명 프리뷰 오버레이 |
 | **중앙 분할선 (Split Divider)** | — | `WorkbenchShell.tsx` (`.cc-split-divider`) | 열려 있고 최소화되지 않은 좌측(`left`) 스냅 창과 우측(`right`) 스냅 창이 동시에 존재할 때 두 창 경계에 표시되는 드래그 가능한 수직 분할선 |
@@ -156,5 +156,5 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **Tear-off (보조 에디터 분리)** | `메인 플로팅 에디터` 탭 바의 `Tear-off` 버튼을 눌러 현재 파일을 `보조 플로팅 에디터` 창으로 분리해 2개 파일을 나란히 편집하는 동작 | `handleTearOff`, `FloatingSecondaryEditor` |
 | **스냅샷 커서 (Read-Only Snapshot Cursor)** | 시뮬레이션 정지 상태에서 `파형 캔버스`를 클릭해 과거 사이클 시점을 선택하면, 해당 시점의 코드 줄·`Watch & MMIO` 값을 읽기 전용으로 조회하는 상태 (`Live Head`로 복귀) | `cursorSnapshot`, `FloatingOscilloscope` |
 | **잠금 슬롯 (🔒 Locked Slot)** | 커리큘럼 진행 전까지 비활성화(`is-locked`)된 UI 슬롯. 예: `🔒 2. Build Pipeline`, `🔒 Oscilloscope`, `🔒 Makefile`, `🔒 UART0`, `🔒 -O2` | `WorkbenchShell`, `FloatingEditor`, `DiagnosticsDrawer`, `BuildPipelineOverlay` |
-| **창 포커스 · 최소화 · 최대화 · 8방향 리사이즈** | 창 클릭 시 최상단(`zIndex`)으로 올라오는 포커스, 런처 바로 접기/복원하는 최소화(`_`), 화면 채우기(`□`/`❐`), 테두리·모서리 8방향 크기 조절 | `FloatingWindowFrame`, `ResizeHandles`, `WorkbenchLayout` |
+| **창 포커스 · 최소화 · 최대화 · 8방향 리사이즈** | 창 클릭 시 최상단(`zIndex`)으로 올라오는 포커스, 하단 도구 런처 바의 포커스 우선(Focus-first) 전환(닫힘/최소화→열기·복원+최상단 포커스, 가려진 창→최상단 포커스, 최상단 창→최소화), 창별 `_` 최소화, 화면 채우기(`□`/`❐`), 테두리·모서리 8방향 크기 조절 | `FloatingWindowFrame`, `ResizeHandles`, `WorkbenchLayout`, `toggleLauncherWindowFocusFirst` |
 | **모드 전환 (Lab & Code / Build Pipeline / Tech Tree & Cert)** | 상단 HUD의 3개 탭으로 작업 모드를 전환하는 상태. `lab`에서는 플로팅 워크벤치와 브리핑 패널이 표시되고, 나머지 두 모드에서는 풀스크린 오버레이가 열림 | `layout.activeMode` (`'lab' \| 'build_pipeline' \| 'tech_tree'`) |

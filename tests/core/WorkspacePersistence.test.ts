@@ -10,6 +10,7 @@ import {
   getSnapTargetBounds,
   getSplitDividerBounds,
   hasActiveSplitPair,
+  toggleLauncherWindowFocusFirst,
   toggleOscilloscopeSnapBottom,
   toggleWindowMaximize,
   unsnapWindowForDrag,
@@ -712,5 +713,59 @@ describe('WorkspacePersistence', () => {
     expect(reloaded.layout.windows.testbed.width).toBe(400);
     expect(reloaded.layout.windows.briefing.x).toBe(400);
     expect(reloaded.layout.windows.briefing.width).toBe(600);
+  });
+
+  it('implements focus-first launcher switching: opens/restores with top zIndex, focuses buried windows, and minimizes only top-most visible window', () => {
+    const viewport = { width: 1440, height: 900 };
+    const layout = createDefaultWorkbenchLayout(viewport);
+    const snapped = applyWindowSnap(layout, 'mainEditor', 'left', viewport);
+    // Focus briefing so mainEditor is open & visible, but buried behind briefing
+    const buriedEditor = withFocusedWindow(snapped.windows, 'briefing');
+    const editorBoundsBefore = {
+      x: buriedEditor.mainEditor.x,
+      y: buriedEditor.mainEditor.y,
+      width: buriedEditor.mainEditor.width,
+      height: buriedEditor.mainEditor.height,
+      snapEdge: buriedEditor.mainEditor.snapEdge,
+    };
+
+    // 1. Clicking buried open window focuses it without minimizing and preserves bounds/snap
+    const focusedEditor = toggleLauncherWindowFocusFirst(buriedEditor, 'mainEditor');
+    expect(focusedEditor.mainEditor.isOpen).toBe(true);
+    expect(focusedEditor.mainEditor.isMinimized).toBe(false);
+    expect(focusedEditor.mainEditor.zIndex).toBeGreaterThan(focusedEditor.briefing.zIndex);
+    expect({
+      x: focusedEditor.mainEditor.x,
+      y: focusedEditor.mainEditor.y,
+      width: focusedEditor.mainEditor.width,
+      height: focusedEditor.mainEditor.height,
+      snapEdge: focusedEditor.mainEditor.snapEdge,
+    }).toEqual(editorBoundsBefore);
+
+    // 2. Clicking top-most visible window minimizes it
+    const minimizedEditor = toggleLauncherWindowFocusFirst(focusedEditor, 'mainEditor');
+    expect(minimizedEditor.mainEditor.isOpen).toBe(true);
+    expect(minimizedEditor.mainEditor.isMinimized).toBe(true);
+
+    // 3. Even if minimized mainEditor still has high zIndex, briefing (now top-most visible) minimizes when clicked
+    const minimizedBriefing = toggleLauncherWindowFocusFirst(
+      {
+        ...minimizedEditor,
+        briefing: { ...minimizedEditor.briefing, zIndex: 20 },
+      },
+      'briefing',
+    );
+    expect(minimizedBriefing.briefing.isMinimized).toBe(true);
+
+    // 4. Clicking closed or minimized window opens/restores it and gives it top-most zIndex
+    const restoredEditor = toggleLauncherWindowFocusFirst(minimizedBriefing, 'mainEditor');
+    expect(restoredEditor.mainEditor.isOpen).toBe(true);
+    expect(restoredEditor.mainEditor.isMinimized).toBe(false);
+    expect(restoredEditor.mainEditor.zIndex).toBe(25);
+
+    const openedDatasheet = toggleLauncherWindowFocusFirst(restoredEditor, 'datasheet');
+    expect(openedDatasheet.datasheet.isOpen).toBe(true);
+    expect(openedDatasheet.datasheet.isMinimized).toBe(false);
+    expect(openedDatasheet.datasheet.zIndex).toBeGreaterThan(openedDatasheet.mainEditor.zIndex);
   });
 });

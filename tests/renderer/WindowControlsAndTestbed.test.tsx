@@ -419,4 +419,81 @@ describe('Floating Window Controls (Resize, Maximize, Minimize) & Floating Testb
     expect(editorWin).toHaveAttribute('data-snap-edge', 'none');
     expect(screen.queryByTestId('split-divider')).not.toBeInTheDocument();
   });
+
+  it('implements focus-first launcher switching across all 6 windows while preserving position, size, and snap state', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: {
+        ...initial.layout,
+        activeStageId: '1-2',
+      },
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await screen.findByTestId('floating-main-editor');
+
+    // Open Secondary Editor via Tear-off, Datasheet, and Oscilloscope via launcher
+    fireEvent.click(screen.getByTestId('tear-off-editor-btn'));
+    await screen.findByTestId('floating-secondary-editor');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Datasheet' }));
+    await screen.findByTestId('floating-datasheet');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Oscilloscope' }));
+    const scopeWin = await screen.findByTestId('floating-oscilloscope');
+    expect(Number(scopeWin.style.zIndex)).toBe(25);
+
+    // Snap Briefing right so we can verify snap state & bounds are preserved across focus-first transitions
+    const briefingWin = screen.getByTestId('mission-briefing-panel');
+    const vw = window.innerWidth || 1440;
+    const briefingTitlebar = briefingWin.querySelector('.cc-window-titlebar') as HTMLElement;
+    fireEvent.pointerDown(briefingTitlebar, { pointerId: 51, clientX: 700, clientY: 80 });
+    fireEvent.pointerMove(briefingTitlebar, { pointerId: 51, clientX: vw - 10, clientY: 300 });
+    fireEvent.pointerUp(briefingTitlebar, { pointerId: 51, clientX: vw - 10, clientY: 300 });
+    expect(briefingWin).toHaveAttribute('data-snap-edge', 'right');
+    const snappedWidth = briefingWin.style.width;
+    const snappedLeft = briefingWin.style.left;
+
+    // Focus Testbed -> Briefing is now buried
+    fireEvent.click(screen.getByRole('button', { name: 'Testbed' }));
+    const testbedWin = screen.getByTestId('floating-testbed');
+    expect(Number(testbedWin.style.zIndex)).toBe(25);
+    expect(Number(briefingWin.style.zIndex)).toBeLessThan(25);
+
+    // Helper to verify buried -> focus (not minimized), top-most -> minimize, minimized -> restore at top-most
+    const assertFocusFirstCycle = async (launcherName: string, testId: string) => {
+      const win = screen.getByTestId(testId);
+      expect(Number(win.style.zIndex)).toBeLessThan(25);
+
+      // 1. Buried open window: clicking launcher brings to top without minimizing
+      fireEvent.click(screen.getByRole('button', { name: launcherName }));
+      expect(screen.getByTestId(testId)).toBeInTheDocument();
+      expect(Number(screen.getByTestId(testId).style.zIndex)).toBe(25);
+
+      // 2. Top-most visible window: clicking launcher minimizes it
+      fireEvent.click(screen.getByRole('button', { name: launcherName }));
+      expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
+
+      // 3. Minimized window: clicking launcher restores it with top-most zIndex
+      fireEvent.click(screen.getByRole('button', { name: launcherName }));
+      const restored = await screen.findByTestId(testId);
+      expect(Number(restored.style.zIndex)).toBe(25);
+    };
+
+    // Briefing (also verify snapEdge, left, and width preserved)
+    await assertFocusFirstCycle('Briefing', 'mission-briefing-panel');
+    const restoredBriefing = screen.getByTestId('mission-briefing-panel');
+    expect(restoredBriefing).toHaveAttribute('data-snap-edge', 'right');
+    expect(restoredBriefing.style.left).toBe(snappedLeft);
+    expect(restoredBriefing.style.width).toBe(snappedWidth);
+
+    // Remaining 5 windows
+    await assertFocusFirstCycle('Main Editor', 'floating-main-editor');
+    await assertFocusFirstCycle('Testbed', 'floating-testbed');
+    await assertFocusFirstCycle('Secondary Editor', 'floating-secondary-editor');
+    await assertFocusFirstCycle('Oscilloscope', 'floating-oscilloscope');
+    await assertFocusFirstCycle('Datasheet', 'floating-datasheet');
+  });
 });

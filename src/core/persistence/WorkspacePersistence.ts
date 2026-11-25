@@ -26,6 +26,7 @@ export {
   getWindowSnapEdge,
   hasActiveSplitPair,
   isWindowSnappedOrMaximized,
+  toggleLauncherWindowFocusFirst,
   toggleMainEditorSnapLeft,
   toggleOscilloscopeSnapBottom,
   toggleWindowMaximize,
