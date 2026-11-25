@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 닫혀 있거나 최소화된 창을 하단 도구 런처 바에서 클릭하면 열림/복원 상태가 되면서 현재 가장 높은 `zIndex`를 부여받아 맨 앞에 표시된다.
 - [ ] 열려 있으나 다른 창 뒤에 가려진(`zIndex`가 최상단이 아닌) 창을 하단 도구 런처 바에서 클릭하면, 최소화되거나 닫히지 않고 최상단 `zIndex`로 올라온다.

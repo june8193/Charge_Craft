@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-edge-drag-snap-and-ghost-preview
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 열려 있고 최소화되지 않은 `snapEdge === 'left'` 창과 `snapEdge === 'right'` 창이 동시에 존재할 때만 중앙 분할선이 렌더링된다.
 - [ ] 중앙 분할선을 드래그하면 `splitRatio`가 `0.3` ~ `0.7` 범위로 클램핑되어 갱신되고, 좌측 스냅 창과 우측 스냅 창의 너비 및 x 좌표가 즉시 동기화된다.

@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-unify-floating-window-frame
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 타이틀바 드래그 중 포인터가 좌측 끝 임계치 이내이면 좌측 50% 고스트 프리뷰, 우측 끝 이내이면 우측 50% 고스트 프리뷰, 상단 HUD 아래 상단 끝 이내이면 최대화 고스트 프리뷰가 표시되고, 영역을 벗어나면 숨겨진다.
 - [ ] 고스트 프리뷰가 표시된 상태에서 포인터를 놓으면 해당 영역(`snapEdge: 'left' | 'right'` 또는 `isMaximized: true`)으로 정확히 스냅되고 이전 자유 배치 좌표·크기가 `restoreBounds`에 저장된다.

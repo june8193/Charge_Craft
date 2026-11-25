@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 6개 플로팅 창(`Main Editor`, `Secondary Editor`, `Datasheet`, `Oscilloscope`, `Testbed`, `Briefing`)이 모두 공용 `플로팅 창 프레임`을 사용한다.
 - [ ] `Secondary Editor`와 `Oscilloscope`에서 8방향 리사이즈 핸들, 최대화/복원(`□`/`❐`), 타이틀바 더블클릭 최대화, 최소화(`_`), 닫기(`×`)가 정상 동작한다.
