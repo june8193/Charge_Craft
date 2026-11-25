@@ -9,8 +9,8 @@ import {
 } from '../../core/persistence/WorkspacePersistence';
 
 /**
- * Encapsulates Reference Manual (Datasheet) tab/section navigation,
- * diagnostic deep-linking, and focused open/toggle layout updates.
+ * Encapsulates Reference Manual (Datasheet) tab/section navigation
+ * and diagnostic deep-linking.
  */
 export function useDatasheetNavigation(
   registry: CurriculumRegistry,
@@ -19,30 +19,6 @@ export function useDatasheetNavigation(
   const [manualTab, setManualTab] = useState<ManualTabId>('mcu');
   const [manualSectionId, setManualSectionId] = useState<string>('mcu-memory-map');
 
-  const updateDatasheetVisibility = useCallback(
-    (mode: 'open' | 'toggle', switchToLab: boolean) => {
-      updateLayout((prev) => {
-        const focused = withFocusedWindow(prev.windows, 'datasheet');
-        const datasheet = prev.windows.datasheet;
-        const nextOpen =
-          mode === 'open' ? true : datasheet.isMinimized ? true : !datasheet.isOpen;
-        return {
-          ...prev,
-          activeMode: switchToLab ? 'lab' : prev.activeMode,
-          windows: {
-            ...focused,
-            datasheet: {
-              ...focused.datasheet,
-              isOpen: nextOpen,
-              isMinimized: false,
-            },
-          },
-        };
-      });
-    },
-    [updateLayout],
-  );
-
   const openManualSection = useCallback(
     (sectionIdOrAlias: string) => {
       const resolved = registry.resolveManualSection(sectionIdOrAlias);
@@ -50,9 +26,23 @@ export function useDatasheetNavigation(
         setManualTab(resolved.tabId);
         setManualSectionId(resolved.id);
       }
-      updateDatasheetVisibility('open', true);
+      updateLayout((prev) => {
+        const focused = withFocusedWindow(prev.windows, 'datasheet');
+        return {
+          ...prev,
+          activeMode: 'lab',
+          windows: {
+            ...focused,
+            datasheet: {
+              ...focused.datasheet,
+              isOpen: true,
+              isMinimized: false,
+            },
+          },
+        };
+      });
     },
-    [registry, updateDatasheetVisibility],
+    [registry, updateLayout],
   );
 
   const selectManualTab = useCallback(
@@ -66,16 +56,11 @@ export function useDatasheetNavigation(
     [registry],
   );
 
-  const toggleDatasheet = useCallback(() => {
-    updateDatasheetVisibility('toggle', false);
-  }, [updateDatasheetVisibility]);
-
   return {
     manualTab,
     manualSectionId,
     setManualSectionId,
     selectManualTab,
     openManualSection,
-    toggleDatasheet,
   };
 }

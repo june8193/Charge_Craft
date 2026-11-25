@@ -4,18 +4,15 @@ import type {
   ManualSection,
   ManualTabId,
 } from '../../core/curriculum/CurriculumRegistry';
-import type {
-  FloatingWindowState,
-  WindowBounds,
-} from '../../core/persistence/WorkspacePersistence';
+import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
 import {
   extractBitfieldValue,
   formatHex32,
   isBitfieldActive,
 } from '../../core/simulation/MmioBitfields';
-import { FloatingWindowFrame } from './FloatingWindowFrame';
+import { FloatingWindowFrame, type FloatingWindowControlProps } from './FloatingWindowFrame';
 
-interface FloatingDatasheetProps {
+interface FloatingDatasheetProps extends FloatingWindowControlProps {
   registry: CurriculumRegistry;
   windowState: FloatingWindowState;
   peekActive: boolean;
@@ -25,12 +22,7 @@ interface FloatingDatasheetProps {
   liveRegisters?: Record<string, number>;
   onSelectTab: (tabId: ManualTabId) => void;
   onSelectSection: (sectionId: string) => void;
-  onMoveWindow: (nextX: number, nextY: number) => void;
-  onResizeWindow: (nextBounds: WindowBounds) => void;
-  onMinimize: () => void;
-  onToggleMaximize: () => void;
   onClose: () => void;
-  onFocusWindow: () => void;
 }
 
 function SectionDetailView({
@@ -168,6 +160,8 @@ export function FloatingDatasheet({
   onToggleMaximize,
   onClose,
   onFocusWindow,
+  onSnapWindow,
+  onSnapPreviewChange,
 }: FloatingDatasheetProps) {
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -199,18 +193,10 @@ export function FloatingDatasheet({
       onResizeWindow={onResizeWindow}
       onMinimize={onMinimize}
       onToggleMaximize={onToggleMaximize}
+      onClose={onClose}
       onFocusWindow={onFocusWindow}
-      extraTitlebarActions={
-        <button
-          type="button"
-          className="cc-win-btn"
-          aria-label="Close Datasheet"
-          title="닫기"
-          onClick={onClose}
-        >
-          ×
-        </button>
-      }
+      onSnapWindow={onSnapWindow}
+      onSnapPreviewChange={onSnapPreviewChange}
     >
 
       <div className="cc-ds-toolbar">

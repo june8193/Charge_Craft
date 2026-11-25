@@ -2,11 +2,19 @@ import { describe, expect, it } from 'vitest';
 import {
   WorkspacePersistence,
   InMemoryStorage,
+  applyWindowSnap,
   clampWorkbenchLayout,
   computeResizedBounds,
   createDefaultWorkbenchLayout,
+  detectSnapTarget,
+  getSnapTargetBounds,
+  getSplitDividerBounds,
+  hasActiveSplitPair,
+  toggleLauncherWindowFocusFirst,
   toggleOscilloscopeSnapBottom,
   toggleWindowMaximize,
+  unsnapWindowForDrag,
+  updateSplitRatio,
   upcastSaveEnvelope,
   withFocusedWindow,
   type SaveEnvelopeV1,
@@ -508,5 +516,256 @@ describe('WorkspacePersistence', () => {
 
     const imported = await importWorkspaceZip(zipBytes, { viewport: { width: 1280, height: 720 } });
     expect(imported.vfs.read('src/main.c')?.content).toBe(srcContent);
+  });
+
+  it('detects 3-way snap zones and applies left/right/maximized snap bounds preserving restoreBounds', () => {
+    const viewport = { width: 1440, height: 900 };
+    expect(detectSnapTarget(10, 300, viewport)).toBe('left');
+    expect(detectSnapTarget(1430, 300, viewport)).toBe('right');
+    expect(detectSnapTarget(700, 52, viewport)).toBe('maximized');
+    expect(detectSnapTarget(700, 300, viewport)).toBeNull();
+
+    expect(getSnapTargetBounds('left', viewport)).toEqual({
+      x: 0,
+      y: 44,
+      width: 720,
+      height: 804,
+    });
+    expect(getSnapTargetBounds('right', viewport)).toEqual({
+      x: 720,
+      y: 44,
+      width: 720,
+      height: 804,
+    });
+    expect(getSnapTargetBounds('maximized', viewport)).toEqual({
+      x: 0,
+      y: 44,
+      width: 1440,
+      height: 804,
+    });
+
+    const layout = createDefaultWorkbenchLayout(viewport);
+    const originalBounds = {
+      x: layout.windows.briefing.x,
+      y: layout.windows.briefing.y,
+      width: layout.windows.briefing.width,
+      height: layout.windows.briefing.height,
+    };
+
+    const snappedRight = applyWindowSnap(layout, 'briefing', 'right', viewport);
+    expect(snappedRight.windows.briefing.snapEdge).toBe('right');
+    expect(snappedRight.windows.briefing.isSnappedLeft).toBe(false);
+    expect(snappedRight.windows.briefing.isMaximized).toBe(false);
+    expect(snappedRight.windows.briefing.restoreBounds).toEqual(originalBounds);
+    expect(snappedRight.windows.briefing.x).toBe(720);
+    expect(snappedRight.windows.briefing.y).toBe(44);
+    expect(snappedRight.windows.briefing.width).toBe(720);
+    expect(snappedRight.windows.briefing.height).toBe(804);
+
+    // Re-snapping from right to left keeps original floating restoreBounds
+    const snappedLeft = applyWindowSnap(snappedRight, 'briefing', 'left', viewport);
+    expect(snappedLeft.windows.briefing.snapEdge).toBe('left');
+    expect(snappedLeft.windows.briefing.isSnappedLeft).toBe(true);
+    expect(snappedLeft.windows.briefing.restoreBounds).toEqual(originalBounds);
+    expect(snappedLeft.windows.briefing.x).toBe(0);
+    expect(snappedLeft.windows.briefing.width).toBe(720);
+  });
+
+  it('unsnaps window to restoreBounds under cursor, normalizes legacy isSnappedLeft, and recalculates snapped bounds on viewport resize', async () => {
+    const viewport = { width: 1440, height: 900 };
+    const layout = createDefaultWorkbenchLayout(viewport);
+    const originalBounds = {
+      x: layout.windows.mainEditor.x,
+      y: layout.windows.mainEditor.y,
+      width: layout.windows.mainEditor.width,
+      height: layout.windows.mainEditor.height,
+    };
+
+    const maximized = applyWindowSnap(layout, 'mainEditor', 'maximized', viewport);
+    const unsnapped = unsnapWindowForDrag(
+      maximized.windows.mainEditor,
+      720,
+      120,
+      0.5,
+      16,
+      viewport,
+    );
+    expect(unsnapped.isMaximized).toBe(false);
+    expect(unsnapped.snapEdge).toBeNull();
+    expect(unsnapped.isSnappedLeft).toBe(false);
+    expect(unsnapped.restoreBounds).toBeUndefined();
+    expect(unsnapped.width).toBe(originalBounds.width);
+    expect(unsnapped.height).toBe(originalBounds.height);
+    expect(unsnapped.x).toBe(720 - Math.round(originalBounds.width * 0.5));
+    expect(unsnapped.y).toBe(120 - 16);
+
+    // Viewport resize recalculates left/right snapped windows
+    const withSnaps = applyWindowSnap(
+      applyWindowSnap(layout, 'mainEditor', 'left', viewport),
+      'briefing',
+      'right',
+      viewport,
+    );
+    const resized = clampWorkbenchLayout(withSnaps, { width: 1200, height: 800 });
+    expect(resized.windows.mainEditor).toMatchObject({
+      x: 0,
+      y: 44,
+      width: 600,
+      height: 704,
+      snapEdge: 'left',
+      isSnappedLeft: true,
+    });
+    expect(resized.windows.briefing).toMatchObject({
+      x: 600,
+      y: 44,
+      width: 600,
+      height: 704,
+      snapEdge: 'right',
+      isSnappedLeft: false,
+    });
+
+    // Legacy save with isSnappedLeft: true and no snapEdge normalizes to snapEdge: 'left'
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    const legacyLayout = createDefaultWorkbenchLayout(viewport);
+    legacyLayout.windows.mainEditor.isSnappedLeft = true;
+    delete legacyLayout.windows.mainEditor.snapEdge;
+    await persistence.save({ vfs: new WorkspaceVfs(), layout: legacyLayout, stageProgress: {} });
+
+    const loaded = await persistence.load({ viewport: { width: 1000, height: 700 } });
+    expect(loaded.layout.windows.mainEditor.snapEdge).toBe('left');
+    expect(loaded.layout.windows.mainEditor.isSnappedLeft).toBe(true);
+    expect(loaded.layout.windows.mainEditor.width).toBe(500);
+    expect(loaded.layout.windows.mainEditor.height).toBe(604);
+  });
+
+  it('detects active split pair, clamps splitRatio to 0.3..0.7, syncs snapped windows, and persists across reload and viewport resize', async () => {
+    const viewport = { width: 1440, height: 900 };
+    const base = createDefaultWorkbenchLayout(viewport);
+    expect(base.splitRatio).toBe(0.5);
+    expect(hasActiveSplitPair(base)).toBe(false);
+    expect(getSplitDividerBounds(base, viewport)).toBeNull();
+
+    // Only left snapped -> no active split pair
+    const leftOnly = applyWindowSnap(base, 'mainEditor', 'left', viewport);
+    expect(hasActiveSplitPair(leftOnly)).toBe(false);
+    expect(getSplitDividerBounds(leftOnly, viewport)).toBeNull();
+
+    // Left + right snapped -> active split pair
+    const bothSnapped = applyWindowSnap(leftOnly, 'briefing', 'right', viewport);
+    expect(hasActiveSplitPair(bothSnapped)).toBe(true);
+    expect(getSplitDividerBounds(bothSnapped, viewport)).toEqual({
+      x: 720,
+      y: 44,
+      width: 8,
+      height: 804,
+    });
+
+    // Minimizing or closing one side breaks the split pair
+    const minimizedRight = {
+      ...bothSnapped,
+      windows: {
+        ...bothSnapped.windows,
+        briefing: { ...bothSnapped.windows.briefing, isMinimized: true },
+      },
+    };
+    expect(hasActiveSplitPair(minimizedRight)).toBe(false);
+
+    const closedLeft = {
+      ...bothSnapped,
+      windows: {
+        ...bothSnapped.windows,
+        mainEditor: { ...bothSnapped.windows.mainEditor, isOpen: false },
+      },
+    };
+    expect(hasActiveSplitPair(closedLeft)).toBe(false);
+
+    // Clamping splitRatio below 0.3 and above 0.7
+    const clampedLow = updateSplitRatio(bothSnapped, 0.1, viewport);
+    expect(clampedLow.splitRatio).toBe(0.3);
+    expect(clampedLow.windows.mainEditor.width).toBe(432);
+    expect(clampedLow.windows.briefing.x).toBe(432);
+    expect(clampedLow.windows.briefing.width).toBe(1008);
+
+    const clampedHigh = updateSplitRatio(bothSnapped, 0.9, viewport);
+    expect(clampedHigh.splitRatio).toBe(0.7);
+    expect(clampedHigh.windows.mainEditor.width).toBe(1008);
+    expect(clampedHigh.windows.briefing.x).toBe(1008);
+    expect(clampedHigh.windows.briefing.width).toBe(432);
+
+    // Multiple windows snapped to same side also resize together
+    const twoLeft = applyWindowSnap(clampedHigh, 'testbed', 'left', viewport);
+    expect(twoLeft.windows.testbed.width).toBe(1008);
+    const updatedBoth = updateSplitRatio(twoLeft, 0.4, viewport);
+    expect(updatedBoth.windows.mainEditor.width).toBe(576);
+    expect(updatedBoth.windows.testbed.width).toBe(576);
+    expect(updatedBoth.windows.briefing.x).toBe(576);
+    expect(updatedBoth.windows.briefing.width).toBe(864);
+
+    // Persistence + viewport resize preserves splitRatio
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    await persistence.save({ vfs: new WorkspaceVfs(), layout: updatedBoth, stageProgress: {} });
+
+    const reloaded = await persistence.load({ viewport: { width: 1000, height: 700 } });
+    expect(reloaded.layout.splitRatio).toBe(0.4);
+    expect(reloaded.layout.windows.mainEditor.width).toBe(400);
+    expect(reloaded.layout.windows.testbed.width).toBe(400);
+    expect(reloaded.layout.windows.briefing.x).toBe(400);
+    expect(reloaded.layout.windows.briefing.width).toBe(600);
+  });
+
+  it('implements focus-first launcher switching: opens/restores with top zIndex, focuses buried windows, and minimizes only top-most visible window', () => {
+    const viewport = { width: 1440, height: 900 };
+    const layout = createDefaultWorkbenchLayout(viewport);
+    const snapped = applyWindowSnap(layout, 'mainEditor', 'left', viewport);
+    // Focus briefing so mainEditor is open & visible, but buried behind briefing
+    const buriedEditor = withFocusedWindow(snapped.windows, 'briefing');
+    const editorBoundsBefore = {
+      x: buriedEditor.mainEditor.x,
+      y: buriedEditor.mainEditor.y,
+      width: buriedEditor.mainEditor.width,
+      height: buriedEditor.mainEditor.height,
+      snapEdge: buriedEditor.mainEditor.snapEdge,
+    };
+
+    // 1. Clicking buried open window focuses it without minimizing and preserves bounds/snap
+    const focusedEditor = toggleLauncherWindowFocusFirst(buriedEditor, 'mainEditor');
+    expect(focusedEditor.mainEditor.isOpen).toBe(true);
+    expect(focusedEditor.mainEditor.isMinimized).toBe(false);
+    expect(focusedEditor.mainEditor.zIndex).toBeGreaterThan(focusedEditor.briefing.zIndex);
+    expect({
+      x: focusedEditor.mainEditor.x,
+      y: focusedEditor.mainEditor.y,
+      width: focusedEditor.mainEditor.width,
+      height: focusedEditor.mainEditor.height,
+      snapEdge: focusedEditor.mainEditor.snapEdge,
+    }).toEqual(editorBoundsBefore);
+
+    // 2. Clicking top-most visible window minimizes it
+    const minimizedEditor = toggleLauncherWindowFocusFirst(focusedEditor, 'mainEditor');
+    expect(minimizedEditor.mainEditor.isOpen).toBe(true);
+    expect(minimizedEditor.mainEditor.isMinimized).toBe(true);
+
+    // 3. Even if minimized mainEditor still has high zIndex, briefing (now top-most visible) minimizes when clicked
+    const minimizedBriefing = toggleLauncherWindowFocusFirst(
+      {
+        ...minimizedEditor,
+        briefing: { ...minimizedEditor.briefing, zIndex: 20 },
+      },
+      'briefing',
+    );
+    expect(minimizedBriefing.briefing.isMinimized).toBe(true);
+
+    // 4. Clicking closed or minimized window opens/restores it and gives it top-most zIndex
+    const restoredEditor = toggleLauncherWindowFocusFirst(minimizedBriefing, 'mainEditor');
+    expect(restoredEditor.mainEditor.isOpen).toBe(true);
+    expect(restoredEditor.mainEditor.isMinimized).toBe(false);
+    expect(restoredEditor.mainEditor.zIndex).toBe(25);
+
+    const openedDatasheet = toggleLauncherWindowFocusFirst(restoredEditor, 'datasheet');
+    expect(openedDatasheet.datasheet.isOpen).toBe(true);
+    expect(openedDatasheet.datasheet.isMinimized).toBe(false);
+    expect(openedDatasheet.datasheet.zIndex).toBeGreaterThan(openedDatasheet.mainEditor.zIndex);
   });
 });

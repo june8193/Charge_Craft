@@ -1,14 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import type { MemoryUsageSummary } from '../../core/build/ElfParser';
-import type {
-  FloatingWindowState,
-  WindowBounds,
-} from '../../core/persistence/WorkspacePersistence';
+import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
 import type { SimulationStatus } from '../../core/simulation/SimulationSession';
 import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
-import { FloatingWindowFrame } from './FloatingWindowFrame';
+import { FloatingWindowFrame, type FloatingWindowControlProps } from './FloatingWindowFrame';
 
-interface FloatingEditorProps {
+interface FloatingEditorProps extends FloatingWindowControlProps {
   windowState: FloatingWindowState;
   peekActive: boolean;
   folderTreeExpanded: boolean;
@@ -38,13 +35,7 @@ interface FloatingEditorProps {
   onCodeChange: (nextCode: string) => void;
   onBuild: () => void;
   onTogglePreprocessedPreview: () => void;
-  onMoveWindow: (nextX: number, nextY: number) => void;
-  onResizeWindow: (nextBounds: WindowBounds) => void;
-  onToggleSnapLeft: () => void;
-  onToggleMaximize: () => void;
-  onMinimize: () => void;
   onToggleFolderTree: () => void;
-  onFocusWindow: () => void;
 }
 
 const LOCKED_WORKSPACE_SLOTS = [
@@ -83,11 +74,12 @@ export function FloatingEditor({
   onTogglePreprocessedPreview,
   onMoveWindow,
   onResizeWindow,
-  onToggleSnapLeft,
   onToggleMaximize,
   onMinimize,
   onToggleFolderTree,
   onFocusWindow,
+  onSnapWindow,
+  onSnapPreviewChange,
 }: FloatingEditorProps) {
   const [creatingFile, setCreatingFile] = useState(false);
   const [newFilePath, setNewFilePath] = useState('');
@@ -219,17 +211,8 @@ export function FloatingEditor({
       onMinimize={onMinimize}
       onToggleMaximize={onToggleMaximize}
       onFocusWindow={onFocusWindow}
-      extraTitlebarActions={
-        <button
-          type="button"
-          className="cc-win-btn"
-          aria-label="Snap Left"
-          title="좌측 스냅"
-          onClick={onToggleSnapLeft}
-        >
-          {windowState.isSnappedLeft ? 'Unsnap' : 'Snap Left'}
-        </button>
-      }
+      onSnapWindow={onSnapWindow}
+      onSnapPreviewChange={onSnapPreviewChange}
     >
 
       <div className="cc-editor-body">

@@ -34,7 +34,7 @@ describe('WorkbenchShell', () => {
     expect(screen.getByText(/Makefile/i)).toBeInTheDocument();
   });
 
-  it('toggles Peek transparency, minimizes/restores, snaps left, and persists edits via bridge', async () => {
+  it('toggles Peek transparency, minimizes/restores, has no Snap Left button, and persists layout via bridge', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     const saveSpy = vi.spyOn(bridge, 'saveWorkspace');
 
@@ -44,6 +44,9 @@ describe('WorkbenchShell', () => {
       expect(screen.getByTestId('floating-main-editor')).toBeInTheDocument();
     });
 
+    // No manual Snap Left / Unsnap button in Main Editor titlebar
+    expect(screen.queryByRole('button', { name: /Snap Left|Unsnap/i })).not.toBeInTheDocument();
+
     // Peek toggle
     const peekBtn = screen.getByRole('button', { name: /Peek/i });
     fireEvent.click(peekBtn);
@@ -51,13 +54,12 @@ describe('WorkbenchShell', () => {
     fireEvent.click(peekBtn);
     expect(screen.getByTestId('floating-main-editor')).toHaveAttribute('data-peek', 'false');
 
-    // Left snap
-    const snapBtn = screen.getByRole('button', { name: /Snap Left/i });
-    fireEvent.click(snapBtn);
+    // Maximize and verify persistence
+    fireEvent.click(screen.getByRole('button', { name: /Maximize Editor/i }));
     await waitFor(() => {
       expect(saveSpy).toHaveBeenCalled();
     });
-    expect(screen.getByTestId('floating-main-editor')).toHaveAttribute('data-snapped-left', 'true');
+    expect(screen.getByTestId('floating-main-editor')).toHaveAttribute('data-maximized', 'true');
 
     // Minimize and restore from launcher
     const minBtn = screen.getByRole('button', { name: /Minimize Editor/i });
@@ -71,7 +73,7 @@ describe('WorkbenchShell', () => {
     unmount();
     render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
-      expect(screen.getByTestId('floating-main-editor')).toHaveAttribute('data-snapped-left', 'true');
+      expect(screen.getByTestId('floating-main-editor')).toHaveAttribute('data-maximized', 'true');
     });
   });
 

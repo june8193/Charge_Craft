@@ -1,19 +1,14 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import type { StageDefinition } from '../../core/curriculum/CurriculumRegistry';
-import type { FloatingWindowState, WindowBounds } from '../../core/persistence/WorkspacePersistence';
-import { FloatingWindowFrame } from './FloatingWindowFrame';
+import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
+import { FloatingWindowFrame, type FloatingWindowControlProps } from './FloatingWindowFrame';
 
-interface MissionBriefingPanelProps {
+interface MissionBriefingPanelProps extends FloatingWindowControlProps {
   stage: StageDefinition;
   isCleared: boolean;
   windowState: FloatingWindowState;
   peekActive: boolean;
   onOpenManualSection: (sectionId: string) => void;
-  onMoveWindow: (nextX: number, nextY: number) => void;
-  onResizeWindow: (nextBounds: WindowBounds) => void;
-  onMinimize: () => void;
-  onToggleMaximize: () => void;
-  onFocusWindow: () => void;
 }
 
 type HintTier = 1 | 2 | 3;
@@ -51,6 +46,8 @@ export function MissionBriefingPanel({
   onMinimize,
   onToggleMaximize,
   onFocusWindow,
+  onSnapWindow,
+  onSnapPreviewChange,
 }: MissionBriefingPanelProps) {
   const [openTiers, setOpenTiers] = useState<Set<HintTier>>(() => new Set());
   const [stubCopied, setStubCopied] = useState(false);
@@ -98,6 +95,8 @@ export function MissionBriefingPanel({
       onMinimize={onMinimize}
       onToggleMaximize={onToggleMaximize}
       onFocusWindow={onFocusWindow}
+      onSnapWindow={onSnapWindow}
+      onSnapPreviewChange={onSnapPreviewChange}
     >
       <div className="cc-briefing-body">
         <div className="cc-briefing-intro">

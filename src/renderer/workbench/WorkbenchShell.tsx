@@ -44,13 +44,18 @@ import {
   unpackScopeBuffer,
 } from '../../core/simulation/OscilloscopeTrace';
 import {
+  applyWindowSnap,
   clampWorkbenchLayout,
-  toggleMainEditorSnapLeft,
+  getSnapTargetBounds,
+  getSplitDividerBounds,
+  toggleLauncherWindowFocusFirst,
   toggleOscilloscopeSnapBottom,
   toggleWindowMaximize,
+  updateSplitRatio,
   withFocusedWindow,
   type FloatingWindowState,
   type MilestoneSnapshotRecord,
+  type SnapTarget,
   type StageProgressEntry,
   type WindowBounds,
   type WorkbenchLayout,
@@ -158,6 +163,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [scopeFrames, setScopeFrames] = useState<ScopeWaveformFrame[]>([]);
   const [uartLog, setUartLog] = useState('');
   const [simSpeed, setSimSpeed] = useState(1);
+  const [snapPreviewTarget, setSnapPreviewTarget] = useState<SnapTarget>(null);
   const [breakpoints, setBreakpoints] = useState<SourceBreakpoint[]>([]);
   const breakpointsRef = useRef<SourceBreakpoint[]>([]);
   breakpointsRef.current = breakpoints;
@@ -167,6 +173,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const elfDirtyRef = useRef(true);
   const cachedMainObjectRef = useRef<Uint8Array | null>(null);
   const lastFaultCycleRef = useRef<number | null>(null);
+  const splitDragPointerIdRef = useRef<number | null>(null);
   const latestWorkspaceRef = useRef<{
     playerFiles: PlayerFileRecord[];
     layout: WorkbenchLayout | null;
@@ -496,7 +503,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           (win) => ({
             ...win,
             ...patch,
+            snapEdge: null,
             isSnappedLeft: false,
+            isSnappedBottom: false,
             isMaximized: false,
             restoreBounds: undefined,
           }),
@@ -512,6 +521,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         onToggleMaximize: () =>
           updateLayout((prev) => toggleWindowMaximize(prev, windowKey, getViewportSize())),
         onFocusWindow: () => focusWindow(windowKey),
+        onSnapWindow: (target: Exclude<SnapTarget, null>) =>
+          updateLayout((prev) => applyWindowSnap(prev, windowKey, target, getViewportSize())),
+        onSnapPreviewChange: setSnapPreviewTarget,
       };
     },
     [focusWindow, updateLayout, updateWindow],
@@ -523,7 +535,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     setManualSectionId,
     selectManualTab,
     openManualSection,
-    toggleDatasheet,
   } = useDatasheetNavigation(registry, updateLayout);
 
   const updateFileContent = useCallback(
@@ -889,13 +900,12 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   const toggleLauncherWindow = useCallback(
     (windowKey: WorkbenchWindowId) => {
-      updateWindow(windowKey, (win) => ({
-        ...win,
-        isOpen: true,
-        isMinimized: win.isOpen && !win.isMinimized,
+      updateLayout((prev) => ({
+        ...prev,
+        windows: toggleLauncherWindowFocusFirst(prev.windows, windowKey),
       }));
     },
-    [updateWindow],
+    [updateLayout],
   );
 
   const isLauncherWindowActive = (windowKey: WorkbenchWindowId) =>
@@ -1049,8 +1059,76 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     return null;
   }, [chapterBadgeMeta, stageProgress]);
 
+  const viewport = getViewportSize();
+  const snapPreviewBounds = snapPreviewTarget
+    ? getSnapTargetBounds(snapPreviewTarget, viewport, layout?.splitRatio)
+    : null;
+  const splitDividerBounds =
+    layout && layout.activeMode === 'lab'
+      ? getSplitDividerBounds(layout, viewport)
+      : null;
+
   return (
     <div className="cc-workbench-root">
+      {snapPreviewTarget && snapPreviewBounds && (
+        <div
+          className="cc-snap-ghost-preview"
+          data-testid="snap-ghost-preview"
+          data-snap-target={snapPreviewTarget}
+          style={{
+            left: `${snapPreviewBounds.x}px`,
+            top: `${snapPreviewBounds.y}px`,
+            width: `${snapPreviewBounds.width}px`,
+            height: `${snapPreviewBounds.height}px`,
+          }}
+        />
+      )}
+      {splitDividerBounds && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Center split divider"
+          className="cc-split-divider"
+          data-testid="split-divider"
+          style={{
+            left: `${splitDividerBounds.x - Math.floor(splitDividerBounds.width / 2)}px`,
+            top: `${splitDividerBounds.y}px`,
+            width: `${splitDividerBounds.width}px`,
+            height: `${splitDividerBounds.height}px`,
+          }}
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            splitDragPointerIdRef.current = event.pointerId;
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            if (splitDragPointerIdRef.current !== event.pointerId) {
+              return;
+            }
+            event.stopPropagation();
+            const currentViewport = getViewportSize();
+            const nextRatio = event.clientX / Math.max(1, currentViewport.width);
+            updateLayout((prev) => updateSplitRatio(prev, nextRatio, currentViewport), false);
+          }}
+          onPointerUp={(event) => {
+            if (splitDragPointerIdRef.current !== event.pointerId) {
+              return;
+            }
+            event.stopPropagation();
+            splitDragPointerIdRef.current = null;
+            event.currentTarget.releasePointerCapture?.(event.pointerId);
+            const currentViewport = getViewportSize();
+            const nextRatio = event.clientX / Math.max(1, currentViewport.width);
+            updateLayout((prev) => updateSplitRatio(prev, nextRatio, currentViewport), true);
+          }}
+          onPointerCancel={(event) => {
+            if (splitDragPointerIdRef.current === event.pointerId) {
+              splitDragPointerIdRef.current = null;
+              event.currentTarget.releasePointerCapture?.(event.pointerId);
+            }
+          }}
+        />
+      )}
       {/* 100% Fullscreen Testbed Background Stage + Floating Testbed Window */}
       <TestbedStage
         windowState={layout?.windows.testbed ?? null}
@@ -1212,9 +1290,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             setDrawerTab('preprocessed');
             setDrawerOpen(true);
           }}
-          onToggleSnapLeft={() =>
-            updateLayout((prev) => toggleMainEditorSnapLeft(prev, getViewportSize()))
-          }
           onToggleFolderTree={() =>
             updateLayout((prev) => ({
               ...prev,
@@ -1239,20 +1314,10 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           }
           onCodeChange={(nextCode) => updateFileContent(secondaryFilePath, nextCode)}
           onOpenManualSection={openManualSection}
-          onMoveWindow={(nextX, nextY) =>
-            updateWindow(
-              'secondaryEditor',
-              (win) => ({ ...win, x: nextX, y: nextY }),
-              false,
-            )
-          }
-          onMinimize={() =>
-            updateWindow('secondaryEditor', (win) => ({ ...win, isMinimized: true }))
-          }
           onClose={() =>
             updateWindow('secondaryEditor', (win) => ({ ...win, isOpen: false }))
           }
-          onFocusWindow={() => focusWindow('secondaryEditor')}
+          {...getWindowControlProps('secondaryEditor')}
         />
       )}
 
@@ -1298,23 +1363,13 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           frames={scopeFrames}
           cursorSnapshot={cursorSnapshot}
           onSelectSnapshotCycle={handleSelectSnapshotCycle}
-          onMoveWindow={(nextX, nextY) =>
-            updateWindow(
-              'oscilloscope',
-              (win) => ({ ...win, x: nextX, y: nextY, isSnappedBottom: false }),
-              false,
-            )
-          }
           onToggleSnapBottom={() =>
             updateLayout((prev) => toggleOscilloscopeSnapBottom(prev, getViewportSize()))
-          }
-          onMinimize={() =>
-            updateWindow('oscilloscope', (win) => ({ ...win, isMinimized: true }))
           }
           onClose={() =>
             updateWindow('oscilloscope', (win) => ({ ...win, isOpen: false }))
           }
-          onFocusWindow={() => focusWindow('oscilloscope')}
+          {...getWindowControlProps('oscilloscope')}
         />
       )}
 
@@ -1414,15 +1469,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           <button
             type="button"
             className={`cc-launcher-btn ${
-              !layout.windows.secondaryEditor.isMinimized ? 'is-active' : ''
+              isLauncherWindowActive('secondaryEditor') ? 'is-active' : ''
             }`}
-            onClick={() =>
-              updateWindow('secondaryEditor', (win) => ({
-                ...win,
-                isOpen: true,
-                isMinimized: !win.isMinimized ? win.isOpen : false,
-              }))
-            }
+            onClick={() => toggleLauncherWindow('secondaryEditor')}
           >
             Secondary Editor
           </button>
@@ -1440,17 +1489,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           <button
             type="button"
             className={`cc-launcher-btn ${
-              layout?.windows.oscilloscope.isOpen && !layout.windows.oscilloscope.isMinimized
-                ? 'is-active'
-                : ''
+              isLauncherWindowActive('oscilloscope') ? 'is-active' : ''
             }`}
-            onClick={() =>
-              updateWindow('oscilloscope', (win) => ({
-                ...win,
-                isOpen: true,
-                isMinimized: !win.isMinimized ? win.isOpen : false,
-              }))
-            }
+            onClick={() => toggleLauncherWindow('oscilloscope')}
           >
             Oscilloscope
           </button>
@@ -1458,7 +1499,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         <button
           type="button"
           className={`cc-launcher-btn ${isLauncherWindowActive('datasheet') ? 'is-active' : ''}`}
-          onClick={toggleDatasheet}
+          onClick={() => toggleLauncherWindow('datasheet')}
         >
           Datasheet
         </button>

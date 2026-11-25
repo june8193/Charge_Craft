@@ -1,8 +1,8 @@
 import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
 import { CodeMirrorEditor } from './CodeMirrorEditor';
-import { useWindowDrag } from './useWindowDrag';
+import { FloatingWindowFrame, type FloatingWindowControlProps } from './FloatingWindowFrame';
 
-interface FloatingSecondaryEditorProps {
+interface FloatingSecondaryEditorProps extends FloatingWindowControlProps {
   windowState: FloatingWindowState;
   peekActive: boolean;
   filePaths: readonly string[];
@@ -11,10 +11,7 @@ interface FloatingSecondaryEditorProps {
   onSelectFile: (path: string) => void;
   onCodeChange: (nextCode: string) => void;
   onOpenManualSection?: (manualSectionId: string) => void;
-  onMoveWindow: (nextX: number, nextY: number) => void;
-  onMinimize: () => void;
   onClose: () => void;
-  onFocusWindow: () => void;
 }
 
 export function FloatingSecondaryEditor({
@@ -27,59 +24,30 @@ export function FloatingSecondaryEditor({
   onCodeChange,
   onOpenManualSection,
   onMoveWindow,
+  onResizeWindow,
   onMinimize,
+  onToggleMaximize,
   onClose,
   onFocusWindow,
+  onSnapWindow,
+  onSnapPreviewChange,
 }: FloatingSecondaryEditorProps) {
-  const drag = useWindowDrag(windowState.x, windowState.y, onMoveWindow, onFocusWindow);
-
-  if (!windowState.isOpen || windowState.isMinimized) {
-    return null;
-  }
-
   return (
-    <section
-      className={`cc-floating-window ${peekActive ? 'is-peek' : ''}`}
-      data-testid="floating-secondary-editor"
-      data-peek={String(peekActive)}
-      style={{
-        left: `${windowState.x}px`,
-        top: `${windowState.y}px`,
-        width: `${windowState.width}px`,
-        height: `${windowState.height}px`,
-        zIndex: windowState.zIndex,
-      }}
-      onPointerDown={onFocusWindow}
+    <FloatingWindowFrame
+      windowState={windowState}
+      title={`Secondary Editor — ${activeFilePath}`}
+      windowLabel="Secondary Editor"
+      testId="floating-secondary-editor"
+      peekActive={peekActive}
+      onMoveWindow={onMoveWindow}
+      onResizeWindow={onResizeWindow}
+      onMinimize={onMinimize}
+      onToggleMaximize={onToggleMaximize}
+      onClose={onClose}
+      onFocusWindow={onFocusWindow}
+      onSnapWindow={onSnapWindow}
+      onSnapPreviewChange={onSnapPreviewChange}
     >
-      <header
-        className="cc-window-titlebar"
-        onPointerDown={drag.handlePointerDown}
-        onPointerMove={drag.handlePointerMove}
-        onPointerUp={drag.handlePointerUp}
-      >
-        <div className="cc-window-title">Secondary Editor — {activeFilePath}</div>
-        <div className="cc-window-actions">
-          <button
-            type="button"
-            className="cc-win-btn"
-            aria-label="Minimize Secondary Editor"
-            title="최소화"
-            onClick={onMinimize}
-          >
-            _
-          </button>
-          <button
-            type="button"
-            className="cc-win-btn"
-            aria-label="Close Secondary Editor"
-            title="닫기"
-            onClick={onClose}
-          >
-            ×
-          </button>
-        </div>
-      </header>
-
       <div className="cc-editor-main" style={{ height: 'calc(100% - 36px)' }}>
         <div className="cc-tab-bar">
           <select
@@ -105,6 +73,6 @@ export function FloatingSecondaryEditor({
           />
         </div>
       </div>
-    </section>
+    </FloatingWindowFrame>
   );
 }

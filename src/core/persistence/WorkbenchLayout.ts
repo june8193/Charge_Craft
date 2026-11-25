@@ -12,10 +12,14 @@ export interface WindowBounds {
 
 export type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
+export type SnapEdge = 'left' | 'right' | null;
+export type SnapTarget = 'left' | 'right' | 'maximized' | null;
+
 export interface FloatingWindowState extends WindowBounds {
   isOpen: boolean;
   isMinimized: boolean;
   isSnappedLeft: boolean;
+  snapEdge?: SnapEdge;
   isSnappedBottom?: boolean;
   isMaximized?: boolean;
   restoreBounds?: WindowBounds;
@@ -39,12 +43,19 @@ export interface WorkbenchLayout {
   secondaryFilePath?: string | null;
   activeStageId?: string;
   folderTreeExpanded: boolean;
+  splitRatio?: number;
 }
 
 const MIN_WINDOW_WIDTH = 320;
 const MIN_WINDOW_HEIGHT = 220;
 const MAXIMIZED_TOP_INSET = 44;
 const MAXIMIZED_BOTTOM_RESERVE = 52; // 44px top HUD + 52px bottom launcher = 96px total
+const EDGE_SNAP_THRESHOLD = 24;
+const TOP_SNAP_THRESHOLD = 24;
+const DEFAULT_SPLIT_RATIO = 0.5;
+const MIN_SPLIT_RATIO = 0.3;
+const MAX_SPLIT_RATIO = 0.7;
+const SPLIT_DIVIDER_WIDTH = 8;
 
 function clampNumber(value: number, min: number, max: number): number {
   if (max < min) {
@@ -89,13 +100,209 @@ export function getMaximizedBounds(viewport: ViewportSize): WindowBounds {
   };
 }
 
+export function getWindowSnapEdge(
+  win: Pick<FloatingWindowState, 'isMaximized' | 'snapEdge' | 'isSnappedLeft'>,
+): SnapEdge {
+  if (win.isMaximized) {
+    return null;
+  }
+  return win.snapEdge ?? (win.isSnappedLeft ? 'left' : null);
+}
+
+export function isWindowSnappedOrMaximized(
+  win: Pick<FloatingWindowState, 'isMaximized' | 'snapEdge' | 'isSnappedLeft'>,
+): boolean {
+  return Boolean(win.isMaximized || getWindowSnapEdge(win));
+}
+
+export function detectSnapTarget(
+  pointerX: number,
+  pointerY: number,
+  viewport: ViewportSize,
+): SnapTarget {
+  const { width: safeViewportW } = normalizeViewport(viewport);
+  if (pointerX <= EDGE_SNAP_THRESHOLD) {
+    return 'left';
+  }
+  if (pointerX >= safeViewportW - EDGE_SNAP_THRESHOLD) {
+    return 'right';
+  }
+  if (pointerY <= MAXIMIZED_TOP_INSET + TOP_SNAP_THRESHOLD) {
+    return 'maximized';
+  }
+  return null;
+}
+
+export function clampSplitRatio(ratio?: number): number {
+  if (typeof ratio !== 'number' || !Number.isFinite(ratio)) {
+    return DEFAULT_SPLIT_RATIO;
+  }
+  return clampNumber(ratio, MIN_SPLIT_RATIO, MAX_SPLIT_RATIO);
+}
+
+function getSplitLeftWidth(workAreaWidth: number, splitRatio = DEFAULT_SPLIT_RATIO): number {
+  const rawLeftWidth = Math.round(workAreaWidth * clampSplitRatio(splitRatio));
+  const minWidth = Math.min(MIN_WINDOW_WIDTH, workAreaWidth);
+  if (workAreaWidth >= minWidth * 2) {
+    return clampNumber(rawLeftWidth, minWidth, workAreaWidth - minWidth);
+  }
+  return rawLeftWidth;
+}
+
+export function getSnapTargetBounds(
+  target: Exclude<SnapTarget, null>,
+  viewport: ViewportSize,
+  splitRatio = DEFAULT_SPLIT_RATIO,
+): WindowBounds {
+  const workArea = getMaximizedBounds(viewport);
+  if (target === 'maximized') {
+    return workArea;
+  }
+  const leftWidth = getSplitLeftWidth(workArea.width, splitRatio);
+  if (target === 'left') {
+    return {
+      x: 0,
+      y: workArea.y,
+      width: leftWidth,
+      height: workArea.height,
+    };
+  }
+  return {
+    x: leftWidth,
+    y: workArea.y,
+    width: workArea.width - leftWidth,
+    height: workArea.height,
+  };
+}
+
+export function hasActiveSplitPair(layout: WorkbenchLayout): boolean {
+  let hasLeft = false;
+  let hasRight = false;
+  for (const win of Object.values(layout.windows)) {
+    if (!win.isOpen || win.isMinimized) {
+      continue;
+    }
+    const edge = getWindowSnapEdge(win);
+    if (edge === 'left') {
+      hasLeft = true;
+    } else if (edge === 'right') {
+      hasRight = true;
+    }
+    if (hasLeft && hasRight) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function getSplitDividerBounds(
+  layout: WorkbenchLayout,
+  viewport: ViewportSize,
+): WindowBounds | null {
+  if (!hasActiveSplitPair(layout)) {
+    return null;
+  }
+  const workArea = getMaximizedBounds(viewport);
+  const leftWidth = getSplitLeftWidth(workArea.width, layout.splitRatio);
+  return {
+    x: leftWidth,
+    y: workArea.y,
+    width: SPLIT_DIVIDER_WIDTH,
+    height: workArea.height,
+  };
+}
+
+export function updateSplitRatio(
+  layout: WorkbenchLayout,
+  nextRatio: number,
+  viewport: ViewportSize,
+): WorkbenchLayout {
+  return clampWorkbenchLayout(
+    {
+      ...layout,
+      splitRatio: clampSplitRatio(nextRatio),
+    },
+    viewport,
+  );
+}
+
+export function applyWindowSnap(
+  layout: WorkbenchLayout,
+  target: WorkbenchWindowId,
+  snapTarget: Exclude<SnapTarget, null>,
+  viewport: ViewportSize,
+): WorkbenchLayout {
+  const win = layout.windows[target];
+  const restoreBounds = isWindowSnappedOrMaximized(win)
+    ? (win.restoreBounds ?? pickWindowBounds(win))
+    : pickWindowBounds(win);
+  const nextBounds = getSnapTargetBounds(snapTarget, viewport, layout.splitRatio);
+  const nextSnapEdge: SnapEdge = snapTarget === 'maximized' ? null : snapTarget;
+
+  return clampWorkbenchLayout(
+    {
+      ...layout,
+      windows: {
+        ...layout.windows,
+        [target]: {
+          ...win,
+          ...nextBounds,
+          snapEdge: nextSnapEdge,
+          isSnappedLeft: nextSnapEdge === 'left',
+          isSnappedBottom: false,
+          isMaximized: snapTarget === 'maximized',
+          restoreBounds,
+        },
+      },
+    },
+    viewport,
+  );
+}
+
+export function unsnapWindowForDrag(
+  win: FloatingWindowState,
+  pointerX: number,
+  pointerY: number,
+  grabRatioX: number,
+  grabOffsetY: number,
+  viewport: ViewportSize,
+): FloatingWindowState {
+  const restored = win.restoreBounds ?? pickWindowBounds(win);
+  const { safeViewportW, safeViewportH, minWidth, minHeight } = getViewportConstraints(viewport);
+  const width = clampNumber(Math.round(restored.width), minWidth, safeViewportW);
+  const height = clampNumber(Math.round(restored.height), minHeight, safeViewportH);
+  const clampedRatioX = clampNumber(grabRatioX, 0.1, 0.9);
+  const clampedOffsetY = clampNumber(grabOffsetY, 0, 34);
+  const x = clampNumber(Math.round(pointerX - width * clampedRatioX), 0, safeViewportW - width);
+  const y = clampNumber(Math.round(pointerY - clampedOffsetY), 0, safeViewportH - height);
+
+  return {
+    ...win,
+    x,
+    y,
+    width,
+    height,
+    isMaximized: false,
+    snapEdge: null,
+    isSnappedLeft: false,
+    isSnappedBottom: false,
+    restoreBounds: undefined,
+  };
+}
+
 export function clampWindowToViewport(
   win: FloatingWindowState,
   viewport: ViewportSize,
+  splitRatio = DEFAULT_SPLIT_RATIO,
 ): FloatingWindowState {
   const { safeViewportW, safeViewportH, minWidth, minHeight } = getViewportConstraints(viewport);
   const isMaximized = Boolean(win.isMaximized);
-  const source = isMaximized ? getMaximizedBounds(viewport) : win;
+  const snapEdge = getWindowSnapEdge(win);
+  const source = isMaximized
+    ? getMaximizedBounds(viewport)
+    : snapEdge
+      ? getSnapTargetBounds(snapEdge, viewport, splitRatio)
+      : win;
 
   const width = clampNumber(Math.round(source.width), minWidth, safeViewportW);
   const height = clampNumber(Math.round(source.height), minHeight, safeViewportH);
@@ -109,6 +316,8 @@ export function clampWindowToViewport(
     width,
     height,
     isMaximized,
+    snapEdge,
+    isSnappedLeft: snapEdge === 'left',
   };
 }
 
@@ -116,6 +325,7 @@ export function clampWorkbenchLayout(
   layout: WorkbenchLayout,
   viewport: ViewportSize,
 ): WorkbenchLayout {
+  const splitRatio = clampSplitRatio(layout.splitRatio);
   const defaultSecondary = createDefaultSecondaryEditorWindow(viewport);
   const defaultDatasheet = createDefaultDatasheetWindow(viewport);
   const defaultOscilloscope = createDefaultOscilloscopeWindow(viewport);
@@ -123,21 +333,32 @@ export function clampWorkbenchLayout(
   const defaultBriefing = createDefaultBriefingWindow(viewport);
   return {
     ...layout,
+    splitRatio,
     activeStageId: layout.activeStageId ?? '1-1',
     secondaryFilePath: layout.secondaryFilePath ?? null,
     windows: {
-      mainEditor: clampWindowToViewport(layout.windows.mainEditor, viewport),
+      mainEditor: clampWindowToViewport(layout.windows.mainEditor, viewport, splitRatio),
       secondaryEditor: clampWindowToViewport(
         layout.windows.secondaryEditor ?? defaultSecondary,
         viewport,
+        splitRatio,
       ),
-      datasheet: clampWindowToViewport(layout.windows.datasheet ?? defaultDatasheet, viewport),
+      datasheet: clampWindowToViewport(
+        layout.windows.datasheet ?? defaultDatasheet,
+        viewport,
+        splitRatio,
+      ),
       oscilloscope: clampWindowToViewport(
         layout.windows.oscilloscope ?? defaultOscilloscope,
         viewport,
+        splitRatio,
       ),
-      testbed: clampWindowToViewport(layout.windows.testbed ?? defaultTestbed, viewport),
-      briefing: clampWindowToViewport(layout.windows.briefing ?? defaultBriefing, viewport),
+      testbed: clampWindowToViewport(layout.windows.testbed ?? defaultTestbed, viewport, splitRatio),
+      briefing: clampWindowToViewport(
+        layout.windows.briefing ?? defaultBriefing,
+        viewport,
+        splitRatio,
+      ),
     },
   };
 }
@@ -262,20 +483,20 @@ export function createDefaultWorkbenchLayout(viewport: ViewportSize): WorkbenchL
 
 export type WorkbenchWindowId = keyof WorkbenchLayout['windows'];
 
+const ALL_WORKBENCH_WINDOW_IDS: readonly WorkbenchWindowId[] = [
+  'mainEditor',
+  'secondaryEditor',
+  'datasheet',
+  'oscilloscope',
+  'testbed',
+  'briefing',
+];
+
 export function withFocusedWindow(
   windows: WorkbenchLayout['windows'],
   target: WorkbenchWindowId,
 ): WorkbenchLayout['windows'] {
-  const others = (
-    [
-      'mainEditor',
-      'secondaryEditor',
-      'datasheet',
-      'oscilloscope',
-      'testbed',
-      'briefing',
-    ] as WorkbenchWindowId[]
-  )
+  const others = ALL_WORKBENCH_WINDOW_IDS
     .filter((id) => id !== target)
     .sort((a, b) => windows[a].zIndex - windows[b].zIndex);
 
@@ -285,6 +506,52 @@ export function withFocusedWindow(
   });
   next[target] = { ...windows[target], zIndex: 25 };
   return next;
+}
+
+/**
+ * Applies focus-first launcher switching for a floating window:
+ * - Closed or minimized: opens/restores and raises to the top zIndex.
+ * - Open and visible but buried behind another visible window: raises to the top zIndex.
+ * - Open and already top-most among visible windows: minimizes the window.
+ */
+export function toggleLauncherWindowFocusFirst(
+  windows: WorkbenchLayout['windows'],
+  target: WorkbenchWindowId,
+): WorkbenchLayout['windows'] {
+  const win = windows[target];
+  const isVisible = win.isOpen && !win.isMinimized;
+
+  if (!isVisible) {
+    const focused = withFocusedWindow(windows, target);
+    return {
+      ...focused,
+      [target]: {
+        ...focused[target],
+        isOpen: true,
+        isMinimized: false,
+      },
+    };
+  }
+
+  const isTopMostVisible = ALL_WORKBENCH_WINDOW_IDS.every(
+    (id) =>
+      id === target ||
+      !windows[id].isOpen ||
+      windows[id].isMinimized ||
+      win.zIndex > windows[id].zIndex,
+  );
+
+  if (isTopMostVisible) {
+    return {
+      ...windows,
+      [target]: {
+        ...win,
+        isMinimized: true,
+      },
+    };
+  }
+
+  return withFocusedWindow(windows, target);
 }
 
 export function toggleOscilloscopeSnapBottom(
@@ -350,15 +617,22 @@ export function toggleWindowMaximize(
     ? {
         ...win,
         ...(win.restoreBounds ?? pickWindowBounds(win)),
+        snapEdge: null,
+        isSnappedLeft: false,
         isMaximized: false,
         restoreBounds: undefined,
       }
     : {
         ...win,
         ...getMaximizedBounds(viewport),
+        snapEdge: null,
         isSnappedLeft: false,
+        isSnappedBottom: false,
         isMaximized: true,
-        restoreBounds: pickWindowBounds(win),
+        restoreBounds:
+          (win.snapEdge || win.isSnappedLeft) && win.restoreBounds
+            ? win.restoreBounds
+            : pickWindowBounds(win),
       };
 
   return clampWorkbenchLayout(
