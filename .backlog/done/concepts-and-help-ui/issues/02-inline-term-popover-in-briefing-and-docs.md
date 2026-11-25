@@ -7,7 +7,7 @@
 
 **Blocked by:** 01-docs-help-rename-and-concepts-tab
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 

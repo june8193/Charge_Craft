@@ -7,7 +7,7 @@
 
 **Blocked by:** 02-inline-term-popover-in-briefing-and-docs
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 
