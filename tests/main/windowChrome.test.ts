@@ -5,6 +5,7 @@ import {
   classifyWindowShortcut,
   computeNextZoomLevel,
   configureWindowChrome,
+  formatWindowTitle,
   MAX_ZOOM_LEVEL,
   MIN_ZOOM_LEVEL,
   type WindowShortcutInput,
@@ -173,13 +174,37 @@ describe('applyApplicationMenuPolicy', () => {
   });
 });
 
+describe('formatWindowTitle', () => {
+  it('formats standard and prerelease versions', () => {
+    expect(formatWindowTitle('1.0.0')).toBe('Charge Craft v1.0.0');
+    expect(formatWindowTitle('1.2.3-rc.1')).toBe('Charge Craft v1.2.3-rc.1');
+  });
+
+  it('trims whitespace and avoids duplicate leading v', () => {
+    expect(formatWindowTitle(' v1.0.0 ')).toBe('Charge Craft v1.0.0');
+    expect(formatWindowTitle('V2.0.0')).toBe('Charge Craft v2.0.0');
+  });
+
+  it('falls back to app name when version is empty or undefined', () => {
+    expect(formatWindowTitle('')).toBe('Charge Craft');
+    expect(formatWindowTitle('   ')).toBe('Charge Craft');
+    expect(formatWindowTitle(undefined)).toBe('Charge Craft');
+  });
+});
+
 describe('attachWindowShortcuts and configureWindowChrome', () => {
   function createMockWindow() {
     let listener: ((event: { preventDefault: () => void }, input: WindowShortcutInput) => void) | undefined;
+    let pageTitleListener: ((event: { preventDefault: () => void }) => void) | undefined;
     let fullscreen = false;
     let zoomLevel = 0;
 
     return {
+      on: vi.fn((eventName: string, cb: typeof pageTitleListener) => {
+        if (eventName === 'page-title-updated') {
+          pageTitleListener = cb;
+        }
+      }),
       removeMenu: vi.fn(),
       isFullScreen: vi.fn(() => fullscreen),
       setFullScreen: vi.fn((next: boolean) => {
@@ -199,6 +224,11 @@ describe('attachWindowShortcuts and configureWindowChrome', () => {
       dispatchInput(input: WindowShortcutInput) {
         const preventDefault = vi.fn();
         listener?.({ preventDefault }, input);
+        return { preventDefault };
+      },
+      dispatchPageTitleUpdated() {
+        const preventDefault = vi.fn();
+        pageTitleListener?.({ preventDefault });
         return { preventDefault };
       },
     };
@@ -254,5 +284,14 @@ describe('attachWindowShortcuts and configureWindowChrome', () => {
     const winDarwin = createMockWindow();
     configureWindowChrome(winDarwin, 'darwin');
     expect(winDarwin.removeMenu).not.toHaveBeenCalled();
+  });
+
+  it('prevents page-title-updated from overwriting the window title', () => {
+    const win = createMockWindow();
+    configureWindowChrome(win, 'win32');
+
+    expect(win.on).toHaveBeenCalledWith('page-title-updated', expect.any(Function));
+    const result = win.dispatchPageTitleUpdated();
+    expect(result.preventDefault).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,3 +1,4 @@
+export const APP_DISPLAY_NAME = 'Charge Craft';
 export const ZOOM_LEVEL_STEP = 0.5;
 export const MIN_ZOOM_LEVEL = -3;
 export const MAX_ZOOM_LEVEL = 3;
@@ -26,6 +27,7 @@ export interface MenuApiLike<TMenu = unknown> {
 }
 
 export interface WindowLike {
+  on(event: 'page-title-updated', listener: (event: { preventDefault(): void }) => void): unknown;
   removeMenu(): void;
   isFullScreen(): boolean;
   setFullScreen(flag: boolean): void;
@@ -158,7 +160,13 @@ export function attachWindowShortcuts(
   });
 }
 
-/** Configures window chrome by removing the menu bar (non-macOS) and attaching shortcuts. */
+/** Formats the OS window and document title with an optional app version. */
+export function formatWindowTitle(version?: string): string {
+  const normalized = (version ?? '').trim().replace(/^v/i, '');
+  return normalized ? `${APP_DISPLAY_NAME} v${normalized}` : APP_DISPLAY_NAME;
+}
+
+/** Configures window chrome by removing the menu bar (non-macOS), locking title, and attaching shortcuts. */
 export function configureWindowChrome(
   win: WindowLike,
   platform: NodeJS.Platform = process.platform,
@@ -166,5 +174,8 @@ export function configureWindowChrome(
   if (platform !== 'darwin') {
     win.removeMenu();
   }
+  win.on('page-title-updated', (event) => {
+    event.preventDefault();
+  });
   attachWindowShortcuts(win, platform);
 }
