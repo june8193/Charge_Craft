@@ -180,12 +180,12 @@ describe('Stage 1-2 Switching, Stub Copy & Verify Loop Integration', () => {
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-1. 비트와 LED');
     });
 
-    // Open Tech Tree and click unlocked 1-2 node
+    // Open Tech Tree and double-click unlocked 1-2 node
     fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-1-2')).toHaveTextContent('ACTIVE');
     });
-    fireEvent.click(screen.getByTestId('tech-node-1-2'));
+    fireEvent.doubleClick(screen.getByTestId('tech-node-1-2'));
 
     // Returns to Lab & Code with 1-2 briefing, checklist, and hints
     await waitFor(() => {
@@ -220,7 +220,7 @@ describe('Stage 1-2 Switching, Stub Copy & Verify Loop Integration', () => {
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-1-1')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByTestId('tech-node-1-1'));
+    fireEvent.doubleClick(screen.getByTestId('tech-node-1-1'));
     await waitFor(() => {
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-1. 비트와 LED');
     });
@@ -228,7 +228,7 @@ describe('Stage 1-2 Switching, Stub Copy & Verify Loop Integration', () => {
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-1-2')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByTestId('tech-node-1-2'));
+    fireEvent.doubleClick(screen.getByTestId('tech-node-1-2'));
     await waitFor(() => {
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-2. 접점 읽기');
     });
@@ -741,7 +741,7 @@ bool gpio_read_aux(void) {
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-2-1')).not.toBeDisabled();
     });
-    fireEvent.click(screen.getByTestId('tech-node-2-1'));
+    fireEvent.doubleClick(screen.getByTestId('tech-node-2-1'));
 
     await waitFor(() => {
       expect(screen.getByTestId('tree-file-src/prep_lab.c')).toBeInTheDocument();
@@ -770,7 +770,7 @@ bool gpio_read_aux(void) {
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-2-2')).not.toBeDisabled();
     });
-    fireEvent.click(screen.getByTestId('tech-node-2-2'));
+    fireEvent.doubleClick(screen.getByTestId('tech-node-2-2'));
 
     await waitFor(() => {
       expect(screen.getByTestId('tree-file-src/hal_status.c')).toBeInTheDocument();
