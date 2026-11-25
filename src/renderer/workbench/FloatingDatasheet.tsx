@@ -16,6 +16,7 @@ import {
   isBitfieldActive,
 } from '../../core/simulation/MmioBitfields';
 import { FloatingWindowFrame } from './FloatingWindowFrame';
+import { InlineConceptText } from './InlineConceptText';
 
 interface FloatingDatasheetProps {
   registry: CurriculumRegistry;
@@ -24,9 +25,13 @@ interface FloatingDatasheetProps {
   activeStageId?: string;
   activeTab: ManualTabId;
   activeSectionId: string;
+  conceptFilter?: ConceptFilterMode;
+  activeConceptId?: string;
   liveRegisters?: Record<string, number>;
   onSelectTab: (tabId: ManualTabId) => void;
   onSelectSection: (sectionId: string) => void;
+  onSelectConceptFilter?: (filter: ConceptFilterMode) => void;
+  onSelectConcept?: (conceptId: string) => void;
   onMoveWindow: (nextX: number, nextY: number) => void;
   onResizeWindow: (nextBounds: WindowBounds) => void;
   onMinimize: () => void;
@@ -55,10 +60,12 @@ function SectionDetailView({
   return (
     <article className="cc-ds-article">
       <h4 className="cc-ds-sec-title">{section.title}</h4>
-      <p className="cc-ds-sec-summary">{section.summary}</p>
+      <p className="cc-ds-sec-summary">
+        <InlineConceptText text={section.summary} />
+      </p>
       {section.paragraphs.map((text, idx) => (
         <p key={idx} className="cc-ds-paragraph">
-          {text}
+          <InlineConceptText text={text} />
         </p>
       ))}
 
@@ -228,9 +235,13 @@ export function FloatingDatasheet({
   activeStageId,
   activeTab,
   activeSectionId,
+  conceptFilter: controlledConceptFilter,
+  activeConceptId: controlledActiveConceptId,
   liveRegisters,
   onSelectTab,
   onSelectSection,
+  onSelectConceptFilter,
+  onSelectConcept,
   onMoveWindow,
   onResizeWindow,
   onMinimize,
@@ -239,8 +250,13 @@ export function FloatingDatasheet({
   onFocusWindow,
 }: FloatingDatasheetProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [conceptFilter, setConceptFilter] = useState<ConceptFilterMode>('stage');
-  const [activeConceptId, setActiveConceptId] = useState<string>('concept-mmio');
+  const [localConceptFilter, setLocalConceptFilter] = useState<ConceptFilterMode>('stage');
+  const [localActiveConceptId, setLocalActiveConceptId] = useState<string>('concept-mmio');
+
+  const conceptFilter = controlledConceptFilter ?? localConceptFilter;
+  const setConceptFilter = onSelectConceptFilter ?? setLocalConceptFilter;
+  const activeConceptId = controlledActiveConceptId ?? localActiveConceptId;
+  const setActiveConceptId = onSelectConcept ?? setLocalActiveConceptId;
 
   const tabs = registry.getManualTabs();
   const isSearching = searchQuery.trim().length > 0;

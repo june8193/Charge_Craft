@@ -462,4 +462,78 @@ describe('CurriculumRegistry', () => {
     expect(uartAt13.sections.some((s) => s.id === 'mcu-uart0')).toBe(true);
     expect(uartAt13.concepts.some((c) => c.id === 'concept-uart0')).toBe(true);
   });
+
+  it('tokenizes inline concepts with stage unlock gating, first-occurrence-per-paragraph, longest-match, word boundaries, and inline code coexistence', () => {
+    // 1. Stage unlock gating: UART0 and ADC0 are locked at 1-1, unlocked at 1-4
+    const lockedSegments = registry.tokenizeInlineConcepts(
+      'MMIO와 UART0 및 ADC0를 사용합니다.',
+      '1-1',
+    );
+    expect(lockedSegments.filter((s) => s.type === 'term').map((s) => s.concept.id)).toEqual([
+      'concept-mmio',
+    ]);
+
+    const unlockedSegments = registry.tokenizeInlineConcepts(
+      'MMIO와 UART0 및 ADC0를 사용합니다.',
+      '1-4',
+    );
+    expect(unlockedSegments.filter((s) => s.type === 'term').map((s) => s.concept.id)).toEqual([
+      'concept-mmio',
+      'concept-uart0',
+      'concept-adc0',
+    ]);
+
+    // 2. First occurrence per paragraph/item for same concept ID (even via different pattern)
+    const repeatedSegments = registry.tokenizeInlineConcepts(
+      'MMIO로 Memory-Mapped I/O와 MMIO를 제어합니다.',
+      '1-1',
+    );
+    const mmioTerms = repeatedSegments.filter(
+      (s) => s.type === 'term' && s.concept.id === 'concept-mmio',
+    );
+    expect(mmioTerms).toHaveLength(1);
+    expect(mmioTerms[0]?.text).toBe('MMIO');
+
+    // 3. Longest pattern wins at same start position ('컨택터 코일' over '컨택터', 'Memory-Mapped I/O' over 'MMIO')
+    const longestSegments = registry.tokenizeInlineConcepts(
+      '컨택터 코일과 Memory-Mapped I/O를 확인합니다.',
+      '1-1',
+    );
+    expect(longestSegments.filter((s) => s.type === 'term').map((s) => s.text)).toEqual([
+      '컨택터 코일',
+      'Memory-Mapped I/O',
+    ]);
+
+    // 4. Word boundaries for ASCII tokens (GPIO_DIR / GPIOD should NOT match GPIO, GPIO->BSRR matches both)
+    const boundarySegments = registry.tokenizeInlineConcepts(
+      'GPIO_DIR과 GPIOD는 제외되고 GPIO->BSRR만 매칭됩니다.',
+      '1-1',
+    );
+    expect(boundarySegments.filter((s) => s.type === 'term').map((s) => s.text)).toEqual([
+      'GPIO',
+      'BSRR',
+    ]);
+
+    // 5. Coexistence with inline code (`...`) chips & budget sharing
+    const codeSegments = registry.tokenizeInlineConcepts(
+      '`volatile` 키워드와 `GPIO_DIR` 레지스터를 사용하며 volatile을 다시 쓰지 않습니다.',
+      '1-1',
+    );
+    expect(codeSegments).toEqual([
+      {
+        type: 'code',
+        text: 'volatile',
+        concept: expect.objectContaining({ id: 'concept-volatile' }),
+      },
+      { type: 'text', text: ' 키워드와 ' },
+      { type: 'code', text: 'GPIO_DIR' },
+      { type: 'text', text: ' ' },
+      {
+        type: 'term',
+        text: '레지스터',
+        concept: expect.objectContaining({ id: 'concept-register' }),
+      },
+      { type: 'text', text: '를 사용하며 volatile을 다시 쓰지 않습니다.' },
+    ]);
+  });
 });

@@ -120,7 +120,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 
 | 대표 용어 | 화면 라벨 | 코드 파일 · 컴포넌트 | 역할 · 설명 |
 | --- | --- | --- | --- |
-| **미션 브리핑 플로팅 창 (MissionBriefingPanel)** | `Stage Briefing — {title}`, `ACTIVE`/`CLEARED`, `_`, `□`/`❐` | `src/renderer/workbench/MissionBriefingPanel.tsx` (`FloatingWindowFrame`) | `Lab & Code` 모드에서 현재 스테이지 목표·제약 조건·체크리스트·힌트를 표시하는 드래그·리사이즈 가능 플로팅 창 |
+| **미션 브리핑 플로팅 창 (MissionBriefingPanel)** | `Stage Briefing — {title}`, `ACTIVE`/`CLEARED`, `_`, `□`/`❐`, `이 스테이지 핵심 용어 보기` | `src/renderer/workbench/MissionBriefingPanel.tsx` (`FloatingWindowFrame`) | `Lab & Code` 모드에서 현재 스테이지 목표·제약 조건·체크리스트·힌트·스테이지 핵심 용어 바로가기를 표시하는 드래그·리사이즈 가능 플로팅 창 |
 | **미션 목표 · 제약 조건** | `미션 목표`, `제약 조건` | `MissionBriefingPanel.tsx` (`.cc-briefing-goal-box`, `.cc-briefing-constraints`) | 스테이지 배경 설명, 핵심 목표 강조 박스 및 구현 제약 조건 목록 |
 | **미션 체크리스트 · 함수 스텁 복사** | `미션 체크리스트`, `함수 스텁 복사` / `✓ 스텁 복사됨!` | `MissionBriefingPanel.tsx` | 스테이지 달성 항목 카드 목록과 함수 시그니처 스텁 클립보드 복사 버튼 |
 | **힌트 (개별 토글)** | `힌트`, `힌트 1단계`~`3단계`, `접기 ▴`, `모두 접기`, `해당 매뉴얼 열기` | `MissionBriefingPanel.tsx` (`.cc-hint-actions`) | 단계별 힌트 카드를 독립적으로 열고 재클릭으로 접는 컨트롤 및 관련 데이터시트 섹션 바로가기 버튼 |
@@ -155,3 +155,4 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **잠금 슬롯 (🔒 Locked Slot)** | 커리큘럼 진행 전까지 비활성화(`is-locked`)된 UI 슬롯. 예: `🔒 2. Build Pipeline`, `🔒 Oscilloscope`, `🔒 Makefile`, `🔒 UART0`, `🔒 -O2` | `WorkbenchShell`, `FloatingEditor`, `DiagnosticsDrawer`, `BuildPipelineOverlay` |
 | **창 포커스 · 최소화 · 최대화 · 8방향 리사이즈** | 창 클릭 시 최상단(`zIndex`)으로 올라오는 포커스, 런처 바로 접기/복원하는 최소화(`_`), 화면 채우기(`□`/`❐`), 테두리·모서리 8방향 크기 조절 | `FloatingWindowFrame`, `ResizeHandles`, `WorkbenchLayout` |
 | **모드 전환 (Lab & Code / Build Pipeline / Tech Tree & Cert)** | 상단 HUD의 3개 탭으로 작업 모드를 전환하는 상태. `lab`에서는 플로팅 워크벤치와 브리핑 패널이 표시되고, 나머지 두 모드에서는 풀스크린 오버레이가 열림 | `layout.activeMode` (`'lab' \| 'build_pipeline' \| 'tech_tree'`) |
+| **인라인 용어 툴팁 · 팝오버 (InlineConceptText)** | 미션 브리핑·매뉴얼 본문·진단 카드에서 해금된 용어 첫 등장에 점선 밑줄을 표시하고, 호버 시 요약 툴팁, 클릭 시 쉬운 비유와 `Concepts & Help`/`관련 기술 문서` 딥링크 팝오버를 띄우는 인터랙션 (`Esc`/바깥 클릭/`×`로 닫힘) | `InlineConceptText.tsx`, `useDatasheetNavigation.ts` |

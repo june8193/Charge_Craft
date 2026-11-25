@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import type {
+  ConceptFilterMode,
   CurriculumRegistry,
   ManualTabId,
 } from '../../core/curriculum/CurriculumRegistry';
@@ -10,14 +11,17 @@ import {
 
 /**
  * Encapsulates Reference Manual (Datasheet) tab/section navigation,
- * diagnostic deep-linking, and focused open/toggle layout updates.
+ * concept help navigation, diagnostic deep-linking, and focused open/toggle layout updates.
  */
 export function useDatasheetNavigation(
   registry: CurriculumRegistry,
   updateLayout: (updater: (prev: WorkbenchLayout) => WorkbenchLayout, immediate?: boolean) => void,
+  activeStageId?: string,
 ) {
   const [manualTab, setManualTab] = useState<ManualTabId>('mcu');
   const [manualSectionId, setManualSectionId] = useState<string>('mcu-memory-map');
+  const [conceptFilter, setConceptFilter] = useState<ConceptFilterMode>('stage');
+  const [activeConceptId, setActiveConceptId] = useState<string>('concept-mmio');
 
   const updateDatasheetVisibility = useCallback(
     (mode: 'open' | 'toggle', switchToLab: boolean) => {
@@ -66,6 +70,25 @@ export function useDatasheetNavigation(
     [registry],
   );
 
+  const openConceptHelp = useCallback(
+    (conceptId?: string, filter?: ConceptFilterMode) => {
+      setManualTab('concepts');
+      if (filter) {
+        setConceptFilter(filter);
+      } else if (conceptId) {
+        const stageConcepts = registry.getConceptEntries(activeStageId, 'stage');
+        if (!stageConcepts.some((c) => c.id === conceptId)) {
+          setConceptFilter('all');
+        }
+      }
+      if (conceptId) {
+        setActiveConceptId(conceptId);
+      }
+      updateDatasheetVisibility('open', true);
+    },
+    [activeStageId, registry, updateDatasheetVisibility],
+  );
+
   const toggleDatasheet = useCallback(() => {
     updateDatasheetVisibility('toggle', false);
   }, [updateDatasheetVisibility]);
@@ -73,9 +96,14 @@ export function useDatasheetNavigation(
   return {
     manualTab,
     manualSectionId,
+    conceptFilter,
+    activeConceptId,
     setManualSectionId,
+    setConceptFilter,
+    setActiveConceptId,
     selectManualTab,
     openManualSection,
+    openConceptHelp,
     toggleDatasheet,
   };
 }

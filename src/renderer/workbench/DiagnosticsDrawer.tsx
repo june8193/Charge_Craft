@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
+import { InlineConceptText } from './InlineConceptText';
 
 export type DrawerTab = 'diag' | 'raw' | 'preprocessed' | 'watch' | 'uart0';
 
@@ -144,8 +145,12 @@ export function DiagnosticsDrawer({
                         Datasheet: {diag.manualSectionId}
                       </button>
                     </div>
-                    <div className="cc-diag-msg">{diag.message}</div>
-                    <div className="cc-diag-explain">{diag.explanation}</div>
+                    <div className="cc-diag-msg">
+                      <InlineConceptText text={diag.message} />
+                    </div>
+                    <div className="cc-diag-explain">
+                      <InlineConceptText text={diag.explanation} />
+                    </div>
                     {diag.quickFix && onApplyQuickFix && (
                       <div className="cc-diag-actions">
                         <button

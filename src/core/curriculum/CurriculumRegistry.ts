@@ -5,6 +5,10 @@ import {
   type ConceptGlossaryEntry,
 } from './conceptGlossaryData';
 import {
+  tokenizeInlineConcepts as tokenizeInlineConceptSegments,
+  type InlineTextSegment,
+} from './inlineConceptMatcher';
+import {
   DEFAULT_STAGE_ID,
   MANUAL_SECTIONS,
   MANUAL_SECTION_ALIASES,
@@ -22,6 +26,7 @@ import {
 
 export { DEFAULT_STAGE_ID, type StageId } from './curriculumData';
 export type { ConceptCategory, ConceptGlossaryEntry } from './conceptGlossaryData';
+export type { InlineTextSegment } from './inlineConceptMatcher';
 
 export type ConceptFilterMode = 'stage' | 'all';
 
@@ -362,5 +367,12 @@ export class CurriculumRegistry {
       return terms.every((term) => haystack.includes(term));
     });
     return { sections, concepts };
+  }
+
+  tokenizeInlineConcepts(text: string, activeStageId?: string): readonly InlineTextSegment[] {
+    const unlockedConcepts = this.getConceptEntries(activeStageId, 'all').filter(
+      (entry) => entry.unlocked,
+    );
+    return tokenizeInlineConceptSegments(text, unlockedConcepts);
   }
 }

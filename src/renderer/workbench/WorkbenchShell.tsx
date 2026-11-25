@@ -80,6 +80,7 @@ import { FloatingEditor } from './FloatingEditor';
 import { FloatingOscilloscope, type ScopeWaveformFrame } from './FloatingOscilloscope';
 import { FloatingSecondaryEditor } from './FloatingSecondaryEditor';
 import { MissionBriefingPanel } from './MissionBriefingPanel';
+import { InlineConceptProvider } from './InlineConceptText';
 import { BuildPipelineOverlay } from './BuildPipelineOverlay';
 import { TechTreeOverlay } from './TechTreeOverlay';
 import { TestbedStage } from './TestbedStage';
@@ -520,11 +521,16 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const {
     manualTab,
     manualSectionId,
+    conceptFilter,
+    activeConceptId,
     setManualSectionId,
+    setConceptFilter,
+    setActiveConceptId,
     selectManualTab,
     openManualSection,
+    openConceptHelp,
     toggleDatasheet,
-  } = useDatasheetNavigation(registry, updateLayout);
+  } = useDatasheetNavigation(registry, updateLayout, activeStageId);
 
   const updateFileContent = useCallback(
     (targetPath: string, nextCode: string) => {
@@ -1050,6 +1056,12 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   }, [chapterBadgeMeta, stageProgress]);
 
   return (
+    <InlineConceptProvider
+      registry={registry}
+      activeStageId={activeStageId}
+      onOpenConceptHelp={(conceptId) => openConceptHelp(conceptId)}
+      onOpenManualSection={openManualSection}
+    >
     <div className="cc-workbench-root">
       {/* 100% Fullscreen Testbed Background Stage + Floating Testbed Window */}
       <TestbedStage
@@ -1265,6 +1277,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           windowState={layout.windows.briefing}
           peekActive={layout.peekActive}
           onOpenManualSection={openManualSection}
+          onOpenStageConcepts={() => openConceptHelp(undefined, 'stage')}
           {...getWindowControlProps('briefing')}
         />
       )}
@@ -1278,9 +1291,13 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           activeStageId={activeStageId}
           activeTab={manualTab}
           activeSectionId={manualSectionId}
+          conceptFilter={conceptFilter}
+          activeConceptId={activeConceptId}
           liveRegisters={liveRegisters}
           onSelectTab={selectManualTab}
           onSelectSection={setManualSectionId}
+          onSelectConceptFilter={setConceptFilter}
+          onSelectConcept={setActiveConceptId}
           onClose={() =>
             updateWindow('datasheet', (win) => ({ ...win, isOpen: false }))
           }
@@ -1471,5 +1488,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         </button>
       </footer>
     </div>
+    </InlineConceptProvider>
   );
 }
