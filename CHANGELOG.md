@@ -5,6 +5,17 @@
 
 ---
 
+## [1.2.0] - 2026-11-25
+
+### Added
+- **플로팅 창 3방향 드래그 스냅 & 중앙 분할선**: 모든 플로팅 창에서 좌·우·상단 드래그 모서리 스냅, 반투명 고스트 프리뷰, 드래그 언스냅(`restoreBounds` 복원) 및 좌/우 스냅 창 경계 중앙 분할선(`splitRatio` 30:70~70:30) 비율 조절·영속화 추가 ([상세 스펙](.backlog/done/floating-window-snap-layout/spec.md))
+- **`Concepts & Help` 탭 및 인라인 용어 도움말**: `Docs & Reference Manual`에 Ch 1~Ch 5 순차 해금 개념 용어 탭(`현재 스테이지 핵심`/`전체` 필터, 5-섹션 카드, 4탭 통합 검색)을 신설하고, 미션 브리핑·매뉴얼 본문·진단 카드에 인라인 용어 호버 툴팁·클릭 팝오버·기술 문서 딥링크 추가 ([상세 스펙](.backlog/done/concepts-and-help-ui/spec.md))
+
+### Changed
+- **공용 플로팅 창 프레임 및 포커스 우선 런처 통일**: 6개 플로팅 창 모두 `FloatingWindowFrame`을 사용하도록 통일하고 수동 `Snap Left` 버튼을 제거했으며, 하단 도구 런처 바를 포커스 우선(Focus-first) 전환 규칙으로 개선 ([상세 스펙](.backlog/done/floating-window-snap-layout/spec.md))
+- **통합 매뉴얼 명칭 개편 및 UI 용어집 동기화**: 하단 런처 `Datasheet`를 `Docs & Help`로, 창 제목을 `Docs & Reference Manual`로 변경하고 `docs/ui-glossary.md`·`GLOSSARY.md` 최신화
+- **미사용 `Peek` 투명화 모드 제거**: 상단 HUD `Peek` 버튼 및 플로팅 창 투명화 상태(`peekActive`) 제거
+
 ## [1.1.0] - 2026-11-25
 
 ### Added
