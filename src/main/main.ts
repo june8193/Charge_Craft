@@ -1,7 +1,8 @@
-import { app, BrowserWindow, nativeImage } from 'electron';
+import { app, BrowserWindow, Menu, nativeImage } from 'electron';
 import { join } from 'node:path';
 import { LocalFsStorage } from './LocalFsStorage';
 import { registerWorkspaceIpcHandlers } from './ipcHandlers';
+import { applyApplicationMenuPolicy, configureWindowChrome } from './windowChrome';
 
 function resolveAppIcon() {
   const distIcon = nativeImage.createFromPath(join(__dirname, '../../dist/icon.png'));
@@ -28,6 +29,8 @@ function createMainWindow(): BrowserWindow {
     },
   });
 
+  configureWindowChrome(win);
+
   const devServerUrl = process.env.VITE_DEV_SERVER_URL;
   if (devServerUrl) {
     void win.loadURL(devServerUrl);
@@ -39,6 +42,7 @@ function createMainWindow(): BrowserWindow {
 }
 
 app.whenReady().then(() => {
+  applyApplicationMenuPolicy(Menu);
   const storageRoot = join(app.getPath('userData'), 'workspace');
   const storage = new LocalFsStorage(storageRoot);
   registerWorkspaceIpcHandlers(storage);
