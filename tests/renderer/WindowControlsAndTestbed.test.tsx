@@ -15,6 +15,56 @@ if (typeof window.PointerEvent === 'undefined') {
   window.PointerEvent = PolyfillPointerEvent as unknown as typeof PointerEvent;
 }
 
+async function assertStandardClosableWindowControls(options: {
+  testId: string;
+  windowLabel: string;
+  launcherName: string;
+  pointerId: number;
+  dx: number;
+  dy: number;
+}) {
+  const { testId, windowLabel, launcherName, pointerId, dx, dy } = options;
+  const win = await screen.findByTestId(testId);
+  const initialWidth = parseInt(win.style.width, 10);
+  const initialHeight = parseInt(win.style.height, 10);
+
+  for (const dir of ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']) {
+    expect(win.querySelector(`[data-resize-dir="${dir}"]`)).not.toBeNull();
+  }
+
+  const nwHandle = win.querySelector('[data-resize-dir="nw"]') as HTMLElement;
+  fireEvent.pointerDown(nwHandle, { pointerId, clientX: 500, clientY: 500 });
+  fireEvent.pointerMove(nwHandle, { pointerId, clientX: 500 - dx, clientY: 500 - dy });
+  fireEvent.pointerUp(nwHandle, { pointerId, clientX: 500 - dx, clientY: 500 - dy });
+  expect(parseInt(win.style.width, 10)).toBe(initialWidth + dx);
+  expect(parseInt(win.style.height, 10)).toBe(initialHeight + dy);
+
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`Maximize ${windowLabel}`, 'i') }));
+  expect(win).toHaveAttribute('data-maximized', 'true');
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`Restore ${windowLabel}`, 'i') }));
+  expect(win).toHaveAttribute('data-maximized', 'false');
+
+  const titlebar = win.querySelector('.cc-window-titlebar') as HTMLElement;
+  fireEvent.doubleClick(titlebar);
+  expect(win).toHaveAttribute('data-maximized', 'true');
+  fireEvent.doubleClick(titlebar);
+  expect(win).toHaveAttribute('data-maximized', 'false');
+
+  const peekBtn = screen.getByRole('button', { name: /Peek/i });
+  fireEvent.click(peekBtn);
+  expect(win).toHaveAttribute('data-peek', 'true');
+  fireEvent.click(peekBtn);
+  expect(win).toHaveAttribute('data-peek', 'false');
+
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`Minimize ${windowLabel}`, 'i') }));
+  expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(launcherName, 'i') }));
+  expect(await screen.findByTestId(testId)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`Close ${windowLabel}`, 'i') }));
+  expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
+}
+
 describe('Floating Window Controls (Resize, Maximize, Minimize) & Floating Testbed', () => {
   it('supports 8-direction resize, maximize/restore, and double-click maximize on Main Editor', async () => {
     const bridge = createInMemoryWorkspaceBridge();
@@ -138,5 +188,70 @@ describe('Floating Window Controls (Resize, Maximize, Minimize) & Floating Testb
 
     fireEvent.click(screen.getByRole('button', { name: 'Testbed' }));
     expect(await screen.findByTestId('floating-testbed')).toBeInTheDocument();
+  });
+
+  it('supports 8-direction resize, maximize/restore, double-click maximize, minimize, close, and Peek on Secondary Editor', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await screen.findByTestId('floating-main-editor');
+    fireEvent.click(screen.getByTestId('tear-off-editor-btn'));
+
+    await assertStandardClosableWindowControls({
+      testId: 'floating-secondary-editor',
+      windowLabel: 'Secondary Editor',
+      launcherName: 'Secondary Editor',
+      pointerId: 10,
+      dx: 50,
+      dy: 30,
+    });
+  });
+
+  it('supports 8-direction resize, maximize/restore, double-click maximize, minimize, close, Snap Bottom, Peek, and focus on Oscilloscope', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: {
+        ...initial.layout,
+        activeStageId: '1-2',
+      },
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+    const scopeLauncher = await screen.findByRole('button', { name: 'Oscilloscope' });
+    fireEvent.click(scopeLauncher);
+
+    const scopeWin = await screen.findByTestId('floating-oscilloscope');
+
+    // Snap Bottom button still works and dragging unsnaps
+    const snapBottomBtn = screen.getByTestId('oscilloscope-snap-bottom-btn');
+    fireEvent.click(snapBottomBtn);
+    expect(scopeWin).toHaveAttribute('data-snapped-bottom', 'true');
+    expect(snapBottomBtn).toHaveTextContent('Unsnap');
+
+    const titlebar = scopeWin.querySelector('.cc-window-titlebar') as HTMLElement;
+    fireEvent.pointerDown(titlebar, { pointerId: 21, clientX: 500, clientY: 700 });
+    fireEvent.pointerMove(titlebar, { pointerId: 21, clientX: 510, clientY: 680 });
+    fireEvent.pointerUp(titlebar, { pointerId: 21, clientX: 510, clientY: 680 });
+    expect(scopeWin).toHaveAttribute('data-snapped-bottom', 'false');
+
+    // Focus Oscilloscope brings zIndex above Main Editor
+    fireEvent.pointerDown(screen.getByTestId('floating-main-editor'));
+    fireEvent.pointerDown(scopeWin);
+    await waitFor(() => {
+      expect(Number(scopeWin.style.zIndex)).toBeGreaterThan(
+        Number(screen.getByTestId('floating-main-editor').style.zIndex),
+      );
+    });
+
+    await assertStandardClosableWindowControls({
+      testId: 'floating-oscilloscope',
+      windowLabel: 'Oscilloscope',
+      launcherName: '^Oscilloscope$',
+      pointerId: 20,
+      dx: 40,
+      dy: 30,
+    });
   });
 });

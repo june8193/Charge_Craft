@@ -1,5 +1,8 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
-import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
+import type {
+  FloatingWindowState,
+  WindowBounds,
+} from '../../core/persistence/WorkspacePersistence';
 import { formatHex32 } from '../../core/simulation/MmioBitfields';
 import {
   SCOPE_CH_AUX,
@@ -13,7 +16,7 @@ import type {
   SimulationSnapshot,
   SimulationStatus,
 } from '../../core/simulation/SimulationSession';
-import { useWindowDrag } from './useWindowDrag';
+import { FloatingWindowFrame } from './FloatingWindowFrame';
 
 export interface ScopeWaveformFrame {
   startCycle: number;
@@ -36,8 +39,10 @@ interface FloatingOscilloscopeProps {
   cursorSnapshot: SimulationSnapshot | null;
   onSelectSnapshotCycle: (cycle: number | null) => void;
   onMoveWindow: (nextX: number, nextY: number) => void;
+  onResizeWindow: (nextBounds: WindowBounds) => void;
   onToggleSnapBottom: () => void;
   onMinimize: () => void;
+  onToggleMaximize: () => void;
   onClose: () => void;
   onFocusWindow: () => void;
 }
@@ -70,18 +75,14 @@ export function FloatingOscilloscope({
   cursorSnapshot,
   onSelectSnapshotCycle,
   onMoveWindow,
+  onResizeWindow,
   onToggleSnapBottom,
   onMinimize,
+  onToggleMaximize,
   onClose,
   onFocusWindow,
 }: FloatingOscilloscopeProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const { handlePointerDown, handlePointerMove, handlePointerUp } = useWindowDrag(
-    windowState.x,
-    windowState.y,
-    onMoveWindow,
-    onFocusWindow,
-  );
 
   const digitalChannels = isBuildStage2(stageId)
     ? [...DIGITAL_CHANNELS, UART_TX_CHANNEL]
@@ -240,58 +241,37 @@ export function FloatingOscilloscope({
   };
 
   return (
-    <section
-      className={`cc-floating-window cc-oscilloscope-window ${peekActive ? 'is-peek' : ''}`}
-      data-testid="floating-oscilloscope"
-      data-snapped-bottom={String(Boolean(windowState.isSnappedBottom))}
-      style={{
-        left: `${windowState.x}px`,
-        top: `${windowState.y}px`,
-        width: `${windowState.width}px`,
-        height: `${windowState.height}px`,
-        zIndex: windowState.zIndex,
-      }}
-      onMouseDown={onFocusWindow}
-      aria-label="Oscilloscope"
-    >
-      <header
-        className="cc-win-titlebar"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-      >
-        <div className="cc-win-title">
-          <span className="cc-win-dot" />
-          <span>Oscilloscope · 60Hz Peak-Preserving</span>
+    <FloatingWindowFrame
+      windowState={windowState}
+      title={
+        <>
+          <span>Oscilloscope · 60Hz Peak-Preserving</span>{' '}
           <span className="cc-badge">{stageId}</span>
-        </div>
-        <div className="cc-win-actions">
-          <button
-            type="button"
-            className={`cc-win-btn ${windowState.isSnappedBottom ? 'is-active' : ''}`}
-            data-testid="oscilloscope-snap-bottom-btn"
-            onClick={onToggleSnapBottom}
-          >
-            {windowState.isSnappedBottom ? 'Unsnap' : 'Snap Bottom'}
-          </button>
-          <button
-            type="button"
-            className="cc-win-btn"
-            data-testid="oscilloscope-minimize-btn"
-            onClick={onMinimize}
-          >
-            _
-          </button>
-          <button
-            type="button"
-            className="cc-win-btn"
-            data-testid="oscilloscope-close-btn"
-            onClick={onClose}
-          >
-            ×
-          </button>
-        </div>
-      </header>
+        </>
+      }
+      windowLabel="Oscilloscope"
+      testId="floating-oscilloscope"
+      ariaLabel="Oscilloscope"
+      className="cc-oscilloscope-window"
+      peekActive={peekActive}
+      snappedBottom={Boolean(windowState.isSnappedBottom)}
+      onMoveWindow={onMoveWindow}
+      onResizeWindow={onResizeWindow}
+      onMinimize={onMinimize}
+      onToggleMaximize={onToggleMaximize}
+      onClose={onClose}
+      onFocusWindow={onFocusWindow}
+      extraTitlebarActions={
+        <button
+          type="button"
+          className={`cc-win-btn ${windowState.isSnappedBottom ? 'is-active' : ''}`}
+          data-testid="oscilloscope-snap-bottom-btn"
+          onClick={onToggleSnapBottom}
+        >
+          {windowState.isSnappedBottom ? 'Unsnap' : 'Snap Bottom'}
+        </button>
+      }
+    >
 
       {cursorSnapshot && (
         <div className="cc-scope-cursor-banner" data-testid="snapshot-cursor-banner">
@@ -354,6 +334,6 @@ export function FloatingOscilloscope({
           </div>
         </div>
       </div>
-    </section>
+    </FloatingWindowFrame>
   );
 }

@@ -199,18 +199,8 @@ export function FloatingDatasheet({
       onResizeWindow={onResizeWindow}
       onMinimize={onMinimize}
       onToggleMaximize={onToggleMaximize}
+      onClose={onClose}
       onFocusWindow={onFocusWindow}
-      extraTitlebarActions={
-        <button
-          type="button"
-          className="cc-win-btn"
-          aria-label="Close Datasheet"
-          title="닫기"
-          onClick={onClose}
-        >
-          ×
-        </button>
-      }
     >
 
       <div className="cc-ds-toolbar">

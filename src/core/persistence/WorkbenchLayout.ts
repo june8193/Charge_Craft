@@ -357,6 +357,7 @@ export function toggleWindowMaximize(
         ...win,
         ...getMaximizedBounds(viewport),
         isSnappedLeft: false,
+        isSnappedBottom: false,
         isMaximized: true,
         restoreBounds: pickWindowBounds(win),
       };

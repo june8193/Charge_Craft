@@ -9,18 +9,20 @@ import { useWindowResize } from './useWindowResize';
 
 interface FloatingWindowFrameProps {
   windowState: FloatingWindowState;
-  title: string;
+  title: ReactNode;
   windowLabel: string;
   testId: string;
   ariaLabel?: string;
   className?: string;
   peekActive?: boolean;
   snappedLeft?: boolean;
+  snappedBottom?: boolean;
   extraTitlebarActions?: ReactNode;
   onMoveWindow: (nextX: number, nextY: number) => void;
   onResizeWindow: (nextBounds: WindowBounds) => void;
   onMinimize: () => void;
   onToggleMaximize: () => void;
+  onClose?: () => void;
   onFocusWindow: () => void;
   children: ReactNode;
 }
@@ -38,11 +40,13 @@ export function FloatingWindowFrame({
   className = '',
   peekActive = false,
   snappedLeft,
+  snappedBottom,
   extraTitlebarActions,
   onMoveWindow,
   onResizeWindow,
   onMinimize,
   onToggleMaximize,
+  onClose,
   onFocusWindow,
   children,
 }: FloatingWindowFrameProps) {
@@ -63,6 +67,7 @@ export function FloatingWindowFrame({
       data-peek={String(peekActive)}
       data-maximized={String(isMaximized)}
       {...(snappedLeft !== undefined ? { 'data-snapped-left': String(snappedLeft) } : {})}
+      {...(snappedBottom !== undefined ? { 'data-snapped-bottom': String(snappedBottom) } : {})}
       style={{
         left: `${windowState.x}px`,
         top: `${windowState.y}px`,
@@ -105,6 +110,17 @@ export function FloatingWindowFrame({
           >
             {isMaximized ? '❐' : '□'}
           </button>
+          {onClose && (
+            <button
+              type="button"
+              className="cc-win-btn"
+              aria-label={`Close ${windowLabel}`}
+              title="닫기"
+              onClick={onClose}
+            >
+              ×
+            </button>
+          )}
         </div>
       </header>
 

@@ -40,7 +40,6 @@ interface FloatingEditorProps {
   onTogglePreprocessedPreview: () => void;
   onMoveWindow: (nextX: number, nextY: number) => void;
   onResizeWindow: (nextBounds: WindowBounds) => void;
-  onToggleSnapLeft: () => void;
   onToggleMaximize: () => void;
   onMinimize: () => void;
   onToggleFolderTree: () => void;
@@ -83,7 +82,6 @@ export function FloatingEditor({
   onTogglePreprocessedPreview,
   onMoveWindow,
   onResizeWindow,
-  onToggleSnapLeft,
   onToggleMaximize,
   onMinimize,
   onToggleFolderTree,
@@ -219,17 +217,6 @@ export function FloatingEditor({
       onMinimize={onMinimize}
       onToggleMaximize={onToggleMaximize}
       onFocusWindow={onFocusWindow}
-      extraTitlebarActions={
-        <button
-          type="button"
-          className="cc-win-btn"
-          aria-label="Snap Left"
-          title="좌측 스냅"
-          onClick={onToggleSnapLeft}
-        >
-          {windowState.isSnappedLeft ? 'Unsnap' : 'Snap Left'}
-        </button>
-      }
     >
 
       <div className="cc-editor-body">

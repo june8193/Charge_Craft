@@ -45,7 +45,6 @@ import {
 } from '../../core/simulation/OscilloscopeTrace';
 import {
   clampWorkbenchLayout,
-  toggleMainEditorSnapLeft,
   toggleOscilloscopeSnapBottom,
   toggleWindowMaximize,
   withFocusedWindow,
@@ -497,6 +496,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             ...win,
             ...patch,
             isSnappedLeft: false,
+            isSnappedBottom: false,
             isMaximized: false,
             restoreBounds: undefined,
           }),
@@ -1212,9 +1212,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             setDrawerTab('preprocessed');
             setDrawerOpen(true);
           }}
-          onToggleSnapLeft={() =>
-            updateLayout((prev) => toggleMainEditorSnapLeft(prev, getViewportSize()))
-          }
           onToggleFolderTree={() =>
             updateLayout((prev) => ({
               ...prev,
@@ -1239,20 +1236,10 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           }
           onCodeChange={(nextCode) => updateFileContent(secondaryFilePath, nextCode)}
           onOpenManualSection={openManualSection}
-          onMoveWindow={(nextX, nextY) =>
-            updateWindow(
-              'secondaryEditor',
-              (win) => ({ ...win, x: nextX, y: nextY }),
-              false,
-            )
-          }
-          onMinimize={() =>
-            updateWindow('secondaryEditor', (win) => ({ ...win, isMinimized: true }))
-          }
           onClose={() =>
             updateWindow('secondaryEditor', (win) => ({ ...win, isOpen: false }))
           }
-          onFocusWindow={() => focusWindow('secondaryEditor')}
+          {...getWindowControlProps('secondaryEditor')}
         />
       )}
 
@@ -1298,23 +1285,13 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           frames={scopeFrames}
           cursorSnapshot={cursorSnapshot}
           onSelectSnapshotCycle={handleSelectSnapshotCycle}
-          onMoveWindow={(nextX, nextY) =>
-            updateWindow(
-              'oscilloscope',
-              (win) => ({ ...win, x: nextX, y: nextY, isSnappedBottom: false }),
-              false,
-            )
-          }
           onToggleSnapBottom={() =>
             updateLayout((prev) => toggleOscilloscopeSnapBottom(prev, getViewportSize()))
-          }
-          onMinimize={() =>
-            updateWindow('oscilloscope', (win) => ({ ...win, isMinimized: true }))
           }
           onClose={() =>
             updateWindow('oscilloscope', (win) => ({ ...win, isOpen: false }))
           }
-          onFocusWindow={() => focusWindow('oscilloscope')}
+          {...getWindowControlProps('oscilloscope')}
         />
       )}
 
