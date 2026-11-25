@@ -31,6 +31,7 @@ export interface WorkbenchLayout {
     datasheet: FloatingWindowState;
     oscilloscope: FloatingWindowState;
     testbed: FloatingWindowState;
+    briefing: FloatingWindowState;
   };
   peekActive: boolean;
   activeMode: WorkbenchMode;
@@ -119,6 +120,7 @@ export function clampWorkbenchLayout(
   const defaultDatasheet = createDefaultDatasheetWindow(viewport);
   const defaultOscilloscope = createDefaultOscilloscopeWindow(viewport);
   const defaultTestbed = createDefaultTestbedWindow(viewport);
+  const defaultBriefing = createDefaultBriefingWindow(viewport);
   return {
     ...layout,
     activeStageId: layout.activeStageId ?? '1-1',
@@ -135,6 +137,7 @@ export function clampWorkbenchLayout(
         viewport,
       ),
       testbed: clampWindowToViewport(layout.windows.testbed ?? defaultTestbed, viewport),
+      briefing: clampWindowToViewport(layout.windows.briefing ?? defaultBriefing, viewport),
     },
   };
 }
@@ -189,6 +192,23 @@ function createDefaultTestbedWindow(viewport: ViewportSize): FloatingWindowState
   };
 }
 
+function createDefaultBriefingWindow(viewport: ViewportSize): FloatingWindowState {
+  const width = Math.min(440, Math.max(360, Math.round(viewport.width * 0.32)));
+  const height = Math.min(540, Math.max(360, Math.round(viewport.height * 0.64)));
+  return {
+    x: Math.max(24, viewport.width - width - 16),
+    y: 56,
+    width,
+    height,
+    isOpen: true,
+    isMinimized: false,
+    isSnappedLeft: false,
+    isSnappedBottom: false,
+    isMaximized: false,
+    zIndex: 16,
+  };
+}
+
 function createDefaultOscilloscopeWindow(viewport: ViewportSize): FloatingWindowState {
   const width = Math.min(760, Math.max(400, Math.round(viewport.width * 0.56)));
   const height = 260;
@@ -227,6 +247,7 @@ export function createDefaultWorkbenchLayout(viewport: ViewportSize): WorkbenchL
       datasheet: createDefaultDatasheetWindow(viewport),
       oscilloscope: createDefaultOscilloscopeWindow(viewport),
       testbed: createDefaultTestbedWindow(viewport),
+      briefing: createDefaultBriefingWindow(viewport),
     },
     peekActive: false,
     activeMode: 'lab',
@@ -246,7 +267,14 @@ export function withFocusedWindow(
   target: WorkbenchWindowId,
 ): WorkbenchLayout['windows'] {
   const others = (
-    ['mainEditor', 'secondaryEditor', 'datasheet', 'oscilloscope', 'testbed'] as WorkbenchWindowId[]
+    [
+      'mainEditor',
+      'secondaryEditor',
+      'datasheet',
+      'oscilloscope',
+      'testbed',
+      'briefing',
+    ] as WorkbenchWindowId[]
   )
     .filter((id) => id !== target)
     .sort((a, b) => windows[a].zIndex - windows[b].zIndex);

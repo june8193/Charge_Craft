@@ -135,6 +135,10 @@ describe('WorkspacePersistence', () => {
     expect(legacyLoaded.layout.windows.testbed.isOpen).toBe(true);
     expect(legacyLoaded.layout.windows.testbed.isMinimized).toBe(false);
     expect(legacyLoaded.layout.windows.testbed.isMaximized).toBe(false);
+    expect(legacyLoaded.layout.windows.briefing.isOpen).toBe(true);
+    expect(legacyLoaded.layout.windows.briefing.isMinimized).toBe(false);
+    expect(legacyLoaded.layout.windows.briefing.isMaximized).toBe(false);
+    expect(legacyLoaded.layout.windows.briefing.width).toBeGreaterThanOrEqual(320);
     expect(legacyLoaded.layout.windows.mainEditor.isMaximized).toBe(false);
     expect(legacyLoaded.layout.activeStageId).toBe('1-1');
 
@@ -164,6 +168,12 @@ describe('WorkspacePersistence', () => {
     expect(layout.windows.testbed.isMaximized).toBe(false);
     expect(layout.windows.testbed.x + layout.windows.testbed.width).toBeLessThanOrEqual(viewport.width);
     expect(layout.windows.testbed.y + layout.windows.testbed.height).toBeLessThanOrEqual(viewport.height);
+
+    expect(layout.windows.briefing.isOpen).toBe(true);
+    expect(layout.windows.briefing.isMinimized).toBe(false);
+    expect(layout.windows.briefing.isMaximized).toBe(false);
+    expect(layout.windows.briefing.x + layout.windows.briefing.width).toBeLessThanOrEqual(viewport.width);
+    expect(layout.windows.briefing.y + layout.windows.briefing.height).toBeLessThanOrEqual(viewport.height);
 
     const prevBounds = {
       x: layout.windows.mainEditor.x,

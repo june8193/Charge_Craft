@@ -1256,13 +1256,16 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         />
       )}
 
-      {/* Active Stage Mission Briefing & 3-Tier Hints */}
+      {/* Active Stage Mission Briefing & Hints (Floating Window) */}
       {layout && layout.activeMode === 'lab' && activeStage && (
         <MissionBriefingPanel
           key={activeStage.id}
           stage={activeStage}
           isCleared={stageProgress[activeStageId]?.status === 'cleared'}
+          windowState={layout.windows.briefing}
+          peekActive={layout.peekActive}
           onOpenManualSection={openManualSection}
+          {...getWindowControlProps('briefing')}
         />
       )}
 
@@ -1458,6 +1461,13 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           onClick={toggleDatasheet}
         >
           Datasheet
+        </button>
+        <button
+          type="button"
+          className={`cc-launcher-btn ${isLauncherWindowActive('briefing') ? 'is-active' : ''}`}
+          onClick={() => toggleLauncherWindow('briefing')}
+        >
+          Briefing
         </button>
       </footer>
     </div>

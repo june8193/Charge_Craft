@@ -1,19 +1,58 @@
-import { useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import type { StageDefinition } from '../../core/curriculum/CurriculumRegistry';
+import type { FloatingWindowState, WindowBounds } from '../../core/persistence/WorkspacePersistence';
+import { FloatingWindowFrame } from './FloatingWindowFrame';
 
 interface MissionBriefingPanelProps {
   stage: StageDefinition;
   isCleared: boolean;
+  windowState: FloatingWindowState;
+  peekActive: boolean;
   onOpenManualSection: (sectionId: string) => void;
+  onMoveWindow: (nextX: number, nextY: number) => void;
+  onResizeWindow: (nextBounds: WindowBounds) => void;
+  onMinimize: () => void;
+  onToggleMaximize: () => void;
+  onFocusWindow: () => void;
+}
+
+type HintTier = 1 | 2 | 3;
+
+function renderInlineCode(text: string): ReactNode {
+  const parts = text.split(/(`[^`]+`)/g);
+  return parts.map((part, index) => {
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code key={index} className="cc-code-chip">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <Fragment key={index}>{part}</Fragment>;
+  });
+}
+
+function splitChecklistLabel(label: string): { fn: string | null; desc: string } {
+  const match = label.match(/^([a-zA-Z0-9_]+\([^)]*\)):\s*(.+)$/);
+  if (!match) {
+    return { fn: null, desc: label };
+  }
+  return { fn: match[1], desc: match[2] };
 }
 
 export function MissionBriefingPanel({
   stage,
   isCleared,
+  windowState,
+  peekActive,
   onOpenManualSection,
+  onMoveWindow,
+  onResizeWindow,
+  onMinimize,
+  onToggleMaximize,
+  onFocusWindow,
 }: MissionBriefingPanelProps) {
-  const [collapsed, setCollapsed] = useState(false);
-  const [revealedTier, setRevealedTier] = useState<0 | 1 | 2 | 3>(0);
+  const [openTiers, setOpenTiers] = useState<Set<HintTier>>(() => new Set());
   const [stubCopied, setStubCopied] = useState(false);
 
   const handleCopyStub = async () => {
@@ -26,82 +65,168 @@ export function MissionBriefingPanel({
     }
   };
 
+  const toggleHintTier = (tier: HintTier) => {
+    setOpenTiers((prev) => {
+      const next = new Set(prev);
+      if (next.has(tier)) {
+        next.delete(tier);
+      } else {
+        next.add(tier);
+      }
+      return next;
+    });
+  };
+
+  const openHints = stage.hints.filter((hint) => openTiers.has(hint.tier));
+
   return (
-    <aside className="cc-briefing-panel" data-testid="mission-briefing-panel" aria-label="Mission Briefing">
-      <header className="cc-briefing-head">
-        <div>
-          <div className="cc-briefing-eyebrow">STAGE BRIEFING {isCleared ? '· CLEARED' : '· ACTIVE'}</div>
-          <h3 className="cc-briefing-title">{stage.title}</h3>
-        </div>
-        <button
-          type="button"
-          className="cc-win-btn"
-          onClick={() => setCollapsed((prev) => !prev)}
-          aria-expanded={!collapsed}
-        >
-          {collapsed ? '펼치기' : '접기'}
-        </button>
-      </header>
-
-      {!collapsed && (
-        <div className="cc-briefing-body">
+    <FloatingWindowFrame
+      windowState={windowState}
+      title={`Stage Briefing — ${stage.title}`}
+      windowLabel="Briefing"
+      testId="mission-briefing-panel"
+      ariaLabel="Mission Briefing"
+      className="cc-floating-briefing"
+      peekActive={peekActive}
+      extraTitlebarActions={
+        <span className={`cc-briefing-status-badge ${isCleared ? 'is-cleared' : ''}`}>
+          {isCleared ? 'CLEARED' : 'ACTIVE'}
+        </span>
+      }
+      onMoveWindow={onMoveWindow}
+      onResizeWindow={onResizeWindow}
+      onMinimize={onMinimize}
+      onToggleMaximize={onToggleMaximize}
+      onFocusWindow={onFocusWindow}
+    >
+      <div className="cc-briefing-body">
+        <div className="cc-briefing-intro">
           <p className="cc-briefing-context">{stage.briefing.context}</p>
-          <p className="cc-briefing-summary">{stage.briefing.summary}</p>
+          <div className="cc-briefing-goal-box">
+            <div className="cc-briefing-goal-label">미션 목표</div>
+            <p className="cc-briefing-summary">{renderInlineCode(stage.briefing.summary)}</p>
+          </div>
+        </div>
 
+        {stage.briefing.constraints.length > 0 && (
+          <div className="cc-briefing-constraints">
+            <div className="cc-briefing-constraints-title">제약 조건</div>
+            <ul>
+              {stage.briefing.constraints.map((constraint, index) => (
+                <li key={index}>{renderInlineCode(constraint)}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="cc-briefing-section">
           <div className="cc-briefing-section-row">
             <div className="cc-briefing-section-title">미션 체크리스트</div>
             <button
               type="button"
-              className="cc-hint-btn"
+              className={`cc-hint-btn ${stubCopied ? 'is-copied' : ''}`}
               data-testid="copy-stub-btn"
+              title="구현해야 할 빈 C 함수 뼈대(시그니처 + TODO 주석)를 클립보드에 복사합니다"
               onClick={() => void handleCopyStub()}
             >
-              {stubCopied ? '스텁 복사됨!' : '함수 스텁 복사'}
+              {stubCopied ? '✓ 스텁 복사됨!' : '함수 스텁 복사'}
             </button>
           </div>
           <ul className="cc-briefing-checklist">
-            {stage.checklist.map((item) => (
-              <li key={item.id}>{item.label}</li>
-            ))}
+            {stage.checklist.map((item) => {
+              const { fn, desc } = splitChecklistLabel(item.label);
+              return (
+                <li key={item.id} className="cc-briefing-checklist-item">
+                  <span className="cc-briefing-checklist-bullet" aria-hidden="true">
+                    ▸
+                  </span>
+                  <div className="cc-briefing-checklist-content">
+                    {fn && <code className="cc-code-chip">{fn}</code>}
+                    <span>{desc}</span>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
+        </div>
 
-          <div className="cc-briefing-section-title">무패널티 3단계 힌트</div>
-          <div className="cc-hint-actions">
-            {stage.hints.map((hint) => (
+        <div className="cc-briefing-hints-section">
+          <div className="cc-briefing-section-row">
+            <div className="cc-briefing-section-title">힌트</div>
+            {openTiers.size > 0 && (
               <button
-                key={hint.tier}
                 type="button"
-                className={`cc-hint-btn ${revealedTier >= hint.tier ? 'is-revealed' : ''}`}
-                onClick={() => setRevealedTier(hint.tier)}
+                className="cc-hint-close-all-btn"
+                onClick={() => setOpenTiers(new Set())}
               >
-                {hint.title.replace(/^(\d+단계):.*/, '힌트 $1')}
+                모두 접기
               </button>
-            ))}
+            )}
           </div>
 
-          {revealedTier > 0 && (
+          <div className="cc-hint-actions">
+            {stage.hints.map((hint) => {
+              const isOpen = openTiers.has(hint.tier);
+              const buttonLabel = hint.title.replace(/^(\d+단계):.*/, '힌트 $1');
+              return (
+                <button
+                  key={hint.tier}
+                  type="button"
+                  aria-expanded={isOpen}
+                  className={`cc-hint-btn ${isOpen ? 'is-revealed' : ''}`}
+                  onClick={() => toggleHintTier(hint.tier)}
+                >
+                  <span>{buttonLabel}</span>
+                  <span className="cc-hint-chevron" aria-hidden="true">
+                    {isOpen ? '▴' : '▾'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {openHints.length > 0 ? (
             <div className="cc-hint-cards">
-              {stage.hints
-                .filter((hint) => hint.tier <= revealedTier)
-                .map((hint) => (
+              {openHints.map((hint) => {
+                const isCodeHint = hint.body.includes('\n');
+                return (
                   <div key={hint.tier} className="cc-hint-card" data-testid={`hint-card-${hint.tier}`}>
-                    <div className="cc-hint-card-title">{hint.title}</div>
-                    <pre className="cc-hint-card-body">{hint.body}</pre>
-                    {hint.manualSectionId && (
-                      <button
-                        type="button"
-                        className="cc-hint-manual-btn"
-                        onClick={() => onOpenManualSection(hint.manualSectionId!)}
-                      >
-                        해당 매뉴얼 열기 ({hint.manualSectionId})
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="cc-hint-card-head"
+                      data-testid={`hint-card-header-${hint.tier}`}
+                      onClick={() => toggleHintTier(hint.tier)}
+                    >
+                      <span className="cc-hint-card-title">{hint.title}</span>
+                      <span className="cc-hint-card-collapse">접기 ▴</span>
+                    </button>
+                    <div className="cc-hint-card-content">
+                      {isCodeHint ? (
+                        <pre className="cc-hint-card-code">{hint.body}</pre>
+                      ) : (
+                        <p className="cc-hint-card-prose">{renderInlineCode(hint.body)}</p>
+                      )}
+                      {hint.manualSectionId && (
+                        <button
+                          type="button"
+                          className="cc-hint-manual-btn"
+                          onClick={() => onOpenManualSection(hint.manualSectionId!)}
+                        >
+                          해당 매뉴얼 열기 ({hint.manualSectionId})
+                        </button>
+                      )}
+                    </div>
                   </div>
-                ))}
+                );
+              })}
+            </div>
+          ) : (
+            <div className="cc-hint-empty">
+              필요한 힌트 버튼을 클릭해 확인하고, 다시 클릭해 접을 수 있습니다.
             </div>
           )}
         </div>
-      )}
-    </aside>
+      </div>
+    </FloatingWindowFrame>
   );
 }

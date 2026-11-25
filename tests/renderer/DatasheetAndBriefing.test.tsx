@@ -55,31 +55,63 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     expect(screen.queryByTestId('floating-datasheet')).not.toBeInTheDocument();
   });
 
-  it('shows stage 1-1 mission briefing, checklist, 3-tier penalty-free hints, and 5-chapter Tech Tree overlay', async () => {
+  it('shows stage 1-1 mission briefing as floating window, checklist, independent toggleable hints, and 5-chapter Tech Tree overlay', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     render(<WorkbenchShell bridge={bridge} />);
 
-    await waitFor(() => {
-      expect(screen.getByTestId('mission-briefing-panel')).toBeInTheDocument();
-    });
+    const briefingWin = await screen.findByTestId('mission-briefing-panel');
+    expect(briefingWin).toBeInTheDocument();
 
-    expect(screen.getByText('1-1. 비트와 LED')).toBeInTheDocument();
-    expect(screen.getByText(/gpio_init_outputs\(\)/i)).toBeInTheDocument();
+    expect(briefingWin).toHaveTextContent('1-1. 비트와 LED');
+    expect(briefingWin).toHaveTextContent(/gpio_init_outputs\(\)/i);
+    expect(briefingWin).not.toHaveTextContent('무패널티 3단계 힌트');
+    expect(screen.getByText('힌트')).toBeInTheDocument();
 
-    // Reveal 3-tier hints on demand
-    fireEvent.click(screen.getByRole('button', { name: /힌트 1단계/i }));
-    expect(screen.getByText(/DIR\(\+0x00\)/i)).toBeInTheDocument();
+    // Independent toggle: open hint 1 -> re-click collapses it
+    const hint1Btn = screen.getByRole('button', { name: /힌트 1단계/i });
+    expect(hint1Btn).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(hint1Btn);
+    expect(hint1Btn).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('hint-card-1')).toHaveTextContent(/DIR\(\+0x00\)/i);
 
     // Tier 1 deep-link opens Datasheet to GPIO
     fireEvent.click(screen.getByRole('button', { name: /해당 매뉴얼 열기/i }));
     expect(await screen.findByTestId('floating-datasheet')).toBeInTheDocument();
     expect(screen.getByText(/0x4000_100C/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /힌트 2단계/i }));
+    // Re-clicking hint 1 collapses hint-card-1
+    fireEvent.click(hint1Btn);
+    expect(hint1Btn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('hint-card-1')).not.toBeInTheDocument();
+
+    // Opening hint 2 only shows hint-card-2 without hint-card-1
+    const hint2Btn = screen.getByRole('button', { name: /힌트 2단계/i });
+    fireEvent.click(hint2Btn);
+    expect(screen.queryByTestId('hint-card-1')).not.toBeInTheDocument();
     expect(screen.getByTestId('hint-card-2').textContent).toMatch(/DIR|BSRR/);
 
+    // Clicking hint card header collapses it
+    fireEvent.click(screen.getByTestId('hint-card-header-2'));
+    expect(screen.queryByTestId('hint-card-2')).not.toBeInTheDocument();
+
+    // Opening hint 2 & 3, then clicking '모두 접기' collapses all
+    fireEvent.click(hint2Btn);
     fireEvent.click(screen.getByRole('button', { name: /힌트 3단계/i }));
+    expect(screen.getByTestId('hint-card-2')).toBeInTheDocument();
     expect(screen.getByTestId('hint-card-3').textContent).toMatch(/의사코드/);
+    fireEvent.click(screen.getByRole('button', { name: '모두 접기' }));
+    expect(screen.queryByTestId('hint-card-2')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('hint-card-3')).not.toBeInTheDocument();
+
+    // Floating window minimize/restore via bottom launcher & maximize
+    fireEvent.click(screen.getByRole('button', { name: /Maximize Briefing/i }));
+    expect(screen.getByTestId('mission-briefing-panel')).toHaveAttribute('data-maximized', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: /Minimize Briefing/i }));
+    expect(screen.queryByTestId('mission-briefing-panel')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Briefing$/i }));
+    expect(await screen.findByTestId('mission-briefing-panel')).toBeInTheDocument();
 
     // Switch to [3. Tech Tree & Cert] overlay
     fireEvent.click(screen.getByRole('button', { name: /3\. Tech Tree & Cert/i }));

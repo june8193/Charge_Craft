@@ -28,8 +28,8 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 |  | |        |------------------------------| |   +---------------------------------------------+  |
 |  | |        | 진단·디버그 드로어           | |                                                    |
 |  | |        | (Diag/Raw/.i/Watch/UART0)    | |   +---------------------------------------------+  |
-|  | +--------+------------------------------+ |   | 미션 브리핑 패널 (MissionBriefingPanel)      |  |
-|  +-------------------------------------------+   | (Lab 모드 전용: 체크리스트·스텁 복사·3단 힌트) |  |
+|  | +--------+------------------------------+ |   | 미션 브리핑 플로팅 창 (MissionBriefingPanel) |  |
+|  +-------------------------------------------+   | (Lab 모드 전용: 목표·제약·체크리스트·힌트)      |  |
 |                                                  +---------------------------------------------+  |
 |  +-----------------------------------+   +-----------------------------------------------------+  |
 |  | 보조 플로팅 에디터                 |   | 플로팅 데이터시트 (FloatingDatasheet)               |  |
@@ -43,7 +43,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 |  +---------------------------------------------------------------------------------------------+  |
 +---------------------------------------------------------------------------------------------------+
 | 좌측 하단: 하단 도구 런처 바 (Tool Launcher Bar)                                                   |
-| [Main Editor] [Testbed] [Secondary Editor] [Oscilloscope / 🔒 Oscilloscope] [Datasheet]           |
+| [Main Editor] [Testbed] [Secondary Editor] [Oscilloscope / 🔒 Oscilloscope] [Datasheet] [Briefing]|
 +---------------------------------------------------------------------------------------------------+
 
 [모드 전환 시 풀스크린 오버레이]
@@ -64,7 +64,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **챕터 인증 배지** | `Ch 1~4 Certified`, `Final EVSE Certified` | `WorkbenchShell.tsx` (`.cc-hud-badge.is-cert`) | 챕터 인증(`ch1-cert` ~ `ch5-cert`) 통과 시 상단 HUD 우측에 표시되는 인증 배지 |
 | **회귀 상태 배지** | `회귀 경고: ...` / `Ch N 회귀: 통과` | `WorkbenchShell.tsx` (`.cc-hud-badge`) | 누적 스테이지 회귀 발생 여부 표시 및 클릭 시 테크 트리 오버레이로 이동 |
 | **Peek 버튼** | `Peek` | `WorkbenchShell.tsx` (`.cc-peek-btn`) | 모든 플로팅 창(테스트베드 창 제외)을 일시 투명화해 배경 테스트베드를 확인하는 토글 버튼 |
-| **하단 도구 런처 바 (Tool Launcher Bar)** | `Main Editor`, `Testbed`, `Secondary Editor`, `Oscilloscope`, `Datasheet` | `WorkbenchShell.tsx` (`.cc-launcher-bar`) | 좌측 하단 고정 바. 각 플로팅 창을 열거나 최소화·복원하는 런처 버튼 모음 (`1-1`에서는 `🔒 Oscilloscope`) |
+| **하단 도구 런처 바 (Tool Launcher Bar)** | `Main Editor`, `Testbed`, `Secondary Editor`, `Oscilloscope`, `Datasheet`, `Briefing` | `WorkbenchShell.tsx` (`.cc-launcher-bar`) | 좌측 하단 고정 바. 각 플로팅 창을 열거나 최소화·복원하는 런처 버튼 모음 (`1-1`에서는 `🔒 Oscilloscope`) |
 | **플로팅 창 프레임 (FloatingWindowFrame)** | 창별 타이틀바, `_`, `□`/`❐`, `×` | `src/renderer/workbench/FloatingWindowFrame.tsx` | 드래그 이동, 더블클릭 최대화, 최소화/복원, 포커스, 스냅 버튼을 제공하는 공용 창 프레임 |
 | **8방향 리사이즈 핸들 (ResizeHandles)** | — | `src/renderer/workbench/ResizeHandles.tsx` | 최대화되지 않은 플로팅 창의 상하좌우 및 4개 모서리(`n/s/e/w/ne/nw/se/sw`) 크기 조절 핸들 |
 
@@ -115,13 +115,14 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **매뉴얼 목차 사이드바 (TOC)** | 섹션 목록 (잠금 섹션 포함) | `FloatingDatasheet.tsx` (`.cc-ds-toc`) | 현재 탭 또는 검색 결과의 섹션 목차 리스트 |
 | **매뉴얼 본문 뷰 (SectionDetailView)** | 설명, 코드 예제, 메모리 맵, 레지스터 카드 (`Live: 0x...`) | `FloatingDatasheet.tsx` (`.cc-ds-content`) | 기술 문서 본문 및 실시간 MMIO 레지스터/비트필드 값 표시 뷰 |
 
-### 미션 브리핑 패널 (`MissionBriefingPanel`)
+### 미션 브리핑 플로팅 창 (`MissionBriefingPanel`)
 
 | 대표 용어 | 화면 라벨 | 코드 파일 · 컴포넌트 | 역할 · 설명 |
 | --- | --- | --- | --- |
-| **미션 브리핑 패널 (MissionBriefingPanel)** | `STAGE BRIEFING · ACTIVE/CLEARED`, `접기`/`펼치기` | `src/renderer/workbench/MissionBriefingPanel.tsx` | `Lab & Code` 모드에서 현재 스테이지 목표와 안내를 표시하는 접이식 패널 |
-| **미션 체크리스트 · 함수 스텁 복사** | `미션 체크리스트`, `함수 스텁 복사` / `스텁 복사됨!` | `MissionBriefingPanel.tsx` | 스테이지 달성 항목 목록과 함수 시그니처 스텁 클립보드 복사 버튼 |
-| **무패널티 3단계 힌트** | `무패널티 3단계 힌트`, `힌트 1`~`3`, `해당 매뉴얼 열기` | `MissionBriefingPanel.tsx` (`.cc-hint-actions`) | 단계별 힌트 카드 열람 및 관련 데이터시트 섹션 바로가기 버튼 |
+| **미션 브리핑 플로팅 창 (MissionBriefingPanel)** | `Stage Briefing — {title}`, `ACTIVE`/`CLEARED`, `_`, `□`/`❐` | `src/renderer/workbench/MissionBriefingPanel.tsx` (`FloatingWindowFrame`) | `Lab & Code` 모드에서 현재 스테이지 목표·제약 조건·체크리스트·힌트를 표시하는 드래그·리사이즈 가능 플로팅 창 |
+| **미션 목표 · 제약 조건** | `미션 목표`, `제약 조건` | `MissionBriefingPanel.tsx` (`.cc-briefing-goal-box`, `.cc-briefing-constraints`) | 스테이지 배경 설명, 핵심 목표 강조 박스 및 구현 제약 조건 목록 |
+| **미션 체크리스트 · 함수 스텁 복사** | `미션 체크리스트`, `함수 스텁 복사` / `✓ 스텁 복사됨!` | `MissionBriefingPanel.tsx` | 스테이지 달성 항목 카드 목록과 함수 시그니처 스텁 클립보드 복사 버튼 |
+| **힌트 (개별 토글)** | `힌트`, `힌트 1단계`~`3단계`, `접기 ▴`, `모두 접기`, `해당 매뉴얼 열기` | `MissionBriefingPanel.tsx` (`.cc-hint-actions`) | 단계별 힌트 카드를 독립적으로 열고 재클릭으로 접는 컨트롤 및 관련 데이터시트 섹션 바로가기 버튼 |
 
 ### 전체 화면 모드 오버레이 (`BuildPipelineOverlay`, `TechTreeOverlay`)
 
