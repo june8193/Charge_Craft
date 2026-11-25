@@ -105,7 +105,7 @@ describe('Floating Window Controls (Resize, Maximize, Minimize) & Floating Testb
     render(<WorkbenchShell bridge={bridge} />);
 
     await screen.findByTestId('floating-main-editor');
-    fireEvent.click(screen.getByRole('button', { name: 'Datasheet' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Docs & Help' }));
 
     const dsWin = await screen.findByTestId('floating-datasheet');
     const initialWidth = parseInt(dsWin.style.width, 10);
@@ -118,16 +118,16 @@ describe('Floating Window Controls (Resize, Maximize, Minimize) & Floating Testb
     expect(parseInt(dsWin.style.width, 10)).toBe(initialWidth + 40);
 
     // Maximize & Restore
-    fireEvent.click(screen.getByRole('button', { name: /Maximize Datasheet/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Maximize Docs & Help/i }));
     expect(dsWin).toHaveAttribute('data-maximized', 'true');
-    fireEvent.click(screen.getByRole('button', { name: /Restore Datasheet/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Restore Docs & Help/i }));
     expect(dsWin).toHaveAttribute('data-maximized', 'false');
 
     // Minimize and restore from launcher bar
-    fireEvent.click(screen.getByRole('button', { name: /Minimize Datasheet/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Minimize Docs & Help/i }));
     expect(screen.queryByTestId('floating-datasheet')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Datasheet' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Docs & Help' }));
     expect(await screen.findByTestId('floating-datasheet')).toBeInTheDocument();
   });
 
@@ -427,7 +427,7 @@ describe('Floating Window Controls (Resize, Maximize, Minimize) & Floating Testb
     fireEvent.click(screen.getByTestId('tear-off-editor-btn'));
     await screen.findByTestId('floating-secondary-editor');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Datasheet' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Docs & Help' }));
     await screen.findByTestId('floating-datasheet');
 
     fireEvent.click(screen.getByRole('button', { name: 'Oscilloscope' }));
@@ -483,6 +483,6 @@ describe('Floating Window Controls (Resize, Maximize, Minimize) & Floating Testb
     await assertFocusFirstCycle('Testbed', 'floating-testbed');
     await assertFocusFirstCycle('Secondary Editor', 'floating-secondary-editor');
     await assertFocusFirstCycle('Oscilloscope', 'floating-oscilloscope');
-    await assertFocusFirstCycle('Datasheet', 'floating-datasheet');
+    await assertFocusFirstCycle('Docs & Help', 'floating-datasheet');
   });
 });

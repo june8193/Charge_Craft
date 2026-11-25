@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 
@@ -15,15 +15,17 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
 
     expect(screen.queryByTestId('floating-datasheet')).not.toBeInTheDocument();
 
-    // Open Datasheet from bottom launcher bar
-    fireEvent.click(screen.getByRole('button', { name: 'Datasheet' }));
+    // Open Docs & Help from bottom launcher bar
+    fireEvent.click(screen.getByRole('button', { name: 'Docs & Help' }));
     const datasheetWin = await screen.findByTestId('floating-datasheet');
     expect(datasheetWin).toBeInTheDocument();
+    expect(datasheetWin).toHaveTextContent('Docs & Reference Manual');
 
-    // 3 main tabs
+    // 4 main tabs
     expect(screen.getByRole('tab', { name: 'Virtual MCU Datasheet' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'IEC 61851-1 & Testbed Spec' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'C & Build Guide' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Concepts & Help' })).toBeInTheDocument();
 
     // Locked TOC entries visible with lock icon
     expect(screen.getByText(/UART0/i)).toBeInTheDocument();
@@ -50,8 +52,8 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
       expect(screen.getByTestId('floating-datasheet')).toBeInTheDocument();
     });
 
-    // Close button hides Datasheet
-    fireEvent.click(screen.getByRole('button', { name: /Close Datasheet/i }));
+    // Close button hides Docs & Reference Manual
+    fireEvent.click(screen.getByRole('button', { name: /Close Docs & Help/i }));
     expect(screen.queryByTestId('floating-datasheet')).not.toBeInTheDocument();
   });
 
@@ -202,5 +204,175 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
 
     expect(await screen.findByTestId('floating-datasheet')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /8\. EXTI — 외부 안전 인터럽트/i })).toBeInTheDocument();
+  });
+
+  it('displays Concepts & Help tab with stage/all filter, locked TOC, 5-section card, deep-link, and 4-tab unified search', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('floating-main-editor')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Docs & Help' }));
+    expect(await screen.findByTestId('floating-datasheet')).toBeInTheDocument();
+
+    // Switch to Concepts & Help tab
+    const conceptsTab = screen.getByRole('tab', { name: 'Concepts & Help' });
+    fireEvent.click(conceptsTab);
+    expect(conceptsTab).toHaveAttribute('aria-selected', 'true');
+
+    // Stage filter ('현재 스테이지 핵심') vs '전체'
+    const stageFilterBtn = screen.getByRole('button', { name: '현재 스테이지 핵심' });
+    const allFilterBtn = screen.getByRole('button', { name: '전체' });
+    expect(stageFilterBtn).toBeInTheDocument();
+    expect(allFilterBtn).toBeInTheDocument();
+
+    // Default '현재 스테이지 핵심' shows Stage 1-1 terms and hides locked future terms
+    expect(screen.getByRole('button', { name: /BSRR \(Bit Set\/Reset Register\)/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /UART0/i })).not.toBeInTheDocument();
+
+    // Switch to '전체' -> locked UART0 appears disabled with 🔒
+    fireEvent.click(allFilterBtn);
+    const lockedUartBtn = screen.getByRole('button', { name: /🔒 UART0/i });
+    expect(lockedUartBtn).toBeDisabled();
+
+    // Select BSRR concept -> 5-section detail card
+    fireEvent.click(screen.getByRole('button', { name: /BSRR \(Bit Set\/Reset Register\)/i }));
+    const card = screen.getByTestId('concept-detail-card');
+    expect(card).toHaveTextContent('한 줄 요약');
+    expect(card).toHaveTextContent('쉬운 비유');
+    expect(card).toHaveTextContent('Charge Craft에서는?');
+    expect(card).toHaveTextContent('간단 예시');
+
+    // Deep-link to related technical manual section (GPIO)
+    const relatedLink = screen.getByRole('button', { name: /관련 기술 문서 열기/i });
+    fireEvent.click(relatedLink);
+    expect(screen.getByRole('tab', { name: 'Virtual MCU Datasheet' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('heading', { name: /3\. GPIO — 범용 입출력/i })).toBeInTheDocument();
+    expect(screen.getByText(/0x4000_100C/)).toBeInTheDocument();
+
+    // 4-tab unified search: searching 'volatile' finds concept & navigates to Concepts & Help on click
+    const searchInput = screen.getByPlaceholderText(/키워드·레지스터 검색/i);
+    fireEvent.change(searchInput, { target: { value: 'volatile' } });
+    const volatileConceptResult = screen.getByRole('button', { name: /volatile 키워드/i });
+    fireEvent.click(volatileConceptResult);
+    expect(screen.getByRole('tab', { name: 'Concepts & Help' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByTestId('concept-detail-card')).toHaveTextContent('volatile 키워드');
+  });
+
+  it('shows inline term hover tooltip, click popover with deep-links, dismisses via x/Esc/outside, and opens stage concepts from briefing', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    const briefingWin = await screen.findByTestId('mission-briefing-panel');
+
+    // Stage 1-1 briefing has inline concept triggers (e.g. GPIO / BSRR / MMIO)
+    const termButtons = briefingWin.querySelectorAll<HTMLButtonElement>('[data-concept-id]');
+    expect(termButtons.length).toBeGreaterThan(0);
+
+    // Hovering a term shows lightweight summary tooltip
+    const gpioTerm = briefingWin.querySelector<HTMLButtonElement>('[data-concept-id="concept-gpio"]');
+    expect(gpioTerm).not.toBeNull();
+    fireEvent.mouseEnter(gpioTerm!);
+    const tooltip = await screen.findByTestId('inline-concept-tooltip');
+    expect(tooltip).toHaveTextContent(/GPIO/i);
+    fireEvent.mouseLeave(gpioTerm!);
+    expect(screen.queryByTestId('inline-concept-tooltip')).not.toBeInTheDocument();
+
+    // Clicking a term opens pinned popover with summary, analogy, and 2 deep-link buttons
+    fireEvent.click(gpioTerm!);
+    const popover = await screen.findByTestId('inline-concept-popover');
+    expect(popover).toHaveTextContent('한 줄 요약');
+    expect(popover).toHaveTextContent('쉬운 비유');
+    expect(within(popover).getByRole('button', { name: /Concepts & Help에서 자세히 보기/i })).toBeInTheDocument();
+    expect(within(popover).getByRole('button', { name: /관련 기술 문서/i })).toBeInTheDocument();
+
+    // Close via Esc key
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('inline-concept-popover')).not.toBeInTheDocument();
+
+    // Re-open and close via × button
+    fireEvent.click(gpioTerm!);
+    expect(await screen.findByTestId('inline-concept-popover')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('inline-concept-popover-close'));
+    expect(screen.queryByTestId('inline-concept-popover')).not.toBeInTheDocument();
+
+    // Re-open and close via outside click
+    fireEvent.click(gpioTerm!);
+    expect(await screen.findByTestId('inline-concept-popover')).toBeInTheDocument();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByTestId('inline-concept-popover')).not.toBeInTheDocument();
+
+    // Deep-link to 'Concepts & Help에서 자세히 보기' closes popover and opens Concepts & Help
+    fireEvent.click(gpioTerm!);
+    const popover2 = await screen.findByTestId('inline-concept-popover');
+    fireEvent.click(within(popover2).getByRole('button', { name: /Concepts & Help에서 자세히 보기/i }));
+    expect(screen.queryByTestId('inline-concept-popover')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('floating-datasheet')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Concepts & Help' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('concept-detail-card')).toHaveTextContent('GPIO');
+
+    // Switch to '전체' filter, then switch to Virtual MCU Datasheet and verify inline terms exist in manual paragraphs
+    fireEvent.click(screen.getByRole('button', { name: '전체' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Virtual MCU Datasheet' }));
+    const datasheetWin = screen.getByTestId('floating-datasheet');
+    const manualTerms = datasheetWin.querySelectorAll('[data-concept-id]');
+    expect(manualTerms.length).toBeGreaterThan(0);
+
+    // Click '이 스테이지 핵심 용어 보기' in Mission Briefing -> opens Concepts & Help with '현재 스테이지 핵심' active
+    fireEvent.click(within(briefingWin).getByRole('button', { name: /이 스테이지 핵심 용어 보기/i }));
+    expect(screen.getByRole('tab', { name: 'Concepts & Help' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('button', { name: '현재 스테이지 핵심' })).toHaveClass('is-active');
+
+    // Clicking '관련 기술 문서 →' in inline popover jumps directly to the related technical manual section
+    fireEvent.click(gpioTerm!);
+    const popover3 = await screen.findByTestId('inline-concept-popover');
+    fireEvent.click(within(popover3).getByRole('button', { name: /관련 기술 문서/i }));
+    expect(screen.queryByTestId('inline-concept-popover')).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Virtual MCU Datasheet' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('heading', { name: /3\. GPIO — 범용 입출력/i })).toBeInTheDocument();
+  });
+
+  it('highlights inline concept terms inside DiagnosticsDrawer error cards without triggering card navigation', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    vi.spyOn(bridge, 'buildProject').mockResolvedValue({
+      ok: false,
+      failedStage: 'compile',
+      rawLog: 'src/main.c:1:1: error: MMIO register volatile mismatch',
+      diagnostics: [
+        {
+          stage: 'compile',
+          stageLabel: '컴파일',
+          severity: 'error',
+          message: 'MMIO 접근에 volatile이 필요합니다.',
+          explanation: 'GPIO 레지스터 접근 시 최적화로 생략될 수 있습니다.',
+          file: 'src/main.c',
+          line: 1,
+          column: 1,
+          manualSectionId: 'c-volatile-o2',
+        },
+      ],
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('floating-main-editor')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Build$/i }));
+    const diagCard = await screen.findByTestId('diagnostic-card-0');
+    const mmioTerm = diagCard.querySelector<HTMLButtonElement>('[data-concept-id="concept-mmio"]');
+    expect(mmioTerm).not.toBeNull();
+
+    fireEvent.click(mmioTerm!);
+    const popover = await screen.findByTestId('inline-concept-popover');
+    expect(popover).toHaveTextContent('MMIO');
   });
 });

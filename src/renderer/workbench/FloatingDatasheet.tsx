@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import type {
+  ConceptFilterMode,
   CurriculumRegistry,
   ManualSection,
   ManualTabId,
+  ResolvedConceptEntry,
 } from '../../core/curriculum/CurriculumRegistry';
 import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
 import {
@@ -11,6 +13,7 @@ import {
   isBitfieldActive,
 } from '../../core/simulation/MmioBitfields';
 import { FloatingWindowFrame, type FloatingWindowControlProps } from './FloatingWindowFrame';
+import { InlineConceptText } from './InlineConceptText';
 
 interface FloatingDatasheetProps extends FloatingWindowControlProps {
   registry: CurriculumRegistry;
@@ -18,9 +21,13 @@ interface FloatingDatasheetProps extends FloatingWindowControlProps {
   activeStageId?: string;
   activeTab: ManualTabId;
   activeSectionId: string;
+  conceptFilter?: ConceptFilterMode;
+  activeConceptId?: string;
   liveRegisters?: Record<string, number>;
   onSelectTab: (tabId: ManualTabId) => void;
   onSelectSection: (sectionId: string) => void;
+  onSelectConceptFilter?: (filter: ConceptFilterMode) => void;
+  onSelectConcept?: (conceptId: string) => void;
   onClose: () => void;
 }
 
@@ -44,10 +51,12 @@ function SectionDetailView({
   return (
     <article className="cc-ds-article">
       <h4 className="cc-ds-sec-title">{section.title}</h4>
-      <p className="cc-ds-sec-summary">{section.summary}</p>
+      <p className="cc-ds-sec-summary">
+        <InlineConceptText text={section.summary} />
+      </p>
       {section.paragraphs.map((text, idx) => (
         <p key={idx} className="cc-ds-paragraph">
-          {text}
+          <InlineConceptText text={text} />
         </p>
       ))}
 
@@ -143,15 +152,86 @@ function SectionDetailView({
   );
 }
 
+function ConceptDetailView({
+  concept,
+  relatedSection,
+  onOpenRelatedSection,
+}: {
+  concept: ResolvedConceptEntry;
+  relatedSection?: ManualSection;
+  onOpenRelatedSection: (section: ManualSection) => void;
+}) {
+  if (!concept.unlocked) {
+    return (
+      <div className="cc-ds-locked-panel">
+        <h4>{concept.displayTitle}</h4>
+        <p>{concept.shortSummary}</p>
+        <div className="cc-ds-locked-badge">해금 조건: {concept.unlockMilestone}</div>
+      </div>
+    );
+  }
+
+  return (
+    <article className="cc-ds-article cc-concept-card" data-testid="concept-detail-card">
+      <div className="cc-concept-header">
+        <h4 className="cc-ds-sec-title">{concept.title}</h4>
+        <span className="cc-concept-category">{concept.category}</span>
+      </div>
+
+      <section className="cc-concept-section">
+        <h5 className="cc-concept-label">한 줄 요약</h5>
+        <p className="cc-ds-paragraph">{concept.shortSummary}</p>
+      </section>
+
+      <section className="cc-concept-section">
+        <h5 className="cc-concept-label">쉬운 비유</h5>
+        <p className="cc-ds-paragraph">{concept.analogy}</p>
+      </section>
+
+      <section className="cc-concept-section">
+        <h5 className="cc-concept-label">Charge Craft에서는?</h5>
+        <p className="cc-ds-paragraph">{concept.inGameContext}</p>
+      </section>
+
+      <section className="cc-concept-section">
+        <h5 className="cc-concept-label">간단 예시</h5>
+        <pre className="cc-ds-pre">{concept.example}</pre>
+      </section>
+
+      {relatedSection && (
+        <div className="cc-concept-actions">
+          <button
+            type="button"
+            className="cc-concept-deeplink-btn"
+            disabled={!relatedSection.unlocked}
+            title={
+              relatedSection.unlocked
+                ? `${relatedSection.title} 열기`
+                : `${relatedSection.unlockMilestone ?? '추후'} 해금`
+            }
+            onClick={() => onOpenRelatedSection(relatedSection)}
+          >
+            관련 기술 문서 열기: {relatedSection.title} →
+          </button>
+        </div>
+      )}
+    </article>
+  );
+}
+
 export function FloatingDatasheet({
   registry,
   windowState,
   activeStageId,
   activeTab,
   activeSectionId,
+  conceptFilter: controlledConceptFilter,
+  activeConceptId: controlledActiveConceptId,
   liveRegisters,
   onSelectTab,
   onSelectSection,
+  onSelectConceptFilter,
+  onSelectConcept,
   onMoveWindow,
   onResizeWindow,
   onMinimize,
@@ -162,29 +242,71 @@ export function FloatingDatasheet({
   onSnapPreviewChange,
 }: FloatingDatasheetProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [localConceptFilter, setLocalConceptFilter] = useState<ConceptFilterMode>('stage');
+  const [localActiveConceptId, setLocalActiveConceptId] = useState<string>('concept-mmio');
+
+  const conceptFilter = controlledConceptFilter ?? localConceptFilter;
+  const setConceptFilter = onSelectConceptFilter ?? setLocalConceptFilter;
+  const activeConceptId = controlledActiveConceptId ?? localActiveConceptId;
+  const setActiveConceptId = onSelectConcept ?? setLocalActiveConceptId;
 
   const tabs = registry.getManualTabs();
   const isSearching = searchQuery.trim().length > 0;
 
+  const searchResults = useMemo(() => {
+    if (!isSearching) {
+      return null;
+    }
+    return registry.searchManualAndConcepts(searchQuery, activeStageId);
+  }, [activeStageId, isSearching, registry, searchQuery]);
+
   const tocSections = useMemo(() => {
-    if (isSearching) {
-      return registry.searchManualSections(searchQuery, activeStageId);
+    if (searchResults) {
+      return searchResults.sections;
+    }
+    if (activeTab === 'concepts') {
+      return [];
     }
     return registry.getManualSectionsByTab(activeTab, activeStageId);
-  }, [activeStageId, activeTab, isSearching, registry, searchQuery]);
+  }, [activeStageId, activeTab, registry, searchResults]);
+
+  const conceptEntries = useMemo(() => {
+    if (searchResults) {
+      return searchResults.concepts;
+    }
+    if (activeTab === 'concepts') {
+      return registry.getConceptEntries(activeStageId, conceptFilter);
+    }
+    return [];
+  }, [activeStageId, activeTab, conceptFilter, registry, searchResults]);
 
   const activeSection =
     registry.getManualSection(activeSectionId, activeStageId) ??
     tocSections.find((s) => s.unlocked) ??
     tocSections[0];
 
+  const activeConcept =
+    registry.getConceptEntry(activeConceptId, activeStageId) ??
+    conceptEntries.find((c) => c.unlocked) ??
+    conceptEntries[0];
+
+  const relatedSection = activeConcept?.relatedManualSectionId
+    ? registry.resolveManualSection(activeConcept.relatedManualSectionId, activeStageId)
+    : undefined;
+
+  const isTocEmpty = isSearching
+    ? tocSections.length === 0 && conceptEntries.length === 0
+    : activeTab === 'concepts'
+      ? conceptEntries.length === 0
+      : tocSections.length === 0;
+
   return (
     <FloatingWindowFrame
       windowState={windowState}
-      title="Reference Manual (Datasheet)"
-      windowLabel="Datasheet"
+      title="Docs & Reference Manual"
+      windowLabel="Docs & Help"
       testId="floating-datasheet"
-      ariaLabel="Reference Manual Datasheet"
+      ariaLabel="Docs & Reference Manual"
       className="cc-floating-datasheet"
       onMoveWindow={onMoveWindow}
       onResizeWindow={onResizeWindow}
@@ -197,7 +319,7 @@ export function FloatingDatasheet({
     >
 
       <div className="cc-ds-toolbar">
-        <div className="cc-ds-tabs" role="tablist" aria-label="Reference Manual Tabs">
+        <div className="cc-ds-tabs" role="tablist" aria-label="Docs & Reference Manual Tabs">
           {tabs.map((tab) => (
             <button
               key={tab.id}
@@ -220,39 +342,93 @@ export function FloatingDatasheet({
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="키워드·레지스터 검색 (예: BSRR, DIR, volatile)"
-          aria-label="Search Reference Manual"
+          aria-label="Search Docs & Reference Manual"
         />
       </div>
 
       <div className="cc-ds-body">
         <aside className="cc-ds-toc" aria-label="Manual Table of Contents">
-          {tocSections.length === 0 ? (
+          {!isSearching && activeTab === 'concepts' && (
+            <div className="cc-concept-filter-group" role="group" aria-label="Concept Filter">
+              <button
+                type="button"
+                className={`cc-concept-filter-btn ${conceptFilter === 'stage' ? 'is-active' : ''}`}
+                onClick={() => setConceptFilter('stage')}
+              >
+                현재 스테이지 핵심
+              </button>
+              <button
+                type="button"
+                className={`cc-concept-filter-btn ${conceptFilter === 'all' ? 'is-active' : ''}`}
+                onClick={() => setConceptFilter('all')}
+              >
+                전체
+              </button>
+            </div>
+          )}
+
+          {isTocEmpty ? (
             <div className="cc-ds-empty">해금된 섹션에서 일치하는 항목이 없습니다.</div>
           ) : (
-            tocSections.map((sec) => (
-              <button
-                key={sec.id}
-                type="button"
-                className={`cc-ds-toc-item ${activeSection?.id === sec.id ? 'is-active' : ''} ${
-                  !sec.unlocked ? 'is-locked' : ''
-                }`}
-                disabled={!sec.unlocked}
-                title={!sec.unlocked ? `${sec.unlockMilestone ?? '추후'} 해금` : sec.title}
-                onClick={() => {
-                  if (isSearching && sec.tabId !== activeTab) {
-                    onSelectTab(sec.tabId);
-                  }
-                  onSelectSection(sec.id);
-                }}
-              >
-                {sec.title}
-              </button>
-            ))
+            <>
+              {tocSections.map((sec) => (
+                <button
+                  key={sec.id}
+                  type="button"
+                  className={`cc-ds-toc-item ${
+                    activeTab !== 'concepts' && activeSection?.id === sec.id ? 'is-active' : ''
+                  } ${!sec.unlocked ? 'is-locked' : ''}`}
+                  disabled={!sec.unlocked}
+                  title={!sec.unlocked ? `${sec.unlockMilestone ?? '추후'} 해금` : sec.title}
+                  onClick={() => {
+                    if (isSearching && sec.tabId !== activeTab) {
+                      onSelectTab(sec.tabId);
+                    }
+                    onSelectSection(sec.id);
+                  }}
+                >
+                  {sec.title}
+                </button>
+              ))}
+              {conceptEntries.map((concept) => (
+                <button
+                  key={concept.id}
+                  type="button"
+                  className={`cc-ds-toc-item ${
+                    activeTab === 'concepts' && activeConcept?.id === concept.id ? 'is-active' : ''
+                  } ${!concept.unlocked ? 'is-locked' : ''}`}
+                  disabled={!concept.unlocked}
+                  title={!concept.unlocked ? concept.unlockMilestone : concept.title}
+                  onClick={() => {
+                    if (isSearching && activeTab !== 'concepts') {
+                      onSelectTab('concepts');
+                    }
+                    setActiveConceptId(concept.id);
+                  }}
+                >
+                  {concept.displayTitle}
+                </button>
+              ))}
+            </>
           )}
         </aside>
 
         <div className="cc-ds-content">
-          {activeSection ? (
+          {activeTab === 'concepts' ? (
+            activeConcept ? (
+              <ConceptDetailView
+                concept={activeConcept}
+                relatedSection={relatedSection}
+                onOpenRelatedSection={(sec) => {
+                  setSearchQuery('');
+                  onSelectTab(sec.tabId);
+                  onSelectSection(sec.id);
+                }}
+              />
+            ) : (
+              <div className="cc-ds-empty">용어를 선택하세요.</div>
+            )
+          ) : activeSection ? (
             <SectionDetailView section={activeSection} liveRegisters={liveRegisters} />
           ) : (
             <div className="cc-ds-empty">섹션을 선택하세요.</div>

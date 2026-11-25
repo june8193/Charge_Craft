@@ -1,30 +1,18 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import type { StageDefinition } from '../../core/curriculum/CurriculumRegistry';
 import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
 import { FloatingWindowFrame, type FloatingWindowControlProps } from './FloatingWindowFrame';
+import { InlineConceptText } from './InlineConceptText';
 
 interface MissionBriefingPanelProps extends FloatingWindowControlProps {
   stage: StageDefinition;
   isCleared: boolean;
   windowState: FloatingWindowState;
   onOpenManualSection: (sectionId: string) => void;
+  onOpenStageConcepts: () => void;
 }
 
 type HintTier = 1 | 2 | 3;
-
-function renderInlineCode(text: string): ReactNode {
-  const parts = text.split(/(`[^`]+`)/g);
-  return parts.map((part, index) => {
-    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
-      return (
-        <code key={index} className="cc-code-chip">
-          {part.slice(1, -1)}
-        </code>
-      );
-    }
-    return <Fragment key={index}>{part}</Fragment>;
-  });
-}
 
 function splitChecklistLabel(label: string): { fn: string | null; desc: string } {
   const match = label.match(/^([a-zA-Z0-9_]+\([^)]*\)):\s*(.+)$/);
@@ -39,6 +27,7 @@ export function MissionBriefingPanel({
   isCleared,
   windowState,
   onOpenManualSection,
+  onOpenStageConcepts,
   onMoveWindow,
   onResizeWindow,
   onMinimize,
@@ -97,10 +86,14 @@ export function MissionBriefingPanel({
     >
       <div className="cc-briefing-body">
         <div className="cc-briefing-intro">
-          <p className="cc-briefing-context">{stage.briefing.context}</p>
+          <p className="cc-briefing-context">
+            <InlineConceptText text={stage.briefing.context} />
+          </p>
           <div className="cc-briefing-goal-box">
             <div className="cc-briefing-goal-label">미션 목표</div>
-            <p className="cc-briefing-summary">{renderInlineCode(stage.briefing.summary)}</p>
+            <p className="cc-briefing-summary">
+              <InlineConceptText text={stage.briefing.summary} />
+            </p>
           </div>
         </div>
 
@@ -109,7 +102,9 @@ export function MissionBriefingPanel({
             <div className="cc-briefing-constraints-title">제약 조건</div>
             <ul>
               {stage.briefing.constraints.map((constraint, index) => (
-                <li key={index}>{renderInlineCode(constraint)}</li>
+                <li key={index}>
+                  <InlineConceptText text={constraint} />
+                </li>
               ))}
             </ul>
           </div>
@@ -138,7 +133,9 @@ export function MissionBriefingPanel({
                   </span>
                   <div className="cc-briefing-checklist-content">
                     {fn && <code className="cc-code-chip">{fn}</code>}
-                    <span>{desc}</span>
+                    <span>
+                      <InlineConceptText text={desc} />
+                    </span>
                   </div>
                 </li>
               );
@@ -200,7 +197,9 @@ export function MissionBriefingPanel({
                       {isCodeHint ? (
                         <pre className="cc-hint-card-code">{hint.body}</pre>
                       ) : (
-                        <p className="cc-hint-card-prose">{renderInlineCode(hint.body)}</p>
+                        <p className="cc-hint-card-prose">
+                          <InlineConceptText text={hint.body} />
+                        </p>
                       )}
                       {hint.manualSectionId && (
                         <button
@@ -221,6 +220,16 @@ export function MissionBriefingPanel({
               필요한 힌트 버튼을 클릭해 확인하고, 다시 클릭해 접을 수 있습니다.
             </div>
           )}
+        </div>
+
+        <div className="cc-briefing-footer">
+          <button
+            type="button"
+            className="cc-briefing-concepts-btn"
+            onClick={onOpenStageConcepts}
+          >
+            이 스테이지 핵심 용어 보기
+          </button>
         </div>
       </div>
     </FloatingWindowFrame>

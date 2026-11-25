@@ -141,8 +141,8 @@ describe('Step Debugger, Gutter Breakpoints, MMIO Bitfields & Global Watch (Rend
     expect(screen.getByTestId('mmio-reg-IRQ_CTRL_PRIO0')).toBeInTheDocument();
     expect(screen.getByTestId('mmio-reg-IRQ_CTRL_GIE')).toBeInTheDocument();
 
-    // Open Datasheet and verify live GPIO_DIR bitfield highlight
-    fireEvent.click(screen.getByRole('button', { name: 'Datasheet' }));
+    // Open Docs & Help and verify live GPIO_DIR bitfield highlight
+    fireEvent.click(screen.getByRole('button', { name: 'Docs & Help' }));
     const gpioSectionBtn = await screen.findByRole('button', { name: /3\. GPIO/i });
     fireEvent.click(gpioSectionBtn);
     await waitFor(() => {

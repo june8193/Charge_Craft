@@ -32,8 +32,8 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 |  +-------------------------------------------+   | (Lab 모드 전용: 목표·제약·체크리스트·힌트)      |  |
 |                                                  +---------------------------------------------+  |
 |  +-----------------------------------+   +-----------------------------------------------------+  |
-|  | 보조 플로팅 에디터                 |   | 플로팅 데이터시트 (FloatingDatasheet)               |  |
-|  | (FloatingSecondaryEditor)         |   | - 매뉴얼 툴바 (탭 + 검색) / 목차 (TOC) / 본문 뷰    |  |
+|  | 보조 플로팅 에디터                 |   | 플로팅 문서 & 도움말 (FloatingDatasheet)             |  |
+|  | (FloatingSecondaryEditor)         |   | - 매뉴얼 툴바 (4탭 + 통합 검색) / 목차 (TOC) / 본문 뷰|  |
 |  | - Tear-off 시 표시                |   +-----------------------------------------------------+  |
 |  +-----------------------------------+                                                            |
 |                                                                                                   |
@@ -43,7 +43,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 |  +---------------------------------------------------------------------------------------------+  |
 +---------------------------------------------------------------------------------------------------+
 | 좌측 하단: 하단 도구 런처 바 (Tool Launcher Bar)                                                   |
-| [Main Editor] [Testbed] [Secondary Editor] [Oscilloscope / 🔒 Oscilloscope] [Datasheet] [Briefing]|
+| [Main Editor] [Testbed] [Secondary Editor] [Oscilloscope / 🔒 Oscilloscope] [Docs & Help] [Briefing]|
 +---------------------------------------------------------------------------------------------------+
 
 [모드 전환 시 풀스크린 오버레이]
@@ -63,8 +63,8 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **상단 HUD 바 (Top HUD)** | `[1. Lab & Code]`, `[2. Build Pipeline]`, `[3. Tech Tree & Cert]` | `WorkbenchShell.tsx` (`.cc-top-hud`) | 좌측 모드 전환 네비게이션과 우측 배지를 담는 상단 헤더 바 |
 | **챕터 인증 배지** | `Ch 1~4 Certified`, `Final EVSE Certified` | `WorkbenchShell.tsx` (`.cc-hud-badge.is-cert`) | 챕터 인증(`ch1-cert` ~ `ch5-cert`) 통과 시 상단 HUD 우측에 표시되는 인증 배지 |
 | **회귀 상태 배지** | `회귀 경고: ...` / `Ch N 회귀: 통과` | `WorkbenchShell.tsx` (`.cc-hud-badge`) | 누적 스테이지 회귀 발생 여부 표시 및 클릭 시 테크 트리 오버레이로 이동 |
-| **하단 도구 런처 바 (Tool Launcher Bar)** | `Main Editor`, `Testbed`, `Secondary Editor`, `Oscilloscope`, `Datasheet`, `Briefing` | `WorkbenchShell.tsx` (`.cc-launcher-bar`), `toggleLauncherWindowFocusFirst` | 좌측 하단 고정 바. 6개 플로팅 창 모두 포커스 우선(Focus-first) 규칙으로 동작해 닫힘/최소화 상태는 열고 최상단 포커스, 가려진 창은 최상단 포커스, 이미 최상단인 창만 최소화함 (`1-1`에서는 `🔒 Oscilloscope`) |
-| **플로팅 창 프레임 (FloatingWindowFrame)** | 창별 타이틀바, `_`, `□`/`❐`, 선택적 `×` | `src/renderer/workbench/FloatingWindowFrame.tsx` | 6개 플로팅 창(`Main Editor`, `Secondary Editor`, `Datasheet`, `Oscilloscope`, `Testbed`, `Briefing`)에 드래그 이동, 3방향 드래그 모서리 스냅·언스냅, 더블클릭 최대화, 최소화/복원, 포커스, 선택적 닫기(`×`)·추가 액션 슬롯을 제공하는 공용 창 프레임 |
+| **하단 도구 런처 바 (Tool Launcher Bar)** | `Main Editor`, `Testbed`, `Secondary Editor`, `Oscilloscope`, `Docs & Help`, `Briefing` | `WorkbenchShell.tsx` (`.cc-launcher-bar`), `toggleLauncherWindowFocusFirst` | 좌측 하단 고정 바. 6개 플로팅 창 모두 포커스 우선(Focus-first) 규칙으로 동작해 닫힘/최소화 상태는 열고 최상단 포커스, 가려진 창은 최상단 포커스, 이미 최상단인 창만 최소화함 (`1-1`에서는 `🔒 Oscilloscope`) |
+| **플로팅 창 프레임 (FloatingWindowFrame)** | 창별 타이틀바, `_`, `□`/`❐`, 선택적 `×` | `src/renderer/workbench/FloatingWindowFrame.tsx` | 6개 플로팅 창(`Main Editor`, `Secondary Editor`, `Docs & Help`, `Oscilloscope`, `Testbed`, `Briefing`)에 드래그 이동, 3방향 드래그 모서리 스냅·언스냅, 더블클릭 최대화, 최소화/복원, 포커스, 선택적 닫기(`×`)·추가 액션 슬롯을 제공하는 공용 창 프레임 |
 | **스냅 고스트 프리뷰 (Snap Ghost Preview)** | — | `WorkbenchShell.tsx` (`.cc-snap-ghost-preview`) | 플로팅 창 타이틀바를 화면 좌·우·상단 스냅 존으로 드래그할 때 배치될 영역을 미리 보여주는 반투명 프리뷰 오버레이 |
 | **중앙 분할선 (Split Divider)** | — | `WorkbenchShell.tsx` (`.cc-split-divider`) | 열려 있고 최소화되지 않은 좌측(`left`) 스냅 창과 우측(`right`) 스냅 창이 동시에 존재할 때 두 창 경계에 표시되는 드래그 가능한 수직 분할선 |
 | **8방향 리사이즈 핸들 (ResizeHandles)** | — | `src/renderer/workbench/ResizeHandles.tsx` | 최대화되지 않은 플로팅 창의 상하좌우 및 4개 모서리(`n/s/e/w/ne/nw/se/sw`) 크기 조절 핸들 |
@@ -91,7 +91,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **디버그 툴바 (Debug Toolbar)** | `Continue`, `Step Over`, `Step Into`, `Inst Step (1 cyc)` | `FloatingEditor.tsx` (`.cc-debug-toolbar`) | 시뮬레이션 일시정지(`paused`) 상태에서 소스·명령어 단위 단계 실행을 제어하는 툴바 |
 | **코드 에디터 본문 (CodeMirrorEditor)** | — | `src/renderer/workbench/CodeMirrorEditor.tsx` | C/Makefile 구문 강조, 브레이크포인트 거터(`●`), 실행 줄 하이라이트, 심볼→매뉴얼 이동 제공 |
 | **진단·디버그 드로어 (DiagnosticsDrawer)** | `Auto-Error / Diag (N)`, `Raw Log`, `.i Preview`, `Watch & MMIO`, `UART0` / `🔒 UART0` | `src/renderer/workbench/DiagnosticsDrawer.tsx` | 에디터 하단 접이식 5탭 드로어 |
-| **진단 카드 탭** | `Auto-Error / Diag (N)`, `Datasheet: ...`, `⚡ Quick Fix` | `DiagnosticsDrawer.tsx` (`activeTab === 'diag'`) | 빌드/런타임 에러 카드 목록. 클릭 시 해당 파일·줄로 이동하고 매뉴얼 링크·Quick Fix 제공 |
+| **진단 카드 탭** | `Auto-Error / Diag (N)`, `Datasheet: ...`, `⚡ Quick Fix` | `DiagnosticsDrawer.tsx` (`activeTab === 'diag'`) | 빌드/런타임 에러 카드 목록. 클릭 시 해당 파일·줄로 이동하고 인라인 용어 강조(툴팁·팝오버)·매뉴얼 링크·Quick Fix 제공 |
 | **원본 빌드 로그 탭** | `Raw Log` | `DiagnosticsDrawer.tsx` (`activeTab === 'raw'`) | 컴파일러·링커의 원본 텍스트 출력 로그 뷰 |
 | **전처리 미리보기 탭** | `.i Preview` | `DiagnosticsDrawer.tsx` (`activeTab === 'preprocessed'`) | 마지막 성공 빌드의 전처리(`.i`) 결과 코드 뷰 |
 | **워치 · MMIO 패널 (DebugWatchPanel)** | `Watch & MMIO`, `32-bit MMIO (SYS / GPIO / IRQ_CTRL)`, `Global Variables (.symtab)` | `src/renderer/workbench/DebugWatchPanel.tsx` | 현재(또는 스냅샷 커서) 시점의 PC, MMIO 레지스터·비트필드, `.symtab` 전역변수(`uint`/`int`/`hex` 순환) 표시 |
@@ -107,20 +107,21 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **채널 라벨 목록** | `CONTACTOR_COIL`, `STATUS_LED`, `FAULT_LED`, `CONTACTOR_AUX`, `UART_TX`, `CP_VOLT`, `PP_VOLT` | `FloatingOscilloscope.tsx` (`.cc-scope-channels`) | 해금된 디지털·아날로그 채널명 및 미해금 채널(`🔒 ...`) 안내 목록 |
 | **파형 캔버스 · 시간축** | `{minCycle} cyc` ~ `{maxCycle} cyc` | `FloatingOscilloscope.tsx` (`.cc-scope-canvas-wrap`) | 펄스/전압 파형 렌더링 영역. 정지 상태에서 클릭 시 해당 사이클의 스냅샷 커서 선택 |
 
-### 플로팅 데이터시트 (`FloatingDatasheet`)
+### 플로팅 문서 & 도움말 (`FloatingDatasheet`)
 
 | 대표 용어 | 화면 라벨 | 코드 파일 · 컴포넌트 | 역할 · 설명 |
 | --- | --- | --- | --- |
-| **플로팅 데이터시트 (FloatingDatasheet)** | `Reference Manual (Datasheet)` | `src/renderer/workbench/FloatingDatasheet.tsx` | 인게임 통합 레퍼런스 매뉴얼 창 |
-| **매뉴얼 툴바** | 카테고리 탭, 키워드·레지스터 검색 입력창 | `FloatingDatasheet.tsx` (`.cc-ds-toolbar`) | 매뉴얼 탭 전환 및 키워드/레지스터 검색 필터 |
-| **매뉴얼 목차 사이드바 (TOC)** | 섹션 목록 (잠금 섹션 포함) | `FloatingDatasheet.tsx` (`.cc-ds-toc`) | 현재 탭 또는 검색 결과의 섹션 목차 리스트 |
+| **플로팅 문서 & 도움말 (FloatingDatasheet)** | `Docs & Reference Manual` | `src/renderer/workbench/FloatingDatasheet.tsx` | 인게임 통합 레퍼런스 매뉴얼 및 기초 개념 도움말 창 |
+| **매뉴얼 툴바** | `Virtual MCU Datasheet`, `IEC 61851-1 & Testbed Spec`, `C & Build Guide`, `Concepts & Help`, 통합 검색 입력창 | `FloatingDatasheet.tsx` (`.cc-ds-toolbar`) | 4개 매뉴얼·개념 탭 전환 및 4탭 통합 키워드·레지스터 검색 필터 |
+| **매뉴얼 목차 사이드바 (TOC)** | `현재 스테이지 핵심` / `전체` 필터(`Concepts & Help` 탭), 섹션·용어 목록 (잠금 항목 포함) | `FloatingDatasheet.tsx` (`.cc-ds-toc`) | 현재 탭 또는 4탭 통합 검색 결과의 섹션·용어 목차 리스트 |
 | **매뉴얼 본문 뷰 (SectionDetailView)** | 설명, 코드 예제, 메모리 맵, 레지스터 카드 (`Live: 0x...`) | `FloatingDatasheet.tsx` (`.cc-ds-content`) | 기술 문서 본문 및 실시간 MMIO 레지스터/비트필드 값 표시 뷰 |
+| **개념 상세 카드 (ConceptDetailView)** | `한 줄 요약`, `쉬운 비유`, `Charge Craft에서는?`, `간단 예시`, `관련 기술 문서 열기` | `FloatingDatasheet.tsx` (`.cc-concept-card`) | `Concepts & Help` 탭의 5-섹션 용어 설명 카드 및 관련 기술 문서 딥링크 |
 
 ### 미션 브리핑 플로팅 창 (`MissionBriefingPanel`)
 
 | 대표 용어 | 화면 라벨 | 코드 파일 · 컴포넌트 | 역할 · 설명 |
 | --- | --- | --- | --- |
-| **미션 브리핑 플로팅 창 (MissionBriefingPanel)** | `Stage Briefing — {title}`, `ACTIVE`/`CLEARED`, `_`, `□`/`❐` | `src/renderer/workbench/MissionBriefingPanel.tsx` (`FloatingWindowFrame`) | `Lab & Code` 모드에서 현재 스테이지 목표·제약 조건·체크리스트·힌트를 표시하는 드래그·리사이즈 가능 플로팅 창 |
+| **미션 브리핑 플로팅 창 (MissionBriefingPanel)** | `Stage Briefing — {title}`, `ACTIVE`/`CLEARED`, `_`, `□`/`❐`, `이 스테이지 핵심 용어 보기` | `src/renderer/workbench/MissionBriefingPanel.tsx` (`FloatingWindowFrame`) | `Lab & Code` 모드에서 현재 스테이지 목표·제약 조건·체크리스트·힌트·스테이지 핵심 용어 바로가기를 표시하는 드래그·리사이즈 가능 플로팅 창 |
 | **미션 목표 · 제약 조건** | `미션 목표`, `제약 조건` | `MissionBriefingPanel.tsx` (`.cc-briefing-goal-box`, `.cc-briefing-constraints`) | 스테이지 배경 설명, 핵심 목표 강조 박스 및 구현 제약 조건 목록 |
 | **미션 체크리스트 · 함수 스텁 복사** | `미션 체크리스트`, `함수 스텁 복사` / `✓ 스텁 복사됨!` | `MissionBriefingPanel.tsx` | 스테이지 달성 항목 카드 목록과 함수 시그니처 스텁 클립보드 복사 버튼 |
 | **힌트 (개별 토글)** | `힌트`, `힌트 1단계`~`3단계`, `접기 ▴`, `모두 접기`, `해당 매뉴얼 열기` | `MissionBriefingPanel.tsx` (`.cc-hint-actions`) | 단계별 힌트 카드를 독립적으로 열고 재클릭으로 접는 컨트롤 및 관련 데이터시트 섹션 바로가기 버튼 |
@@ -156,3 +157,4 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **잠금 슬롯 (🔒 Locked Slot)** | 커리큘럼 진행 전까지 비활성화(`is-locked`)된 UI 슬롯. 예: `🔒 2. Build Pipeline`, `🔒 Oscilloscope`, `🔒 Makefile`, `🔒 UART0`, `🔒 -O2` | `WorkbenchShell`, `FloatingEditor`, `DiagnosticsDrawer`, `BuildPipelineOverlay` |
 | **창 포커스 · 최소화 · 최대화 · 8방향 리사이즈** | 창 클릭 시 최상단(`zIndex`)으로 올라오는 포커스, 하단 도구 런처 바의 포커스 우선(Focus-first) 전환(닫힘/최소화→열기·복원+최상단 포커스, 가려진 창→최상단 포커스, 최상단 창→최소화), 창별 `_` 최소화, 화면 채우기(`□`/`❐`), 테두리·모서리 8방향 크기 조절 | `FloatingWindowFrame`, `ResizeHandles`, `WorkbenchLayout`, `toggleLauncherWindowFocusFirst` |
 | **모드 전환 (Lab & Code / Build Pipeline / Tech Tree & Cert)** | 상단 HUD의 3개 탭으로 작업 모드를 전환하는 상태. `lab`에서는 플로팅 워크벤치와 브리핑 패널이 표시되고, 나머지 두 모드에서는 풀스크린 오버레이가 열림 | `layout.activeMode` (`'lab' \| 'build_pipeline' \| 'tech_tree'`) |
+| **인라인 용어 툴팁 · 팝오버 (InlineConceptText)** | 미션 브리핑·매뉴얼 본문·진단 카드에서 해금된 용어 첫 등장에 점선 밑줄을 표시하고, 호버 시 요약 툴팁, 클릭 시 쉬운 비유와 `Concepts & Help`/`관련 기술 문서` 딥링크 팝오버를 띄우는 인터랙션 (`Esc`/바깥 클릭/`×`로 닫힘) | `InlineConceptText.tsx`, `useDatasheetNavigation.ts` |

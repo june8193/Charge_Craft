@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import type { BuildResult } from '../../src/core/build/BuildEngine';
@@ -122,5 +122,77 @@ describe('Editor Build & Dual-View Diagnostics Drawer', () => {
     expect(screen.getByTestId('diagnostics-raw-log')).toHaveTextContent(
       "src/main.c:12:5: error: expected ';' after expression",
     );
+  });
+
+  it('supports inline concept highlights, hover tooltip, click popover, and deep-links inside Auto-Error / Diag cards', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const failResult: BuildResult = {
+      ok: false,
+      failedStage: 'compile',
+      rawLog: 'src/main.c:9:1: error: MMIO HardFault',
+      diagnostics: [
+        {
+          stage: 'compile',
+          stageLabel: '컴파일',
+          severity: 'error',
+          message: 'MMIO 포인터에 volatile 누락 — MMIO 주소 접근 시 HardFault 위험 (`mcu.h` 참고, ISR 제외)',
+          explanation: 'HardFault 예외를 피하려면 volatile 포인터로 MMIO 영역에 접근하세요.',
+          file: 'src/main.c',
+          line: 9,
+          column: 1,
+          manualSectionId: 'mcu-memory-map',
+        },
+      ],
+    };
+    vi.spyOn(bridge, 'buildProject').mockResolvedValue(failResult);
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('build-button')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Build$/i }));
+    const diagCard = await screen.findByTestId('diagnostic-card-0');
+    const msgEl = diagCard.querySelector('.cc-diag-msg')!;
+    const explainEl = diagCard.querySelector('.cc-diag-explain')!;
+
+    // First-occurrence-only per paragraph/message for unlocked terms; locked term (ISR) is not highlighted
+    expect(msgEl.querySelectorAll('[data-concept-id="concept-mmio"]')).toHaveLength(1);
+    expect(msgEl.querySelectorAll('[data-concept-id="concept-volatile"]')).toHaveLength(1);
+    expect(msgEl.querySelectorAll('[data-concept-id="concept-hardfault"]')).toHaveLength(1);
+    expect(msgEl.querySelectorAll('[data-concept-id="concept-mcu-h"]')).toHaveLength(1);
+    expect(msgEl.querySelector('[data-concept-id="concept-interrupt-isr"]')).toBeNull();
+    expect(explainEl.querySelectorAll('[data-concept-id="concept-hardfault"]')).toHaveLength(1);
+
+    const hardFaultTerm = msgEl.querySelector<HTMLButtonElement>('[data-concept-id="concept-hardfault"]')!;
+
+    // Hover tooltip
+    fireEvent.mouseEnter(hardFaultTerm);
+    const tooltip = await screen.findByTestId('inline-concept-tooltip');
+    expect(tooltip).toHaveTextContent('HardFault');
+    fireEvent.mouseLeave(hardFaultTerm);
+    expect(screen.queryByTestId('inline-concept-tooltip')).not.toBeInTheDocument();
+
+    // Click popover without triggering card cursor navigation
+    fireEvent.click(hardFaultTerm);
+    const popover = await screen.findByTestId('inline-concept-popover');
+    expect(popover).toHaveTextContent('HardFault');
+    expect(popover).toHaveTextContent('쉬운 비유');
+    expect(screen.getByTestId('codemirror-editor')).not.toHaveAttribute('data-cursor-line', '9');
+
+    // Deep-link: Concepts & Help에서 자세히 보기
+    fireEvent.click(within(popover).getByRole('button', { name: /Concepts & Help에서 자세히 보기/i }));
+    expect(screen.queryByTestId('inline-concept-popover')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('floating-datasheet')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Concepts & Help' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('concept-detail-card')).toHaveTextContent('HardFault');
+
+    // Deep-link: 관련 기술 문서 →
+    fireEvent.click(hardFaultTerm);
+    const popover2 = await screen.findByTestId('inline-concept-popover');
+    fireEvent.click(within(popover2).getByRole('button', { name: /관련 기술 문서/i }));
+    expect(screen.queryByTestId('inline-concept-popover')).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Virtual MCU Datasheet' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('heading', { name: /1\. 메모리 맵/i })).toBeInTheDocument();
   });
 });

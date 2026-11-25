@@ -474,8 +474,8 @@ describe('Stage 1-4 Testbed CP/PP Presets, Oscilloscope Analog Channels & Verify
     expect(scope).toHaveTextContent('PP_VOLT');
     expect(scope).not.toHaveTextContent('🔒 CP/PP');
 
-    // Datasheet unlocks ADC0 section with live bitfield registers
-    fireEvent.click(screen.getByText('Datasheet'));
+    // Docs & Reference Manual unlocks ADC0 section with live bitfield registers
+    fireEvent.click(screen.getByText('Docs & Help'));
     await waitFor(() => {
       expect(screen.getByTestId('floating-datasheet')).toBeInTheDocument();
     });
