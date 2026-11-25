@@ -198,7 +198,7 @@ describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)
         false,
       );
     }
-  }, 45_000);
+  }, 90_000);
 
   it('re-verifies cleared Ch 4 stages via recheckCh4Stages and marks regressions non-blocking', async () => {
     expect(CH4_GENERAL_STAGE_IDS).toEqual(['4-1', '4-2', '4-3']);

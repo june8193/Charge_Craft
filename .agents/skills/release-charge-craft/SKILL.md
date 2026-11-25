@@ -56,7 +56,7 @@ description: Charge Craft 프로젝트 릴리즈(버전 추천, CHANGELOG 작성
 아래 세 검증이 모두 0 failures로 통과할 때까지 실행합니다. 하나라도 실패하면 중단하고 실패 로그를 보고합니다:
 ```powershell
 npm run typecheck
-npm test
+npm run test:all
 npm run electron:build
 ```
 

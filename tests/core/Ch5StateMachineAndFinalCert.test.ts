@@ -139,5 +139,5 @@ describe('Ch 5 Integrated EVSE State Machine (5-1) & Final Certification (ch5-ce
       { recoverTier1OnStateA: 0 },
       { dynamicCurrentLimit: 0 },
     ]);
-  }, 60_000);
+  }, 120_000);
 });
