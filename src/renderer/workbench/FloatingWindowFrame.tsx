@@ -26,7 +26,6 @@ interface FloatingWindowFrameProps extends FloatingWindowControlProps {
   testId: string;
   ariaLabel?: string;
   className?: string;
-  peekActive?: boolean;
   snappedLeft?: boolean;
   snappedBottom?: boolean;
   extraTitlebarActions?: ReactNode;
@@ -45,7 +44,6 @@ export function FloatingWindowFrame({
   testId,
   ariaLabel,
   className = '',
-  peekActive = false,
   snappedLeft,
   snappedBottom,
   extraTitlebarActions,
@@ -76,11 +74,10 @@ export function FloatingWindowFrame({
 
   return (
     <section
-      className={`cc-floating-window ${className} ${peekActive ? 'is-peek' : ''} ${
+      className={`cc-floating-window ${className} ${
         isMaximized ? 'is-maximized' : ''
       }`.trim()}
       data-testid={testId}
-      data-peek={String(peekActive)}
       data-maximized={String(isMaximized)}
       data-snap-edge={snapEdge ?? 'none'}
       {...(snappedLeft !== undefined ? { 'data-snapped-left': String(snappedLeft) } : {})}

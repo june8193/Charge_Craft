@@ -29,7 +29,6 @@ export interface ScopeWaveformFrame {
 
 interface FloatingOscilloscopeProps extends FloatingWindowControlProps {
   windowState: FloatingWindowState;
-  peekActive: boolean;
   stageId: string;
   simStatus: SimulationStatus;
   frames: readonly ScopeWaveformFrame[];
@@ -60,7 +59,6 @@ const ANALOG_CHANNELS = [
 
 export function FloatingOscilloscope({
   windowState,
-  peekActive,
   stageId,
   simStatus,
   frames,
@@ -247,7 +245,6 @@ export function FloatingOscilloscope({
       testId="floating-oscilloscope"
       ariaLabel="Oscilloscope"
       className="cc-oscilloscope-window"
-      peekActive={peekActive}
       snappedBottom={Boolean(windowState.isSnappedBottom)}
       onMoveWindow={onMoveWindow}
       onResizeWindow={onResizeWindow}

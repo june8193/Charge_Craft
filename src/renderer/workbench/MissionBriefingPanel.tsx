@@ -7,7 +7,6 @@ interface MissionBriefingPanelProps extends FloatingWindowControlProps {
   stage: StageDefinition;
   isCleared: boolean;
   windowState: FloatingWindowState;
-  peekActive: boolean;
   onOpenManualSection: (sectionId: string) => void;
 }
 
@@ -39,7 +38,6 @@ export function MissionBriefingPanel({
   stage,
   isCleared,
   windowState,
-  peekActive,
   onOpenManualSection,
   onMoveWindow,
   onResizeWindow,
@@ -84,7 +82,6 @@ export function MissionBriefingPanel({
       testId="mission-briefing-panel"
       ariaLabel="Mission Briefing"
       className="cc-floating-briefing"
-      peekActive={peekActive}
       extraTitlebarActions={
         <span className={`cc-briefing-status-badge ${isCleared ? 'is-cleared' : ''}`}>
           {isCleared ? 'CLEARED' : 'ACTIVE'}

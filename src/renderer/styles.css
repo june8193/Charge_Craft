@@ -137,7 +137,6 @@ body,
 }
 
 .cc-hud-btn,
-.cc-peek-btn,
 .cc-launcher-btn {
   background: var(--cc-btn-bg);
   color: var(--cc-btn-fg);
@@ -151,7 +150,6 @@ body,
 }
 
 .cc-hud-btn.is-active,
-.cc-peek-btn.is-active,
 .cc-launcher-btn.is-active {
   background: var(--cc-accent);
   border-color: var(--cc-accent-border);
@@ -216,11 +214,6 @@ body,
 .cc-split-divider:active::after {
   width: 3px;
   background: rgba(56, 189, 248, 0.9);
-}
-
-.cc-floating-window.is-peek {
-  opacity: 0.22;
-  pointer-events: none;
 }
 
 .cc-window-titlebar {

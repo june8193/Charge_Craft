@@ -15,7 +15,6 @@ import { FloatingWindowFrame, type FloatingWindowControlProps } from './Floating
 interface FloatingDatasheetProps extends FloatingWindowControlProps {
   registry: CurriculumRegistry;
   windowState: FloatingWindowState;
-  peekActive: boolean;
   activeStageId?: string;
   activeTab: ManualTabId;
   activeSectionId: string;
@@ -147,7 +146,6 @@ function SectionDetailView({
 export function FloatingDatasheet({
   registry,
   windowState,
-  peekActive,
   activeStageId,
   activeTab,
   activeSectionId,
@@ -188,7 +186,6 @@ export function FloatingDatasheet({
       testId="floating-datasheet"
       ariaLabel="Reference Manual Datasheet"
       className="cc-floating-datasheet"
-      peekActive={peekActive}
       onMoveWindow={onMoveWindow}
       onResizeWindow={onResizeWindow}
       onMinimize={onMinimize}

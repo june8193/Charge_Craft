@@ -37,7 +37,6 @@ export interface WorkbenchLayout {
     testbed: FloatingWindowState;
     briefing: FloatingWindowState;
   };
-  peekActive: boolean;
   activeMode: WorkbenchMode;
   activeFilePath: string;
   secondaryFilePath?: string | null;
@@ -470,7 +469,6 @@ export function createDefaultWorkbenchLayout(viewport: ViewportSize): WorkbenchL
       testbed: createDefaultTestbedWindow(viewport),
       briefing: createDefaultBriefingWindow(viewport),
     },
-    peekActive: false,
     activeMode: 'lab',
     activeFilePath: 'src/main.c',
     secondaryFilePath: null,

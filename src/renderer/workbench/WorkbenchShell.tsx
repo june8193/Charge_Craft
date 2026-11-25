@@ -1225,14 +1225,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               </button>
             )
           )}
-          <button
-            type="button"
-            className={`cc-peek-btn ${layout?.peekActive ? 'is-active' : ''}`}
-            aria-pressed={layout?.peekActive ?? false}
-            onClick={() => updateLayout((prev) => ({ ...prev, peekActive: !prev.peekActive }))}
-          >
-            Peek
-          </button>
         </div>
       </header>
 
@@ -1240,7 +1232,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       {layout && (
         <FloatingEditor
           windowState={layout.windows.mainEditor}
-          peekActive={layout.peekActive}
           folderTreeExpanded={layout.folderTreeExpanded}
           filePaths={filePaths}
           activeFilePath={layout.activeFilePath}
@@ -1305,7 +1296,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       {layout && (
         <FloatingSecondaryEditor
           windowState={layout.windows.secondaryEditor}
-          peekActive={layout.peekActive}
           filePaths={filePaths}
           activeFilePath={secondaryFilePath}
           code={secondaryFile?.content ?? ''}
@@ -1328,7 +1318,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           stage={activeStage}
           isCleared={stageProgress[activeStageId]?.status === 'cleared'}
           windowState={layout.windows.briefing}
-          peekActive={layout.peekActive}
           onOpenManualSection={openManualSection}
           {...getWindowControlProps('briefing')}
         />
@@ -1339,7 +1328,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         <FloatingDatasheet
           registry={registry}
           windowState={layout.windows.datasheet}
-          peekActive={layout.peekActive}
           activeStageId={activeStageId}
           activeTab={manualTab}
           activeSectionId={manualSectionId}
@@ -1357,7 +1345,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       {layout && activeStageId !== '1-1' && (
         <FloatingOscilloscope
           windowState={layout.windows.oscilloscope}
-          peekActive={layout.peekActive}
           stageId={activeStageId}
           simStatus={simSnapshot.status}
           frames={scopeFrames}

@@ -4,7 +4,6 @@ import { FloatingWindowFrame, type FloatingWindowControlProps } from './Floating
 
 interface FloatingSecondaryEditorProps extends FloatingWindowControlProps {
   windowState: FloatingWindowState;
-  peekActive: boolean;
   filePaths: readonly string[];
   activeFilePath: string;
   code: string;
@@ -16,7 +15,6 @@ interface FloatingSecondaryEditorProps extends FloatingWindowControlProps {
 
 export function FloatingSecondaryEditor({
   windowState,
-  peekActive,
   filePaths,
   activeFilePath,
   code,
@@ -38,7 +36,6 @@ export function FloatingSecondaryEditor({
       title={`Secondary Editor — ${activeFilePath}`}
       windowLabel="Secondary Editor"
       testId="floating-secondary-editor"
-      peekActive={peekActive}
       onMoveWindow={onMoveWindow}
       onResizeWindow={onResizeWindow}
       onMinimize={onMinimize}

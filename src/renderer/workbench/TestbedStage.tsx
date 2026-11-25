@@ -386,7 +386,6 @@ export function TestbedStage({
           testId="floating-testbed"
           ariaLabel="Testbed Bench Window"
           className="cc-floating-testbed"
-          peekActive={false}
           onMoveWindow={onMoveWindow ?? noopMove}
           onResizeWindow={onResizeWindow ?? noopResize}
           onMinimize={onMinimize ?? noopVoid}

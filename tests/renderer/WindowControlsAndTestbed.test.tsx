@@ -50,12 +50,6 @@ async function assertStandardClosableWindowControls(options: {
   fireEvent.doubleClick(titlebar);
   expect(win).toHaveAttribute('data-maximized', 'false');
 
-  const peekBtn = screen.getByRole('button', { name: /Peek/i });
-  fireEvent.click(peekBtn);
-  expect(win).toHaveAttribute('data-peek', 'true');
-  fireEvent.click(peekBtn);
-  expect(win).toHaveAttribute('data-peek', 'false');
-
   fireEvent.click(screen.getByRole('button', { name: new RegExp(`Minimize ${windowLabel}`, 'i') }));
   expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: new RegExp(launcherName, 'i') }));
@@ -137,7 +131,7 @@ describe('Floating Window Controls (Resize, Maximize, Minimize) & Floating Testb
     expect(await screen.findByTestId('floating-datasheet')).toBeInTheDocument();
   });
 
-  it('renders Testbed as a movable, resizable, minimizable, maximizable floating window immune to Peek', async () => {
+  it('renders Testbed as a movable, resizable, minimizable, maximizable floating window', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     render(<WorkbenchShell bridge={bridge} />);
 
@@ -163,11 +157,6 @@ describe('Floating Window Controls (Resize, Maximize, Minimize) & Floating Testb
     fireEvent.pointerUp(seHandle, { pointerId: 4, clientX: 840, clientY: 430 });
     expect(parseInt(testbedWin.style.width, 10)).toBe(initialWidth + 40);
 
-    // Peek hides editor/datasheet, NOT Testbed
-    fireEvent.click(screen.getByRole('button', { name: /Peek/i }));
-    expect(screen.getByTestId('floating-main-editor')).toHaveAttribute('data-peek', 'true');
-    expect(testbedWin).toHaveAttribute('data-peek', 'false');
-
     // Focus Testbed brings zIndex above editor
     fireEvent.pointerDown(testbedWin);
     await waitFor(() => {
@@ -190,7 +179,7 @@ describe('Floating Window Controls (Resize, Maximize, Minimize) & Floating Testb
     expect(await screen.findByTestId('floating-testbed')).toBeInTheDocument();
   });
 
-  it('supports 8-direction resize, maximize/restore, double-click maximize, minimize, close, and Peek on Secondary Editor', async () => {
+  it('supports 8-direction resize, maximize/restore, double-click maximize, minimize, and close on Secondary Editor', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     render(<WorkbenchShell bridge={bridge} />);
 
@@ -207,7 +196,7 @@ describe('Floating Window Controls (Resize, Maximize, Minimize) & Floating Testb
     });
   });
 
-  it('supports 8-direction resize, maximize/restore, double-click maximize, minimize, close, Snap Bottom, Peek, and focus on Oscilloscope', async () => {
+  it('supports 8-direction resize, maximize/restore, double-click maximize, minimize, close, Snap Bottom, and focus on Oscilloscope', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
     await bridge.saveWorkspace({
