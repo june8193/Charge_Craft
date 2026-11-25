@@ -135,9 +135,11 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **아티팩트 파이프라인 노드** | `4. Artifact Pipeline Nodes (.i / .o / .elf)`, `Rebuilt`/`Cached` | `BuildPipelineOverlay.tsx` (`.cc-pipeline-nodes`) | `.c → .i → .o → .elf` 흐름 버튼 및 증분 빌드 상태 배지 |
 | **아티팩트 인스펙터 패널** | `.i Preprocessed Inspector`, `.o Symbol Table`, `.elf Memory Map` | `BuildPipelineOverlay.tsx` (`artifact-inspector-panel`) | 선택한 `.i` 코드, `.o` 심볼 테이블(`T/U/t`), `.elf` Flash/SRAM 섹션 맵 표시 |
 | **Makefile 미리보기 / SSOT 카드** | `5. Active Makefile (SSOT)` / `5. Read-Only Makefile Preview` | `BuildPipelineOverlay.tsx` (`build-makefile-preview`) | 생성된 Makefile 또는 Ch 4 활성 Makefile 내용 표시 카드 |
-| **테크 트리 오버레이 (TechTreeOverlay)** | `Abstraction Ladder — 5-Chapter Tech Tree & Certification`, `.zip 백업 내보내기`/`가져오기`, `Lab & Code로 돌아가기` | `src/renderer/workbench/TechTreeOverlay.tsx` | 5개 챕터 진행도, 스테이지 이동, 마일스톤 스냅샷 및 백업을 관리하는 전체 화면 오버레이 |
-| **5-챕터 스테이지 그리드** | `CLEARED`, `CERTIFIED · 인증 완료`, `ACTIVE`, `회귀 경고 (재검증 필요)` | `TechTreeOverlay.tsx` (`.cc-tech-chapters`) | 챕터별 스테이지·인증 노드 카드 및 상태별 선택/이동 UI |
-| **마일스톤 스냅샷 패널** | `Chapter Certification 마일스톤 스냅샷`, `전체 파일 복원`, `이 파일 복원` | `TechTreeOverlay.tsx` (`milestone-snapshots-panel`) | 챕터 인증 통과 시 자동 보존된 스냅샷 목록, 파일별 Diff 뷰어 및 복원 컨트롤 |
+| **테크 트리 오버레이 (TechTreeOverlay)** | `Abstraction Ladder — 5-Chapter Tech Tree & Certification`, `.zip 백업 내보내기`/`가져오기`, `Lab & Code로 돌아가기` | `src/renderer/workbench/TechTreeOverlay.tsx` | 5개 챕터 진행도, 수직 PCB 의존성 트리, 스테이지 선택/이동, 마일스톤 스냅샷 및 백업을 관리하는 전체 화면 오버레이 |
+| **테크 트리 툴바 · 조작 안내** | `CH 1`~`CH 5`, `이동: 휠 스크롤 / 빈 공간 드래그 \| 줌: Ctrl + 휠 또는 좌측 하단 버튼 \| 열기: 더블클릭` | `TechTreeOverlay.tsx` (`.cc-tech-toolbar`) | 챕터별 퀵 점프 버튼(`cleared/total`)과 트리 이동·줌·열기 조작 안내 바 |
+| **수직 PCB 테크 트리 캔버스** | `CLEARED`, `CERTIFIED · 인증 완료`, `ACTIVE`, `회귀 경고`, `LOCKED`, `⭐ BONUS`, `CERT GATE`, `NOW` | `TechTreeOverlay.tsx`, `techTreeLayout.ts` (`.cc-tech-viewport`) | 3열 스파인 구조의 챕터 존 밴드, PCB 직각선 SVG 의존성 엣지(호버 시 경로 하이라이트), 휠 스크롤/`Ctrl+휠` 줌·드래그 패닝·좌측 하단 줌 바(`폭 맞춤`, `현재 스테이지`) |
+| **노드 인스펙터 패널** | `학습 목표 / 요약`, `해금 조건 (Milestone)`, `선행 노드 (Requires)`, `후속 해금 노드 (Unlocks)`, `이 스테이지로 이동` | `TechTreeOverlay.tsx` (`.cc-tech-inspector`) | 단일 클릭으로 선택한 노드의 상세 정보, 선행/후속 노드 이동 칩, 스테이지 진입 CTA를 표시하는 우측 패널 |
+| **마일스톤 스냅샷 스트립** | `Chapter Certification 마일스톤 스냅샷`, `전체 파일 복원`, `이 파일 복원`, `접기 ✕` | `TechTreeOverlay.tsx` (`.cc-snapshots-panel`) | 하단 상시 표시 슬림 바. 스냅샷 클릭 시 파일별 Diff 뷰어 및 복원 컨트롤이 펼쳐짐 |
 
 ---
 
