@@ -67,6 +67,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **하단 도구 런처 바 (Tool Launcher Bar)** | `Main Editor`, `Testbed`, `Secondary Editor`, `Oscilloscope`, `Datasheet`, `Briefing` | `WorkbenchShell.tsx` (`.cc-launcher-bar`) | 좌측 하단 고정 바. 각 플로팅 창을 열거나 최소화·복원하는 런처 버튼 모음 (`1-1`에서는 `🔒 Oscilloscope`) |
 | **플로팅 창 프레임 (FloatingWindowFrame)** | 창별 타이틀바, `_`, `□`/`❐`, 선택적 `×` | `src/renderer/workbench/FloatingWindowFrame.tsx` | 6개 플로팅 창(`Main Editor`, `Secondary Editor`, `Datasheet`, `Oscilloscope`, `Testbed`, `Briefing`)에 드래그 이동, 3방향 드래그 모서리 스냅·언스냅, 더블클릭 최대화, 최소화/복원, 포커스, 선택적 닫기(`×`)·추가 액션 슬롯을 제공하는 공용 창 프레임 |
 | **스냅 고스트 프리뷰 (Snap Ghost Preview)** | — | `WorkbenchShell.tsx` (`.cc-snap-ghost-preview`) | 플로팅 창 타이틀바를 화면 좌·우·상단 스냅 존으로 드래그할 때 배치될 영역을 미리 보여주는 반투명 프리뷰 오버레이 |
+| **중앙 분할선 (Split Divider)** | — | `WorkbenchShell.tsx` (`.cc-split-divider`) | 열려 있고 최소화되지 않은 좌측(`left`) 스냅 창과 우측(`right`) 스냅 창이 동시에 존재할 때 두 창 경계에 표시되는 드래그 가능한 수직 분할선 |
 | **8방향 리사이즈 핸들 (ResizeHandles)** | — | `src/renderer/workbench/ResizeHandles.tsx` | 최대화되지 않은 플로팅 창의 상하좌우 및 4개 모서리(`n/s/e/w/ne/nw/se/sw`) 크기 조절 핸들 |
 
 ### 테스트베드 영역 (`TestbedStage`)
@@ -150,6 +151,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | --- | --- | --- |
 | **Peek (벤치 전체보기)** | 상단 HUD `Peek` 버튼을 켜면 `테스트베드 플로팅 창`을 제외한 모든 플로팅 창에 `is-peek` 스타일이 적용되어 반투명해지며 배경 테스트베드를 가리지 않고 관찰할 수 있는 상태 | `layout.peekActive`, `FloatingWindowFrame` |
 | **3방향 드래그 스냅 · 고스트 프리뷰 (3-Way Edge Snap & Ghost Preview)** | 타이틀바를 화면 좌측 끝·우측 끝·상단 HUD 아래 상단 끝으로 드래그하면 반투명 `스냅 고스트 프리뷰`가 표시되고, 드롭 시 좌 50%·우 50%·최대화 영역으로 스냅되며 이전 크기를 `restoreBounds`에 저장함. 스냅·최대화된 창을 다시 드래그해 떼어내면 `restoreBounds` 크기로 복원됨 | `snapEdge`, `restoreBounds`, `detectSnapTarget`, `applyWindowSnap`, `unsnapWindowForDrag` |
+| **중앙 분할선 비율 조절 (Split Divider Resize)** | 좌측(`left`) 스냅 창과 우측(`right`) 스냅 창이 동시에 열려(비최소화) 있을 때 경계에 표시되는 `중앙 분할선`을 드래그해 `splitRatio`를 `30:70`~`70:30`(`0.3`~`0.7`) 범위에서 조절하고 양쪽 스냅 창 크기와 좌표를 즉시 동기화함. 한쪽 창이 닫히거나 최소화·언스냅·개별 리사이즈되면 분할선이 즉시 사라짐 | `splitRatio`, `clampSplitRatio`, `hasActiveSplitPair`, `getSplitDividerBounds`, `updateSplitRatio` |
 | **하단 마그네틱 스냅 (Snap Bottom)** | `플로팅 오실로스코프`를 화면 하단(`Snap Bottom`)에 자동 정렬·고정하는 기능. 창을 드래그하거나 리사이즈·최대화하면 스냅이 해제됨 | `isSnappedBottom`, `WorkspacePersistence.ts` |
 | **Tear-off (보조 에디터 분리)** | `메인 플로팅 에디터` 탭 바의 `Tear-off` 버튼을 눌러 현재 파일을 `보조 플로팅 에디터` 창으로 분리해 2개 파일을 나란히 편집하는 동작 | `handleTearOff`, `FloatingSecondaryEditor` |
 | **스냅샷 커서 (Read-Only Snapshot Cursor)** | 시뮬레이션 정지 상태에서 `파형 캔버스`를 클릭해 과거 사이클 시점을 선택하면, 해당 시점의 코드 줄·`Watch & MMIO` 값을 읽기 전용으로 조회하는 상태 (`Live Head`로 복귀) | `cursorSnapshot`, `FloatingOscilloscope` |

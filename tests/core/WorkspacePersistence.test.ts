@@ -8,9 +8,12 @@ import {
   createDefaultWorkbenchLayout,
   detectSnapTarget,
   getSnapTargetBounds,
+  getSplitDividerBounds,
+  hasActiveSplitPair,
   toggleOscilloscopeSnapBottom,
   toggleWindowMaximize,
   unsnapWindowForDrag,
+  updateSplitRatio,
   upcastSaveEnvelope,
   withFocusedWindow,
   type SaveEnvelopeV1,
@@ -633,5 +636,81 @@ describe('WorkspacePersistence', () => {
     expect(loaded.layout.windows.mainEditor.isSnappedLeft).toBe(true);
     expect(loaded.layout.windows.mainEditor.width).toBe(500);
     expect(loaded.layout.windows.mainEditor.height).toBe(604);
+  });
+
+  it('detects active split pair, clamps splitRatio to 0.3..0.7, syncs snapped windows, and persists across reload and viewport resize', async () => {
+    const viewport = { width: 1440, height: 900 };
+    const base = createDefaultWorkbenchLayout(viewport);
+    expect(base.splitRatio).toBe(0.5);
+    expect(hasActiveSplitPair(base)).toBe(false);
+    expect(getSplitDividerBounds(base, viewport)).toBeNull();
+
+    // Only left snapped -> no active split pair
+    const leftOnly = applyWindowSnap(base, 'mainEditor', 'left', viewport);
+    expect(hasActiveSplitPair(leftOnly)).toBe(false);
+    expect(getSplitDividerBounds(leftOnly, viewport)).toBeNull();
+
+    // Left + right snapped -> active split pair
+    const bothSnapped = applyWindowSnap(leftOnly, 'briefing', 'right', viewport);
+    expect(hasActiveSplitPair(bothSnapped)).toBe(true);
+    expect(getSplitDividerBounds(bothSnapped, viewport)).toEqual({
+      x: 720,
+      y: 44,
+      width: 8,
+      height: 804,
+    });
+
+    // Minimizing or closing one side breaks the split pair
+    const minimizedRight = {
+      ...bothSnapped,
+      windows: {
+        ...bothSnapped.windows,
+        briefing: { ...bothSnapped.windows.briefing, isMinimized: true },
+      },
+    };
+    expect(hasActiveSplitPair(minimizedRight)).toBe(false);
+
+    const closedLeft = {
+      ...bothSnapped,
+      windows: {
+        ...bothSnapped.windows,
+        mainEditor: { ...bothSnapped.windows.mainEditor, isOpen: false },
+      },
+    };
+    expect(hasActiveSplitPair(closedLeft)).toBe(false);
+
+    // Clamping splitRatio below 0.3 and above 0.7
+    const clampedLow = updateSplitRatio(bothSnapped, 0.1, viewport);
+    expect(clampedLow.splitRatio).toBe(0.3);
+    expect(clampedLow.windows.mainEditor.width).toBe(432);
+    expect(clampedLow.windows.briefing.x).toBe(432);
+    expect(clampedLow.windows.briefing.width).toBe(1008);
+
+    const clampedHigh = updateSplitRatio(bothSnapped, 0.9, viewport);
+    expect(clampedHigh.splitRatio).toBe(0.7);
+    expect(clampedHigh.windows.mainEditor.width).toBe(1008);
+    expect(clampedHigh.windows.briefing.x).toBe(1008);
+    expect(clampedHigh.windows.briefing.width).toBe(432);
+
+    // Multiple windows snapped to same side also resize together
+    const twoLeft = applyWindowSnap(clampedHigh, 'testbed', 'left', viewport);
+    expect(twoLeft.windows.testbed.width).toBe(1008);
+    const updatedBoth = updateSplitRatio(twoLeft, 0.4, viewport);
+    expect(updatedBoth.windows.mainEditor.width).toBe(576);
+    expect(updatedBoth.windows.testbed.width).toBe(576);
+    expect(updatedBoth.windows.briefing.x).toBe(576);
+    expect(updatedBoth.windows.briefing.width).toBe(864);
+
+    // Persistence + viewport resize preserves splitRatio
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    await persistence.save({ vfs: new WorkspaceVfs(), layout: updatedBoth, stageProgress: {} });
+
+    const reloaded = await persistence.load({ viewport: { width: 1000, height: 700 } });
+    expect(reloaded.layout.splitRatio).toBe(0.4);
+    expect(reloaded.layout.windows.mainEditor.width).toBe(400);
+    expect(reloaded.layout.windows.testbed.width).toBe(400);
+    expect(reloaded.layout.windows.briefing.x).toBe(400);
+    expect(reloaded.layout.windows.briefing.width).toBe(600);
   });
 });

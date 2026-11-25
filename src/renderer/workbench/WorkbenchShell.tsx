@@ -47,8 +47,10 @@ import {
   applyWindowSnap,
   clampWorkbenchLayout,
   getSnapTargetBounds,
+  getSplitDividerBounds,
   toggleOscilloscopeSnapBottom,
   toggleWindowMaximize,
+  updateSplitRatio,
   withFocusedWindow,
   type FloatingWindowState,
   type MilestoneSnapshotRecord,
@@ -170,6 +172,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const elfDirtyRef = useRef(true);
   const cachedMainObjectRef = useRef<Uint8Array | null>(null);
   const lastFaultCycleRef = useRef<number | null>(null);
+  const splitDragPointerIdRef = useRef<number | null>(null);
   const latestWorkspaceRef = useRef<{
     playerFiles: PlayerFileRecord[];
     layout: WorkbenchLayout | null;
@@ -1057,9 +1060,14 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     return null;
   }, [chapterBadgeMeta, stageProgress]);
 
+  const viewport = getViewportSize();
   const snapPreviewBounds = snapPreviewTarget
-    ? getSnapTargetBounds(snapPreviewTarget, getViewportSize())
+    ? getSnapTargetBounds(snapPreviewTarget, viewport, layout?.splitRatio)
     : null;
+  const splitDividerBounds =
+    layout && layout.activeMode === 'lab'
+      ? getSplitDividerBounds(layout, viewport)
+      : null;
 
   return (
     <div className="cc-workbench-root">
@@ -1073,6 +1081,52 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             top: `${snapPreviewBounds.y}px`,
             width: `${snapPreviewBounds.width}px`,
             height: `${snapPreviewBounds.height}px`,
+          }}
+        />
+      )}
+      {splitDividerBounds && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Center split divider"
+          className="cc-split-divider"
+          data-testid="split-divider"
+          style={{
+            left: `${splitDividerBounds.x - Math.floor(splitDividerBounds.width / 2)}px`,
+            top: `${splitDividerBounds.y}px`,
+            width: `${splitDividerBounds.width}px`,
+            height: `${splitDividerBounds.height}px`,
+          }}
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            splitDragPointerIdRef.current = event.pointerId;
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            if (splitDragPointerIdRef.current !== event.pointerId) {
+              return;
+            }
+            event.stopPropagation();
+            const currentViewport = getViewportSize();
+            const nextRatio = event.clientX / Math.max(1, currentViewport.width);
+            updateLayout((prev) => updateSplitRatio(prev, nextRatio, currentViewport), false);
+          }}
+          onPointerUp={(event) => {
+            if (splitDragPointerIdRef.current !== event.pointerId) {
+              return;
+            }
+            event.stopPropagation();
+            splitDragPointerIdRef.current = null;
+            event.currentTarget.releasePointerCapture?.(event.pointerId);
+            const currentViewport = getViewportSize();
+            const nextRatio = event.clientX / Math.max(1, currentViewport.width);
+            updateLayout((prev) => updateSplitRatio(prev, nextRatio, currentViewport), true);
+          }}
+          onPointerCancel={(event) => {
+            if (splitDragPointerIdRef.current === event.pointerId) {
+              splitDragPointerIdRef.current = null;
+              event.currentTarget.releasePointerCapture?.(event.pointerId);
+            }
           }}
         />
       )}

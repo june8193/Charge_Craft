@@ -342,4 +342,81 @@ describe('Floating Window Controls (Resize, Maximize, Minimize) & Floating Testb
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: prevInnerHeight });
     }
   });
+
+  it('renders draggable split divider when left and right snapped windows coexist, clamps ratio 0.3..0.7, syncs both sides, and hides when pair breaks', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    const editorWin = await screen.findByTestId('floating-main-editor');
+    const briefingWin = await screen.findByTestId('mission-briefing-panel');
+    const vw = window.innerWidth || 1440;
+
+    // Initially no split divider
+    expect(screen.queryByTestId('split-divider')).not.toBeInTheDocument();
+
+    // Snap Main Editor left -> still no divider
+    const editorTitlebar = editorWin.querySelector('.cc-window-titlebar') as HTMLElement;
+    fireEvent.pointerDown(editorTitlebar, { pointerId: 41, clientX: 300, clientY: 80 });
+    fireEvent.pointerMove(editorTitlebar, { pointerId: 41, clientX: 10, clientY: 300 });
+    fireEvent.pointerUp(editorTitlebar, { pointerId: 41, clientX: 10, clientY: 300 });
+    expect(screen.queryByTestId('split-divider')).not.toBeInTheDocument();
+
+    // Snap Briefing right -> split divider appears at 50%
+    const briefingTitlebar = briefingWin.querySelector('.cc-window-titlebar') as HTMLElement;
+    fireEvent.pointerDown(briefingTitlebar, { pointerId: 42, clientX: 700, clientY: 80 });
+    fireEvent.pointerMove(briefingTitlebar, { pointerId: 42, clientX: vw - 10, clientY: 300 });
+    fireEvent.pointerUp(briefingTitlebar, { pointerId: 42, clientX: vw - 10, clientY: 300 });
+
+    const divider = screen.getByTestId('split-divider');
+    expect(divider).toBeInTheDocument();
+    expect(divider.style.left).toBe(`${Math.round(vw * 0.5) - 4}px`);
+
+    // Drag divider to 10% -> clamped to 0.3 (respecting MIN_WINDOW_WIDTH=320)
+    const minLeftW = Math.max(320, Math.round(vw * 0.3));
+    fireEvent.pointerDown(divider, { pointerId: 43, clientX: Math.round(vw * 0.5), clientY: 300 });
+    fireEvent.pointerMove(divider, { pointerId: 43, clientX: Math.round(vw * 0.1), clientY: 300 });
+    expect(editorWin.style.width).toBe(`${minLeftW}px`);
+    expect(briefingWin.style.left).toBe(`${minLeftW}px`);
+    expect(briefingWin.style.width).toBe(`${vw - minLeftW}px`);
+
+    // Drag divider to 90% -> clamped to 0.7 (respecting MIN_WINDOW_WIDTH=320)
+    const maxLeftW = Math.min(vw - 320, Math.round(vw * 0.7));
+    fireEvent.pointerMove(divider, { pointerId: 43, clientX: Math.round(vw * 0.9), clientY: 300 });
+    fireEvent.pointerUp(divider, { pointerId: 43, clientX: Math.round(vw * 0.9), clientY: 300 });
+    expect(editorWin.style.width).toBe(`${maxLeftW}px`);
+    expect(briefingWin.style.left).toBe(`${maxLeftW}px`);
+    expect(briefingWin.style.width).toBe(`${vw - maxLeftW}px`);
+
+    // Viewport resize preserves 0.7 splitRatio
+    const prevInnerWidth = window.innerWidth;
+    const prevInnerHeight = window.innerHeight;
+    try {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+      fireEvent(window, new Event('resize'));
+      expect(editorWin.style.width).toBe('840px');
+      expect(briefingWin.style.left).toBe('840px');
+      expect(briefingWin.style.width).toBe('360px');
+      expect(screen.getByTestId('split-divider').style.left).toBe('836px');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: prevInnerWidth });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: prevInnerHeight });
+      fireEvent(window, new Event('resize'));
+    }
+
+    // Minimize Briefing -> split divider disappears immediately; restore -> reappears
+    fireEvent.click(screen.getByRole('button', { name: 'Minimize Briefing' }));
+    expect(screen.queryByTestId('split-divider')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Briefing' }));
+    expect(screen.getByTestId('split-divider')).toBeInTheDocument();
+
+    // Manual 8-direction resize on Main Editor breaks its snap -> split divider disappears immediately
+    const resizeEast = editorWin.querySelector('[data-resize-dir="e"]') as HTMLElement;
+    fireEvent.pointerDown(resizeEast, { pointerId: 44, clientX: maxLeftW, clientY: 300 });
+    fireEvent.pointerMove(resizeEast, { pointerId: 44, clientX: maxLeftW - 50, clientY: 300 });
+    fireEvent.pointerUp(resizeEast, { pointerId: 44, clientX: maxLeftW - 50, clientY: 300 });
+    expect(editorWin).toHaveAttribute('data-snap-edge', 'none');
+    expect(screen.queryByTestId('split-divider')).not.toBeInTheDocument();
+  });
 });
