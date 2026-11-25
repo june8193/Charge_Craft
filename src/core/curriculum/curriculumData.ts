@@ -9,7 +9,7 @@ import {
   STAGE_B2_STARTER_FILES,
 } from '../starter/starterFiles';
 
-export type ManualTabId = 'mcu' | 'iec' | 'c-guide';
+export type ManualTabId = 'mcu' | 'iec' | 'c-guide' | 'concepts';
 export type RegisterAccess = 'R' | 'W' | 'RW' | 'R/W1C' | 'W1C';
 
 export interface MemoryMapRegion {
@@ -122,6 +122,7 @@ export const MANUAL_TABS: readonly ManualTabMeta[] = [
   { id: 'mcu', label: 'Virtual MCU Datasheet' },
   { id: 'iec', label: 'IEC 61851-1 & Testbed Spec' },
   { id: 'c-guide', label: 'C & Build Guide' },
+  { id: 'concepts', label: 'Concepts & Help' },
 ];
 
 export const MANUAL_SECTION_ALIASES: Record<string, string> = {

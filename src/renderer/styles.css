@@ -959,6 +959,86 @@ body,
   font-size: 11px;
 }
 
+/* --- Concepts & Help Tab --- */
+.cc-concept-filter-group {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.cc-concept-filter-btn {
+  flex: 1;
+  padding: 4px 6px;
+  border-radius: var(--cc-radius-sm);
+  border: 1px solid var(--cc-border);
+  background: var(--cc-panel);
+  color: var(--cc-muted);
+  font-family: var(--cc-font-ui);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cc-concept-filter-btn.is-active {
+  background: var(--cc-titlebar);
+  color: var(--cc-accent-text);
+  border-color: var(--cc-accent-border);
+}
+
+.cc-concept-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cc-concept-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cc-concept-category {
+  padding: 2px 8px;
+  border-radius: var(--cc-radius-sm);
+  border: 1px solid var(--cc-border);
+  background: var(--cc-panel-alt);
+  color: var(--cc-accent-text);
+  font-size: 11px;
+}
+
+.cc-concept-section {
+  padding: 8px 10px;
+  border: 1px solid var(--cc-border-subtle);
+  border-radius: var(--cc-radius-sm);
+  background: var(--cc-panel-alt);
+}
+
+.cc-concept-label {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--cc-muted);
+}
+
+.cc-concept-actions {
+  margin-top: 4px;
+}
+
+.cc-concept-deeplink-btn {
+  padding: 6px 10px;
+  border-radius: var(--cc-radius-sm);
+  border: 1px solid var(--cc-accent-border);
+  background: var(--cc-titlebar);
+  color: var(--cc-accent-text);
+  font-family: var(--cc-font-ui);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cc-concept-deeplink-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .cc-mono {
   font-family: var(--cc-font-mono);
 }

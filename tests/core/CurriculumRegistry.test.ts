@@ -74,13 +74,14 @@ describe('CurriculumRegistry', () => {
     expect(hints[2].body).not.toMatch(/\*\s*\(\s*volatile\s+uint32_t\s*\*\s*\)\s*0x4000/i);
   });
 
-  it('provides 3 Reference Manual tabs with memory map, SYS/GPIO 32-bit bitfields, locked sections, and unlocked keyword search', () => {
+  it('provides 4 Docs & Reference Manual tabs with memory map, SYS/GPIO 32-bit bitfields, locked sections, and unlocked keyword search', () => {
     const tabs = registry.getManualTabs();
-    expect(tabs.map((t) => t.id)).toEqual(['mcu', 'iec', 'c-guide']);
+    expect(tabs.map((t) => t.id)).toEqual(['mcu', 'iec', 'c-guide', 'concepts']);
     expect(tabs.map((t) => t.label)).toEqual([
       'Virtual MCU Datasheet',
       'IEC 61851-1 & Testbed Spec',
       'C & Build Guide',
+      'Concepts & Help',
     ]);
 
     const memMap = registry.getManualSection('mcu-memory-map');
@@ -349,7 +350,7 @@ describe('CurriculumRegistry', () => {
     }
 
     // Ch 5 unlocks 100% of all Reference Manual tabs with zero locked (🔒) slots
-    for (const tab of registry.getManualTabs()) {
+    for (const tab of registry.getManualTabs().filter((t) => t.id !== 'concepts')) {
       const sections = registry.getManualSectionsByTab(tab.id, 'ch5-cert');
       expect(sections.length).toBeGreaterThan(0);
       expect(sections.every((s) => s.unlocked && !s.title.includes('🔒'))).toBe(true);
@@ -391,5 +392,74 @@ describe('CurriculumRegistry', () => {
     }
     expect(registry.getStage('4-2')?.defaultManualSectionId).toBe('mcu-exti');
     expect(registry.getStage('4-3')?.defaultManualSectionId).toBe('mcu-wdt');
+  });
+
+  it('provides Ch 1~Ch 5 concept glossary with Stage 1-1 core terms unlocked, sequential unlock, stage filter, and 5-section fields', () => {
+    const stage11Core = registry.getConceptEntries('1-1', 'stage');
+    expect(stage11Core.length).toBeGreaterThanOrEqual(14);
+    expect(stage11Core.every((c) => c.unlocked && c.stageIds.includes('1-1'))).toBe(true);
+
+    const requiredStage11Titles = [
+      'MMIO',
+      'mcu.h',
+      'HAL',
+      'GPIO',
+      'volatile',
+      'BSRR',
+      'RMW',
+      '비트 마스킹',
+      'EVSE',
+      '컨택터 코일',
+      'HardFault',
+      'Flash',
+      'SRAM',
+      '레지스터',
+    ];
+    for (const term of requiredStage11Titles) {
+      expect(stage11Core.some((c) => c.title.includes(term))).toBe(true);
+    }
+
+    const allAt11 = registry.getConceptEntries('1-1', 'all');
+    expect(allAt11.length).toBeGreaterThan(stage11Core.length);
+    const uartConceptAt11 = allAt11.find((c) => c.id === 'concept-uart0');
+    expect(uartConceptAt11).toBeDefined();
+    expect(uartConceptAt11?.unlocked).toBe(false);
+    expect(uartConceptAt11?.displayTitle).toContain('🔒');
+
+    // Sequential unlock: 1-3 unlocks UART0 & header guards
+    const uartConceptAt13 = registry.getConceptEntry('concept-uart0', '1-3');
+    expect(uartConceptAt13?.unlocked).toBe(true);
+    expect(uartConceptAt13?.displayTitle).not.toContain('🔒');
+
+    // Ch 5 unlocks 100% of concepts
+    const allAtCh5 = registry.getConceptEntries('ch5-cert', 'all');
+    expect(allAtCh5.every((c) => c.unlocked && !c.displayTitle.includes('🔒'))).toBe(true);
+
+    // Every concept has 5-section fields and valid relatedManualSectionId if set
+    for (const c of allAtCh5) {
+      expect(c.shortSummary.length).toBeGreaterThan(5);
+      expect(c.analogy.length).toBeGreaterThan(5);
+      expect(c.inGameContext.length).toBeGreaterThan(5);
+      expect(c.example.length).toBeGreaterThan(5);
+      if (c.relatedManualSectionId) {
+        expect(registry.resolveManualSection(c.relatedManualSectionId, 'ch5-cert')).toBeDefined();
+      }
+    }
+  });
+
+  it('searches across all 4 tabs (manual sections + unlocked concepts) while excluding locked items', () => {
+    const mmioResults = registry.searchManualAndConcepts('MMIO', '1-1');
+    expect(mmioResults.sections.some((s) => s.id === 'mcu-memory-map')).toBe(true);
+    expect(mmioResults.concepts.some((c) => c.id === 'concept-mmio')).toBe(true);
+
+    // Locked at 1-1: UART0 must not appear in either sections or concepts
+    const uartAt11 = registry.searchManualAndConcepts('UART0', '1-1');
+    expect(uartAt11.sections.some((s) => s.id === 'mcu-uart0')).toBe(false);
+    expect(uartAt11.concepts.some((c) => c.id === 'concept-uart0')).toBe(false);
+
+    // Unlocked at 1-3: UART0 appears in both
+    const uartAt13 = registry.searchManualAndConcepts('UART0', '1-3');
+    expect(uartAt13.sections.some((s) => s.id === 'mcu-uart0')).toBe(true);
+    expect(uartAt13.concepts.some((c) => c.id === 'concept-uart0')).toBe(true);
   });
 });

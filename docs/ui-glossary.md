@@ -32,8 +32,8 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 |  +-------------------------------------------+   | (Lab 모드 전용: 목표·제약·체크리스트·힌트)      |  |
 |                                                  +---------------------------------------------+  |
 |  +-----------------------------------+   +-----------------------------------------------------+  |
-|  | 보조 플로팅 에디터                 |   | 플로팅 데이터시트 (FloatingDatasheet)               |  |
-|  | (FloatingSecondaryEditor)         |   | - 매뉴얼 툴바 (탭 + 검색) / 목차 (TOC) / 본문 뷰    |  |
+|  | 보조 플로팅 에디터                 |   | 플로팅 문서 & 도움말 (FloatingDatasheet)             |  |
+|  | (FloatingSecondaryEditor)         |   | - 매뉴얼 툴바 (4탭 + 통합 검색) / 목차 (TOC) / 본문 뷰|  |
 |  | - Tear-off 시 표시                |   +-----------------------------------------------------+  |
 |  +-----------------------------------+                                                            |
 |                                                                                                   |
@@ -43,7 +43,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 |  +---------------------------------------------------------------------------------------------+  |
 +---------------------------------------------------------------------------------------------------+
 | 좌측 하단: 하단 도구 런처 바 (Tool Launcher Bar)                                                   |
-| [Main Editor] [Testbed] [Secondary Editor] [Oscilloscope / 🔒 Oscilloscope] [Datasheet] [Briefing]|
+| [Main Editor] [Testbed] [Secondary Editor] [Oscilloscope / 🔒 Oscilloscope] [Docs & Help] [Briefing]|
 +---------------------------------------------------------------------------------------------------+
 
 [모드 전환 시 풀스크린 오버레이]
@@ -64,7 +64,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **챕터 인증 배지** | `Ch 1~4 Certified`, `Final EVSE Certified` | `WorkbenchShell.tsx` (`.cc-hud-badge.is-cert`) | 챕터 인증(`ch1-cert` ~ `ch5-cert`) 통과 시 상단 HUD 우측에 표시되는 인증 배지 |
 | **회귀 상태 배지** | `회귀 경고: ...` / `Ch N 회귀: 통과` | `WorkbenchShell.tsx` (`.cc-hud-badge`) | 누적 스테이지 회귀 발생 여부 표시 및 클릭 시 테크 트리 오버레이로 이동 |
 | **Peek 버튼** | `Peek` | `WorkbenchShell.tsx` (`.cc-peek-btn`) | 모든 플로팅 창(테스트베드 창 제외)을 일시 투명화해 배경 테스트베드를 확인하는 토글 버튼 |
-| **하단 도구 런처 바 (Tool Launcher Bar)** | `Main Editor`, `Testbed`, `Secondary Editor`, `Oscilloscope`, `Datasheet`, `Briefing` | `WorkbenchShell.tsx` (`.cc-launcher-bar`) | 좌측 하단 고정 바. 각 플로팅 창을 열거나 최소화·복원하는 런처 버튼 모음 (`1-1`에서는 `🔒 Oscilloscope`) |
+| **하단 도구 런처 바 (Tool Launcher Bar)** | `Main Editor`, `Testbed`, `Secondary Editor`, `Oscilloscope`, `Docs & Help`, `Briefing` | `WorkbenchShell.tsx` (`.cc-launcher-bar`) | 좌측 하단 고정 바. 각 플로팅 창을 열거나 최소화·복원하는 런처 버튼 모음 (`1-1`에서는 `🔒 Oscilloscope`) |
 | **플로팅 창 프레임 (FloatingWindowFrame)** | 창별 타이틀바, `_`, `□`/`❐`, `×` | `src/renderer/workbench/FloatingWindowFrame.tsx` | 드래그 이동, 더블클릭 최대화, 최소화/복원, 포커스, 스냅 버튼을 제공하는 공용 창 프레임 |
 | **8방향 리사이즈 핸들 (ResizeHandles)** | — | `src/renderer/workbench/ResizeHandles.tsx` | 최대화되지 않은 플로팅 창의 상하좌우 및 4개 모서리(`n/s/e/w/ne/nw/se/sw`) 크기 조절 핸들 |
 
@@ -106,14 +106,15 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **채널 라벨 목록** | `CONTACTOR_COIL`, `STATUS_LED`, `FAULT_LED`, `CONTACTOR_AUX`, `UART_TX`, `CP_VOLT`, `PP_VOLT` | `FloatingOscilloscope.tsx` (`.cc-scope-channels`) | 해금된 디지털·아날로그 채널명 및 미해금 채널(`🔒 ...`) 안내 목록 |
 | **파형 캔버스 · 시간축** | `{minCycle} cyc` ~ `{maxCycle} cyc` | `FloatingOscilloscope.tsx` (`.cc-scope-canvas-wrap`) | 펄스/전압 파형 렌더링 영역. 정지 상태에서 클릭 시 해당 사이클의 스냅샷 커서 선택 |
 
-### 플로팅 데이터시트 (`FloatingDatasheet`)
+### 플로팅 문서 & 도움말 (`FloatingDatasheet`)
 
 | 대표 용어 | 화면 라벨 | 코드 파일 · 컴포넌트 | 역할 · 설명 |
 | --- | --- | --- | --- |
-| **플로팅 데이터시트 (FloatingDatasheet)** | `Reference Manual (Datasheet)` | `src/renderer/workbench/FloatingDatasheet.tsx` | 인게임 통합 레퍼런스 매뉴얼 창 |
-| **매뉴얼 툴바** | 카테고리 탭, 키워드·레지스터 검색 입력창 | `FloatingDatasheet.tsx` (`.cc-ds-toolbar`) | 매뉴얼 탭 전환 및 키워드/레지스터 검색 필터 |
-| **매뉴얼 목차 사이드바 (TOC)** | 섹션 목록 (잠금 섹션 포함) | `FloatingDatasheet.tsx` (`.cc-ds-toc`) | 현재 탭 또는 검색 결과의 섹션 목차 리스트 |
+| **플로팅 문서 & 도움말 (FloatingDatasheet)** | `Docs & Reference Manual` | `src/renderer/workbench/FloatingDatasheet.tsx` | 인게임 통합 레퍼런스 매뉴얼 및 기초 개념 도움말 창 |
+| **매뉴얼 툴바** | `Virtual MCU Datasheet`, `IEC 61851-1 & Testbed Spec`, `C & Build Guide`, `Concepts & Help`, 통합 검색 입력창 | `FloatingDatasheet.tsx` (`.cc-ds-toolbar`) | 4개 매뉴얼·개념 탭 전환 및 4탭 통합 키워드·레지스터 검색 필터 |
+| **매뉴얼 목차 사이드바 (TOC)** | `현재 스테이지 핵심` / `전체` 필터(`Concepts & Help` 탭), 섹션·용어 목록 (잠금 항목 포함) | `FloatingDatasheet.tsx` (`.cc-ds-toc`) | 현재 탭 또는 4탭 통합 검색 결과의 섹션·용어 목차 리스트 |
 | **매뉴얼 본문 뷰 (SectionDetailView)** | 설명, 코드 예제, 메모리 맵, 레지스터 카드 (`Live: 0x...`) | `FloatingDatasheet.tsx` (`.cc-ds-content`) | 기술 문서 본문 및 실시간 MMIO 레지스터/비트필드 값 표시 뷰 |
+| **개념 상세 카드 (ConceptDetailView)** | `한 줄 요약`, `쉬운 비유`, `Charge Craft에서는?`, `간단 예시`, `관련 기술 문서 열기` | `FloatingDatasheet.tsx` (`.cc-concept-card`) | `Concepts & Help` 탭의 5-섹션 용어 설명 카드 및 관련 기술 문서 딥링크 |
 
 ### 미션 브리핑 플로팅 창 (`MissionBriefingPanel`)
 

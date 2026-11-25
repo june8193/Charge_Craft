@@ -1460,7 +1460,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           className={`cc-launcher-btn ${isLauncherWindowActive('datasheet') ? 'is-active' : ''}`}
           onClick={toggleDatasheet}
         >
-          Datasheet
+          Docs &amp; Help
         </button>
         <button
           type="button"

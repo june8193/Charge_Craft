@@ -1,6 +1,10 @@
 import type { StageProgressEntry } from '../persistence/WorkspacePersistence';
 import { getStageRank, hasAdc0AnalogStage, isBuildStage2 } from '../starter/systemOverlay';
 import {
+  CONCEPT_GLOSSARY,
+  type ConceptGlossaryEntry,
+} from './conceptGlossaryData';
+import {
   DEFAULT_STAGE_ID,
   MANUAL_SECTIONS,
   MANUAL_SECTION_ALIASES,
@@ -17,6 +21,20 @@ import {
 } from './curriculumData';
 
 export { DEFAULT_STAGE_ID, type StageId } from './curriculumData';
+export type { ConceptCategory, ConceptGlossaryEntry } from './conceptGlossaryData';
+
+export type ConceptFilterMode = 'stage' | 'all';
+
+export interface ResolvedConceptEntry extends ConceptGlossaryEntry {
+  unlocked: boolean;
+  displayTitle: string;
+  unlockMilestone: string;
+}
+
+export interface UnifiedManualSearchResults {
+  sections: readonly ManualSection[];
+  concepts: readonly ResolvedConceptEntry[];
+}
 
 export type {
   BitfieldSpec,
@@ -118,18 +136,24 @@ function buildSectionSearchText(section: ManualSection): string {
     .toLowerCase();
 }
 
+function isStageUnlocked(unlockedFromStage: string | undefined, activeStageId?: string): boolean {
+  if (!unlockedFromStage) {
+    return false;
+  }
+  if (unlockedFromStage === '1-3') {
+    return isBuildStage2(activeStageId);
+  }
+  if (unlockedFromStage === '1-4') {
+    return hasAdc0AnalogStage(activeStageId);
+  }
+  return getStageRank(activeStageId) >= getStageRank(unlockedFromStage);
+}
+
 function resolveSectionForStage(section: ManualSection, activeStageId?: string): ManualSection {
   if (section.unlocked) {
     return section;
   }
-  const unlocked =
-    section.unlockedFromStage === '1-3'
-      ? isBuildStage2(activeStageId)
-      : section.unlockedFromStage === '1-4'
-        ? hasAdc0AnalogStage(activeStageId)
-        : section.unlockedFromStage !== undefined
-          ? getStageRank(activeStageId) >= getStageRank(section.unlockedFromStage)
-          : false;
+  const unlocked = isStageUnlocked(section.unlockedFromStage, activeStageId);
   if (!unlocked) {
     return {
       ...section,
@@ -141,6 +165,19 @@ function resolveSectionForStage(section: ManualSection, activeStageId?: string):
   return {
     ...section,
     unlocked: true,
+  };
+}
+
+function resolveConceptForStage(
+  entry: ConceptGlossaryEntry,
+  activeStageId?: string,
+): ResolvedConceptEntry {
+  const unlocked = isStageUnlocked(entry.unlockedFromStage, activeStageId);
+  return {
+    ...entry,
+    unlocked,
+    displayTitle: unlocked ? entry.title : `🔒 ${entry.title}`,
+    unlockMilestone: `Stage ${entry.unlockedFromStage} 해금`,
   };
 }
 
@@ -281,5 +318,49 @@ export class CurriculumRegistry {
       const haystack = this.searchIndex.get(section.id) ?? '';
       return terms.every((term) => haystack.includes(term));
     });
+  }
+
+  getConceptEntries(
+    activeStageId?: string,
+    filter: ConceptFilterMode = 'all',
+  ): readonly ResolvedConceptEntry[] {
+    const normalizedStage = normalizeStageId(activeStageId ?? DEFAULT_STAGE_ID);
+    const resolved = CONCEPT_GLOSSARY.map((entry) => resolveConceptForStage(entry, activeStageId));
+    if (filter === 'stage') {
+      return resolved.filter((entry) => entry.unlocked && entry.stageIds.includes(normalizedStage));
+    }
+    return resolved;
+  }
+
+  getConceptEntry(conceptId: string, activeStageId?: string): ResolvedConceptEntry | undefined {
+    const entry = CONCEPT_GLOSSARY.find((item) => item.id === conceptId);
+    return entry ? resolveConceptForStage(entry, activeStageId) : undefined;
+  }
+
+  searchManualAndConcepts(query: string, activeStageId?: string): UnifiedManualSearchResults {
+    const sections = this.searchManualSections(query, activeStageId);
+    const normalized = query.trim().toLowerCase();
+    const unlockedConcepts = this.getConceptEntries(activeStageId, 'all').filter(
+      (entry) => entry.unlocked,
+    );
+    if (!normalized) {
+      return { sections, concepts: unlockedConcepts };
+    }
+    const terms = normalized.split(/\s+/).filter(Boolean);
+    const concepts = unlockedConcepts.filter((entry) => {
+      const haystack = [
+        entry.title,
+        ...entry.matchPatterns,
+        entry.category,
+        entry.shortSummary,
+        entry.analogy,
+        entry.inGameContext,
+        entry.example,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return terms.every((term) => haystack.includes(term));
+    });
+    return { sections, concepts };
   }
 }

@@ -23,7 +23,7 @@ describe('WorkbenchShell', () => {
     // Bottom-left Launcher Bar
     expect(screen.getByRole('button', { name: /Main Editor/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Oscilloscope/i })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Datasheet/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Docs & Help/i })).toBeInTheDocument();
 
     // Floating Editor & Folder Tree + Locked Slots
     const editorWin = screen.getByTestId('floating-main-editor');
