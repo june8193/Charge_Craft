@@ -10,7 +10,6 @@ import { FloatingWindowFrame } from './FloatingWindowFrame';
 
 interface FloatingEditorProps {
   windowState: FloatingWindowState;
-  peekActive: boolean;
   folderTreeExpanded: boolean;
   filePaths: readonly string[];
   activeFilePath: string;
@@ -53,7 +52,6 @@ const LOCKED_WORKSPACE_SLOTS = [
 
 export function FloatingEditor({
   windowState,
-  peekActive,
   folderTreeExpanded,
   filePaths,
   activeFilePath,
@@ -212,7 +210,6 @@ export function FloatingEditor({
       title="Main Editor — Charge Craft"
       windowLabel="Editor"
       testId="floating-main-editor"
-      peekActive={peekActive}
       snappedLeft={windowState.isSnappedLeft}
       onMoveWindow={onMoveWindow}
       onResizeWindow={onResizeWindow}

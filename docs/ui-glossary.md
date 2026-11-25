@@ -12,7 +12,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 +---------------------------------------------------------------------------------------------------+
 | 상단 HUD 바 (Top HUD)                                                                              |
 | 좌: [1. Lab & Code]  [2. Build Pipeline]  [3. Tech Tree & Cert]                                   |
-| 우: [Ch N Certified]  [회귀 경고 / Ch N 회귀: 통과]  [Peek]                                        |
+| 우: [Ch N Certified]  [회귀 경고 / Ch N 회귀: 통과]                                               |
 +---------------------------------------------------------------------------------------------------+
 | 배경 레이어: 테스트베드 스테이지 (TestbedStage — 100% 풀스크린 무대)                                 |
 |                                                                                                   |
@@ -60,10 +60,9 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | 대표 용어 | 화면 라벨 | 코드 파일 · 컴포넌트 | 역할 · 설명 |
 | --- | --- | --- | --- |
 | **워크벤치 루트 (WorkbenchShell)** | — | `src/renderer/workbench/WorkbenchShell.tsx` | 전체 화면 레이아웃, 창 상태, 빌드·시뮬레이션·모드 전환을 총괄하는 최상위 컨테이너 |
-| **상단 HUD 바 (Top HUD)** | `[1. Lab & Code]`, `[2. Build Pipeline]`, `[3. Tech Tree & Cert]`, `Peek` | `WorkbenchShell.tsx` (`.cc-top-hud`) | 좌측 모드 전환 네비게이션과 우측 배지·`Peek` 버튼을 담는 상단 헤더 바 |
+| **상단 HUD 바 (Top HUD)** | `[1. Lab & Code]`, `[2. Build Pipeline]`, `[3. Tech Tree & Cert]` | `WorkbenchShell.tsx` (`.cc-top-hud`) | 좌측 모드 전환 네비게이션과 우측 배지를 담는 상단 헤더 바 |
 | **챕터 인증 배지** | `Ch 1~4 Certified`, `Final EVSE Certified` | `WorkbenchShell.tsx` (`.cc-hud-badge.is-cert`) | 챕터 인증(`ch1-cert` ~ `ch5-cert`) 통과 시 상단 HUD 우측에 표시되는 인증 배지 |
 | **회귀 상태 배지** | `회귀 경고: ...` / `Ch N 회귀: 통과` | `WorkbenchShell.tsx` (`.cc-hud-badge`) | 누적 스테이지 회귀 발생 여부 표시 및 클릭 시 테크 트리 오버레이로 이동 |
-| **Peek 버튼** | `Peek` | `WorkbenchShell.tsx` (`.cc-peek-btn`) | 모든 플로팅 창(테스트베드 창 제외)을 일시 투명화해 배경 테스트베드를 확인하는 토글 버튼 |
 | **하단 도구 런처 바 (Tool Launcher Bar)** | `Main Editor`, `Testbed`, `Secondary Editor`, `Oscilloscope`, `Datasheet`, `Briefing` | `WorkbenchShell.tsx` (`.cc-launcher-bar`) | 좌측 하단 고정 바. 각 플로팅 창을 열거나 최소화·복원하는 런처 버튼 모음 (`1-1`에서는 `🔒 Oscilloscope`) |
 | **플로팅 창 프레임 (FloatingWindowFrame)** | 창별 타이틀바, `_`, `□`/`❐`, `×` | `src/renderer/workbench/FloatingWindowFrame.tsx` | 드래그 이동, 더블클릭 최대화, 최소화/복원, 포커스, 스냅 버튼을 제공하는 공용 창 프레임 |
 | **8방향 리사이즈 핸들 (ResizeHandles)** | — | `src/renderer/workbench/ResizeHandles.tsx` | 최대화되지 않은 플로팅 창의 상하좌우 및 4개 모서리(`n/s/e/w/ne/nw/se/sw`) 크기 조절 핸들 |
@@ -73,7 +72,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | 대표 용어 | 화면 라벨 | 코드 파일 · 컴포넌트 | 역할 · 설명 |
 | --- | --- | --- | --- |
 | **테스트베드 스테이지 (TestbedStage)** | — | `src/renderer/workbench/TestbedStage.tsx` (`.cc-testbed-stage`) | 워크벤치 배경 전체(100%)를 차지하는 시뮬레이션 무대 컨테이너 |
-| **테스트베드 플로팅 창 (Testbed Window)** | `Testbed — Stage {id}` | `TestbedStage.tsx` (`FloatingWindowFrame`) | 테스트베드 보드 본문을 담는 플로팅 창 (`Peek` 대상에서 제외되어 투명화되지 않음) |
+| **테스트베드 플로팅 창 (Testbed Window)** | `Testbed — Stage {id}` | `TestbedStage.tsx` (`FloatingWindowFrame`) | 테스트베드 보드 본문을 담는 플로팅 창 |
 | **테스트베드 헤더 / 클럭 표시부** | `TESTBED // STAGE {id}`, `IDLE`/`RUNNING`/`PAUSED`, `10 MHz · ... ms (... cyc)` | `TestbedStage.tsx` (`.cc-testbed-header`) | 현재 스테이지, 가상 MCU 실행 상태, 경과 시간(ms) 및 누적 사이클 표시 |
 | **샌드박스 실행 컨트롤 바** | `Sandbox Run`, `Pause`, `Reset`, `Verify`, `Speed` (`1x`~) | `TestbedStage.tsx` (`.cc-sandbox-controls`) | 가상 MCU 자유 실행·일시정지·초기화, 스테이지 검증(`Verify`), 배속 조절 컨트롤 |
 | **하드웨어 LED · 입출력 카드** | `STATUS LED (Pin 1)`, `FAULT LED (Pin 2)`, `CONTACTOR COIL (Pin 0)`, `AUX INPUT (Pin 8)` | `TestbedStage.tsx` (`.cc-testbed-leds`) | GPIO 출력 상태 시각화 카드 및 `AUX INPUT` 수동 `ON/OFF` 토글 버튼 |
@@ -147,7 +146,6 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 
 | 대표 용어 | 설명 | 관련 코드 · 상태 키 |
 | --- | --- | --- |
-| **Peek (벤치 전체보기)** | 상단 HUD `Peek` 버튼을 켜면 `테스트베드 플로팅 창`을 제외한 모든 플로팅 창에 `is-peek` 스타일이 적용되어 반투명해지며 배경 테스트베드를 가리지 않고 관찰할 수 있는 상태 | `layout.peekActive`, `FloatingWindowFrame` |
 | **마그네틱 스냅 (Snap Left / Snap Bottom)** | `메인 플로팅 에디터`를 화면 좌측(`Snap Left`)에, `플로팅 오실로스코프`를 화면 하단(`Snap Bottom`)에 자동 정렬·고정하는 기능. 창을 드래그하면 스냅이 해제됨 | `isSnappedLeft`, `isSnappedBottom`, `WorkspacePersistence.ts` |
 | **Tear-off (보조 에디터 분리)** | `메인 플로팅 에디터` 탭 바의 `Tear-off` 버튼을 눌러 현재 파일을 `보조 플로팅 에디터` 창으로 분리해 2개 파일을 나란히 편집하는 동작 | `handleTearOff`, `FloatingSecondaryEditor` |
 | **스냅샷 커서 (Read-Only Snapshot Cursor)** | 시뮬레이션 정지 상태에서 `파형 캔버스`를 클릭해 과거 사이클 시점을 선택하면, 해당 시점의 코드 줄·`Watch & MMIO` 값을 읽기 전용으로 조회하는 상태 (`Live Head`로 복귀) | `cursorSnapshot`, `FloatingOscilloscope` |

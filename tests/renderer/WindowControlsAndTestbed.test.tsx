@@ -87,7 +87,7 @@ describe('Floating Window Controls (Resize, Maximize, Minimize) & Floating Testb
     expect(await screen.findByTestId('floating-datasheet')).toBeInTheDocument();
   });
 
-  it('renders Testbed as a movable, resizable, minimizable, maximizable floating window immune to Peek', async () => {
+  it('renders Testbed as a movable, resizable, minimizable, maximizable floating window', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     render(<WorkbenchShell bridge={bridge} />);
 
@@ -112,11 +112,6 @@ describe('Floating Window Controls (Resize, Maximize, Minimize) & Floating Testb
     fireEvent.pointerMove(seHandle, { pointerId: 4, clientX: 840, clientY: 430 });
     fireEvent.pointerUp(seHandle, { pointerId: 4, clientX: 840, clientY: 430 });
     expect(parseInt(testbedWin.style.width, 10)).toBe(initialWidth + 40);
-
-    // Peek hides editor/datasheet, NOT Testbed
-    fireEvent.click(screen.getByRole('button', { name: /Peek/i }));
-    expect(screen.getByTestId('floating-main-editor')).toHaveAttribute('data-peek', 'true');
-    expect(testbedWin).toHaveAttribute('data-peek', 'false');
 
     // Focus Testbed brings zIndex above editor
     fireEvent.pointerDown(testbedWin);

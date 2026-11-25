@@ -18,7 +18,7 @@ describe('WorkbenchShell', () => {
     expect(screen.getByRole('button', { name: /1\. Lab & Code/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /2\. Build Pipeline/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /3\. Tech Tree & Cert/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Peek/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Peek/i })).not.toBeInTheDocument();
 
     // Bottom-left Launcher Bar
     expect(screen.getByRole('button', { name: /Main Editor/i })).toBeInTheDocument();
@@ -34,7 +34,7 @@ describe('WorkbenchShell', () => {
     expect(screen.getByText(/Makefile/i)).toBeInTheDocument();
   });
 
-  it('toggles Peek transparency, minimizes/restores, snaps left, and persists edits via bridge', async () => {
+  it('minimizes/restores, snaps left, and persists edits via bridge', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     const saveSpy = vi.spyOn(bridge, 'saveWorkspace');
 
@@ -43,13 +43,6 @@ describe('WorkbenchShell', () => {
     await waitFor(() => {
       expect(screen.getByTestId('floating-main-editor')).toBeInTheDocument();
     });
-
-    // Peek toggle
-    const peekBtn = screen.getByRole('button', { name: /Peek/i });
-    fireEvent.click(peekBtn);
-    expect(screen.getByTestId('floating-main-editor')).toHaveAttribute('data-peek', 'true');
-    fireEvent.click(peekBtn);
-    expect(screen.getByTestId('floating-main-editor')).toHaveAttribute('data-peek', 'false');
 
     // Left snap
     const snapBtn = screen.getByRole('button', { name: /Snap Left/i });

@@ -4,7 +4,6 @@ import { useWindowDrag } from './useWindowDrag';
 
 interface FloatingSecondaryEditorProps {
   windowState: FloatingWindowState;
-  peekActive: boolean;
   filePaths: readonly string[];
   activeFilePath: string;
   code: string;
@@ -19,7 +18,6 @@ interface FloatingSecondaryEditorProps {
 
 export function FloatingSecondaryEditor({
   windowState,
-  peekActive,
   filePaths,
   activeFilePath,
   code,
@@ -39,9 +37,8 @@ export function FloatingSecondaryEditor({
 
   return (
     <section
-      className={`cc-floating-window ${peekActive ? 'is-peek' : ''}`}
+      className="cc-floating-window"
       data-testid="floating-secondary-editor"
-      data-peek={String(peekActive)}
       style={{
         left: `${windowState.x}px`,
         top: `${windowState.y}px`,

@@ -14,7 +14,6 @@ interface FloatingWindowFrameProps {
   testId: string;
   ariaLabel?: string;
   className?: string;
-  peekActive?: boolean;
   snappedLeft?: boolean;
   extraTitlebarActions?: ReactNode;
   onMoveWindow: (nextX: number, nextY: number) => void;
@@ -36,7 +35,6 @@ export function FloatingWindowFrame({
   testId,
   ariaLabel,
   className = '',
-  peekActive = false,
   snappedLeft,
   extraTitlebarActions,
   onMoveWindow,
@@ -56,11 +54,10 @@ export function FloatingWindowFrame({
 
   return (
     <section
-      className={`cc-floating-window ${className} ${peekActive ? 'is-peek' : ''} ${
+      className={`cc-floating-window ${className} ${
         isMaximized ? 'is-maximized' : ''
       }`.trim()}
       data-testid={testId}
-      data-peek={String(peekActive)}
       data-maximized={String(isMaximized)}
       {...(snappedLeft !== undefined ? { 'data-snapped-left': String(snappedLeft) } : {})}
       style={{
