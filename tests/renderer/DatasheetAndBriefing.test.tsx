@@ -30,26 +30,34 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     // Locked TOC entries visible with lock icon
     expect(screen.getByText(/UART0/i)).toBeInTheDocument();
 
-    // Memory map addresses visible in default section
-    expect(screen.getByText('0x0800_0000')).toBeInTheDocument();
-    expect(screen.getByText('0x2000_0000')).toBeInTheDocument();
-    expect(screen.getByText('0x4000_0000')).toBeInTheDocument();
+    // Left sidebar shows TOC only (no inline manual content in sidebar)
+    expect(datasheetPane.querySelector('.cc-ds-content')).toBeNull();
+    expect(screen.queryByText('0x0800_0000')).not.toBeInTheDocument();
 
-    // Keyword search for BSRR jumps/filters to GPIO section and renders 32-bit bitfield table
+    // Clicking a TOC item opens the manual section as an editor doc tab in PaneWorkspace
+    fireEvent.click(within(datasheetPane).getByRole('button', { name: /1\. 메모리 맵/i }));
+    const editorDocView = await screen.findByTestId('editor-doc-view-primary');
+    expect(editorDocView).toHaveTextContent('0x0800_0000');
+    expect(editorDocView).toHaveTextContent('0x2000_0000');
+    expect(editorDocView).toHaveTextContent('0x4000_0000');
+
+    // Keyword search for BSRR jumps/filters TOC to GPIO section; clicking opens GPIO doc tab in editor
     const searchInput = screen.getByPlaceholderText(/키워드·레지스터 검색/i);
     fireEvent.change(searchInput, { target: { value: 'BSRR' } });
-    fireEvent.click(screen.getByRole('button', { name: /3\. GPIO/i }));
+    fireEvent.click(within(datasheetPane).getByRole('button', { name: /3\. GPIO/i }));
 
-    expect(screen.getByText(/0x4000_100C/)).toBeInTheDocument();
-    expect(screen.getByText('15:0')).toBeInTheDocument();
-    expect(screen.getByText('31:16')).toBeInTheDocument();
-    expect(screen.getAllByText(/CONTACTOR_COIL/i).length).toBeGreaterThanOrEqual(1);
+    const gpioDocView = await screen.findByTestId('editor-doc-view-primary');
+    expect(gpioDocView).toHaveTextContent(/0x4000_100C/);
+    expect(gpioDocView).toHaveTextContent('15:0');
+    expect(gpioDocView).toHaveTextContent('31:16');
+    expect(gpioDocView).toHaveTextContent(/CONTACTOR_COIL/i);
 
-    // Persists open state across remount
+    // Persists open sidebar & open doc tab across remount
     unmount();
     render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
       expect(screen.getByTestId('docs-sidebar-pane')).toBeInTheDocument();
+      expect(screen.getByTestId('editor-doc-view-primary')).toHaveTextContent(/0x4000_100C/);
     });
 
     // Re-clicking active Docs & Help icon collapses left sidebar
@@ -322,11 +330,13 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     expect(screen.getByRole('tab', { name: 'Concepts & Help' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('concept-detail-card')).toHaveTextContent('GPIO');
 
-    // Switch to '전체' filter, then switch to Virtual MCU Datasheet and verify inline terms exist in manual paragraphs
+    // Switch to '전체' filter, then switch to Virtual MCU Datasheet, open a section tab, and verify inline terms exist in manual paragraphs
     fireEvent.click(screen.getByRole('button', { name: '전체' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Virtual MCU Datasheet' }));
     const datasheetWin = screen.getByTestId('docs-sidebar-pane');
-    const manualTerms = datasheetWin.querySelectorAll('[data-concept-id]');
+    fireEvent.click(within(datasheetWin).getByRole('button', { name: /1\. 메모리 맵/i }));
+    const docView = await screen.findByTestId('editor-doc-view-primary');
+    const manualTerms = docView.querySelectorAll('[data-concept-id]');
     expect(manualTerms.length).toBeGreaterThan(0);
 
     // Switch back to Briefing and click '이 스테이지 핵심 용어 보기' -> opens Concepts & Help with '현재 스테이지 핵심' active
@@ -382,5 +392,32 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     fireEvent.click(mmioTerm!);
     const popover = await screen.findByTestId('inline-concept-popover');
     expect(popover).toHaveTextContent('MMIO');
+  });
+
+  it('renders doc tab side-by-side with C code in split pane and shows live MMIO register values', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
+    });
+
+    // Open Docs & Help and click 3. GPIO to open it as a doc tab in primary pane
+    fireEvent.click(screen.getByTestId('activity-bar-docs'));
+    const docsPane = await screen.findByTestId('docs-sidebar-pane');
+    fireEvent.click(within(docsPane).getByRole('button', { name: /3\. GPIO/i }));
+
+    expect(await screen.findByTestId('editor-doc-view-primary')).toHaveTextContent(/0x4000_100C/);
+    expect(screen.getByTestId('ds-live-DIR')).toHaveTextContent(/Live: 0x00000000/);
+
+    // Split editor right -> primary has src/main.c and doc tab, secondary gets the active doc tab
+    fireEvent.click(screen.getByTestId('split-editor-btn'));
+    expect(await screen.findByTestId('editor-pane-secondary')).toBeInTheDocument();
+    expect(screen.getByTestId('editor-doc-view-secondary')).toHaveTextContent(/0x4000_100C/);
+
+    // Select src/main.c in primary pane -> C code and GPIO manual are visible side-by-side
+    fireEvent.click(screen.getByTestId('editor-tab-primary-0'));
+    expect(await screen.findByTestId('codemirror-editor')).toBeInTheDocument();
+    expect(screen.getByTestId('editor-doc-view-secondary')).toHaveTextContent(/0x4000_100C/);
   });
 });

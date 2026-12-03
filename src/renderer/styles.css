@@ -848,20 +848,31 @@ body,
 }
 
 .cc-ds-body {
-  display: grid;
-  grid-template-columns: 200px 1fr;
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
 }
 
 .cc-ds-toc {
-  border-right: 1px solid var(--cc-border-subtle);
+  flex: 1;
+  min-height: 0;
   background: var(--cc-panel-alt);
   padding: 8px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.cc-editor-doc-view {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
+  font-size: 13px;
+  color: var(--cc-text);
+  background: var(--cc-bg);
 }
 
 .cc-ds-toc-item {

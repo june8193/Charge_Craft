@@ -483,7 +483,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     activeConceptId,
     setManualSectionId,
     setConceptFilter,
-    setActiveConceptId,
     selectManualTab,
     openManualSection,
     openConceptHelp,
@@ -1212,11 +1211,10 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
                     activeSectionId={manualSectionId}
                     conceptFilter={conceptFilter}
                     activeConceptId={activeConceptId}
-                    liveRegisters={liveRegisters}
                     onSelectTab={selectManualTab}
-                    onSelectSection={setManualSectionId}
+                    onSelectSection={openManualSection}
                     onSelectConceptFilter={setConceptFilter}
-                    onSelectConcept={setActiveConceptId}
+                    onSelectConcept={(conceptId) => openConceptHelp(conceptId)}
                   />
                 )}
               </aside>
@@ -1230,6 +1228,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               editorLayout={layout.editor}
               playerFiles={playerFiles}
               dirtyPaths={dirtyPaths}
+              registry={registry}
+              activeStageId={activeStageId}
+              liveRegisters={liveRegisters}
               memoryUsage={memoryUsage}
               isBuilding={isBuilding}
               hasPreprocessedSource={preprocessedSource !== null}

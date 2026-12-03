@@ -13,9 +13,11 @@ import {
   type EditorPaneState,
   type EditorTabKind,
 } from '../../core/persistence/DockedWorkbenchLayout';
+import type { CurriculumRegistry } from '../../core/curriculum/CurriculumRegistry';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
 import type { SimulationSnapshot, SimulationStatus } from '../../core/simulation/SimulationSession';
 import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
+import { ConceptDetailView, SectionDetailView } from './FloatingDatasheet';
 import { formatMemoryUsageBadge } from './StatusBar';
 import { getViewportSize } from './useWindowResize';
 
@@ -25,6 +27,9 @@ export interface PaneWorkspaceProps {
   editorLayout: DockedWorkbenchLayout['editor'];
   playerFiles: readonly PlayerFileRecord[];
   dirtyPaths: ReadonlySet<string>;
+  registry?: CurriculumRegistry;
+  activeStageId?: string;
+  liveRegisters?: Record<string, number>;
   memoryUsage: MemoryUsageSummary | null;
   isBuilding: boolean;
   hasPreprocessedSource: boolean;
@@ -48,8 +53,21 @@ export interface PaneWorkspaceProps {
   onOpenManualSection: (manualSectionId: string) => void;
 }
 
-function getTabLabel(tab: EditorTabKind): string {
-  return tab.kind === 'file' ? tab.path : `${tab.tab}:${tab.sectionId}`;
+function getTabLabel(
+  tab: EditorTabKind,
+  registry?: CurriculumRegistry,
+  activeStageId?: string,
+): string {
+  if (tab.kind === 'file') {
+    return tab.path;
+  }
+  if (registry) {
+    if (tab.tab === 'concepts') {
+      return registry.getConceptEntry(tab.sectionId, activeStageId)?.title ?? tab.sectionId;
+    }
+    return registry.getManualSection(tab.sectionId, activeStageId)?.title ?? tab.sectionId;
+  }
+  return `${tab.tab}:${tab.sectionId}`;
 }
 
 function getTabKey(tab: EditorTabKind): string {
@@ -60,6 +78,9 @@ export function PaneWorkspace({
   editorLayout,
   playerFiles,
   dirtyPaths,
+  registry,
+  activeStageId,
+  liveRegisters,
   memoryUsage,
   isBuilding,
   hasPreprocessedSource,
@@ -226,7 +247,7 @@ export function PaneWorkspace({
           <div className="cc-tab-list" role="tablist" aria-label={`${paneId} editor tabs`}>
             {pane.tabs.map((tab, index) => {
               const isActiveTab = index === pane.activeTabIndex;
-              const label = getTabLabel(tab);
+              const label = getTabLabel(tab, registry, activeStageId);
               const isDirty = tab.kind === 'file' && dirtyPaths.has(tab.path);
               return (
                 <div
@@ -239,6 +260,7 @@ export function PaneWorkspace({
                     aria-selected={isActiveTab}
                     className="cc-editor-tab-btn"
                     data-testid={`editor-tab-${paneId}-${index}`}
+                    data-tab-kind={tab.kind}
                     data-dirty={isDirty ? 'true' : undefined}
                     title={label}
                     draggable
@@ -403,6 +425,35 @@ export function PaneWorkspace({
               onChange={(nextCode) => onCodeChange(activeFilePath, nextCode)}
               onOpenManualSection={onOpenManualSection}
             />
+          ) : activeTab?.kind === 'doc' && registry ? (
+            <div className="cc-editor-doc-view" data-testid={`editor-doc-view-${paneId}`}>
+              {activeTab.tab === 'concepts' ? (
+                (() => {
+                  const concept = registry.getConceptEntry(activeTab.sectionId, activeStageId);
+                  if (!concept) {
+                    return <div className="cc-ds-empty">용어를 찾을 수 없습니다.</div>;
+                  }
+                  const relatedSection = concept.relatedManualSectionId
+                    ? registry.resolveManualSection(concept.relatedManualSectionId, activeStageId)
+                    : undefined;
+                  return (
+                    <ConceptDetailView
+                      concept={concept}
+                      relatedSection={relatedSection}
+                      onOpenRelatedSection={(sec) => onOpenManualSection(sec.id)}
+                    />
+                  );
+                })()
+              ) : (
+                (() => {
+                  const section = registry.getManualSection(activeTab.sectionId, activeStageId);
+                  if (!section) {
+                    return <div className="cc-ds-empty">문서 섹션을 찾을 수 없습니다.</div>;
+                  }
+                  return <SectionDetailView section={section} liveRegisters={liveRegisters} />;
+                })()
+              )}
+            </div>
           ) : (
             <div className="cc-editor-empty" data-testid={`editor-empty-${paneId}`}>
               열린 에디터 탭이 없습니다. Explorer에서 파일을 선택하세요.

@@ -20,14 +20,13 @@ interface FloatingDatasheetProps {
   activeSectionId: string;
   conceptFilter?: ConceptFilterMode;
   activeConceptId?: string;
-  liveRegisters?: Record<string, number>;
   onSelectTab: (tabId: ManualTabId) => void;
   onSelectSection: (sectionId: string) => void;
   onSelectConceptFilter?: (filter: ConceptFilterMode) => void;
   onSelectConcept?: (conceptId: string) => void;
 }
 
-function SectionDetailView({
+export function SectionDetailView({
   section,
   liveRegisters,
 }: {
@@ -148,7 +147,7 @@ function SectionDetailView({
   );
 }
 
-function ConceptDetailView({
+export function ConceptDetailView({
   concept,
   relatedSection,
   onOpenRelatedSection,
@@ -222,7 +221,6 @@ export function FloatingDatasheet({
   activeSectionId,
   conceptFilter: controlledConceptFilter,
   activeConceptId: controlledActiveConceptId,
-  liveRegisters,
   onSelectTab,
   onSelectSection,
   onSelectConceptFilter,
@@ -276,10 +274,6 @@ export function FloatingDatasheet({
     registry.getConceptEntry(activeConceptId, activeStageId) ??
     conceptEntries.find((c) => c.unlocked) ??
     conceptEntries[0];
-
-  const relatedSection = activeConcept?.relatedManualSectionId
-    ? registry.resolveManualSection(activeConcept.relatedManualSectionId, activeStageId)
-    : undefined;
 
   const isTocEmpty = isSearching
     ? tocSections.length === 0 && conceptEntries.length === 0
@@ -383,28 +377,6 @@ export function FloatingDatasheet({
             </>
           )}
         </aside>
-
-        <div className="cc-ds-content">
-          {activeTab === 'concepts' ? (
-            activeConcept ? (
-              <ConceptDetailView
-                concept={activeConcept}
-                relatedSection={relatedSection}
-                onOpenRelatedSection={(sec) => {
-                  setSearchQuery('');
-                  onSelectTab(sec.tabId);
-                  onSelectSection(sec.id);
-                }}
-              />
-            ) : (
-              <div className="cc-ds-empty">용어를 선택하세요.</div>
-            )
-          ) : activeSection ? (
-            <SectionDetailView section={activeSection} liveRegisters={liveRegisters} />
-          ) : (
-            <div className="cc-ds-empty">섹션을 선택하세요.</div>
-          )}
-        </div>
       </div>
     </>
   );

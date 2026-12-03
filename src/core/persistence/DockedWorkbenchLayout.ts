@@ -505,6 +505,22 @@ export function openEditorTab(
   viewport: ViewportSize,
   targetPane?: EditorPaneId,
 ): DockedWorkbenchLayout {
+  if (targetPane === undefined) {
+    const primaryIdx = layout.editor.primaryPane.tabs.findIndex((t) => isSameEditorTab(t, tab));
+    const secondaryIdx = layout.editor.secondaryPane
+      ? layout.editor.secondaryPane.tabs.findIndex((t) => isSameEditorTab(t, tab))
+      : -1;
+    if (layout.editor.activePane === 'secondary' && secondaryIdx !== -1 && layout.editor.secondaryPane) {
+      return selectEditorTab(layout, 'secondary', secondaryIdx, viewport);
+    }
+    if (primaryIdx !== -1) {
+      return selectEditorTab(layout, 'primary', primaryIdx, viewport);
+    }
+    if (secondaryIdx !== -1 && layout.editor.secondaryPane) {
+      return selectEditorTab(layout, 'secondary', secondaryIdx, viewport);
+    }
+  }
+
   const paneId = targetPane ?? layout.editor.activePane;
   const existingPane = getPaneState(layout.editor, paneId);
   const nextPane = existingPane
