@@ -1,20 +1,30 @@
-import type { ReactNode } from 'react';
+import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
+import type { BottomPanelTab } from '../../core/persistence/WorkspacePersistence';
 import { InlineConceptText } from './InlineConceptText';
+import { ResizeSash } from './ResizeSash';
 
-export type DrawerTab = 'diag' | 'raw' | 'preprocessed' | 'watch' | 'uart0';
+export type DrawerTab = BottomPanelTab;
 
 interface DiagnosticsDrawerProps {
   isOpen: boolean;
+  isMaximized?: boolean;
+  isSplitWatchOpen?: boolean;
+  splitRatio?: number;
   activeTab: DrawerTab;
   diagnostics: readonly BuildDiagnostic[];
   rawLog: string;
   preprocessedSource: string | null;
+  scopePanelSlot?: ReactNode;
+  scopeUnlocked?: boolean;
   watchPanelSlot?: ReactNode;
   uartMonitorUnlocked?: boolean;
   uartLog?: string;
   onClearUartLog?: () => void;
   onSelectTab: (tab: DrawerTab) => void;
+  onToggleSplitWatch?: () => void;
+  onChangeSplitRatio?: (ratio: number, commit: boolean) => void;
+  onToggleMaximize?: () => void;
   onClose: () => void;
   onSelectDiagnostic: (diagnostic: BuildDiagnostic) => void;
   onApplyQuickFix?: (quickFix: DiagnosticQuickFix) => void;
@@ -23,28 +33,72 @@ interface DiagnosticsDrawerProps {
 
 export function DiagnosticsDrawer({
   isOpen,
+  isMaximized = false,
+  isSplitWatchOpen = false,
+  splitRatio = 0.5,
   activeTab,
   diagnostics,
   rawLog,
   preprocessedSource,
+  scopePanelSlot,
+  scopeUnlocked = false,
   watchPanelSlot,
   uartMonitorUnlocked = false,
   uartLog = '',
   onClearUartLog,
   onSelectTab,
+  onToggleSplitWatch,
+  onChangeSplitRatio,
+  onToggleMaximize,
   onClose,
   onSelectDiagnostic,
   onApplyQuickFix,
   onOpenManualSection,
 }: DiagnosticsDrawerProps) {
+  const splitContainerRef = useRef<HTMLDivElement | null>(null);
+
   if (!isOpen) {
     return null;
   }
+
+  const showSplitWatch = isSplitWatchOpen && scopeUnlocked;
+
+  const commitSplitDrag = (event: ReactPointerEvent<HTMLDivElement>, commit: boolean) => {
+    if (!splitContainerRef.current) {
+      return;
+    }
+    const rect = splitContainerRef.current.getBoundingClientRect();
+    if (rect.width <= 0) {
+      return;
+    }
+    const nextRatio = (event.clientX - rect.left) / rect.width;
+    onChangeSplitRatio?.(nextRatio, commit);
+  };
 
   return (
     <section className="cc-diag-drawer" data-testid="diagnostics-drawer" aria-label="Build Diagnostics Drawer">
       <header className="cc-diag-tabs">
         <div className="cc-diag-tab-list">
+          {scopeUnlocked ? (
+            <button
+              type="button"
+              className={`cc-diag-tab ${activeTab === 'scope' ? 'is-active' : ''}`}
+              data-testid="drawer-tab-scope"
+              onClick={() => onSelectTab('scope')}
+            >
+              Oscilloscope
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="cc-diag-tab is-locked"
+              data-testid="drawer-tab-scope"
+              disabled
+              title="스테이지 1-2부터 해금됩니다"
+            >
+              🔒 Oscilloscope
+            </button>
+          )}
           <button
             type="button"
             className={`cc-diag-tab ${activeTab === 'diag' ? 'is-active' : ''}`}
@@ -87,6 +141,7 @@ export function DiagnosticsDrawer({
             <button
               type="button"
               className="cc-diag-tab is-locked"
+              data-testid="drawer-tab-uart0"
               disabled
               title="스테이지 1-3 클리어 시 해금됩니다"
             >
@@ -94,18 +149,81 @@ export function DiagnosticsDrawer({
             </button>
           )}
         </div>
-        <button
-          type="button"
-          className="cc-win-btn"
-          aria-label="Close Diagnostics Drawer"
-          onClick={onClose}
-        >
-          ×
-        </button>
+        <div className="cc-diag-header-actions">
+          {onToggleSplitWatch && (
+            <button
+              type="button"
+              className={`cc-win-btn ${showSplitWatch ? 'is-active' : ''} ${!scopeUnlocked ? 'is-locked' : ''}`}
+              data-testid="bottom-panel-split-watch-btn"
+              disabled={!scopeUnlocked}
+              title={
+                scopeUnlocked
+                  ? 'Oscilloscope + Watch & MMIO 좌·우 분할'
+                  : '스테이지 1-2부터 해금됩니다'
+              }
+              onClick={onToggleSplitWatch}
+            >
+              ◫ Split Watch
+            </button>
+          )}
+          {onToggleMaximize && (
+            <button
+              type="button"
+              className="cc-win-btn"
+              data-testid="bottom-panel-maximize-btn"
+              aria-label={isMaximized ? 'Restore Bottom Panel' : 'Maximize Bottom Panel'}
+              title={isMaximized ? '원래 크기로 복원' : '하단 패널 최대화'}
+              onClick={onToggleMaximize}
+            >
+              {isMaximized ? '❐' : '□'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="cc-win-btn"
+            data-testid="bottom-panel-close-btn"
+            aria-label="Close Diagnostics Drawer"
+            title="하단 패널 닫기"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
       </header>
 
       <div className="cc-diag-body">
-        {activeTab === 'diag' && (
+        {showSplitWatch ? (
+          <div
+            ref={splitContainerRef}
+            className="cc-bottom-split-container"
+            data-testid="bottom-panel-split-container"
+          >
+            <div
+              className="cc-bottom-split-pane"
+              data-testid="bottom-panel-split-left"
+              style={{ width: `${Math.round(splitRatio * 1000) / 10}%` }}
+            >
+              {scopePanelSlot}
+            </div>
+            <ResizeSash
+              orientation="vertical"
+              ariaLabel="Resize Oscilloscope and Watch split"
+              testId="bottom-panel-split-sash"
+              onDrag={commitSplitDrag}
+              onDoubleClick={() => onChangeSplitRatio?.(0.5, true)}
+            />
+            <div
+              className="cc-bottom-split-pane cc-bottom-split-right"
+              data-testid="bottom-panel-split-right"
+            >
+              {watchPanelSlot}
+            </div>
+          </div>
+        ) : (
+          <>
+            {activeTab === 'scope' && scopeUnlocked && scopePanelSlot}
+
+            {activeTab === 'diag' && (
           <div className="cc-diag-card-list">
             {diagnostics.length === 0 ? (
               <div className="cc-diag-empty">빌드 오류가 없습니다.</div>
@@ -206,6 +324,8 @@ export function DiagnosticsDrawer({
               {uartLog || '(시리얼 출력 대기 중...)'}
             </pre>
           </div>
+        )}
+          </>
         )}
       </div>
     </section>

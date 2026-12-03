@@ -183,6 +183,11 @@ describe('DockedWorkbenchLayout', () => {
     expect(layout.bottomPanel.isSplitWatchOpen).toBe(true);
     layout = setBottomPanelSplitRatio(layout, 0.85, viewport);
     expect(layout.bottomPanel.splitRatio).toBe(0.7);
+
+    // Selecting a single tab exits split watch so the selected tab is visible
+    layout = selectBottomPanelTab(layout, 'diag', viewport, { isScopeUnlocked: true });
+    expect(layout.bottomPanel.activeTab).toBe('diag');
+    expect(layout.bottomPanel.isSplitWatchOpen).toBe(false);
   });
 
   it('opens, focuses, reorders, and splits editor tabs without duplicates', () => {

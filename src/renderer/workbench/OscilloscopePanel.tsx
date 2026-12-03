@@ -1,5 +1,4 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
-import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
 import { formatHex32 } from '../../core/simulation/MmioBitfields';
 import {
   SCOPE_CH_AUX,
@@ -8,12 +7,11 @@ import {
   SCOPE_CH_STATUS,
   SCOPE_CH_UART_TX,
 } from '../../core/simulation/OscilloscopeTrace';
-import { hasAdc0AnalogStage, isBuildStage2 } from '../../core/starter/systemOverlay';
 import type {
   SimulationSnapshot,
   SimulationStatus,
 } from '../../core/simulation/SimulationSession';
-import { FloatingWindowFrame, type FloatingWindowControlProps } from './FloatingWindowFrame';
+import { hasAdc0AnalogStage, isBuildStage2 } from '../../core/starter/systemOverlay';
 
 export interface ScopeWaveformFrame {
   startCycle: number;
@@ -27,15 +25,12 @@ export interface ScopeWaveformFrame {
   ppMaxMv?: Int16Array;
 }
 
-interface FloatingOscilloscopeProps extends FloatingWindowControlProps {
-  windowState: FloatingWindowState;
+export interface OscilloscopePanelProps {
   stageId: string;
   simStatus: SimulationStatus;
   frames: readonly ScopeWaveformFrame[];
   cursorSnapshot: SimulationSnapshot | null;
   onSelectSnapshotCycle: (cycle: number | null) => void;
-  onToggleSnapBottom: () => void;
-  onClose: () => void;
 }
 
 const DIGITAL_CHANNELS = [
@@ -57,23 +52,65 @@ const ANALOG_CHANNELS = [
   { id: 'pp_volt', label: 'PP_VOLT', color: '#fb923c', minMv: -200, maxMv: 3500 },
 ] as const;
 
-export function FloatingOscilloscope({
-  windowState,
+interface BucketSample {
+  yLine: number;
+  bandTop?: number;
+  bandHeight?: number;
+}
+
+function drawStepWaveform(
+  ctx: CanvasRenderingContext2D,
+  color: string,
+  fillAlphaHex: string,
+  frames: readonly ScopeWaveformFrame[],
+  minCycle: number,
+  cycleSpan: number,
+  width: number,
+  sampleBucket: (frame: ScopeWaveformFrame, bucketIndex: number) => BucketSample | null,
+): void {
+  ctx.strokeStyle = color;
+  ctx.fillStyle = `${color}${fillAlphaHex}`;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  let started = false;
+
+  for (const frame of frames) {
+    const frameSpan = frame.endCycle - frame.startCycle;
+    if (frameSpan <= 0 || frame.bucketCount === 0) {
+      continue;
+    }
+    for (let b = 0; b < frame.bucketCount; b++) {
+      const sample = sampleBucket(frame, b);
+      if (!sample) {
+        continue;
+      }
+      const bStart = frame.startCycle + (b / frame.bucketCount) * frameSpan;
+      const bEnd = frame.startCycle + ((b + 1) / frame.bucketCount) * frameSpan;
+      const x0 = ((bStart - minCycle) / cycleSpan) * width;
+      const x1 = ((bEnd - minCycle) / cycleSpan) * width;
+
+      if (sample.bandTop !== undefined && sample.bandHeight !== undefined && sample.bandHeight > 0) {
+        ctx.fillRect(x0, sample.bandTop, Math.max(1, x1 - x0), sample.bandHeight);
+      }
+      if (!started) {
+        ctx.moveTo(x0, sample.yLine);
+        started = true;
+      } else {
+        ctx.lineTo(x0, sample.yLine);
+      }
+      ctx.lineTo(x1, sample.yLine);
+    }
+  }
+  ctx.stroke();
+}
+
+export function OscilloscopePanel({
   stageId,
   simStatus,
   frames,
   cursorSnapshot,
   onSelectSnapshotCycle,
-  onMoveWindow,
-  onResizeWindow,
-  onToggleSnapBottom,
-  onMinimize,
-  onToggleMaximize,
-  onClose,
-  onFocusWindow,
-  onSnapWindow,
-  onSnapPreviewChange,
-}: FloatingOscilloscopeProps) {
+}: OscilloscopePanelProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const digitalChannels = isBuildStage2(stageId)
@@ -119,41 +156,14 @@ export function FloatingOscilloscope({
         const ch = digitalChannels[chIdx]!;
         const yHigh = chIdx * rowHeight + 8;
         const yLow = (chIdx + 1) * rowHeight - 8;
-
-        ctx.strokeStyle = ch.color;
-        ctx.fillStyle = `${ch.color}44`;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        let started = false;
-
-        for (const frame of frames) {
-          const frameSpan = frame.endCycle - frame.startCycle;
-          if (frameSpan <= 0 || frame.bucketCount === 0) {
-            continue;
-          }
-          for (let b = 0; b < frame.bucketCount; b++) {
-            const bStart = frame.startCycle + (b / frame.bucketCount) * frameSpan;
-            const bEnd = frame.startCycle + ((b + 1) / frame.bucketCount) * frameSpan;
-            const x0 = ((bStart - minCycle) / cycleSpan) * width;
-            const x1 = ((bEnd - minCycle) / cycleSpan) * width;
-            const minHi = (frame.minMasks[b]! & ch.mask) !== 0;
-            const maxHi = (frame.maxMasks[b]! & ch.mask) !== 0;
-
-            if (maxHi && !minHi) {
-              // Peak-preserved pulse band
-              ctx.fillRect(x0, yHigh, Math.max(1, x1 - x0), yLow - yHigh);
-            }
-            const y = maxHi ? yHigh : yLow;
-            if (!started) {
-              ctx.moveTo(x0, y);
-              started = true;
-            } else {
-              ctx.lineTo(x0, y);
-            }
-            ctx.lineTo(x1, y);
-          }
-        }
-        ctx.stroke();
+        drawStepWaveform(ctx, ch.color, '44', frames, minCycle, cycleSpan, width, (frame, b) => {
+          const minHi = (frame.minMasks[b]! & ch.mask) !== 0;
+          const maxHi = (frame.maxMasks[b]! & ch.mask) !== 0;
+          return {
+            yLine: maxHi ? yHigh : yLow,
+            ...(maxHi && !minHi ? { bandTop: yHigh, bandHeight: yLow - yHigh } : {}),
+          };
+        });
       }
 
       for (let aIdx = 0; aIdx < analogChannels.length; aIdx++) {
@@ -167,39 +177,20 @@ export function FloatingOscilloscope({
           return yBottom - norm * (yBottom - yTop);
         };
 
-        ctx.strokeStyle = ch.color;
-        ctx.fillStyle = `${ch.color}33`;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        let started = false;
-
-        for (const frame of frames) {
-          const frameSpan = frame.endCycle - frame.startCycle;
+        drawStepWaveform(ctx, ch.color, '33', frames, minCycle, cycleSpan, width, (frame, b) => {
           const minArr = ch.id === 'cp_volt' ? frame.cpMinMv : frame.ppMinMv;
           const maxArr = ch.id === 'cp_volt' ? frame.cpMaxMv : frame.ppMaxMv;
-          if (frameSpan <= 0 || frame.bucketCount === 0 || !minArr || !maxArr) {
-            continue;
+          if (!minArr || !maxArr) {
+            return null;
           }
-          for (let b = 0; b < frame.bucketCount; b++) {
-            const bStart = frame.startCycle + (b / frame.bucketCount) * frameSpan;
-            const bEnd = frame.startCycle + ((b + 1) / frame.bucketCount) * frameSpan;
-            const x0 = ((bStart - minCycle) / cycleSpan) * width;
-            const x1 = ((bEnd - minCycle) / cycleSpan) * width;
-            const yMin = toY(minArr[b]!);
-            const yMax = toY(maxArr[b]!);
-            if (Math.abs(yMin - yMax) > 1) {
-              ctx.fillRect(x0, Math.min(yMin, yMax), Math.max(1, x1 - x0), Math.abs(yMin - yMax));
-            }
-            if (!started) {
-              ctx.moveTo(x0, yMax);
-              started = true;
-            } else {
-              ctx.lineTo(x0, yMax);
-            }
-            ctx.lineTo(x1, yMax);
-          }
-        }
-        ctx.stroke();
+          const yMin = toY(minArr[b]!);
+          const yMax = toY(maxArr[b]!);
+          const bandHeight = Math.abs(yMin - yMax);
+          return {
+            yLine: yMax,
+            ...(bandHeight > 1 ? { bandTop: Math.min(yMin, yMax), bandHeight } : {}),
+          };
+        });
       }
     }
 
@@ -213,11 +204,7 @@ export function FloatingOscilloscope({
       ctx.lineTo(cx, height);
       ctx.stroke();
     }
-  }, [frames, cycleSpan, minCycle, cursorSnapshot]);
-
-  if (!windowState.isOpen || windowState.isMinimized) {
-    return null;
-  }
+  }, [frames, cycleSpan, minCycle, cursorSnapshot, totalRows, digitalChannels, analogChannels]);
 
   const handleCanvasClick = (event: MouseEvent<HTMLCanvasElement>) => {
     if (simStatus === 'running' || cycleSpan <= 0 || !canvasRef.current) {
@@ -233,39 +220,7 @@ export function FloatingOscilloscope({
   };
 
   return (
-    <FloatingWindowFrame
-      windowState={windowState}
-      title={
-        <>
-          <span>Oscilloscope · 60Hz Peak-Preserving</span>{' '}
-          <span className="cc-badge">{stageId}</span>
-        </>
-      }
-      windowLabel="Oscilloscope"
-      testId="floating-oscilloscope"
-      ariaLabel="Oscilloscope"
-      className="cc-oscilloscope-window"
-      snappedBottom={Boolean(windowState.isSnappedBottom)}
-      onMoveWindow={onMoveWindow}
-      onResizeWindow={onResizeWindow}
-      onMinimize={onMinimize}
-      onToggleMaximize={onToggleMaximize}
-      onClose={onClose}
-      onFocusWindow={onFocusWindow}
-      onSnapWindow={onSnapWindow}
-      onSnapPreviewChange={onSnapPreviewChange}
-      extraTitlebarActions={
-        <button
-          type="button"
-          className={`cc-win-btn ${windowState.isSnappedBottom ? 'is-active' : ''}`}
-          data-testid="oscilloscope-snap-bottom-btn"
-          onClick={onToggleSnapBottom}
-        >
-          {windowState.isSnappedBottom ? 'Unsnap' : 'Snap Bottom'}
-        </button>
-      }
-    >
-
+    <div className="cc-oscilloscope-panel" data-testid="oscilloscope-panel">
       {cursorSnapshot && (
         <div className="cc-scope-cursor-banner" data-testid="snapshot-cursor-banner">
           <span>
@@ -298,12 +253,11 @@ export function FloatingOscilloscope({
               {ch.label}
             </div>
           ))}
-          {stageId === '1-2' && (
+          {!isBuildStage2(stageId) ? (
             <div className="cc-scope-ch-locked">🔒 UART_TX (1-3) · CP/PP (1-4)</div>
-          )}
-          {stageId === '1-3' && (
+          ) : !analogUnlocked ? (
             <div className="cc-scope-ch-locked">🔒 CP/PP (1-4)</div>
-          )}
+          ) : null}
         </div>
         <div className="cc-scope-canvas-wrap">
           <canvas
@@ -327,6 +281,6 @@ export function FloatingOscilloscope({
           </div>
         </div>
       </div>
-    </FloatingWindowFrame>
+    </div>
   );
 }

@@ -16,6 +16,7 @@ import {
 } from './WorkbenchLayout';
 
 export {
+  BOTTOM_PANEL_DEFAULT_HEIGHT,
   LEFT_SIDEBAR_DEFAULT_WIDTH,
   RIGHT_SIDEBAR_DEFAULT_WIDTH,
   applyWindowSnap,

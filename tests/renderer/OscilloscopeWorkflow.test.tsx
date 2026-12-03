@@ -10,6 +10,17 @@ import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 
+if (typeof window.PointerEvent === 'undefined') {
+  class PolyfillPointerEvent extends MouseEvent {
+    readonly pointerId: number;
+    constructor(type: string, params: PointerEventInit = {}) {
+      super(type, params);
+      this.pointerId = params.pointerId ?? 0;
+    }
+  }
+  window.PointerEvent = PolyfillPointerEvent as unknown as typeof PointerEvent;
+}
+
 function createScopeTestBridge(initialCode: string): WorkspaceBridgeApi {
   const base = createInMemoryWorkspaceBridge();
   const buildEngine = new BuildEngine(new NativeCompilerToolchain());
@@ -43,8 +54,8 @@ function createScopeTestBridge(initialCode: string): WorkspaceBridgeApi {
   };
 }
 
-describe('Floating Oscilloscope (Bottom Snap) & Read-Only Snapshot Cursor (Renderer)', () => {
-  it('unlocks Oscilloscope on stage 1-2, snaps to bottom, and inspects past snapshot cursor without mutating live head on resume', async () => {
+describe('Bottom Panel Oscilloscope, Split Watch & Read-Only Snapshot Cursor (Renderer)', () => {
+  it('unlocks Oscilloscope on stage 1-2, splits Oscilloscope + Watch & MMIO with ratio sash, and syncs past snapshot cursor without mutating live head on resume', async () => {
     const code = [
       '#include <stdint.h>',
       '#define GPIO_DIR (*(volatile uint32_t *)0x40001000u)',
@@ -63,21 +74,44 @@ describe('Floating Oscilloscope (Bottom Snap) & Read-Only Snapshot Cursor (Rende
     const bridge = createScopeTestBridge(code);
     render(<WorkbenchShell bridge={bridge} />);
 
-    // Oscilloscope launcher button is unlocked on stage 1-2
-    const scopeLauncher = await screen.findByRole('button', { name: 'Oscilloscope' });
-    expect(scopeLauncher).not.toBeDisabled();
+    // Open bottom panel and verify Oscilloscope tab is unlocked on stage 1-2
+    const bottomToggle = await screen.findByTestId('hud-toggle-bottom');
+    fireEvent.click(bottomToggle);
 
-    // Open Oscilloscope and toggle bottom magnetic snap
-    fireEvent.click(scopeLauncher);
-    const scopeWin = await screen.findByTestId('floating-oscilloscope');
-    expect(scopeWin).toBeInTheDocument();
-    expect(scopeWin).toHaveTextContent('CONTACTOR_COIL');
-    expect(scopeWin).toHaveTextContent('STATUS_LED');
-    expect(scopeWin).toHaveTextContent('FAULT_LED');
-    expect(scopeWin).toHaveTextContent('CONTACTOR_AUX');
+    const scopeTab = await screen.findByTestId('drawer-tab-scope');
+    expect(scopeTab).not.toBeDisabled();
+    fireEvent.click(scopeTab);
 
-    fireEvent.click(screen.getByTestId('oscilloscope-snap-bottom-btn'));
-    expect(scopeWin.getAttribute('data-snapped-bottom')).toBe('true');
+    const scopePanel = await screen.findByTestId('oscilloscope-panel');
+    expect(scopePanel).toBeInTheDocument();
+    expect(scopePanel).toHaveTextContent('CONTACTOR_COIL');
+    expect(scopePanel).toHaveTextContent('STATUS_LED');
+    expect(scopePanel).toHaveTextContent('FAULT_LED');
+    expect(scopePanel).toHaveTextContent('CONTACTOR_AUX');
+
+    // Toggle left/right split (Oscilloscope + Watch & MMIO) and adjust split ratio
+    const splitWatchBtn = screen.getByTestId('bottom-panel-split-watch-btn');
+    expect(splitWatchBtn).not.toBeDisabled();
+    fireEvent.click(splitWatchBtn);
+
+    const splitContainer = await screen.findByTestId('bottom-panel-split-container');
+    expect(splitContainer).toContainElement(screen.getByTestId('oscilloscope-panel'));
+    expect(splitContainer).toContainElement(screen.getByTestId('debug-watch-panel'));
+
+    const splitLeft = screen.getByTestId('bottom-panel-split-left');
+    expect(splitLeft).toHaveStyle({ width: '50%' });
+
+    Object.defineProperty(splitContainer, 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, width: 1000, height: 240, right: 1000, bottom: 240 }),
+    });
+    const splitSash = screen.getByTestId('bottom-panel-split-sash');
+    fireEvent.pointerDown(splitSash, { pointerId: 10, clientX: 500 });
+    fireEvent.pointerMove(splitSash, { pointerId: 10, clientX: 600 });
+    fireEvent.pointerUp(splitSash, { pointerId: 10, clientX: 600 });
+    expect(splitLeft).toHaveStyle({ width: '60%' });
+
+    fireEvent.doubleClick(splitSash);
+    expect(splitLeft).toHaveStyle({ width: '50%' });
 
     // Set breakpoint on line 11 via F9
     const editorHost = await screen.findByTestId('codemirror-editor');

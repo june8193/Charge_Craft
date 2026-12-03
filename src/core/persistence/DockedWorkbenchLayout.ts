@@ -56,7 +56,7 @@ const RIGHT_SIDEBAR_MAX_VIEWPORT_RATIO = 0.45;
 
 const BOTTOM_PANEL_MIN_HEIGHT = 120;
 const BOTTOM_PANEL_MAX_HEIGHT = 480;
-const BOTTOM_PANEL_DEFAULT_HEIGHT = 240;
+export const BOTTOM_PANEL_DEFAULT_HEIGHT = 240;
 const BOTTOM_PANEL_MAX_VIEWPORT_RATIO = 0.6;
 
 const BOTTOM_SPLIT_MIN_RATIO = 0.3;
@@ -391,6 +391,7 @@ export function selectBottomPanelTab(
       bottomPanel: {
         ...layout.bottomPanel,
         isOpen: true,
+        isSplitWatchOpen: false,
         activeTab: resolvedTab,
       },
     },

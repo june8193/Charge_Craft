@@ -19,8 +19,8 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | [📁]    | - Briefing (단독 배치)     | - 디버그 툴바 (Paused 시)     |   (헤더/클럭, 실행 컨트롤,     |
 | [📋]    | - Docs & Help (매뉴얼/용어) | - 코드 에디터 본문 (CodeMirror)|    LED/IO 카드, 전압 프리셋,   |
 | [📖]    |                            |------------------------------|    Ch 4 결함 주입)            |
-|         |                            | 하단 패널 (접기/열기)          | * 접힘 시 우측 끝 세로 Edge 탭 |
-|         |                            | (Diag/Raw/.i/Watch/UART0)    |   [Testbed]로 축소             |
+|         |                            | 하단 패널 (리사이즈/최대화/분할)| * 접힘 시 우측 끝 세로 Edge 탭 |
+|         |                            | (Scope/Diag/Raw/.i/Watch/UART)|   [Testbed]로 축소             |
 +---------------------------------------------------------------------------------------------------+
 | 하단 상태바 (Status Bar): [Stage 1-1]  [MCU: IDLE]  [0 errors]            [Flash -- · SRAM --]     |
 +---------------------------------------------------------------------------------------------------+
@@ -67,7 +67,8 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **다중 탭 2패인 에디터 (PaneWorkspace)** | `primary` / `secondary` 패인, 수직 분할선 | `src/renderer/workbench/PaneWorkspace.tsx` (`.cc-pane-workspace`, `.cc-pane-split-sash`, `.cc-editor-doc-view`) | 좌·우 2패인 분할(`25%~75%` 드래그 조절, 보조 패인 마지막 탭 닫힘 시 자동 축소), 탭 DnD 순서 변경·패인 간 이동, 코드 파일 및 `Docs & Help` 문서 탭(`SectionDetailView`/`ConceptDetailView`) 렌더링 지원 |
 | **디버그 툴바 (Debug Toolbar)** | `Continue`, `Step Over`, `Step Into`, `Inst Step (1 cyc)`, `Snapshot Cursor (Read-Only)` | `PaneWorkspace.tsx` (`.cc-debug-toolbar`) | 시뮬레이션 일시정지(`paused`) 상태에서 소스·명령어 단위 단계 실행 및 스냅샷 커서 읽기 전용 상태를 표시하는 툴바 |
 | **코드 에디터 본문 (CodeMirrorEditor)** | — | `src/renderer/workbench/CodeMirrorEditor.tsx` | C/Makefile 구문 강조, 브레이크포인트 거터(`●`), 실행 줄 하이라이트, 심볼→매뉴얼 이동 제공 |
-| **진단·디버그 드로어 (DiagnosticsDrawer)** | `Auto-Error / Diag (N)`, `Raw Log`, `.i Preview`, `Watch & MMIO`, `UART0` / `🔒 UART0` | `src/renderer/workbench/DiagnosticsDrawer.tsx` | 하단 패널(`cc-bottom-panel`)에 표시되는 5탭 드로어 |
+| **진단·디버그 드로어 (DiagnosticsDrawer)** | `Oscilloscope` / `🔒 Oscilloscope`, `Auto-Error / Diag (N)`, `Raw Log`, `.i Preview`, `Watch & MMIO`, `UART0` / `🔒 UART0`, `◫ Split Watch`, `□`/`❐`, `×` | `src/renderer/workbench/DiagnosticsDrawer.tsx` | 하단 패널(`cc-bottom-panel`)에 표시되는 6탭 통합 드로어. 상단 경계 드래그 리사이즈·최대화·좌·우 분할(`Oscilloscope` + `Watch & MMIO`) 지원 |
+| **오실로스코프 패널 (OscilloscopePanel)** | `CONTACTOR_COIL`, `STATUS_LED`, `FAULT_LED`, `CONTACTOR_AUX`, `UART_TX`, `CP_VOLT`, `PP_VOLT`, `Read-Only Snapshot`, `Live Head` | `src/renderer/workbench/OscilloscopePanel.tsx` | 60Hz Min-Max 파형 캔버스 및 파형 클릭 시 스냅샷 커서(`Read-Only Snapshot`) 선택 뷰 (스테이지 `1-2`부터 해금) |
 | **진단 카드 탭** | `Auto-Error / Diag (N)`, `Datasheet: ...`, `⚡ Quick Fix` | `DiagnosticsDrawer.tsx` (`activeTab === 'diag'`) | 빌드/런타임 에러 카드 목록. 클릭 시 해당 파일·줄로 이동하고 인라인 용어 강조(툴팁·팝오버)·매뉴얼 링크·Quick Fix 제공 |
 | **원본 빌드 로그 탭** | `Raw Log` | `DiagnosticsDrawer.tsx` (`activeTab === 'raw'`) | 컴파일러·링커의 원본 텍스트 출력 로그 뷰 |
 | **전처리 미리보기 탭** | `.i Preview` | `DiagnosticsDrawer.tsx` (`activeTab === 'preprocessed'`) | 마지막 성공 빌드의 전처리(`.i`) 결과 코드 뷰 |
@@ -117,7 +118,8 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | 대표 용어 | 설명 | 관련 코드 · 상태 키 |
 | --- | --- | --- |
 | **액티비티 바 뷰 전환 · 접기 (Activity Bar Toggle)** | `Explorer`, `Briefing`, `Docs & Help` 아이콘 클릭 시 해당 뷰로 전환하고 `leftSidebar.isOpen`을 펼치며, 이미 열린 활성 아이콘을 재클릭하면 왼쪽 사이드바를 접음 | `toggleActivityBarView`, `leftSidebar.view`, `leftSidebar.isOpen` |
-| **좌·우 사이드바 경계 드래그 리사이즈 · 기본 너비 복원** | 좌·우 사이드바 경계(`cc-sash-vertical`)를 드래그해 너비를 클램핑 범위 내에서 조절하고, 더블클릭 시 기본 너비(`260px` / `340px`)로 복원함 | `setLeftSidebarWidth`, `setRightSidebarWidth`, `left-sidebar-sash`, `right-sidebar-sash` |
+| **좌·우 사이드바 및 하단 패널 경계 드래그 리사이즈 · 기본 크기 복원** | 좌·우 사이드바(`cc-sash-vertical`) 및 하단 패널 상단 경계(`cc-sash-horizontal`)를 드래그해 크기를 클램핑 범위 내에서 조절하고, 더블클릭 시 기본값(`260px` / `340px` / `240px`)으로 복원함 | `setLeftSidebarWidth`, `setRightSidebarWidth`, `setBottomPanelHeight`, `bottom-panel-sash` |
+| **하단 패널 최대화 · 좌·우 분할 (Oscilloscope + Watch & MMIO)** | 하단 패널 헤더의 `□`/`❐`로 최대화·복원하고, `◫ Split Watch`로 `Oscilloscope`와 `Watch & MMIO`를 좌·우 분할(`0.3~0.7` 드래그 조절)하여 파형 클릭 시 스냅샷 커서와 워치 값을 즉시 동기화함 | `toggleBottomPanelMaximize`, `toggleBottomPanelSplitWatch`, `setBottomPanelSplitRatio` |
 | **오른쪽 사이드바 접기 · Edge 탭 복원** | `Testbed` 헤더의 `›` 버튼 또는 상단 HUD `◨ Right` 토글로 오른쪽 사이드바를 접으면 우측 끝 세로 `Testbed` edge 탭이 표시되고, 클릭 시 복원됨 | `toggleRightSidebar`, `right-sidebar-edge-tab` |
 | **상단 HUD 패널 토글 (`◧ Left` / `⬓ Bottom` / `◨ Right`)** | 상단 HUD 우측 토글 버튼으로 왼쪽 사이드바·하단 패널·오른쪽 사이드바 표시 여부를 즉시 전환하고 레이아웃을 영속화함 | `toggleLeftSidebar`, `toggleBottomPanel`, `toggleRightSidebar` |
 | **스냅샷 커서 (Read-Only Snapshot Cursor)** | 시뮬레이션 정지 상태에서 과거 사이클 시점을 선택해 해당 시점의 코드 줄·`Watch & MMIO` 값을 읽기 전용으로 조회하는 상태 (`Live Head`로 복귀) | `cursorSnapshot` |

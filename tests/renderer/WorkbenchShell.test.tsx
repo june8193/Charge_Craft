@@ -296,4 +296,79 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     fireEvent.click(screen.getByTestId('status-bar-diag'));
     expect(screen.getByTestId('bottom-panel')).toBeInTheDocument();
   });
+
+  it('resizes bottom panel via sash drag, resets on double-click, maximizes/restores, closes, and persists', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+
+    // Open bottom panel
+    fireEvent.click(screen.getByTestId('hud-toggle-bottom'));
+    const bottomPanel = screen.getByTestId('bottom-panel');
+    expect(bottomPanel).toHaveStyle({ height: '240px' });
+
+    // Drag sash upward to increase height
+    const bottomSash = screen.getByTestId('bottom-panel-sash');
+    fireEvent.pointerDown(bottomSash, { pointerId: 3, clientY: 600 });
+    fireEvent.pointerMove(bottomSash, { pointerId: 3, clientY: 500 });
+    fireEvent.pointerUp(bottomSash, { pointerId: 3, clientY: 500 });
+    expect(screen.getByTestId('bottom-panel')).toHaveStyle({ height: '340px' });
+
+    // Double-click sash resets to default height (240px)
+    fireEvent.doubleClick(bottomSash);
+    expect(screen.getByTestId('bottom-panel')).toHaveStyle({ height: '240px' });
+
+    // Drag again to 320px and maximize/restore
+    fireEvent.pointerDown(bottomSash, { pointerId: 4, clientY: 600 });
+    fireEvent.pointerMove(bottomSash, { pointerId: 4, clientY: 520 });
+    fireEvent.pointerUp(bottomSash, { pointerId: 4, clientY: 520 });
+    expect(screen.getByTestId('bottom-panel')).toHaveStyle({ height: '320px' });
+
+    fireEvent.click(screen.getByTestId('bottom-panel-maximize-btn'));
+    expect(screen.getByTestId('bottom-panel')).toHaveAttribute('data-maximized', 'true');
+
+    // Remount preserves height and maximized state
+    unmount();
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('bottom-panel')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('bottom-panel')).toHaveAttribute('data-maximized', 'true');
+
+    // Restore from maximized -> returns to 320px
+    fireEvent.click(screen.getByTestId('bottom-panel-maximize-btn'));
+    expect(screen.getByTestId('bottom-panel')).toHaveAttribute('data-maximized', 'false');
+    expect(screen.getByTestId('bottom-panel')).toHaveStyle({ height: '320px' });
+
+    // Close via header close button
+    fireEvent.click(screen.getByRole('button', { name: /Close Diagnostics Drawer/i }));
+    expect(screen.queryByTestId('bottom-panel')).not.toBeInTheDocument();
+  });
+
+  it('locks Oscilloscope on stage 1-1 with Diag as default tab and keeps UART0 locked before 1-3 clear', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('hud-toggle-bottom'));
+    expect(screen.getByTestId('bottom-panel')).toBeInTheDocument();
+
+    const scopeTab = screen.getByTestId('drawer-tab-scope');
+    expect(scopeTab).toBeDisabled();
+    expect(scopeTab).toHaveTextContent(/🔒\s*Oscilloscope/);
+
+    const uartTab = screen.getByTestId('drawer-tab-uart0');
+    expect(uartTab).toBeDisabled();
+    expect(uartTab).toHaveTextContent(/🔒\s*UART0/);
+
+    // Diag is active by default
+    const diagTab = screen.getByRole('button', { name: /Auto-Error \/ Diag/i });
+    expect(diagTab).toHaveClass('is-active');
+  });
 });

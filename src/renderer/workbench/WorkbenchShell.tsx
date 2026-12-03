@@ -37,6 +37,7 @@ import {
 } from '../../core/simulation/VerificationRunner';
 import { buildLiveMmioRegisterMap } from '../../core/simulation/MmioBitfields';
 import {
+  BOTTOM_PANEL_DEFAULT_HEIGHT,
   LEFT_SIDEBAR_DEFAULT_WIDTH,
   RIGHT_SIDEBAR_DEFAULT_WIDTH,
   clampDockedWorkbenchLayout,
@@ -45,10 +46,15 @@ import {
   openEditorTab,
   removeFileFromDockedLayout,
   renameFileInDockedLayout,
+  selectBottomPanelTab,
+  setBottomPanelHeight,
+  setBottomPanelSplitRatio,
   setLeftSidebarWidth,
   setRightSidebarWidth,
   toggleActivityBarView,
   toggleBottomPanel,
+  toggleBottomPanelMaximize,
+  toggleBottomPanelSplitWatch,
   toggleLeftSidebar,
   toggleRightSidebar,
   type BottomPanelTab,
@@ -65,7 +71,12 @@ import {
   exportWorkspaceZip,
   importDockedWorkspaceZip,
 } from '../../core/persistence/ZipArchive';
+import {
+  unpackAnalogScopeBuffer,
+  unpackScopeBuffer,
+} from '../../core/simulation/OscilloscopeTrace';
 import { SYSTEM_OVERLAY_FILES } from '../../core/starter/starterFiles';
+import { getStageRank } from '../../core/starter/systemOverlay';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
 import type {
   WorkspaceBridgeApi,
@@ -76,6 +87,8 @@ import { type EditorJumpLocation } from './CodeMirrorEditor';
 import { PaneWorkspace } from './PaneWorkspace';
 import { DiagnosticsDrawer, type DrawerTab } from './DiagnosticsDrawer';
 import { DebugWatchPanel } from './DebugWatchPanel';
+import { OscilloscopePanel, type ScopeWaveformFrame } from './OscilloscopePanel';
+import { ResizeSash } from './ResizeSash';
 import { ExplorerSidebar } from './ExplorerSidebar';
 import { FloatingDatasheet } from './FloatingDatasheet';
 import { MissionBriefingPanel } from './MissionBriefingPanel';
@@ -126,11 +139,15 @@ export const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   watchVariables: [],
 };
 
-function toDrawerTab(tab: BottomPanelTab): DrawerTab {
-  if (tab === 'raw' || tab === 'preprocessed' || tab === 'watch' || tab === 'uart0') {
-    return tab;
+function isScopeUnlockedForStage(stageId?: string): boolean {
+  return getStageRank(stageId ?? DEFAULT_STAGE_ID) >= 2;
+}
+
+function toDrawerTab(tab: BottomPanelTab, isScopeUnlocked: boolean): DrawerTab {
+  if (tab === 'scope' && !isScopeUnlocked) {
+    return 'diag';
   }
-  return 'diag';
+  return tab;
 }
 
 interface WorkbenchShellProps {
@@ -150,6 +167,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const registry = useMemo(() => new CurriculumRegistry(), []);
   const playableStageIds = useMemo(() => new Set(registry.getPlayableStageIds()), [registry]);
   const activeStageId = layout?.activeStageId ?? DEFAULT_STAGE_ID;
+  const isScopeUnlocked = isScopeUnlockedForStage(activeStageId);
 
   const [isBuilding, setIsBuilding] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -161,6 +179,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [jumpToLocation, setJumpToLocation] = useState<EditorJumpLocation | null>(null);
   const [simSnapshot, setSimSnapshot] = useState<SimulationSnapshot>(INITIAL_SIM_SNAPSHOT);
   const [cursorSnapshot, setCursorSnapshot] = useState<SimulationSnapshot | null>(null);
+  const [scopeFrames, setScopeFrames] = useState<ScopeWaveformFrame[]>([]);
   const [uartLog, setUartLog] = useState('');
   const [simSpeed, setSimSpeed] = useState(1);
   const [breakpoints, setBreakpoints] = useState<SourceBreakpoint[]>([]);
@@ -173,12 +192,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const elfDirtyRef = useRef(true);
   const cachedMainObjectRef = useRef<Uint8Array | null>(null);
   const lastFaultCycleRef = useRef<number | null>(null);
-  const sidebarDragRef = useRef<{
-    side: 'left' | 'right';
-    pointerId: number;
-    startX: number;
-    startWidth: number;
-  } | null>(null);
+  const sidebarStartWidthRef = useRef<Record<'left' | 'right', number>>({
+    left: LEFT_SIDEBAR_DEFAULT_WIDTH,
+    right: RIGHT_SIDEBAR_DEFAULT_WIDTH,
+  });
+  const bottomStartHeightRef = useRef(BOTTOM_PANEL_DEFAULT_HEIGHT);
 
   const latestWorkspaceRef = useRef<{
     playerFiles: PlayerFileRecord[];
@@ -257,14 +275,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   const openBottomTab = useCallback(
     (tab: BottomPanelTab) => {
-      updateLayout((prev) => ({
-        ...prev,
-        bottomPanel: {
-          ...prev.bottomPanel,
-          isOpen: true,
-          activeTab: tab,
-        },
-      }));
+      updateLayout((prev) =>
+        selectBottomPanelTab(prev, tab, getViewportSize(), {
+          isScopeUnlocked: isScopeUnlockedForStage(prev.activeStageId),
+        }),
+      );
     },
     [updateLayout],
   );
@@ -275,6 +290,32 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       setSimSnapshot(snapshot);
       if (delta.uartTxText) {
         setUartLog((prev) => prev + delta.uartTxText);
+      }
+      if (delta.scopeBuffer.byteLength > 0) {
+        const unpacked = unpackScopeBuffer(delta.scopeBuffer);
+        const analog =
+          delta.analogScopeBuffer.byteLength > 0
+            ? unpackAnalogScopeBuffer(delta.analogScopeBuffer)
+            : null;
+        if (unpacked.bucketCount > 0) {
+          setScopeFrames((prev) => {
+            const next = [
+              ...prev,
+              {
+                startCycle: delta.scopeFrameStartCycle,
+                endCycle: delta.scopeFrameEndCycle,
+                bucketCount: unpacked.bucketCount,
+                minMasks: unpacked.minMasks,
+                maxMasks: unpacked.maxMasks,
+                cpMinMv: analog?.cpMinMv,
+                cpMaxMv: analog?.cpMaxMv,
+                ppMinMv: analog?.ppMinMv,
+                ppMaxMv: analog?.ppMaxMv,
+              },
+            ];
+            return next.length > 240 ? next.slice(next.length - 240) : next;
+          });
+        }
       }
       if (snapshot.status === 'paused' && snapshot.cycleCount > 0) {
         updateLayout((prev) => ({
@@ -647,14 +688,16 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         setMemoryUsage(result.elf.memoryUsage);
         setPreprocessedSource(result.preprocessedSource);
         setDiagnostics([]);
-        updateLayout((prev) => ({
-          ...prev,
-          bottomPanel: { ...prev.bottomPanel, isOpen: false },
-        }));
+        updateLayout((prev) =>
+          prev.bottomPanel.activeTab === 'diag' && !prev.bottomPanel.isSplitWatchOpen
+            ? { ...prev, bottomPanel: { ...prev.bottomPanel, isOpen: false } }
+            : prev,
+        );
         elfDirtyRef.current = false;
         cachedMainObjectRef.current = result.objectBytes;
         lastFaultCycleRef.current = null;
         setCursorSnapshot(null);
+        setScopeFrames([]);
         setUartLog('');
         simClientRef.current?.loadElf(result.elf);
         simClientRef.current?.setBreakpoints(breakpointsRef.current);
@@ -681,6 +724,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       }
     } else if (simSnapshot.status === 'fault' || simSnapshot.status === 'halted') {
       lastFaultCycleRef.current = null;
+      setScopeFrames([]);
       setUartLog('');
       simClientRef.current?.reset();
     }
@@ -694,6 +738,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const handleSandboxReset = useCallback(() => {
     lastFaultCycleRef.current = null;
     setCursorSnapshot(null);
+    setScopeFrames([]);
     setUartLog('');
     simClientRef.current?.reset();
   }, []);
@@ -701,6 +746,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const handleVerify = useCallback(async () => {
     setIsVerifying(true);
     setCursorSnapshot(null);
+    setScopeFrames([]);
     try {
       const result = await bridge.buildVerify(
         playerFiles,
@@ -933,19 +979,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   const commitSidebarResize = (
     side: 'left' | 'right',
-    event: React.PointerEvent<HTMLDivElement>,
+    deltaX: number,
     immediate: boolean,
   ) => {
-    const drag = sidebarDragRef.current;
-    if (!drag || drag.side !== side || drag.pointerId !== event.pointerId) {
-      return;
-    }
-    if (immediate) {
-      sidebarDragRef.current = null;
-      event.currentTarget.releasePointerCapture?.(event.pointerId);
-    }
-    const delta = event.clientX - drag.startX;
-    const nextWidth = side === 'left' ? drag.startWidth + delta : drag.startWidth - delta;
+    const startWidth = sidebarStartWidthRef.current[side];
+    const nextWidth = side === 'left' ? startWidth + deltaX : startWidth - deltaX;
     const viewport = getViewportSize();
     updateLayout(
       (prev) =>
@@ -961,27 +999,14 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     width: number,
     defaultWidth: number,
   ) => (
-    <div
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={`Resize ${side} sidebar`}
-      className="cc-sash cc-sash-vertical"
-      data-testid={`${side}-sidebar-sash`}
-      onPointerDown={(event) => {
-        event.stopPropagation();
-        sidebarDragRef.current = {
-          side,
-          pointerId: event.pointerId,
-          startX: event.clientX,
-          startWidth: width,
-        };
-        event.currentTarget.setPointerCapture?.(event.pointerId);
+    <ResizeSash
+      orientation="vertical"
+      ariaLabel={`Resize ${side} sidebar`}
+      testId={`${side}-sidebar-sash`}
+      onDragStart={() => {
+        sidebarStartWidthRef.current[side] = width;
       }}
-      onPointerMove={(event) => commitSidebarResize(side, event, false)}
-      onPointerUp={(event) => commitSidebarResize(side, event, true)}
-      onPointerCancel={() => {
-        sidebarDragRef.current = null;
-      }}
+      onDrag={(_event, immediate, delta) => commitSidebarResize(side, delta.x, immediate)}
       onDoubleClick={() =>
         updateLayout((prev) =>
           side === 'left'
@@ -991,6 +1016,14 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       }
     />
   );
+
+  const commitBottomResize = (deltaY: number, immediate: boolean) => {
+    const nextHeight = bottomStartHeightRef.current - deltaY;
+    updateLayout(
+      (prev) => setBottomPanelHeight(prev, nextHeight, getViewportSize()),
+      immediate,
+    );
+  };
 
   if (!layout) {
     return (
@@ -1223,7 +1256,10 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           )}
 
           {/* Center Workspace (Editor + Bottom Panel) */}
-          <main className="cc-center-workspace" data-testid="center-workspace">
+          <main
+            className={`cc-center-workspace ${layout.bottomPanel.isOpen && layout.bottomPanel.isMaximized ? 'is-bottom-maximized' : ''}`}
+            data-testid="center-workspace"
+          >
             <PaneWorkspace
               editorLayout={layout.editor}
               playerFiles={playerFiles}
@@ -1252,36 +1288,88 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             />
 
             {layout.bottomPanel.isOpen && (
-              <section
-                className="cc-bottom-panel"
-                data-testid="bottom-panel"
-                style={{ height: `${layout.bottomPanel.height}px` }}
-              >
-                <DiagnosticsDrawer
-                  isOpen
-                  activeTab={toDrawerTab(layout.bottomPanel.activeTab)}
-                  diagnostics={diagnostics}
-                  rawLog={rawLog}
-                  preprocessedSource={preprocessedSource}
-                  watchPanelSlot={<DebugWatchPanel snapshot={displayedSnapshot} />}
-                  uartMonitorUnlocked={
-                    stageProgress['1-3']?.status === 'cleared' ||
-                    stageProgress['1-3']?.status === 'needs_reverify'
+              <>
+                {!layout.bottomPanel.isMaximized && (
+                  <ResizeSash
+                    orientation="horizontal"
+                    ariaLabel="Resize bottom panel"
+                    testId="bottom-panel-sash"
+                    onDragStart={() => {
+                      bottomStartHeightRef.current = layout.bottomPanel.height;
+                    }}
+                    onDrag={(_event, immediate, delta) => commitBottomResize(delta.y, immediate)}
+                    onDoubleClick={() =>
+                      updateLayout((prev) =>
+                        setBottomPanelHeight(prev, BOTTOM_PANEL_DEFAULT_HEIGHT, getViewportSize()),
+                      )
+                    }
+                  />
+                )}
+                <section
+                  className={`cc-bottom-panel ${layout.bottomPanel.isMaximized ? 'is-maximized' : ''}`}
+                  data-testid="bottom-panel"
+                  data-maximized={String(layout.bottomPanel.isMaximized)}
+                  style={
+                    layout.bottomPanel.isMaximized
+                      ? undefined
+                      : { height: `${layout.bottomPanel.height}px` }
                   }
-                  uartLog={uartLog}
-                  onClearUartLog={() => setUartLog('')}
-                  onSelectTab={(tab) => openBottomTab(tab)}
-                  onClose={() =>
-                    updateLayout((prev) => ({
-                      ...prev,
-                      bottomPanel: { ...prev.bottomPanel, isOpen: false },
-                    }))
-                  }
-                  onSelectDiagnostic={handleSelectDiagnostic}
-                  onApplyQuickFix={handleApplyQuickFix}
-                  onOpenManualSection={openManualSection}
-                />
-              </section>
+                >
+                  <DiagnosticsDrawer
+                    isOpen
+                    isMaximized={layout.bottomPanel.isMaximized}
+                    isSplitWatchOpen={layout.bottomPanel.isSplitWatchOpen}
+                    splitRatio={layout.bottomPanel.splitRatio}
+                    activeTab={toDrawerTab(layout.bottomPanel.activeTab, isScopeUnlocked)}
+                    diagnostics={diagnostics}
+                    rawLog={rawLog}
+                    preprocessedSource={preprocessedSource}
+                    scopeUnlocked={isScopeUnlocked}
+                    scopePanelSlot={
+                      <OscilloscopePanel
+                        stageId={activeStageId}
+                        simStatus={simSnapshot.status}
+                        frames={scopeFrames}
+                        cursorSnapshot={cursorSnapshot}
+                        onSelectSnapshotCycle={(cycle) =>
+                          simClientRef.current?.querySnapshotAtCycle(cycle)
+                        }
+                      />
+                    }
+                    watchPanelSlot={<DebugWatchPanel snapshot={displayedSnapshot} />}
+                    uartMonitorUnlocked={
+                      stageProgress['1-3']?.status === 'cleared' ||
+                      stageProgress['1-3']?.status === 'needs_reverify'
+                    }
+                    uartLog={uartLog}
+                    onClearUartLog={() => setUartLog('')}
+                    onSelectTab={(tab) => openBottomTab(tab)}
+                    onToggleSplitWatch={() =>
+                      updateLayout((prev) =>
+                        toggleBottomPanelSplitWatch(prev, getViewportSize(), { isScopeUnlocked }),
+                      )
+                    }
+                    onChangeSplitRatio={(ratio, commit) =>
+                      updateLayout(
+                        (prev) => setBottomPanelSplitRatio(prev, ratio, getViewportSize()),
+                        commit,
+                      )
+                    }
+                    onToggleMaximize={() =>
+                      updateLayout((prev) => toggleBottomPanelMaximize(prev, getViewportSize()))
+                    }
+                    onClose={() =>
+                      updateLayout((prev) => ({
+                        ...prev,
+                        bottomPanel: { ...prev.bottomPanel, isOpen: false },
+                      }))
+                    }
+                    onSelectDiagnostic={handleSelectDiagnostic}
+                    onApplyQuickFix={handleApplyQuickFix}
+                    onOpenManualSection={openManualSection}
+                  />
+                </section>
+              </>
             )}
           </main>
 

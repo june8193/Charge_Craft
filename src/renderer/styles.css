@@ -3102,6 +3102,11 @@ body,
   cursor: col-resize;
 }
 
+.cc-sash-horizontal {
+  height: 4px;
+  cursor: row-resize;
+}
+
 .cc-sash:hover {
   background: var(--cc-accent-border);
 }
@@ -3240,6 +3245,52 @@ body,
   overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+
+.cc-center-workspace.is-bottom-maximized > :not(.cc-bottom-panel) {
+  display: none;
+}
+
+.cc-bottom-panel.is-maximized {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+
+.cc-diag-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cc-oscilloscope-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  min-height: 0;
+}
+
+.cc-bottom-split-container {
+  display: flex;
+  flex-direction: row;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cc-bottom-split-pane {
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 6px;
+}
+
+.cc-bottom-split-right {
+  flex: 1 1 0;
+  padding-right: 0;
+  padding-left: 6px;
 }
 
 .cc-docked-shell .cc-testbed-stage {
