@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Compartment, EditorState, RangeSet, StateEffect, StateField } from '@codemirror/state';
+import { Annotation, Compartment, EditorState, RangeSet, StateEffect, StateField } from '@codemirror/state';
 import {
   Decoration,
   EditorView,
@@ -31,6 +31,7 @@ interface CodeMirrorEditorProps {
   breakpoints?: readonly number[];
   onToggleBreakpoint?: (line: number) => void;
   executionLine?: number | null;
+  readOnly?: boolean;
   onOpenManualSection?: (manualSectionId: string) => void;
 }
 
@@ -97,6 +98,12 @@ const executionLineField = StateField.define<DecorationSet>({
 });
 
 const modeCompartment = new Compartment();
+const readOnlyCompartment = new Compartment();
+const externalSyncAnnotation = Annotation.define<boolean>();
+
+function buildReadOnlyExtension(readOnly: boolean) {
+  return [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)];
+}
 
 function buildModeExtension(isMakefile: boolean) {
   if (!isMakefile) {
@@ -151,6 +158,7 @@ export function CodeMirrorEditor({
   breakpoints = [],
   onToggleBreakpoint,
   executionLine = null,
+  readOnly = false,
   onOpenManualSection,
 }: CodeMirrorEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -207,9 +215,13 @@ export function CodeMirrorEditor({
         breakpointKeymap,
         basicSetup,
         modeCompartment.of(buildModeExtension(isMakefile)),
+        readOnlyCompartment.of(buildReadOnlyExtension(readOnly)),
         oneDark,
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
+          if (
+            update.docChanged &&
+            !update.transactions.some((tr) => tr.annotation(externalSyncAnnotation))
+          ) {
             onChangeRef.current(update.state.doc.toString());
           }
           if (update.selectionSet || update.docChanged) {
@@ -305,10 +317,21 @@ export function CodeMirrorEditor({
     if (!view) {
       return;
     }
+    view.dispatch({
+      effects: readOnlyCompartment.reconfigure(buildReadOnlyExtension(readOnly)),
+    });
+  }, [readOnly]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) {
+      return;
+    }
     const current = view.state.doc.toString();
     if (current !== value) {
       view.dispatch({
         changes: { from: 0, to: current.length, insert: value },
+        annotations: externalSyncAnnotation.of(true),
       });
     }
   }, [value]);
@@ -364,6 +387,7 @@ export function CodeMirrorEditor({
         data-cursor-line={String(cursorLine)}
         data-breakpoints={breakpoints.join(',')}
         data-execution-line={executionLine !== null && executionLine !== undefined ? String(executionLine) : ''}
+        data-readonly={readOnly ? 'true' : undefined}
       />
       {hoveredSymbol && (
         <div

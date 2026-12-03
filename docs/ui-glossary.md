@@ -63,8 +63,9 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | 대표 용어 | 화면 라벨 | 코드 파일 · 컴포넌트 | 역할 · 설명 |
 | --- | --- | --- | --- |
 | **파일 탐색기 사이드바 (ExplorerSidebar)** | `EXPLORER`, `src/`, `include/`, `+ New File`, `✎`, `🗑`, `🔒 Makefile` | `src/renderer/workbench/ExplorerSidebar.tsx` | 왼쪽 사이드바 `Explorer` 뷰의 VFS 프로젝트 파일 탐색·생성·이름변경·삭제 및 Ch 4 이전 잠금 슬롯 표시 영역 |
-| **에디터 상단 바 (Tab Bar)** | 활성 파일명, `Flash ... / SRAM ...`, `.i Preview`, `Build` | `WorkbenchShell.tsx` (`.cc-tab-bar`) | 현재 열린 파일 표시, 메모리 사용량 배지, 전처리 미리보기, 빌드 실행 |
-| **디버그 툴바 (Debug Toolbar)** | `Continue`, `Step Over`, `Step Into`, `Inst Step (1 cyc)` | `WorkbenchShell.tsx` (`.cc-debug-toolbar`) | 시뮬레이션 일시정지(`paused`) 상태에서 소스·명령어 단위 단계 실행을 제어하는 툴바 |
+| **에디터 상단 바 (Tab Bar)** | 활성 파일명, `●` 미저장 표시, `×` 탭 닫기, `Split`, `Flash ... / SRAM ...`, `.i Preview`, `Build` | `PaneWorkspace.tsx` (`.cc-tab-bar`, `.cc-editor-tab`) | 패인별 다중 탭 전환·닫기·드래그 앤 드롭, 우측 2패인 분할, 메모리 사용량 배지, 전처리 미리보기, 빌드 실행 |
+| **다중 탭 2패인 에디터 (PaneWorkspace)** | `primary` / `secondary` 패인, 수직 분할선 | `src/renderer/workbench/PaneWorkspace.tsx` (`.cc-pane-workspace`, `.cc-pane-split-sash`) | 좌·우 2패인 분할(`25%~75%` 드래그 조절, 보조 패인 마지막 탭 닫힘 시 자동 축소) 및 탭 DnD 순서 변경·패인 간 이동 지원 |
+| **디버그 툴바 (Debug Toolbar)** | `Continue`, `Step Over`, `Step Into`, `Inst Step (1 cyc)`, `Snapshot Cursor (Read-Only)` | `PaneWorkspace.tsx` (`.cc-debug-toolbar`) | 시뮬레이션 일시정지(`paused`) 상태에서 소스·명령어 단위 단계 실행 및 스냅샷 커서 읽기 전용 상태를 표시하는 툴바 |
 | **코드 에디터 본문 (CodeMirrorEditor)** | — | `src/renderer/workbench/CodeMirrorEditor.tsx` | C/Makefile 구문 강조, 브레이크포인트 거터(`●`), 실행 줄 하이라이트, 심볼→매뉴얼 이동 제공 |
 | **진단·디버그 드로어 (DiagnosticsDrawer)** | `Auto-Error / Diag (N)`, `Raw Log`, `.i Preview`, `Watch & MMIO`, `UART0` / `🔒 UART0` | `src/renderer/workbench/DiagnosticsDrawer.tsx` | 하단 패널(`cc-bottom-panel`)에 표시되는 5탭 드로어 |
 | **진단 카드 탭** | `Auto-Error / Diag (N)`, `Datasheet: ...`, `⚡ Quick Fix` | `DiagnosticsDrawer.tsx` (`activeTab === 'diag'`) | 빌드/런타임 에러 카드 목록. 클릭 시 해당 파일·줄로 이동하고 인라인 용어 강조(툴팁·팝오버)·매뉴얼 링크·Quick Fix 제공 |
@@ -72,7 +73,6 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **전처리 미리보기 탭** | `.i Preview` | `DiagnosticsDrawer.tsx` (`activeTab === 'preprocessed'`) | 마지막 성공 빌드의 전처리(`.i`) 결과 코드 뷰 |
 | **워치 · MMIO 패널 (DebugWatchPanel)** | `Watch & MMIO`, `32-bit MMIO (SYS / GPIO / IRQ_CTRL)`, `Global Variables (.symtab)` | `src/renderer/workbench/DebugWatchPanel.tsx` | 현재(또는 스냅샷 커서) 시점의 PC, MMIO 레지스터·비트필드, `.symtab` 전역변수(`uint`/`int`/`hex` 순환) 표시 |
 | **UART 시리얼 모니터 탭** | `UART0` (`UART0 Serial Console`), `Clear` | `DiagnosticsDrawer.tsx` (`activeTab === 'uart0'`) | 가상 MCU `UART0` 송신 텍스트 출력 뷰 (스테이지 `1-3` 클리어 시 해금) |
-| **보조 플로팅 에디터 (FloatingSecondaryEditor)** | `Secondary Editor — {path}`, `_`, `□`/`❐`, `×` | `src/renderer/workbench/FloatingSecondaryEditor.tsx` | (레거시; Ticket 03에서 2패인 에디터로 대체 예정) |
 
 ### 도킹 문서 & 도움말 (`FloatingDatasheet`)
 

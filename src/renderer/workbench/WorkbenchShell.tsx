@@ -15,10 +15,7 @@ import {
 } from '../../core/build/BuildConfig';
 import type { BuildSuccessResult } from '../../core/build/BuildEngine';
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
-import {
-  debugPathsMatch,
-  type MemoryUsageSummary,
-} from '../../core/build/ElfParser';
+import type { MemoryUsageSummary } from '../../core/build/ElfParser';
 import {
   CurriculumRegistry,
   DEFAULT_STAGE_ID,
@@ -75,7 +72,8 @@ import type {
   WorkspaceSavePayload,
 } from '../../main/ipcContract';
 import { SimulationClient } from '../simulation/SimulationClient';
-import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
+import { type EditorJumpLocation } from './CodeMirrorEditor';
+import { PaneWorkspace } from './PaneWorkspace';
 import { DiagnosticsDrawer, type DrawerTab } from './DiagnosticsDrawer';
 import { DebugWatchPanel } from './DebugWatchPanel';
 import { ExplorerSidebar } from './ExplorerSidebar';
@@ -83,13 +81,13 @@ import { FloatingDatasheet } from './FloatingDatasheet';
 import { MissionBriefingPanel } from './MissionBriefingPanel';
 import { InlineConceptProvider } from './InlineConceptText';
 import { BuildPipelineOverlay } from './BuildPipelineOverlay';
-import { formatMemoryUsageBadge, StatusBar } from './StatusBar';
+import { StatusBar } from './StatusBar';
 import { TechTreeOverlay } from './TechTreeOverlay';
 import { TestbedStage } from './TestbedStage';
 import { useDatasheetNavigation } from './useDatasheetNavigation';
 import { getViewportSize } from './useWindowResize';
 
-const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
+export const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   status: 'idle',
   cycleCount: 0,
   elapsedMs: 0,
@@ -166,6 +164,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [uartLog, setUartLog] = useState('');
   const [simSpeed, setSimSpeed] = useState(1);
   const [breakpoints, setBreakpoints] = useState<SourceBreakpoint[]>([]);
+  const [dirtyPaths, setDirtyPaths] = useState<ReadonlySet<string>>(() => new Set());
   const breakpointsRef = useRef<SourceBreakpoint[]>([]);
   breakpointsRef.current = breakpoints;
 
@@ -209,7 +208,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   const persistNow = useCallback(
     (payload: WorkspaceSavePayload) => {
-      void bridge.saveWorkspace(payload);
+      void bridge.saveWorkspace(payload).then(() => {
+        setDirtyPaths((prev) => (prev.size === 0 ? prev : new Set()));
+      });
     },
     [bridge],
   );
@@ -500,6 +501,14 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       }
       elfDirtyRef.current = true;
       cachedMainObjectRef.current = null;
+      setDirtyPaths((prev) => {
+        if (prev.has(targetPath)) {
+          return prev;
+        }
+        const next = new Set(prev);
+        next.add(targetPath);
+        return next;
+      });
       setPlayerFiles((prev) => {
         const nextSeq = getNextMtimeSeq(prev);
         const exists = prev.some((f) => f.path === targetPath);
@@ -519,13 +528,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       });
     },
     [buildConfig, layout, milestoneSnapshots, schedulePersist, stageProgress],
-  );
-
-  const handleCodeChange = useCallback(
-    (nextCode: string) => {
-      updateFileContent(activeFilePath, nextCode);
-    },
-    [activeFilePath, updateFileContent],
   );
 
   const commitWorkspaceMutation = useCallback(
@@ -631,7 +633,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     [buildConfig, commitWorkspaceMutation, playerFiles],
   );
 
-  const activeFile = playerFiles.find((f) => f.path === activeFilePath);
   const filePaths = useMemo(
     () => playerFiles.map((f) => f.path).sort((a, b) => a.localeCompare(b)),
     [playerFiles],
@@ -733,19 +734,16 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     simClientRef.current?.setAuxInput(!simSnapshot.auxInputOn);
   }, [simSnapshot.auxInputOn]);
 
-  const handleToggleBreakpoint = useCallback(
-    (line: number) => {
-      setBreakpoints((prev) => {
-        const exists = prev.some((bp) => bp.file === activeFilePath && bp.line === line);
-        const next = exists
-          ? prev.filter((bp) => !(bp.file === activeFilePath && bp.line === line))
-          : [...prev, { file: activeFilePath, line }];
-        simClientRef.current?.setBreakpoints(next);
-        return next;
-      });
-    },
-    [activeFilePath],
-  );
+  const handleToggleBreakpoint = useCallback((targetPath: string, line: number) => {
+    setBreakpoints((prev) => {
+      const exists = prev.some((bp) => bp.file === targetPath && bp.line === line);
+      const next = exists
+        ? prev.filter((bp) => !(bp.file === targetPath && bp.line === line))
+        : [...prev, { file: targetPath, line }];
+      simClientRef.current?.setBreakpoints(next);
+      return next;
+    });
+  }, []);
 
   const handleDebugContinue = useCallback(() => {
     setCursorSnapshot(null);
@@ -768,23 +766,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   }, []);
 
   const displayedSnapshot = cursorSnapshot ?? simSnapshot;
-
-  const activeFileBreakpoints = useMemo(
-    () => breakpoints.filter((bp) => bp.file === activeFilePath).map((bp) => bp.line),
-    [activeFilePath, breakpoints],
-  );
-
-  const executionLine = useMemo(() => {
-    if (displayedSnapshot.status !== 'paused' && displayedSnapshot.status !== 'fault') {
-      return null;
-    }
-    if (!displayedSnapshot.location) {
-      return null;
-    }
-    return debugPathsMatch(displayedSnapshot.location.file, activeFilePath)
-      ? displayedSnapshot.location.line
-      : null;
-  }, [activeFilePath, displayedSnapshot.location, displayedSnapshot.status]);
 
   const liveRegisters = useMemo(
     () => buildLiveMmioRegisterMap(displayedSnapshot),
@@ -1245,88 +1226,29 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
           {/* Center Workspace (Editor + Bottom Panel) */}
           <main className="cc-center-workspace" data-testid="center-workspace">
-            <div className="cc-editor-area">
-              <div className="cc-tab-bar">
-                <span className="cc-tab-active-file" data-testid="active-editor-file">
-                  {activeFilePath}
-                </span>
-                <div className="cc-tab-actions">
-                  {memoryUsage && (
-                    <span className="cc-memory-badge" data-testid="build-memory-usage">
-                      {formatMemoryUsageBadge(memoryUsage)}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    className="cc-action-btn"
-                    data-testid="preprocessed-preview-btn"
-                    disabled={preprocessedSource === null}
-                    onClick={() => openBottomTab('preprocessed')}
-                  >
-                    .i Preview
-                  </button>
-                  <button
-                    type="button"
-                    className="cc-action-btn is-build"
-                    data-testid="build-button"
-                    disabled={isBuilding}
-                    onClick={() => void handleBuild()}
-                  >
-                    {isBuilding ? 'Building…' : 'Build'}
-                  </button>
-                </div>
-              </div>
-
-              {simSnapshot.status === 'paused' && (
-                <div className="cc-debug-toolbar" data-testid="debug-toolbar">
-                  <span className="cc-debug-badge">PAUSED</span>
-                  <button
-                    type="button"
-                    className="cc-debug-btn"
-                    data-testid="debug-continue-btn"
-                    onClick={handleDebugContinue}
-                  >
-                    Continue
-                  </button>
-                  <button
-                    type="button"
-                    className="cc-debug-btn"
-                    data-testid="debug-step-over-btn"
-                    onClick={handleDebugStepOver}
-                  >
-                    Step Over
-                  </button>
-                  <button
-                    type="button"
-                    className="cc-debug-btn"
-                    data-testid="debug-step-into-btn"
-                    onClick={handleDebugStepInto}
-                  >
-                    Step Into
-                  </button>
-                  <button
-                    type="button"
-                    className="cc-debug-btn"
-                    data-testid="debug-step-inst-btn"
-                    onClick={handleDebugStepInstruction}
-                  >
-                    Inst Step (1 cyc)
-                  </button>
-                </div>
-              )}
-
-              <div className="cc-editor-body">
-                <CodeMirrorEditor
-                  value={activeFile?.content ?? ''}
-                  jumpToLocation={jumpToLocation}
-                  breakpoints={activeFileBreakpoints}
-                  executionLine={executionLine}
-                  onToggleBreakpoint={handleToggleBreakpoint}
-                  onChange={handleCodeChange}
-                  onOpenManualSection={openManualSection}
-                />
-              </div>
-            </div>
+            <PaneWorkspace
+              editorLayout={layout.editor}
+              playerFiles={playerFiles}
+              dirtyPaths={dirtyPaths}
+              memoryUsage={memoryUsage}
+              isBuilding={isBuilding}
+              hasPreprocessedSource={preprocessedSource !== null}
+              simStatus={simSnapshot.status}
+              displayedSnapshot={displayedSnapshot}
+              isSnapshotCursorActive={cursorSnapshot !== null}
+              breakpoints={breakpoints}
+              jumpToLocation={jumpToLocation}
+              onUpdateLayout={updateLayout}
+              onCodeChange={updateFileContent}
+              onToggleBreakpoint={handleToggleBreakpoint}
+              onBuild={() => void handleBuild()}
+              onOpenPreprocessed={() => openBottomTab('preprocessed')}
+              onDebugContinue={handleDebugContinue}
+              onDebugStepOver={handleDebugStepOver}
+              onDebugStepInto={handleDebugStepInto}
+              onDebugStepInstruction={handleDebugStepInstruction}
+              onOpenManualSection={openManualSection}
+            />
 
             {layout.bottomPanel.isOpen && (
               <section

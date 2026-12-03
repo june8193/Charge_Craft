@@ -1,0 +1,289 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
+import { PaneWorkspace } from '../../src/renderer/workbench/PaneWorkspace';
+import { INITIAL_SIM_SNAPSHOT, WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
+
+if (typeof window.PointerEvent === 'undefined') {
+  class PolyfillPointerEvent extends MouseEvent {
+    readonly pointerId: number;
+    constructor(type: string, params: PointerEventInit = {}) {
+      super(type, params);
+      this.pointerId = params.pointerId ?? 0;
+    }
+  }
+  window.PointerEvent = PolyfillPointerEvent as unknown as typeof PointerEvent;
+}
+
+describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
+  it('opens tabs from Explorer, switches tabs, tracks dirty state, closes tabs, and persists across remount', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      playerFiles: [
+        ...initial.playerFiles,
+        { path: 'include/hal_led.h', content: '#pragma once\nvoid led_on(void);\n', mtimeSeq: 2 },
+      ],
+    });
+
+    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-pane-primary')).toBeInTheDocument();
+    });
+
+    // Initially only src/main.c is open
+    const primaryPane = screen.getByTestId('editor-pane-primary');
+    expect(within(primaryPane).getByTestId('editor-tab-primary-0')).toHaveTextContent('src/main.c');
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/main.c');
+
+    // Click include/hal_led.h in Explorer -> opens second tab and focuses it
+    fireEvent.click(screen.getByTestId('explorer-file-include/hal_led.h'));
+    await waitFor(() => {
+      expect(within(primaryPane).getByTestId('editor-tab-primary-1')).toHaveTextContent('include/hal_led.h');
+      expect(screen.getByTestId('active-editor-file')).toHaveTextContent('include/hal_led.h');
+    });
+
+    // Click src/main.c tab -> switches back to src/main.c
+    fireEvent.click(within(primaryPane).getByTestId('editor-tab-primary-0'));
+    await waitFor(() => {
+      expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/main.c');
+    });
+
+    // Close include/hal_led.h tab via × button
+    fireEvent.click(within(primaryPane).getByTestId('close-tab-primary-1'));
+    await waitFor(() => {
+      expect(within(primaryPane).queryByTestId('editor-tab-primary-1')).not.toBeInTheDocument();
+    });
+
+    // Re-open include/hal_led.h and remount to verify persistence
+    fireEvent.click(screen.getByTestId('explorer-file-include/hal_led.h'));
+    await waitFor(() => {
+      expect(within(primaryPane).getByTestId('editor-tab-primary-1')).toHaveTextContent('include/hal_led.h');
+    });
+
+    unmount();
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      const remountedPrimary = screen.getByTestId('editor-pane-primary');
+      expect(within(remountedPrimary).getByTestId('editor-tab-primary-0')).toHaveTextContent('src/main.c');
+      expect(within(remountedPrimary).getByTestId('editor-tab-primary-1')).toHaveTextContent('include/hal_led.h');
+    });
+  });
+
+  it('splits into 2 panes, resizes via draggable sash (25%-75%), and auto-collapses when last secondary tab closes', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      playerFiles: [
+        ...initial.playerFiles,
+        { path: 'include/hal_led.h', content: '#pragma once\nvoid led_on(void);\n', mtimeSeq: 2 },
+      ],
+    });
+
+    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-pane-primary')).toBeInTheDocument();
+    });
+
+    // Split active tab into secondary pane
+    fireEvent.click(screen.getByTestId('split-editor-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
+      expect(screen.getByTestId('editor-split-sash')).toBeInTheDocument();
+    });
+
+    const workspaceEl = screen.getByTestId('pane-workspace');
+    workspaceEl.getBoundingClientRect = () =>
+      ({ left: 0, right: 1000, width: 1000, top: 0, bottom: 600, height: 600, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+
+    const sash = screen.getByTestId('editor-split-sash');
+    fireEvent.pointerDown(sash, { pointerId: 1, clientX: 500 });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 300 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 300 });
+
+    expect(screen.getByTestId('editor-pane-primary')).toHaveStyle({ flexBasis: '30%' });
+
+    // Clamp to 25% min and 75% max
+    fireEvent.pointerDown(sash, { pointerId: 2, clientX: 300 });
+    fireEvent.pointerMove(window, { pointerId: 2, clientX: 100 });
+    fireEvent.pointerUp(window, { pointerId: 2, clientX: 100 });
+    expect(screen.getByTestId('editor-pane-primary')).toHaveStyle({ flexBasis: '25%' });
+
+    fireEvent.pointerDown(sash, { pointerId: 3, clientX: 250 });
+    fireEvent.pointerMove(window, { pointerId: 3, clientX: 900 });
+    fireEvent.pointerUp(window, { pointerId: 3, clientX: 900 });
+    expect(screen.getByTestId('editor-pane-primary')).toHaveStyle({ flexBasis: '75%' });
+
+    // Remount and verify 2-pane split & ratio persisted
+    unmount();
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
+      expect(screen.getByTestId('editor-pane-primary')).toHaveStyle({ flexBasis: '75%' });
+    });
+
+    // Double-click sash resets to 50%
+    fireEvent.doubleClick(screen.getByTestId('editor-split-sash'));
+    expect(screen.getByTestId('editor-pane-primary')).toHaveStyle({ flexBasis: '50%' });
+
+    // Close last tab in secondary pane -> auto-collapses to single pane
+    fireEvent.click(screen.getByTestId('close-tab-secondary-0'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('editor-pane-secondary')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('editor-split-sash')).not.toBeInTheDocument();
+    });
+  });
+
+  it('reorders tabs within a pane and moves tabs across panes via drag-and-drop, persisting across remount', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      playerFiles: [
+        ...initial.playerFiles,
+        { path: 'include/hal_led.h', content: '#pragma once\nvoid led_on(void);\n', mtimeSeq: 2 },
+        { path: 'src/hal_led.c', content: '#include "hal_led.h"\nvoid led_on(void) {}\n', mtimeSeq: 3 },
+      ],
+    });
+
+    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-pane-primary')).toBeInTheDocument();
+    });
+
+    // Open include/hal_led.h and src/hal_led.c in primary pane
+    fireEvent.click(screen.getByTestId('explorer-file-include/hal_led.h'));
+    fireEvent.click(screen.getByTestId('explorer-file-src/hal_led.c'));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-tab-primary-2')).toHaveTextContent('src/hal_led.c');
+    });
+
+    // Drag tab 2 (src/hal_led.c) onto tab 0 (src/main.c) -> reorder within primary pane
+    fireEvent.dragStart(screen.getByTestId('editor-tab-primary-2'));
+    fireEvent.dragOver(screen.getByTestId('editor-tab-primary-0'));
+    fireEvent.drop(screen.getByTestId('editor-tab-primary-0'));
+    fireEvent.dragEnd(screen.getByTestId('editor-tab-primary-2'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-tab-primary-0')).toHaveTextContent('src/hal_led.c');
+      expect(screen.getByTestId('editor-tab-primary-1')).toHaveTextContent('src/main.c');
+      expect(screen.getByTestId('editor-tab-primary-2')).toHaveTextContent('include/hal_led.h');
+    });
+
+    // Split active tab (src/hal_led.c) into secondary pane
+    fireEvent.click(screen.getByTestId('split-editor-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
+    });
+
+    // Drag include/hal_led.h (primary-2) onto secondary tab bar -> moves across panes
+    const movingTab = screen.getByTestId('editor-tab-primary-2');
+    fireEvent.dragStart(movingTab);
+    fireEvent.dragOver(screen.getByTestId('editor-tab-bar-secondary'));
+    fireEvent.drop(screen.getByTestId('editor-tab-bar-secondary'));
+    fireEvent.dragEnd(movingTab);
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('editor-tab-primary-2')).not.toBeInTheDocument();
+      expect(screen.getByTestId('editor-tab-secondary-1')).toHaveTextContent('include/hal_led.h');
+    });
+
+    // Verify persistence across remount
+    unmount();
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-tab-primary-0')).toHaveTextContent('src/hal_led.c');
+      expect(screen.getByTestId('editor-tab-primary-1')).toHaveTextContent('src/main.c');
+      expect(screen.getByTestId('editor-tab-secondary-0')).toHaveTextContent('src/hal_led.c');
+      expect(screen.getByTestId('editor-tab-secondary-1')).toHaveTextContent('include/hal_led.h');
+    });
+  });
+
+  it('shows debug toolbar when PAUSED, toggles per-file breakpoints, and enforces read-only Snapshot Cursor highlight', async () => {
+    const onToggleBreakpoint = vi.fn();
+    const onDebugContinue = vi.fn();
+    const onDebugStepOver = vi.fn();
+    const onDebugStepInto = vi.fn();
+    const onDebugStepInstruction = vi.fn();
+
+    render(
+      <PaneWorkspace
+        editorLayout={{
+          primaryPane: { tabs: [{ kind: 'file', path: 'src/main.c' }], activeTabIndex: 0 },
+          secondaryPane: { tabs: [{ kind: 'file', path: 'include/hal_led.h' }], activeTabIndex: 0 },
+          activePane: 'primary',
+          splitRatio: 0.5,
+        }}
+        playerFiles={[
+          { path: 'src/main.c', content: 'int main(void) {\n  int x = 1;\n  return x;\n}\n', mtimeSeq: 1 },
+          { path: 'include/hal_led.h', content: '#pragma once\nvoid led_on(void);\n', mtimeSeq: 1 },
+        ]}
+        dirtyPaths={new Set(['src/main.c'])}
+        memoryUsage={null}
+        isBuilding={false}
+        hasPreprocessedSource={false}
+        simStatus="paused"
+        displayedSnapshot={{
+          ...INITIAL_SIM_SNAPSHOT,
+          status: 'paused',
+          cycleCount: 42,
+          location: { file: 'src/main.c', line: 2, column: 3 },
+        }}
+        isSnapshotCursorActive
+        breakpoints={[{ file: 'src/main.c', line: 2 }]}
+        jumpToLocation={null}
+        onUpdateLayout={vi.fn()}
+        onCodeChange={vi.fn()}
+        onToggleBreakpoint={onToggleBreakpoint}
+        onBuild={vi.fn()}
+        onOpenPreprocessed={vi.fn()}
+        onDebugContinue={onDebugContinue}
+        onDebugStepOver={onDebugStepOver}
+        onDebugStepInto={onDebugStepInto}
+        onDebugStepInstruction={onDebugStepInstruction}
+        onOpenManualSection={vi.fn()}
+      />,
+    );
+
+    // Dirty indicator on primary-0
+    expect(screen.getByTestId('editor-tab-primary-0')).toHaveAttribute('data-dirty', 'true');
+    expect(screen.getByTestId('dirty-tab-primary-0')).toBeInTheDocument();
+
+    // Debug toolbar controls
+    expect(screen.getByTestId('debug-toolbar')).toBeInTheDocument();
+    expect(screen.getByTestId('snapshot-cursor-readonly')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('debug-continue-btn'));
+    fireEvent.click(screen.getByTestId('debug-step-over-btn'));
+    fireEvent.click(screen.getByTestId('debug-step-into-btn'));
+    fireEvent.click(screen.getByTestId('debug-step-inst-btn'));
+    expect(onDebugContinue).toHaveBeenCalledTimes(1);
+    expect(onDebugStepOver).toHaveBeenCalledTimes(1);
+    expect(onDebugStepInto).toHaveBeenCalledTimes(1);
+    expect(onDebugStepInstruction).toHaveBeenCalledTimes(1);
+
+    // Active pane editor shows execution line 2, breakpoint 2, and read-only Snapshot Cursor state
+    const primaryEditor = within(screen.getByTestId('editor-pane-primary')).getByTestId('codemirror-editor');
+    expect(primaryEditor).toHaveAttribute('data-execution-line', '2');
+    expect(primaryEditor).toHaveAttribute('data-breakpoints', '2');
+    expect(primaryEditor).toHaveAttribute('data-readonly', 'true');
+
+    // Secondary pane (include/hal_led.h) does not show src/main.c's execution line or breakpoint
+    const secondaryEditor = within(screen.getByTestId('editor-pane-secondary')).getByTestId('codemirror-editor');
+    expect(secondaryEditor).not.toHaveAttribute('data-execution-line', '2');
+    expect(secondaryEditor).toHaveAttribute('data-breakpoints', '');
+
+    // Toggle gutter breakpoint in primary pane
+    await waitFor(() => {
+      expect(
+        primaryEditor.querySelectorAll('.cm-breakpoint-gutter .cm-gutterElement').length,
+      ).toBeGreaterThanOrEqual(2);
+    });
+    const gutterElements = primaryEditor.querySelectorAll('.cm-breakpoint-gutter .cm-gutterElement');
+    fireEvent.mouseDown(gutterElements[1]!);
+    expect(onToggleBreakpoint).toHaveBeenCalledWith('src/main.c', 1);
+  });
+});
