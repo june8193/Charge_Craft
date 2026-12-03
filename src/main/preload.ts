@@ -1,12 +1,26 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import {
   IPC_CHANNELS,
+  type AuxiliaryClosedEvent,
+  type AuxiliaryCommand,
+  type AuxiliarySyncState,
+  type AuxiliaryWindowTarget,
   type WorkspaceBridgeApi,
   type WorkspaceSavePayload,
 } from './ipcContract';
 import type { BuildConfiguration } from '../core/build/BuildConfig';
 import type { ViewportSize } from '../core/persistence/WorkspacePersistence';
 import type { PlayerFileRecord } from '../core/vfs/WorkspaceVfs';
+
+function subscribeIpc<T>(channel: string, listener: (payload: T) => void): () => void {
+  const wrapped = (_event: IpcRendererEvent, payload: T) => {
+    listener(payload);
+  };
+  ipcRenderer.on(channel, wrapped);
+  return () => {
+    ipcRenderer.removeListener(channel, wrapped);
+  };
+}
 
 const api: WorkspaceBridgeApi = {
   loadWorkspace: (viewport: ViewportSize) =>
@@ -31,6 +45,24 @@ const api: WorkspaceBridgeApi = {
       cachedMainObjectBytes,
       buildConfig,
     ),
+  openAuxiliaryWindow: (target: AuxiliaryWindowTarget) =>
+    ipcRenderer.invoke(IPC_CHANNELS.AUX_OPEN, target),
+  closeAuxiliaryWindow: (windowId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.AUX_CLOSE, windowId),
+  requestAuxiliarySync: (windowId: string) =>
+    ipcRenderer.send(IPC_CHANNELS.AUX_REQUEST_SYNC, windowId),
+  syncAuxiliaryState: (state: AuxiliarySyncState) =>
+    ipcRenderer.send(IPC_CHANNELS.AUX_STATE_SYNC, state),
+  sendAuxiliaryCommand: (command: AuxiliaryCommand) =>
+    ipcRenderer.send(IPC_CHANNELS.AUX_COMMAND, command),
+  onAuxiliaryStateSync: (listener) =>
+    subscribeIpc<AuxiliarySyncState>(IPC_CHANNELS.AUX_STATE_SYNC, listener),
+  onAuxiliaryCommand: (listener) =>
+    subscribeIpc<AuxiliaryCommand>(IPC_CHANNELS.AUX_COMMAND, listener),
+  onAuxiliaryClosed: (listener) =>
+    subscribeIpc<AuxiliaryClosedEvent>(IPC_CHANNELS.AUX_CLOSED_EVENT, listener),
+  onAuxiliarySyncRequested: (listener) =>
+    subscribeIpc<string>(IPC_CHANNELS.AUX_SYNC_REQUESTED_EVENT, listener),
 };
 
 contextBridge.exposeInMainWorld('chargeCraftApi', api);

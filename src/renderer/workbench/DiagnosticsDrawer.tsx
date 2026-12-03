@@ -17,6 +17,9 @@ interface DiagnosticsDrawerProps {
   preprocessedSource: string | null;
   scopePanelSlot?: ReactNode;
   scopeUnlocked?: boolean;
+  isScopePoppedOut?: boolean;
+  onPopOutScope?: () => void;
+  onFocusPoppedScope?: () => void;
   watchPanelSlot?: ReactNode;
   uartMonitorUnlocked?: boolean;
   uartLog?: string;
@@ -42,6 +45,9 @@ export function DiagnosticsDrawer({
   preprocessedSource,
   scopePanelSlot,
   scopeUnlocked = false,
+  isScopePoppedOut = false,
+  onPopOutScope,
+  onFocusPoppedScope,
   watchPanelSlot,
   uartMonitorUnlocked = false,
   uartLog = '',
@@ -62,6 +68,23 @@ export function DiagnosticsDrawer({
   }
 
   const showSplitWatch = isSplitWatchOpen && scopeUnlocked;
+  const renderedScopeSlot = isScopePoppedOut ? (
+    <div className="cc-scope-popped-out" data-testid="scope-popped-out-placeholder">
+      <span>Oscilloscope가 보조 창에서 열려 있습니다.</span>
+      {onFocusPoppedScope && (
+        <button
+          type="button"
+          className="cc-action-btn"
+          data-testid="focus-popped-scope-btn"
+          onClick={onFocusPoppedScope}
+        >
+          보조 창 포커스
+        </button>
+      )}
+    </div>
+  ) : (
+    scopePanelSlot
+  );
 
   const commitSplitDrag = (event: ReactPointerEvent<HTMLDivElement>, commit: boolean) => {
     if (!splitContainerRef.current) {
@@ -150,6 +173,17 @@ export function DiagnosticsDrawer({
           )}
         </div>
         <div className="cc-diag-header-actions">
+          {scopeUnlocked && (activeTab === 'scope' || showSplitWatch) && onPopOutScope && (
+            <button
+              type="button"
+              className="cc-win-btn"
+              data-testid="popout-scope-btn"
+              title="Oscilloscope 새 창으로 분리"
+              onClick={onPopOutScope}
+            >
+              ↗ 새 창으로 분리
+            </button>
+          )}
           {onToggleSplitWatch && (
             <button
               type="button"
@@ -203,7 +237,7 @@ export function DiagnosticsDrawer({
               data-testid="bottom-panel-split-left"
               style={{ width: `${Math.round(splitRatio * 1000) / 10}%` }}
             >
-              {scopePanelSlot}
+              {renderedScopeSlot}
             </div>
             <ResizeSash
               orientation="vertical"
@@ -221,7 +255,7 @@ export function DiagnosticsDrawer({
           </div>
         ) : (
           <>
-            {activeTab === 'scope' && scopeUnlocked && scopePanelSlot}
+            {activeTab === 'scope' && scopeUnlocked && renderedScopeSlot}
 
             {activeTab === 'diag' && (
           <div className="cc-diag-card-list">

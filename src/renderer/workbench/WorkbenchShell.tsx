@@ -41,6 +41,7 @@ import {
   LEFT_SIDEBAR_DEFAULT_WIDTH,
   RIGHT_SIDEBAR_DEFAULT_WIDTH,
   clampDockedWorkbenchLayout,
+  closeEditorTab,
   createDefaultDockedWorkbenchLayout,
   getActiveFilePathFromDockedLayout,
   openEditorTab,
@@ -59,6 +60,8 @@ import {
   toggleRightSidebar,
   type BottomPanelTab,
   type DockedWorkbenchLayout,
+  type EditorPaneId,
+  type EditorTabKind,
   type MilestoneSnapshotRecord,
   type StageProgressEntry,
 } from '../../core/persistence/WorkspacePersistence';
@@ -78,9 +81,11 @@ import {
 import { SYSTEM_OVERLAY_FILES } from '../../core/starter/starterFiles';
 import { getStageRank } from '../../core/starter/systemOverlay';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
-import type {
-  WorkspaceBridgeApi,
-  WorkspaceSavePayload,
+import {
+  formatAuxiliaryResourceKey,
+  type AuxiliarySyncState,
+  type WorkspaceBridgeApi,
+  type WorkspaceSavePayload,
 } from '../../main/ipcContract';
 import { SimulationClient } from '../simulation/SimulationClient';
 import { type EditorJumpLocation } from './CodeMirrorEditor';
@@ -180,6 +185,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [simSnapshot, setSimSnapshot] = useState<SimulationSnapshot>(INITIAL_SIM_SNAPSHOT);
   const [cursorSnapshot, setCursorSnapshot] = useState<SimulationSnapshot | null>(null);
   const [scopeFrames, setScopeFrames] = useState<ScopeWaveformFrame[]>([]);
+  const [isScopePoppedOut, setIsScopePoppedOut] = useState(false);
+  const [openAuxCount, setOpenAuxCount] = useState(0);
+  const poppedOutTabsRef = useRef<Map<string, { paneId: EditorPaneId; tab: EditorTabKind }>>(new Map());
   const [uartLog, setUartLog] = useState('');
   const [simSpeed, setSimSpeed] = useState(1);
   const [breakpoints, setBreakpoints] = useState<SourceBreakpoint[]>([]);
@@ -817,6 +825,118 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     [displayedSnapshot],
   );
 
+  const buildAuxSyncState = useCallback(
+    (): AuxiliarySyncState => ({
+      activeStageId,
+      playerFiles,
+      dirtyPaths: [...dirtyPaths],
+      breakpoints,
+      simStatus: simSnapshot.status,
+      displayedSnapshot,
+      cursorSnapshot,
+      isSnapshotCursorActive: cursorSnapshot !== null,
+      liveRegisters,
+      scopeFrames,
+    }),
+    [
+      activeStageId,
+      breakpoints,
+      cursorSnapshot,
+      dirtyPaths,
+      displayedSnapshot,
+      liveRegisters,
+      playerFiles,
+      scopeFrames,
+      simSnapshot.status,
+    ],
+  );
+
+  const buildAuxSyncStateRef = useRef(buildAuxSyncState);
+  buildAuxSyncStateRef.current = buildAuxSyncState;
+
+  useEffect(() => {
+    if (openAuxCount > 0) {
+      bridge.syncAuxiliaryState?.(buildAuxSyncState());
+    }
+  }, [bridge, buildAuxSyncState, openAuxCount]);
+
+  useEffect(() => {
+    const unsubSyncReq = bridge.onAuxiliarySyncRequested?.(() => {
+      setOpenAuxCount((c) => Math.max(1, c));
+      bridge.syncAuxiliaryState?.(buildAuxSyncStateRef.current());
+    });
+    const unsubClosed = bridge.onAuxiliaryClosed?.((ev) => {
+      setOpenAuxCount((c) => Math.max(0, c - 1));
+      if (ev.target.kind === 'scope') {
+        setIsScopePoppedOut(false);
+        return;
+      }
+      const popped = poppedOutTabsRef.current.get(ev.resourceKey);
+      poppedOutTabsRef.current.delete(ev.resourceKey);
+      const tabToRestore: EditorTabKind = popped?.tab ?? ev.target;
+      const targetPane = popped?.paneId ?? 'primary';
+      updateLayout((prev) => openEditorTab(prev, tabToRestore, getViewportSize(), targetPane));
+    });
+    const unsubCmd = bridge.onAuxiliaryCommand?.((cmd) => {
+      if (cmd.type === 'code-change') {
+        updateFileContent(cmd.filePath, cmd.content);
+      } else if (cmd.type === 'toggle-breakpoint') {
+        handleToggleBreakpoint(cmd.filePath, cmd.line);
+      } else if (cmd.type === 'select-snapshot-cycle') {
+        simClientRef.current?.querySnapshotAtCycle(cmd.cycle);
+      } else if (cmd.type === 'open-manual-section') {
+        openManualSection(cmd.manualSectionId);
+      }
+    });
+    return () => {
+      unsubSyncReq?.();
+      unsubClosed?.();
+      unsubCmd?.();
+    };
+  }, [bridge, handleToggleBreakpoint, openManualSection, updateFileContent, updateLayout]);
+
+  const openAndSyncAuxiliaryWindow = useCallback(
+    (target: Parameters<NonNullable<WorkspaceBridgeApi['openAuxiliaryWindow']>>[0]) => {
+      if (!bridge.openAuxiliaryWindow) {
+        return;
+      }
+      void bridge.openAuxiliaryWindow(target).then((res) => {
+        if (!res.reused) {
+          setOpenAuxCount((c) => c + 1);
+        }
+        bridge.syncAuxiliaryState?.(buildAuxSyncStateRef.current());
+      });
+    },
+    [bridge],
+  );
+
+  const handlePopOutTab = useCallback(
+    (paneId: EditorPaneId, tabIndex: number) => {
+      if (!layout || !bridge.openAuxiliaryWindow) {
+        return;
+      }
+      const pane =
+        paneId === 'secondary' ? layout.editor.secondaryPane : layout.editor.primaryPane;
+      const tab = pane?.tabs[tabIndex];
+      if (!tab) {
+        return;
+      }
+      const resourceKey = formatAuxiliaryResourceKey(tab);
+      poppedOutTabsRef.current.set(resourceKey, { paneId, tab });
+      updateLayout((prev) => closeEditorTab(prev, paneId, tabIndex, getViewportSize()));
+      openAndSyncAuxiliaryWindow(tab);
+    },
+    [bridge.openAuxiliaryWindow, layout, openAndSyncAuxiliaryWindow, updateLayout],
+  );
+
+  const handlePopOutScope = useCallback(() => {
+    if (!bridge.openAuxiliaryWindow) {
+      return;
+    }
+    setIsScopePoppedOut(true);
+    openAndSyncAuxiliaryWindow({ kind: 'scope' });
+  }, [bridge.openAuxiliaryWindow, openAndSyncAuxiliaryWindow]);
+
   const handleSelectDiagnostic = useCallback(
     (diag: BuildDiagnostic) => {
       if (diag.file) {
@@ -1285,6 +1405,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               onDebugStepInto={handleDebugStepInto}
               onDebugStepInstruction={handleDebugStepInstruction}
               onOpenManualSection={openManualSection}
+              onPopOutTab={handlePopOutTab}
             />
 
             {layout.bottomPanel.isOpen && (
@@ -1325,6 +1446,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
                     rawLog={rawLog}
                     preprocessedSource={preprocessedSource}
                     scopeUnlocked={isScopeUnlocked}
+                    isScopePoppedOut={isScopePoppedOut}
+                    onPopOutScope={handlePopOutScope}
+                    onFocusPoppedScope={handlePopOutScope}
                     scopePanelSlot={
                       <OscilloscopePanel
                         stageId={activeStageId}

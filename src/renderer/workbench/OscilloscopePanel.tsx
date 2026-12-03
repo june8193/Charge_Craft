@@ -6,6 +6,7 @@ import {
   SCOPE_CH_FAULT,
   SCOPE_CH_STATUS,
   SCOPE_CH_UART_TX,
+  type ScopeWaveformFrame,
 } from '../../core/simulation/OscilloscopeTrace';
 import type {
   SimulationSnapshot,
@@ -13,17 +14,7 @@ import type {
 } from '../../core/simulation/SimulationSession';
 import { hasAdc0AnalogStage, isBuildStage2 } from '../../core/starter/systemOverlay';
 
-export interface ScopeWaveformFrame {
-  startCycle: number;
-  endCycle: number;
-  bucketCount: number;
-  minMasks: Uint8Array;
-  maxMasks: Uint8Array;
-  cpMinMv?: Int16Array;
-  cpMaxMv?: Int16Array;
-  ppMinMv?: Int16Array;
-  ppMaxMv?: Int16Array;
-}
+export type { ScopeWaveformFrame };
 
 export interface OscilloscopePanelProps {
   stageId: string;

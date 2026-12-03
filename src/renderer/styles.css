@@ -3381,3 +3381,90 @@ body,
   color: var(--cc-red);
   font-weight: 600;
 }
+
+/* ─── Electron Auxiliary Window (Pop-out) ─── */
+.cc-aux-window {
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  background: var(--cc-bg);
+  color: var(--cc-text);
+  overflow: hidden;
+}
+
+.cc-aux-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  background: var(--cc-panel);
+  border-bottom: 1px solid var(--cc-border);
+  min-height: 36px;
+}
+
+.cc-aux-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cc-aux-title {
+  font-family: var(--cc-font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cc-text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-aux-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.cc-tab-context-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 150px;
+  background: var(--cc-panel);
+  border: 1px solid var(--cc-border);
+  border-radius: 6px;
+  padding: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.cc-tab-context-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--cc-text);
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.cc-tab-context-item:hover {
+  background: var(--cc-hover);
+  color: var(--cc-text-strong);
+}
+
+.cc-scope-popped-out {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 100%;
+  padding: 16px;
+  color: var(--cc-muted);
+  font-size: 12.5px;
+}

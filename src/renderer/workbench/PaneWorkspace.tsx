@@ -51,6 +51,7 @@ export interface PaneWorkspaceProps {
   onDebugStepInto: () => void;
   onDebugStepInstruction: () => void;
   onOpenManualSection: (manualSectionId: string) => void;
+  onPopOutTab?: (paneId: EditorPaneId, tabIndex: number) => void;
 }
 
 function getTabLabel(
@@ -99,12 +100,38 @@ export function PaneWorkspace({
   onDebugStepInto,
   onDebugStepInstruction,
   onOpenManualSection,
+  onPopOutTab,
 }: PaneWorkspaceProps) {
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const splitDragRef = useRef<{ pointerId: number } | null>(null);
   const draggedTabRef = useRef<{ paneId: EditorPaneId; index: number } | null>(null);
+  const droppedInPaneRef = useRef(false);
   const [dragOverPane, setDragOverPane] = useState<EditorPaneId | null>(null);
+  const [tabContextMenu, setTabContextMenu] = useState<{
+    paneId: EditorPaneId;
+    index: number;
+    x: number;
+    y: number;
+  } | null>(null);
   const hasSecondaryPane = editorLayout.secondaryPane !== null;
+
+  useEffect(() => {
+    if (!tabContextMenu) {
+      return;
+    }
+    const dismiss = () => setTabContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setTabContextMenu(null);
+      }
+    };
+    window.addEventListener('click', dismiss);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', dismiss);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [tabContextMenu]);
 
   useEffect(() => {
     const computeRatio = (clientX: number): number | null => {
@@ -173,6 +200,7 @@ export function PaneWorkspace({
   ) => {
     e.preventDefault();
     e.stopPropagation();
+    droppedInPaneRef.current = true;
     const source = resolveDragSource(e);
     draggedTabRef.current = null;
     setDragOverPane(null);
@@ -265,6 +293,7 @@ export function PaneWorkspace({
                     title={label}
                     draggable
                     onDragStart={(e) => {
+                      droppedInPaneRef.current = false;
                       draggedTabRef.current = { paneId, index };
                       if (e.dataTransfer) {
                         e.dataTransfer.effectAllowed = 'move';
@@ -279,9 +308,29 @@ export function PaneWorkspace({
                       e.stopPropagation();
                     }}
                     onDrop={(e) => handleTabDrop(e, paneId, index)}
-                    onDragEnd={() => {
+                    onDragEnd={(e) => {
+                      const dragged = draggedTabRef.current;
+                      const droppedInside = droppedInPaneRef.current;
                       draggedTabRef.current = null;
+                      droppedInPaneRef.current = false;
                       setDragOverPane(null);
+                      const isOutsideViewport =
+                        e.clientX < 0 ||
+                        e.clientY < 0 ||
+                        e.clientX > window.innerWidth ||
+                        e.clientY > window.innerHeight;
+                      if (!droppedInside && dragged && isOutsideViewport) {
+                        onPopOutTab?.(dragged.paneId, dragged.index);
+                      }
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setTabContextMenu({
+                        paneId,
+                        index,
+                        x: e.clientX,
+                        y: e.clientY,
+                      });
                     }}
                     onClick={() =>
                       onUpdateLayout((prev) =>
@@ -330,6 +379,27 @@ export function PaneWorkspace({
                 <span className="cc-memory-badge" data-testid="build-memory-usage">
                   {formatMemoryUsageBadge(memoryUsage)}
                 </span>
+              )}
+              {onPopOutTab && (
+                <button
+                  type="button"
+                  className="cc-action-btn"
+                  data-testid="popout-active-tab-btn"
+                  title="활성 탭 새 창으로 분리"
+                  disabled={pane.tabs.length === 0}
+                  onClick={() => {
+                    const active = editorLayout.activePane;
+                    const targetPane =
+                      active === 'secondary' && editorLayout.secondaryPane
+                        ? editorLayout.secondaryPane
+                        : editorLayout.primaryPane;
+                    if (targetPane.activeTabIndex >= 0) {
+                      onPopOutTab(active, targetPane.activeTabIndex);
+                    }
+                  }}
+                >
+                  ↗ 새 창으로 분리
+                </button>
               )}
               <button
                 type="button"
@@ -489,6 +559,27 @@ export function PaneWorkspace({
           />
           {renderPane('secondary', editorLayout.secondaryPane)}
         </>
+      )}
+      {tabContextMenu && onPopOutTab && (
+        <div
+          className="cc-tab-context-menu"
+          data-testid="tab-context-menu"
+          style={{ left: tabContextMenu.x, top: tabContextMenu.y }}
+          role="menu"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="cc-tab-context-item"
+            data-testid="tab-context-popout"
+            onClick={() => {
+              onPopOutTab(tabContextMenu.paneId, tabContextMenu.index);
+              setTabContextMenu(null);
+            }}
+          >
+            ↗ 새 창으로 분리
+          </button>
+        </div>
       )}
     </div>
   );
