@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 도킹 레이아웃 상태 타입과 기본 레이아웃 생성 함수가 좌·우 사이드바, 하단 패널(분할 포함), 2패인 에디터 상태를 표현한다.
 - [ ] 뷰포트 크기에 따른 사이드바 너비·하단 패널 높이·분할 비율 클램핑이 경계값(최소/최대)을 벗어나지 않는다.

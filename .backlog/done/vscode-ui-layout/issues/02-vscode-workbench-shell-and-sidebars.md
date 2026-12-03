@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-docked-layout-state-and-persistence
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 상단 HUD에 기존 3개 모드 전환·인증/회귀 배지가 유지되고 좌/하/우 패널 표시 토글 버튼이 동작한다.
 - [ ] 좌측 액티비티 바에서 `Explorer`, `Briefing`, `Docs & Help`를 전환할 수 있으며, 활성 아이콘 재클릭 시 왼쪽 사이드바가 접히고 다시 클릭하면 펼쳐진다.

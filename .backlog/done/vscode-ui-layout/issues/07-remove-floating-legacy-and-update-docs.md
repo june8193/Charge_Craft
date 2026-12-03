@@ -6,7 +6,7 @@
 
 **Blocked by:** 06-electron-auxiliary-window-popout
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 미사용 플로팅 창 레거시 컴포넌트·훅·CSS 규칙이 코드베이스에서 깔끔하게 제거된다.
 - [ ] `docs/ui-glossary.md`의 전체 ASCII 레이아웃 맵, 영역·창별 용어 표, 인터랙션 상태 사전이 VS Code 도킹 워크벤치 및 Electron 보조 창 구조로 최신화된다.

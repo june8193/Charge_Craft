@@ -6,7 +6,7 @@
 
 **Blocked by:** 03-multi-tab-split-editor-and-tab-dnd
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 왼쪽 사이드바 `Docs & Help` 뷰에서 4개 매뉴얼 탭 전환, 통합 키워드 검색, `현재 스테이지 핵심`/`전체` 필터 및 잠금 항목 표시가 동작한다.
 - [ ] 사이드바 목차 항목 클릭, `Briefing`의 `해당 매뉴얼 열기`, 진단 카드의 매뉴얼 링크, `InlineConceptText` 팝오버 딥링크가 모두 중앙 에디터의 문서 탭을 열거나 해당 섹션으로 포커스한다.

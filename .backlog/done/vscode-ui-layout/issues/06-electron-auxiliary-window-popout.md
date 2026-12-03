@@ -6,7 +6,7 @@
 
 **Blocked by:** 03-multi-tab-split-editor-and-tab-dnd, 04-docs-sidebar-toc-and-editor-tab, 05-bottom-panel-oscilloscope-and-split
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 메인 프로세스 `AuxiliaryWindowManager`가 에디터 탭(`file`/`doc`) 및 `Oscilloscope` 보조 창의 생성, 중복 분리 방지(기존 창 포커스), 보조 창 닫기 시 메인 자동 복귀, 메인 창 종료 시 일괄 종료를 관리한다.
 - [ ] 에디터 탭 우클릭/액션 버튼(`새 창으로 분리`)과 창 경계 밖 드래그 아웃, `Oscilloscope` 헤더의 `새 창으로 분리` 버튼이 보조 창을 연다.

@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-vscode-workbench-shell-and-sidebars
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 하단 패널 상단 경계 드래그 리사이즈(더블클릭 초기화), 접기/닫기(`✕`), 최대화/복원(`□`)이 동작하며 상태가 영속성에 저장된다.
 - [ ] `1-1` 스테이지에서는 `Oscilloscope` 탭이 잠금(`🔒`) 상태로 비활성화되고 `Diag`가 기본 탭이 되며, `1-3` 클리어 전에는 `UART0` 탭이 잠금 상태로 유지된다.
