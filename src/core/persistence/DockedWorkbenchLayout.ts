@@ -46,12 +46,12 @@ export interface DockedWorkbenchLayout {
 
 const LEFT_SIDEBAR_MIN_WIDTH = 180;
 const LEFT_SIDEBAR_MAX_WIDTH = 480;
-const LEFT_SIDEBAR_DEFAULT_WIDTH = 260;
+export const LEFT_SIDEBAR_DEFAULT_WIDTH = 260;
 const LEFT_SIDEBAR_MAX_VIEWPORT_RATIO = 0.4;
 
 const RIGHT_SIDEBAR_MIN_WIDTH = 240;
 const RIGHT_SIDEBAR_MAX_WIDTH = 520;
-const RIGHT_SIDEBAR_DEFAULT_WIDTH = 340;
+export const RIGHT_SIDEBAR_DEFAULT_WIDTH = 340;
 const RIGHT_SIDEBAR_MAX_VIEWPORT_RATIO = 0.45;
 
 const BOTTOM_PANEL_MIN_HEIGHT = 120;
@@ -759,6 +759,94 @@ export function isDockedWorkbenchLayout(raw: unknown): raw is DockedWorkbenchLay
  * Migrates any saved layout (docked V2, legacy floating V1/V2, or corrupt/missing)
  * into a viewport-clamped DockedWorkbenchLayout.
  */
+export function getActiveFilePathFromDockedLayout(
+  layout: DockedWorkbenchLayout | null,
+  fallbackPath = 'src/main.c',
+): string {
+  if (!layout) {
+    return fallbackPath;
+  }
+  const activePane =
+    layout.editor.activePane === 'secondary' && layout.editor.secondaryPane
+      ? layout.editor.secondaryPane
+      : layout.editor.primaryPane;
+  const activeTab = activePane.tabs[activePane.activeTabIndex];
+  if (activeTab?.kind === 'file') {
+    return activeTab.path;
+  }
+  const firstFileTab = activePane.tabs.find(
+    (tab): tab is Extract<EditorTabKind, { kind: 'file' }> => tab.kind === 'file',
+  );
+  return firstFileTab?.path ?? fallbackPath;
+}
+
+function mapPaneTabs(
+  pane: EditorPaneState,
+  mapper: (tab: EditorTabKind) => EditorTabKind | null,
+): EditorPaneState {
+  const nextTabs = pane.tabs
+    .map(mapper)
+    .filter((tab): tab is EditorTabKind => tab !== null);
+  return normalizeEditorPane({
+    tabs: nextTabs,
+    activeTabIndex: pane.activeTabIndex,
+  });
+}
+
+export function renameFileInDockedLayout(
+  layout: DockedWorkbenchLayout,
+  oldPath: string,
+  newPath: string,
+  viewport: ViewportSize,
+): DockedWorkbenchLayout {
+  const mapTab = (tab: EditorTabKind): EditorTabKind =>
+    tab.kind === 'file' && tab.path === oldPath ? { kind: 'file', path: newPath } : tab;
+
+  return clampDockedWorkbenchLayout(
+    {
+      ...layout,
+      editor: {
+        ...layout.editor,
+        primaryPane: mapPaneTabs(layout.editor.primaryPane, mapTab),
+        secondaryPane: layout.editor.secondaryPane
+          ? mapPaneTabs(layout.editor.secondaryPane, mapTab)
+          : null,
+      },
+    },
+    viewport,
+  );
+}
+
+export function removeFileFromDockedLayout(
+  layout: DockedWorkbenchLayout,
+  targetPath: string,
+  fallbackPath: string,
+  viewport: ViewportSize,
+): DockedWorkbenchLayout {
+  const filterTab = (tab: EditorTabKind): EditorTabKind | null =>
+    tab.kind === 'file' && tab.path === targetPath ? null : tab;
+
+  const nextPrimary = mapPaneTabs(layout.editor.primaryPane, filterTab);
+  const nextSecondary = layout.editor.secondaryPane
+    ? mapPaneTabs(layout.editor.secondaryPane, filterTab)
+    : null;
+
+  return clampDockedWorkbenchLayout(
+    {
+      ...layout,
+      editor: {
+        ...layout.editor,
+        primaryPane:
+          nextPrimary.tabs.length > 0
+            ? nextPrimary
+            : { tabs: [{ kind: 'file', path: fallbackPath }], activeTabIndex: 0 },
+        secondaryPane: nextSecondary,
+      },
+    },
+    viewport,
+  );
+}
+
 export function migrateLegacyLayoutToDocked(
   raw: unknown,
   viewport: ViewportSize,

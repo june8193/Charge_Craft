@@ -1,10 +1,10 @@
 import type { BuildConfiguration } from '../core/build/BuildConfig';
 import type { BuildResult } from '../core/build/BuildEngine';
 import type {
+  DockedWorkbenchLayout,
   MilestoneSnapshotRecord,
   StageProgressEntry,
   ViewportSize,
-  WorkbenchLayout,
 } from '../core/persistence/WorkspacePersistence';
 import type { PlayerFileRecord } from '../core/vfs/WorkspaceVfs';
 
@@ -17,7 +17,7 @@ export const IPC_CHANNELS = {
 
 export interface WorkspaceSnapshotDto {
   playerFiles: PlayerFileRecord[];
-  layout: WorkbenchLayout;
+  layout: DockedWorkbenchLayout;
   stageProgress: Record<string, StageProgressEntry>;
   milestoneSnapshots?: Record<string, MilestoneSnapshotRecord>;
   buildConfig?: BuildConfiguration;

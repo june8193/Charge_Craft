@@ -10,16 +10,16 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
 
     await waitFor(() => {
-      expect(screen.getByTestId('floating-main-editor')).toBeInTheDocument();
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
     });
 
-    expect(screen.queryByTestId('floating-datasheet')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('docs-sidebar-pane')).not.toBeInTheDocument();
 
-    // Open Docs & Help from bottom launcher bar
-    fireEvent.click(screen.getByRole('button', { name: 'Docs & Help' }));
-    const datasheetWin = await screen.findByTestId('floating-datasheet');
-    expect(datasheetWin).toBeInTheDocument();
-    expect(datasheetWin).toHaveTextContent('Docs & Reference Manual');
+    // Open Docs & Help from Activity Bar
+    fireEvent.click(screen.getByTestId('activity-bar-docs'));
+    const datasheetPane = await screen.findByTestId('docs-sidebar-pane');
+    expect(datasheetPane).toBeInTheDocument();
+    expect(datasheetPane).toHaveTextContent('DOCS & HELP');
 
     // 4 main tabs
     expect(screen.getByRole('tab', { name: 'Virtual MCU Datasheet' })).toBeInTheDocument();
@@ -49,18 +49,23 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     unmount();
     render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
-      expect(screen.getByTestId('floating-datasheet')).toBeInTheDocument();
+      expect(screen.getByTestId('docs-sidebar-pane')).toBeInTheDocument();
     });
 
-    // Close button hides Docs & Reference Manual
-    fireEvent.click(screen.getByRole('button', { name: /Close Docs & Help/i }));
-    expect(screen.queryByTestId('floating-datasheet')).not.toBeInTheDocument();
+    // Re-clicking active Docs & Help icon collapses left sidebar
+    fireEvent.click(screen.getByTestId('activity-bar-docs'));
+    expect(screen.queryByTestId('docs-sidebar-pane')).not.toBeInTheDocument();
   });
 
-  it('shows stage 1-1 mission briefing as floating window, checklist, independent toggleable hints, and 5-chapter Tech Tree overlay', async () => {
+  it('shows stage 1-1 mission briefing in left sidebar Briefing view, checklist, independent toggleable hints, and 5-chapter Tech Tree overlay', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     render(<WorkbenchShell bridge={bridge} />);
 
+    await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('activity-bar-briefing'));
     const briefingWin = await screen.findByTestId('mission-briefing-panel');
     expect(briefingWin).toBeInTheDocument();
 
@@ -78,12 +83,16 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
 
     // Tier 1 deep-link opens Datasheet to GPIO
     fireEvent.click(screen.getByRole('button', { name: /해당 매뉴얼 열기/i }));
-    expect(await screen.findByTestId('floating-datasheet')).toBeInTheDocument();
+    expect(await screen.findByTestId('docs-sidebar-pane')).toBeInTheDocument();
     expect(screen.getByText(/0x4000_100C/)).toBeInTheDocument();
 
-    // Re-clicking hint 1 collapses hint-card-1
-    fireEvent.click(hint1Btn);
-    expect(hint1Btn).toHaveAttribute('aria-expanded', 'false');
+    // Switch back to Briefing to test hint collapse
+    fireEvent.click(screen.getByTestId('activity-bar-briefing'));
+    const hint1BtnAfter = screen.getByRole('button', { name: /힌트 1단계/i });
+    fireEvent.click(hint1BtnAfter);
+    expect(hint1BtnAfter).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(hint1BtnAfter);
+    expect(hint1BtnAfter).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByTestId('hint-card-1')).not.toBeInTheDocument();
 
     // Opening hint 2 only shows hint-card-2 without hint-card-1
@@ -104,16 +113,6 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     fireEvent.click(screen.getByRole('button', { name: '모두 접기' }));
     expect(screen.queryByTestId('hint-card-2')).not.toBeInTheDocument();
     expect(screen.queryByTestId('hint-card-3')).not.toBeInTheDocument();
-
-    // Floating window minimize/restore via bottom launcher & maximize
-    fireEvent.click(screen.getByRole('button', { name: /Maximize Briefing/i }));
-    expect(screen.getByTestId('mission-briefing-panel')).toHaveAttribute('data-maximized', 'true');
-
-    fireEvent.click(screen.getByRole('button', { name: /Minimize Briefing/i }));
-    expect(screen.queryByTestId('mission-briefing-panel')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /^Briefing$/i }));
-    expect(await screen.findByTestId('mission-briefing-panel')).toBeInTheDocument();
 
     // Switch to [3. Tech Tree & Cert] overlay
     fireEvent.click(screen.getByRole('button', { name: /3\. Tech Tree & Cert/i }));
@@ -147,14 +146,14 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
 
     render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
-      expect(screen.getByTestId('floating-main-editor')).toBeInTheDocument();
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: /^Build$/i }));
     const manualLink = await screen.findByTestId('diagnostic-manual-link-0');
     fireEvent.click(manualLink);
 
-    expect(await screen.findByTestId('floating-datasheet')).toBeInTheDocument();
+    expect(await screen.findByTestId('docs-sidebar-pane')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /3\. GPIO — 범용 입출력/i })).toBeInTheDocument();
     expect(screen.getByText(/0x4000_100C/)).toBeInTheDocument();
   });
@@ -186,7 +185,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
       expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
     });
 
-    expect(screen.queryByTestId('floating-datasheet')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('docs-sidebar-pane')).not.toBeInTheDocument();
 
     const editorHost = screen.getByTestId('codemirror-editor');
     const targetNode = Array.from(editorHost.querySelectorAll('.cm-line span, .cm-line')).find((el) =>
@@ -202,7 +201,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
 
     fireEvent.click(screen.getByTestId('editor-symbol-jump'));
 
-    expect(await screen.findByTestId('floating-datasheet')).toBeInTheDocument();
+    expect(await screen.findByTestId('docs-sidebar-pane')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /8\. EXTI — 외부 안전 인터럽트/i })).toBeInTheDocument();
   });
 
@@ -211,11 +210,11 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     render(<WorkbenchShell bridge={bridge} />);
 
     await waitFor(() => {
-      expect(screen.getByTestId('floating-main-editor')).toBeInTheDocument();
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Docs & Help' }));
-    expect(await screen.findByTestId('floating-datasheet')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('activity-bar-docs'));
+    expect(await screen.findByTestId('docs-sidebar-pane')).toBeInTheDocument();
 
     // Switch to Concepts & Help tab
     const conceptsTab = screen.getByRole('tab', { name: 'Concepts & Help' });
@@ -271,6 +270,10 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     const bridge = createInMemoryWorkspaceBridge();
     render(<WorkbenchShell bridge={bridge} />);
 
+    await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('activity-bar-briefing'));
     const briefingWin = await screen.findByTestId('mission-briefing-panel');
 
     // Stage 1-1 briefing has inline concept triggers (e.g. GPIO / BSRR / MMIO)
@@ -315,24 +318,29 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     const popover2 = await screen.findByTestId('inline-concept-popover');
     fireEvent.click(within(popover2).getByRole('button', { name: /Concepts & Help에서 자세히 보기/i }));
     expect(screen.queryByTestId('inline-concept-popover')).not.toBeInTheDocument();
-    expect(await screen.findByTestId('floating-datasheet')).toBeInTheDocument();
+    expect(await screen.findByTestId('docs-sidebar-pane')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Concepts & Help' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('concept-detail-card')).toHaveTextContent('GPIO');
 
     // Switch to '전체' filter, then switch to Virtual MCU Datasheet and verify inline terms exist in manual paragraphs
     fireEvent.click(screen.getByRole('button', { name: '전체' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Virtual MCU Datasheet' }));
-    const datasheetWin = screen.getByTestId('floating-datasheet');
+    const datasheetWin = screen.getByTestId('docs-sidebar-pane');
     const manualTerms = datasheetWin.querySelectorAll('[data-concept-id]');
     expect(manualTerms.length).toBeGreaterThan(0);
 
-    // Click '이 스테이지 핵심 용어 보기' in Mission Briefing -> opens Concepts & Help with '현재 스테이지 핵심' active
-    fireEvent.click(within(briefingWin).getByRole('button', { name: /이 스테이지 핵심 용어 보기/i }));
+    // Switch back to Briefing and click '이 스테이지 핵심 용어 보기' -> opens Concepts & Help with '현재 스테이지 핵심' active
+    fireEvent.click(screen.getByTestId('activity-bar-briefing'));
+    const briefingWin2 = await screen.findByTestId('mission-briefing-panel');
+    fireEvent.click(within(briefingWin2).getByRole('button', { name: /이 스테이지 핵심 용어 보기/i }));
     expect(screen.getByRole('tab', { name: 'Concepts & Help' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('button', { name: '현재 스테이지 핵심' })).toHaveClass('is-active');
 
-    // Clicking '관련 기술 문서 →' in inline popover jumps directly to the related technical manual section
-    fireEvent.click(gpioTerm!);
+    // Switch back to Briefing and click '관련 기술 문서 →' in inline popover -> jumps directly to related technical manual section
+    fireEvent.click(screen.getByTestId('activity-bar-briefing'));
+    const briefingWin3 = await screen.findByTestId('mission-briefing-panel');
+    const gpioTerm2 = briefingWin3.querySelector<HTMLButtonElement>('[data-concept-id="concept-gpio"]')!;
+    fireEvent.click(gpioTerm2);
     const popover3 = await screen.findByTestId('inline-concept-popover');
     fireEvent.click(within(popover3).getByRole('button', { name: /관련 기술 문서/i }));
     expect(screen.queryByTestId('inline-concept-popover')).not.toBeInTheDocument();
@@ -363,7 +371,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
 
     render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
-      expect(screen.getByTestId('floating-main-editor')).toBeInTheDocument();
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: /^Build$/i }));

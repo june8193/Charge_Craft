@@ -78,7 +78,7 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
     fireEvent.click(screen.getByTestId('snapshot-restore-file-src/main.c'));
 
     await waitFor(async () => {
-      const reloaded = await persistence.load({ viewport: { width: 1280, height: 720 } });
+      const reloaded = await persistence.loadDocked({ viewport: { width: 1280, height: 720 } });
       expect(reloaded.vfs.read('src/main.c')?.content).toBe('int main(void) {\n  return 0;\n}\n');
       expect(reloaded.vfs.read('include/hal.h')?.content).toBe('#pragma once\nvoid hal_init(int v);\n');
     });
@@ -138,7 +138,7 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
     fireEvent.change(input, { target: { files: [file] } });
 
     await waitFor(async () => {
-      const reloaded = await persistence.load({ viewport: { width: 1280, height: 720 } });
+      const reloaded = await persistence.loadDocked({ viewport: { width: 1280, height: 720 } });
       expect(reloaded.vfs.read('src/main.c')?.content).toBe('int main(void) { return 99; }\n');
       expect(reloaded.vfs.read('include/imported.h')?.content).toBe('#pragma once\n');
       expect(reloaded.stageProgress['1-2']?.status).toBe('cleared');

@@ -1,13 +1,10 @@
 import { useState } from 'react';
 import type { StageDefinition } from '../../core/curriculum/CurriculumRegistry';
-import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
-import { FloatingWindowFrame, type FloatingWindowControlProps } from './FloatingWindowFrame';
 import { InlineConceptText } from './InlineConceptText';
 
-interface MissionBriefingPanelProps extends FloatingWindowControlProps {
+interface MissionBriefingPanelProps {
   stage: StageDefinition;
   isCleared: boolean;
-  windowState: FloatingWindowState;
   onOpenManualSection: (sectionId: string) => void;
   onOpenStageConcepts: () => void;
 }
@@ -25,16 +22,8 @@ function splitChecklistLabel(label: string): { fn: string | null; desc: string }
 export function MissionBriefingPanel({
   stage,
   isCleared,
-  windowState,
   onOpenManualSection,
   onOpenStageConcepts,
-  onMoveWindow,
-  onResizeWindow,
-  onMinimize,
-  onToggleMaximize,
-  onFocusWindow,
-  onSnapWindow,
-  onSnapPreviewChange,
 }: MissionBriefingPanelProps) {
   const [openTiers, setOpenTiers] = useState<Set<HintTier>>(() => new Set());
   const [stubCopied, setStubCopied] = useState(false);
@@ -62,29 +51,14 @@ export function MissionBriefingPanel({
   };
 
   const openHints = stage.hints.filter((hint) => openTiers.has(hint.tier));
+  const statusBadge = (
+    <span className={`cc-briefing-status-badge ${isCleared ? 'is-cleared' : ''}`}>
+      {isCleared ? 'CLEARED' : 'ACTIVE'}
+    </span>
+  );
 
-  return (
-    <FloatingWindowFrame
-      windowState={windowState}
-      title={`Stage Briefing — ${stage.title}`}
-      windowLabel="Briefing"
-      testId="mission-briefing-panel"
-      ariaLabel="Mission Briefing"
-      className="cc-floating-briefing"
-      extraTitlebarActions={
-        <span className={`cc-briefing-status-badge ${isCleared ? 'is-cleared' : ''}`}>
-          {isCleared ? 'CLEARED' : 'ACTIVE'}
-        </span>
-      }
-      onMoveWindow={onMoveWindow}
-      onResizeWindow={onResizeWindow}
-      onMinimize={onMinimize}
-      onToggleMaximize={onToggleMaximize}
-      onFocusWindow={onFocusWindow}
-      onSnapWindow={onSnapWindow}
-      onSnapPreviewChange={onSnapPreviewChange}
-    >
-      <div className="cc-briefing-body">
+  const briefingBody = (
+    <div className="cc-briefing-body">
         <div className="cc-briefing-intro">
           <p className="cc-briefing-context">
             <InlineConceptText text={stage.briefing.context} />
@@ -232,6 +206,19 @@ export function MissionBriefingPanel({
           </button>
         </div>
       </div>
-    </FloatingWindowFrame>
+  );
+
+  return (
+    <section
+      className="cc-docked-sidebar-pane cc-docked-briefing"
+      data-testid="mission-briefing-panel"
+      aria-label="Mission Briefing"
+    >
+      <div className="cc-docked-sidebar-header">
+        <span className="cc-docked-sidebar-title">BRIEFING — {stage.title}</span>
+        {statusBadge}
+      </div>
+      {briefingBody}
+    </section>
   );
 }

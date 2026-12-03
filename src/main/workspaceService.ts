@@ -76,7 +76,7 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
   return {
     async load(viewport: ViewportSize): Promise<WorkspaceSnapshotDto> {
       makeCache.targets = {};
-      const loaded = await persistence.load({
+      const loaded = await persistence.loadDocked({
         overlayFiles: SYSTEM_OVERLAY_FILES,
         starterFiles: STARTER_FILES,
         viewport,
@@ -119,7 +119,7 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
         activeBuildConfig = payload.buildConfig;
       }
 
-      await persistence.save({
+      await persistence.saveDocked({
         vfs: activeVfs,
         layout: payload.layout,
         stageProgress: payload.stageProgress,

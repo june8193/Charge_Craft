@@ -798,7 +798,7 @@ describe('Stage 2-5 Ch 2 Certification & Non-Blocking Regression Badge E2E', () 
     ];
     await bridge.saveWorkspace({
       ...initial,
-      layout: { ...initial.layout, activeStageId: 'ch2-cert', activeFilePath: 'src/main.c' },
+      layout: { ...initial.layout, activeStageId: 'ch2-cert' },
       stageProgress: {
         '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
         '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
@@ -861,7 +861,7 @@ describe('Stage 2-5 Ch 2 Certification & Non-Blocking Regression Badge E2E', () 
 
     await bridge.saveWorkspace({
       ...initial,
-      layout: { ...initial.layout, activeStageId: '2-4', activeFilePath: 'src/cp_adc_sync.c' },
+      layout: { ...initial.layout, activeStageId: '2-4' },
       stageProgress: {
         '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
         '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
@@ -941,7 +941,7 @@ describe('Stage 3-4 Ch 3 Certification & Non-Blocking Regression Badge E2E', () 
 
     await bridge.saveWorkspace({
       ...initial,
-      layout: { ...initial.layout, activeStageId: 'ch3-cert', activeFilePath: 'src/main.c' },
+      layout: { ...initial.layout, activeStageId: 'ch3-cert' },
       stageProgress: createCh2ClearedStageProgress({
         '3-1': { status: 'cleared', clearedAt: '2026-11-24T00:10:00Z' },
         '3-2': { status: 'cleared', clearedAt: '2026-11-24T00:11:00Z' },
@@ -993,7 +993,7 @@ describe('Stage 3-4 Ch 3 Certification & Non-Blocking Regression Badge E2E', () 
 
     await bridge.saveWorkspace({
       ...initial,
-      layout: { ...initial.layout, activeStageId: '3-3', activeFilePath: 'src/evse_pilot.c' },
+      layout: { ...initial.layout, activeStageId: '3-3' },
       stageProgress: createCh2ClearedStageProgress({
         '3-1': { status: 'cleared', clearedAt: '2026-11-24T00:09:30Z' },
         '3-2': { status: 'cleared', clearedAt: '2026-11-24T00:10:00Z' },

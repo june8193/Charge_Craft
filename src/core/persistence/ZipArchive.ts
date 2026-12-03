@@ -2,9 +2,12 @@ import type { BuildConfiguration } from '../build/BuildConfig';
 import type { PlayerFileRecord } from '../vfs/WorkspaceVfs';
 import {
   cloneSourceFiles,
+  hydrateLoadedDockedWorkspace,
   hydrateLoadedWorkspace,
   isBinaryArtifact,
   upcastSaveEnvelope,
+  type DockedWorkbenchLayout,
+  type LoadedDockedWorkspace,
   type LoadedWorkspace,
   type MilestoneSnapshotRecord,
   type SaveEnvelopeV2,
@@ -245,7 +248,7 @@ export async function parseZipArchiveAsync(bytes: Uint8Array): Promise<Map<strin
 
 export interface ExportWorkspaceZipInput {
   playerFiles: readonly PlayerFileRecord[];
-  layout: WorkbenchLayout;
+  layout: WorkbenchLayout | DockedWorkbenchLayout;
   stageProgress: Record<string, StageProgressEntry>;
   milestoneSnapshots?: Record<string, MilestoneSnapshotRecord>;
   buildConfig?: BuildConfiguration;
@@ -264,8 +267,8 @@ export interface ImportWorkspaceZipOptions {
 export function exportWorkspaceZip(input: ExportWorkspaceZipInput): Uint8Array {
   const sourceFiles = cloneSourceFiles(input.playerFiles);
 
-  const envelope: SaveEnvelopeV2 = {
-    schemaVersion: 2,
+  const envelope = {
+    schemaVersion: 2 as const,
     playerFiles: sourceFiles,
     stageProgress: input.stageProgress,
     milestoneSnapshots: input.milestoneSnapshots ?? {},
@@ -285,14 +288,10 @@ export function exportWorkspaceZip(input: ExportWorkspaceZipInput): Uint8Array {
   return createZipArchive(entries);
 }
 
-/**
- * Imports a portable .zip backup (STORE or DEFLATE), restoring include/, src/, Makefile
- * sources and .chargecraft/save.json metadata (with v1->v2 upcasting & scenarioRev migration).
- */
-export async function importWorkspaceZip(
+async function parseZipImportPayload(
   zipBytes: Uint8Array,
   options: ImportWorkspaceZipOptions,
-): Promise<LoadedWorkspace> {
+): Promise<{ envelope: SaveEnvelopeV2 | null; extractedFiles: PlayerFileRecord[] }> {
   const rawEntries = await parseZipArchiveAsync(zipBytes);
   const saveBytes = rawEntries.get(SAVE_JSON_PATH);
   let envelope: SaveEnvelopeV2 | null = null;
@@ -319,5 +318,28 @@ export async function importWorkspaceZip(
     extractedFiles.push({ path, content, mtimeSeq });
   }
 
+  return { envelope, extractedFiles };
+}
+
+/**
+ * Imports a portable .zip backup (STORE or DEFLATE), restoring include/, src/, Makefile
+ * sources and .chargecraft/save.json metadata (with v1->v2 upcasting & scenarioRev migration).
+ */
+export async function importWorkspaceZip(
+  zipBytes: Uint8Array,
+  options: ImportWorkspaceZipOptions,
+): Promise<LoadedWorkspace> {
+  const { envelope, extractedFiles } = await parseZipImportPayload(zipBytes, options);
   return hydrateLoadedWorkspace(envelope, options, extractedFiles);
+}
+
+/**
+ * Imports a portable .zip backup into a DockedWorkbenchLayout workspace.
+ */
+export async function importDockedWorkspaceZip(
+  zipBytes: Uint8Array,
+  options: ImportWorkspaceZipOptions,
+): Promise<LoadedDockedWorkspace> {
+  const { envelope, extractedFiles } = await parseZipImportPayload(zipBytes, options);
+  return hydrateLoadedDockedWorkspace(envelope, options, extractedFiles);
 }

@@ -5,69 +5,83 @@ import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
 
-describe('WorkbenchShell', () => {
-  it('renders fullscreen Testbed stage, Top HUD, Launcher Bar, and Floating Editor with locked slots', async () => {
+if (typeof window.PointerEvent === 'undefined') {
+  class PolyfillPointerEvent extends MouseEvent {
+    readonly pointerId: number;
+    constructor(type: string, params: PointerEventInit = {}) {
+      super(type, params);
+      this.pointerId = params.pointerId ?? 0;
+    }
+  }
+  window.PointerEvent = PolyfillPointerEvent as unknown as typeof PointerEvent;
+}
+
+describe('WorkbenchShell (Docked VS Code Layout)', () => {
+  it('renders docked shell without floating windows, with Top HUD panel toggles and Status Bar', async () => {
     const bridge: WorkspaceBridgeApi = createInMemoryWorkspaceBridge();
     render(<WorkbenchShell bridge={bridge} />);
 
     await waitFor(() => {
-      expect(screen.getByTestId('testbed-stage')).toBeInTheDocument();
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
     });
 
-    // Top HUD
+    // No floating window frames or legacy launcher bar
+    expect(screen.queryByTestId('floating-main-editor')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('floating-testbed')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Tool Launcher')).not.toBeInTheDocument();
+
+    // Top HUD mode buttons + panel toggles
     expect(screen.getByRole('button', { name: /1\. Lab & Code/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /2\. Build Pipeline/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /3\. Tech Tree & Cert/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Peek/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId('hud-toggle-left')).toBeInTheDocument();
+    expect(screen.getByTestId('hud-toggle-bottom')).toBeInTheDocument();
+    expect(screen.getByTestId('hud-toggle-right')).toBeInTheDocument();
 
-    // Bottom-left Launcher Bar
-    expect(screen.getByRole('button', { name: /Main Editor/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Oscilloscope/i })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Docs & Help/i })).toBeInTheDocument();
-
-    // Floating Editor & Folder Tree + Locked Slots
-    const editorWin = screen.getByTestId('floating-main-editor');
-    expect(editorWin).toBeInTheDocument();
-    expect(screen.getAllByText('src/main.c').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/include\//i)).toBeInTheDocument();
-    expect(screen.getByText(/\+ New File/i)).toBeInTheDocument();
-    expect(screen.getByText(/Makefile/i)).toBeInTheDocument();
+    // Status Bar
+    const statusBar = screen.getByTestId('workbench-status-bar');
+    expect(statusBar).toBeInTheDocument();
+    expect(statusBar).toHaveTextContent(/Stage 1-1/i);
+    expect(statusBar).toHaveTextContent(/IDLE/i);
+    expect(statusBar).toHaveTextContent(/0 errors/i);
+    expect(statusBar).toHaveTextContent(/Flash --/i);
   });
 
-  it('minimizes/restores, has no Snap Left button, and persists layout via bridge', async () => {
+  it('toggles left/bottom/right panels from Top HUD and persists across remount', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     const saveSpy = vi.spyOn(bridge, 'saveWorkspace');
 
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
-
     await waitFor(() => {
-      expect(screen.getByTestId('floating-main-editor')).toBeInTheDocument();
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
     });
 
-    // No manual Snap Left / Unsnap button in Main Editor titlebar
-    expect(screen.queryByRole('button', { name: /Snap Left|Unsnap/i })).not.toBeInTheDocument();
+    // Left & Right sidebars open by default, bottom panel closed by default
+    expect(screen.getByTestId('left-sidebar')).toBeInTheDocument();
+    expect(screen.getByTestId('right-sidebar')).toBeInTheDocument();
+    expect(screen.queryByTestId('bottom-panel')).not.toBeInTheDocument();
 
-    // Maximize and verify persistence
-    fireEvent.click(screen.getByRole('button', { name: /Maximize Editor/i }));
+    // Toggle left off, bottom on, right off
+    fireEvent.click(screen.getByTestId('hud-toggle-left'));
+    fireEvent.click(screen.getByTestId('hud-toggle-bottom'));
+    fireEvent.click(screen.getByTestId('hud-toggle-right'));
+
     await waitFor(() => {
       expect(saveSpy).toHaveBeenCalled();
     });
-    expect(screen.getByTestId('floating-main-editor')).toHaveAttribute('data-maximized', 'true');
-
-    // Minimize and restore from launcher
-    const minBtn = screen.getByRole('button', { name: /Minimize Editor/i });
-    fireEvent.click(minBtn);
-    expect(screen.queryByTestId('floating-main-editor')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Main Editor/i }));
-    expect(screen.getByTestId('floating-main-editor')).toBeInTheDocument();
+    expect(screen.queryByTestId('left-sidebar')).not.toBeInTheDocument();
+    expect(screen.getByTestId('bottom-panel')).toBeInTheDocument();
+    expect(screen.queryByTestId('right-sidebar')).not.toBeInTheDocument();
 
     // Verify persistence across remount
     unmount();
     render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
-      expect(screen.getByTestId('floating-main-editor')).toHaveAttribute('data-maximized', 'true');
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
     });
+    expect(screen.queryByTestId('left-sidebar')).not.toBeInTheDocument();
+    expect(screen.getByTestId('bottom-panel')).toBeInTheDocument();
+    expect(screen.queryByTestId('right-sidebar')).not.toBeInTheDocument();
   });
 
   it('persists src/main.c edits via bridge across remount', async () => {
@@ -82,7 +96,6 @@ describe('WorkbenchShell', () => {
     expect(cmContent).not.toBeNull();
     expect(cmContent!.textContent).toContain('gpio_init_outputs');
 
-    // Simulate editing via bridge and verify monotonic mtimeSeq + persisted content
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
     const initialSeq = initial.playerFiles.find((f) => f.path === 'src/main.c')?.mtimeSeq ?? 0;
 
@@ -108,5 +121,179 @@ describe('WorkbenchShell', () => {
       const reloaded = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
       expect(reloaded?.textContent).toContain('// edited firmware v2');
     });
+  });
+
+  it('switches Activity Bar views (Explorer/Briefing/Docs), collapses/expands on active icon re-click, and manages VFS files in Explorer', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-sidebar')).toBeInTheDocument();
+    });
+
+    // Explorer shows VFS tree and locked Makefile
+    expect(screen.getByTestId('explorer-file-src/main.c')).toBeInTheDocument();
+    expect(screen.getByText('include/')).toBeInTheDocument();
+    expect(screen.getByText(/🔒 Makefile/i)).toBeInTheDocument();
+
+    // Create a new file in Explorer
+    fireEvent.click(screen.getByTestId('explorer-new-file-btn'));
+    fireEvent.change(screen.getByLabelText('New file path'), {
+      target: { value: 'src/helper.c' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(screen.getByTestId('explorer-file-src/helper.c')).toBeInTheDocument();
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/helper.c');
+
+    // Select src/main.c
+    fireEvent.click(screen.getByTestId('explorer-file-src/main.c'));
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/main.c');
+
+    // Switch to Briefing
+    fireEvent.click(screen.getByTestId('activity-bar-briefing'));
+    expect(screen.queryByTestId('explorer-sidebar')).not.toBeInTheDocument();
+    expect(screen.getByTestId('mission-briefing-panel')).toBeInTheDocument();
+
+    // Switch to Docs & Help
+    fireEvent.click(screen.getByTestId('activity-bar-docs'));
+    expect(screen.queryByTestId('mission-briefing-panel')).not.toBeInTheDocument();
+    expect(screen.getByTestId('docs-sidebar-pane')).toBeInTheDocument();
+
+    // Re-click active Docs & Help icon -> collapses left sidebar
+    fireEvent.click(screen.getByTestId('activity-bar-docs'));
+    expect(screen.queryByTestId('left-sidebar')).not.toBeInTheDocument();
+
+    // Click Docs & Help icon again -> expands left sidebar back to Docs
+    fireEvent.click(screen.getByTestId('activity-bar-docs'));
+    expect(screen.getByTestId('left-sidebar')).toBeInTheDocument();
+    expect(screen.getByTestId('docs-sidebar-pane')).toBeInTheDocument();
+
+    // Verify persistence across remount
+    unmount();
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('docs-sidebar-pane')).toBeInTheDocument();
+    });
+  });
+
+  it('places Stage Briefing exclusively in left sidebar Briefing view with stub copy, hints, and manual deep-link', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+
+    // Not rendered in Explorer view or right sidebar
+    expect(screen.queryByTestId('mission-briefing-panel')).not.toBeInTheDocument();
+
+    // Switch to Briefing view
+    fireEvent.click(screen.getByTestId('activity-bar-briefing'));
+    const leftSidebar = screen.getByTestId('left-sidebar');
+    const briefing = screen.getByTestId('mission-briefing-panel');
+    expect(leftSidebar).toContainElement(briefing);
+    expect(screen.getByTestId('right-sidebar')).not.toContainElement(briefing);
+
+    // Goal, constraints, checklist, copy stub, hints
+    expect(briefing).toHaveTextContent(/미션 목표/i);
+    expect(briefing).toHaveTextContent(/미션 체크리스트/i);
+    fireEvent.click(screen.getByTestId('copy-stub-btn'));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalled();
+    });
+
+    // Toggle hint 1
+    fireEvent.click(screen.getByRole('button', { name: /힌트 1단계/i }));
+    expect(briefing).toHaveTextContent(/접기/i);
+
+    // Manual deep-link switches to Docs & Help
+    fireEvent.click(screen.getByRole('button', { name: /해당 매뉴얼 열기/i }));
+    expect(screen.getByTestId('docs-sidebar-pane')).toBeInTheDocument();
+  });
+
+  it('renders Testbed 100% in right sidebar and collapses to / restores from right edge tab', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('right-sidebar')).toBeInTheDocument();
+    });
+
+    const rightSidebar = screen.getByTestId('right-sidebar');
+    const testbed = screen.getByTestId('testbed-stage');
+    expect(rightSidebar).toContainElement(testbed);
+    expect(testbed).toHaveTextContent(/TESTBED \/\/ STAGE 1-1/i);
+    expect(screen.getByTestId('sandbox-run-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('testbed-led-status')).toBeInTheDocument();
+    expect(screen.getByTestId('testbed-aux-toggle')).toBeInTheDocument();
+
+    // Collapse right sidebar via header collapse button -> shows vertical edge tab
+    fireEvent.click(screen.getByTestId('right-sidebar-collapse-btn'));
+    expect(screen.queryByTestId('right-sidebar')).not.toBeInTheDocument();
+    const edgeTab = screen.getByTestId('right-sidebar-edge-tab');
+    expect(edgeTab).toBeInTheDocument();
+
+    // Click edge tab -> restores right sidebar
+    fireEvent.click(edgeTab);
+    expect(screen.getByTestId('right-sidebar')).toBeInTheDocument();
+    expect(screen.queryByTestId('right-sidebar-edge-tab')).not.toBeInTheDocument();
+  });
+
+  it('resizes left and right sidebars via sash drag and resets to default width on double-click', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('left-sidebar')).toBeInTheDocument();
+    });
+
+    const leftSash = screen.getByTestId('left-sidebar-sash');
+    fireEvent.pointerDown(leftSash, { pointerId: 1, clientX: 260 });
+    fireEvent.pointerMove(leftSash, { pointerId: 1, clientX: 340 });
+    fireEvent.pointerUp(leftSash, { pointerId: 1, clientX: 340 });
+    expect(screen.getByTestId('left-sidebar')).toHaveStyle({ width: '340px' });
+
+    fireEvent.doubleClick(leftSash);
+    expect(screen.getByTestId('left-sidebar')).toHaveStyle({ width: '260px' });
+
+    const rightSash = screen.getByTestId('right-sidebar-sash');
+    fireEvent.pointerDown(rightSash, { pointerId: 2, clientX: 1100 });
+    fireEvent.pointerMove(rightSash, { pointerId: 2, clientX: 1020 });
+    fireEvent.pointerUp(rightSash, { pointerId: 2, clientX: 1020 });
+    expect(screen.getByTestId('right-sidebar')).toHaveStyle({ width: '420px' });
+
+    fireEvent.doubleClick(rightSash);
+    expect(screen.getByTestId('right-sidebar')).toHaveStyle({ width: '340px' });
+  });
+
+  it('switches to TechTreeOverlay without breaking docked shell and updates Status Bar on build', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+
+    // Switch to Tech Tree overlay and return
+    fireEvent.click(screen.getByRole('button', { name: /3\. Tech Tree & Cert/i }));
+    expect(screen.getByRole('button', { name: /Lab & Code로 돌아가기/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Lab & Code로 돌아가기/i }));
+    expect(screen.getByTestId('left-sidebar')).toBeInTheDocument();
+    expect(screen.getByTestId('right-sidebar')).toBeInTheDocument();
+
+    // Build with default NOOP toolchain -> opens bottom panel Diag & updates Status Bar
+    fireEvent.click(screen.getByTestId('build-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('bottom-panel')).toBeInTheDocument();
+    });
+
+    // Close bottom panel then click Status Bar diagnostics to reopen it
+    fireEvent.click(screen.getByTestId('hud-toggle-bottom'));
+    expect(screen.queryByTestId('bottom-panel')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('status-bar-diag'));
+    expect(screen.getByTestId('bottom-panel')).toBeInTheDocument();
   });
 });

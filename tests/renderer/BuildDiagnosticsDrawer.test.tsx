@@ -183,7 +183,7 @@ describe('Editor Build & Dual-View Diagnostics Drawer', () => {
     // Deep-link: Concepts & Help에서 자세히 보기
     fireEvent.click(within(popover).getByRole('button', { name: /Concepts & Help에서 자세히 보기/i }));
     expect(screen.queryByTestId('inline-concept-popover')).not.toBeInTheDocument();
-    expect(await screen.findByTestId('floating-datasheet')).toBeInTheDocument();
+    expect(await screen.findByTestId('docs-sidebar-pane')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Concepts & Help' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('concept-detail-card')).toHaveTextContent('HardFault');
 

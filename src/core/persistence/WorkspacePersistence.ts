@@ -16,6 +16,8 @@ import {
 } from './WorkbenchLayout';
 
 export {
+  LEFT_SIDEBAR_DEFAULT_WIDTH,
+  RIGHT_SIDEBAR_DEFAULT_WIDTH,
   applyWindowSnap,
   clampBottomPanelHeight,
   clampBottomSplitRatio,
@@ -32,6 +34,7 @@ export {
   createDefaultDockedWorkbenchLayout,
   createDefaultWorkbenchLayout,
   detectSnapTarget,
+  getActiveFilePathFromDockedLayout,
   getSnapTargetBounds,
   getSplitDividerBounds,
   getWindowSnapEdge,
@@ -42,6 +45,8 @@ export {
   migrateLegacyLayoutToDocked,
   moveEditorTabToPane,
   openEditorTab,
+  removeFileFromDockedLayout,
+  renameFileInDockedLayout,
   reorderEditorTab,
   selectBottomPanelTab,
   selectEditorTab,

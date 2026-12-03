@@ -99,6 +99,7 @@ function VoltagePresetGroup({
 interface TestbedStageProps extends Partial<FloatingWindowControlProps> {
   windowState?: FloatingWindowState | null;
   stageId?: string;
+  onCollapse?: () => void;
   snapshot: SimulationSnapshot;
   speed: number;
   isBuilding: boolean;
@@ -122,6 +123,7 @@ interface TestbedStageProps extends Partial<FloatingWindowControlProps> {
 export function TestbedStage({
   windowState = null,
   stageId = '1-1',
+  onCollapse,
   snapshot,
   speed,
   isBuilding,
@@ -163,9 +165,23 @@ export function TestbedStage({
       <div className="cc-testbed-header">
         <div className="cc-testbed-title-row">
           <span className="cc-badge">TESTBED // STAGE {stageId}</span>
-          <span className={`cc-sim-status is-${snapshot.status}`} data-testid="testbed-status">
-            {snapshot.status.toUpperCase()}
-          </span>
+          <div className="cc-testbed-header-actions">
+            <span className={`cc-sim-status is-${snapshot.status}`} data-testid="testbed-status">
+              {snapshot.status.toUpperCase()}
+            </span>
+            {!windowState && onCollapse && (
+              <button
+                type="button"
+                className="cc-sidebar-collapse-btn"
+                data-testid="right-sidebar-collapse-btn"
+                aria-label="Collapse Testbed"
+                title="Testbed 접기"
+                onClick={onCollapse}
+              >
+                ›
+              </button>
+            )}
+          </div>
         </div>
         <span>EVSE Virtual MCU Bench (RV32IM · 10 MHz)</span>
         <div className="cc-testbed-clock" data-testid="testbed-clock">

@@ -6,18 +6,15 @@ import type {
   ManualTabId,
   ResolvedConceptEntry,
 } from '../../core/curriculum/CurriculumRegistry';
-import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
 import {
   extractBitfieldValue,
   formatHex32,
   isBitfieldActive,
 } from '../../core/simulation/MmioBitfields';
-import { FloatingWindowFrame, type FloatingWindowControlProps } from './FloatingWindowFrame';
 import { InlineConceptText } from './InlineConceptText';
 
-interface FloatingDatasheetProps extends FloatingWindowControlProps {
+interface FloatingDatasheetProps {
   registry: CurriculumRegistry;
-  windowState: FloatingWindowState;
   activeStageId?: string;
   activeTab: ManualTabId;
   activeSectionId: string;
@@ -28,7 +25,6 @@ interface FloatingDatasheetProps extends FloatingWindowControlProps {
   onSelectSection: (sectionId: string) => void;
   onSelectConceptFilter?: (filter: ConceptFilterMode) => void;
   onSelectConcept?: (conceptId: string) => void;
-  onClose: () => void;
 }
 
 function SectionDetailView({
@@ -221,7 +217,6 @@ function ConceptDetailView({
 
 export function FloatingDatasheet({
   registry,
-  windowState,
   activeStageId,
   activeTab,
   activeSectionId,
@@ -232,14 +227,6 @@ export function FloatingDatasheet({
   onSelectSection,
   onSelectConceptFilter,
   onSelectConcept,
-  onMoveWindow,
-  onResizeWindow,
-  onMinimize,
-  onToggleMaximize,
-  onClose,
-  onFocusWindow,
-  onSnapWindow,
-  onSnapPreviewChange,
 }: FloatingDatasheetProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [localConceptFilter, setLocalConceptFilter] = useState<ConceptFilterMode>('stage');
@@ -300,24 +287,8 @@ export function FloatingDatasheet({
       ? conceptEntries.length === 0
       : tocSections.length === 0;
 
-  return (
-    <FloatingWindowFrame
-      windowState={windowState}
-      title="Docs & Reference Manual"
-      windowLabel="Docs & Help"
-      testId="floating-datasheet"
-      ariaLabel="Docs & Reference Manual"
-      className="cc-floating-datasheet"
-      onMoveWindow={onMoveWindow}
-      onResizeWindow={onResizeWindow}
-      onMinimize={onMinimize}
-      onToggleMaximize={onToggleMaximize}
-      onClose={onClose}
-      onFocusWindow={onFocusWindow}
-      onSnapWindow={onSnapWindow}
-      onSnapPreviewChange={onSnapPreviewChange}
-    >
-
+  const toolbarAndBody = (
+    <>
       <div className="cc-ds-toolbar">
         <div className="cc-ds-tabs" role="tablist" aria-label="Docs & Reference Manual Tabs">
           {tabs.map((tab) => (
@@ -435,6 +406,19 @@ export function FloatingDatasheet({
           )}
         </div>
       </div>
-    </FloatingWindowFrame>
+    </>
+  );
+
+  return (
+    <section
+      className="cc-docked-sidebar-pane cc-docked-docs"
+      data-testid="docs-sidebar-pane"
+      aria-label="Docs & Reference Manual"
+    >
+      <div className="cc-docked-sidebar-header">
+        <span className="cc-docked-sidebar-title">DOCS &amp; HELP</span>
+      </div>
+      {toolbarAndBody}
+    </section>
   );
 }

@@ -4,9 +4,8 @@ import type {
   CurriculumRegistry,
   ManualTabId,
 } from '../../core/curriculum/CurriculumRegistry';
-import {
-  withFocusedWindow,
-  type WorkbenchLayout,
+import type {
+  DockedWorkbenchLayout,
 } from '../../core/persistence/WorkspacePersistence';
 
 /**
@@ -15,7 +14,7 @@ import {
  */
 export function useDatasheetNavigation(
   registry: CurriculumRegistry,
-  updateLayout: (updater: (prev: WorkbenchLayout) => WorkbenchLayout, immediate?: boolean) => void,
+  updateLayout: (updater: (prev: DockedWorkbenchLayout) => DockedWorkbenchLayout, immediate?: boolean) => void,
   activeStageId?: string,
 ) {
   const [manualTab, setManualTab] = useState<ManualTabId>('mcu');
@@ -24,21 +23,15 @@ export function useDatasheetNavigation(
   const [activeConceptId, setActiveConceptId] = useState<string>('concept-mmio');
 
   const openDatasheetInLab = useCallback(() => {
-    updateLayout((prev) => {
-      const focused = withFocusedWindow(prev.windows, 'datasheet');
-      return {
-        ...prev,
-        activeMode: 'lab',
-        windows: {
-          ...focused,
-          datasheet: {
-            ...focused.datasheet,
-            isOpen: true,
-            isMinimized: false,
-          },
-        },
-      };
-    });
+    updateLayout((prev) => ({
+      ...prev,
+      activeMode: 'lab',
+      leftSidebar: {
+        ...prev.leftSidebar,
+        view: 'docs',
+        isOpen: true,
+      },
+    }));
   }, [updateLayout]);
 
   const openManualSection = useCallback(

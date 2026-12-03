@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { BuildEngine } from '../../src/core/build/BuildEngine';
-import { createDefaultWorkbenchLayout } from '../../src/core/persistence/WorkspacePersistence';
+import { createDefaultDockedWorkbenchLayout } from '../../src/core/persistence/WorkspacePersistence';
 import { SYSTEM_OVERLAY_FILES } from '../../src/core/starter/systemOverlay';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
@@ -17,7 +17,7 @@ function createScopeTestBridge(initialCode: string): WorkspaceBridgeApi {
   return {
     async loadWorkspace(viewport) {
       const snap = await base.loadWorkspace(viewport);
-      const layout = createDefaultWorkbenchLayout(viewport);
+      const layout = createDefaultDockedWorkbenchLayout(viewport);
       layout.activeStageId = '1-2';
       return {
         ...snap,
