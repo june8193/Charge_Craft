@@ -1,5 +1,7 @@
 import { app, BrowserWindow, Menu, nativeImage } from 'electron';
 import { join } from 'node:path';
+import { AuxiliaryWindowManager } from './AuxiliaryWindowManager';
+import { IPC_CHANNELS, type AuxiliaryWindowTarget } from './ipcContract';
 import { LocalFsStorage } from './LocalFsStorage';
 import { registerWorkspaceIpcHandlers } from './ipcHandlers';
 import { applyApplicationMenuPolicy, configureWindowChrome, formatWindowTitle } from './windowChrome';
@@ -11,6 +13,62 @@ function resolveAppIcon() {
   }
   const publicIcon = nativeImage.createFromPath(join(__dirname, '../../public/icon.png'));
   return publicIcon.isEmpty() ? undefined : publicIcon;
+}
+
+function formatAuxiliaryTitle(target: AuxiliaryWindowTarget): string {
+  const suffix =
+    target.kind === 'file'
+      ? target.path
+      : target.kind === 'doc'
+        ? `Docs: ${target.sectionId}`
+        : 'Oscilloscope';
+  return `${formatWindowTitle(app.getVersion())} — ${suffix}`;
+}
+
+function loadRendererEntry(
+  win: BrowserWindow,
+  query?: Record<string, string>,
+): void {
+  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devServerUrl) {
+    const url = new URL(devServerUrl);
+    if (query) {
+      for (const [k, v] of Object.entries(query)) {
+        url.searchParams.set(k, v);
+      }
+    }
+    void win.loadURL(url.toString());
+  } else {
+    void win.loadFile(join(__dirname, '../../dist/index.html'), query ? { query } : undefined);
+  }
+}
+
+function createAuxiliaryBrowserWindow(
+  target: AuxiliaryWindowTarget,
+  windowId: string,
+): BrowserWindow {
+  const win = new BrowserWindow({
+    width: target.kind === 'scope' ? 860 : 780,
+    height: target.kind === 'scope' ? 420 : 640,
+    minWidth: 480,
+    minHeight: 300,
+    backgroundColor: '#0b0f17',
+    icon: resolveAppIcon(),
+    title: formatAuxiliaryTitle(target),
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      preload: join(__dirname, 'preload.js'),
+    },
+  });
+
+  configureWindowChrome(win);
+  loadRendererEntry(win, {
+    auxWindowId: windowId,
+    auxTarget: JSON.stringify(target),
+  });
+
+  return win;
 }
 
 function createMainWindow(): BrowserWindow {
@@ -30,13 +88,7 @@ function createMainWindow(): BrowserWindow {
   });
 
   configureWindowChrome(win);
-
-  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
-  if (devServerUrl) {
-    void win.loadURL(devServerUrl);
-  } else {
-    void win.loadFile(join(__dirname, '../../dist/index.html'));
-  }
+  loadRendererEntry(win);
 
   return win;
 }
@@ -45,13 +97,35 @@ app.whenReady().then(() => {
   applyApplicationMenuPolicy(Menu);
   const storageRoot = join(app.getPath('userData'), 'workspace');
   const storage = new LocalFsStorage(storageRoot);
-  registerWorkspaceIpcHandlers(storage);
+  let mainWindow: BrowserWindow | null = null;
 
-  createMainWindow();
+  const auxManager = new AuxiliaryWindowManager({
+    createWindow: (target, windowId) => createAuxiliaryBrowserWindow(target, windowId),
+    onAuxiliaryClosed: (event) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_CHANNELS.AUX_CLOSED_EVENT, event);
+      }
+    },
+  });
+
+  registerWorkspaceIpcHandlers(storage, {
+    auxManager,
+    getMainWindow: () => mainWindow,
+  });
+
+  const openMain = () => {
+    mainWindow = createMainWindow();
+    auxManager.attachMainWindow(mainWindow);
+    mainWindow.on('closed', () => {
+      mainWindow = null;
+    });
+  };
+
+  openMain();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow();
+      openMain();
     }
   });
 });

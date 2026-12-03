@@ -6,32 +6,27 @@ import type {
   ManualTabId,
   ResolvedConceptEntry,
 } from '../../core/curriculum/CurriculumRegistry';
-import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
 import {
   extractBitfieldValue,
   formatHex32,
   isBitfieldActive,
 } from '../../core/simulation/MmioBitfields';
-import { FloatingWindowFrame, type FloatingWindowControlProps } from './FloatingWindowFrame';
 import { InlineConceptText } from './InlineConceptText';
 
-interface FloatingDatasheetProps extends FloatingWindowControlProps {
+interface FloatingDatasheetProps {
   registry: CurriculumRegistry;
-  windowState: FloatingWindowState;
   activeStageId?: string;
   activeTab: ManualTabId;
   activeSectionId: string;
   conceptFilter?: ConceptFilterMode;
   activeConceptId?: string;
-  liveRegisters?: Record<string, number>;
   onSelectTab: (tabId: ManualTabId) => void;
   onSelectSection: (sectionId: string) => void;
   onSelectConceptFilter?: (filter: ConceptFilterMode) => void;
   onSelectConcept?: (conceptId: string) => void;
-  onClose: () => void;
 }
 
-function SectionDetailView({
+export function SectionDetailView({
   section,
   liveRegisters,
 }: {
@@ -152,7 +147,7 @@ function SectionDetailView({
   );
 }
 
-function ConceptDetailView({
+export function ConceptDetailView({
   concept,
   relatedSection,
   onOpenRelatedSection,
@@ -221,25 +216,15 @@ function ConceptDetailView({
 
 export function FloatingDatasheet({
   registry,
-  windowState,
   activeStageId,
   activeTab,
   activeSectionId,
   conceptFilter: controlledConceptFilter,
   activeConceptId: controlledActiveConceptId,
-  liveRegisters,
   onSelectTab,
   onSelectSection,
   onSelectConceptFilter,
   onSelectConcept,
-  onMoveWindow,
-  onResizeWindow,
-  onMinimize,
-  onToggleMaximize,
-  onClose,
-  onFocusWindow,
-  onSnapWindow,
-  onSnapPreviewChange,
 }: FloatingDatasheetProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [localConceptFilter, setLocalConceptFilter] = useState<ConceptFilterMode>('stage');
@@ -290,34 +275,14 @@ export function FloatingDatasheet({
     conceptEntries.find((c) => c.unlocked) ??
     conceptEntries[0];
 
-  const relatedSection = activeConcept?.relatedManualSectionId
-    ? registry.resolveManualSection(activeConcept.relatedManualSectionId, activeStageId)
-    : undefined;
-
   const isTocEmpty = isSearching
     ? tocSections.length === 0 && conceptEntries.length === 0
     : activeTab === 'concepts'
       ? conceptEntries.length === 0
       : tocSections.length === 0;
 
-  return (
-    <FloatingWindowFrame
-      windowState={windowState}
-      title="Docs & Reference Manual"
-      windowLabel="Docs & Help"
-      testId="floating-datasheet"
-      ariaLabel="Docs & Reference Manual"
-      className="cc-floating-datasheet"
-      onMoveWindow={onMoveWindow}
-      onResizeWindow={onResizeWindow}
-      onMinimize={onMinimize}
-      onToggleMaximize={onToggleMaximize}
-      onClose={onClose}
-      onFocusWindow={onFocusWindow}
-      onSnapWindow={onSnapWindow}
-      onSnapPreviewChange={onSnapPreviewChange}
-    >
-
+  const toolbarAndBody = (
+    <>
       <div className="cc-ds-toolbar">
         <div className="cc-ds-tabs" role="tablist" aria-label="Docs & Reference Manual Tabs">
           {tabs.map((tab) => (
@@ -412,29 +377,20 @@ export function FloatingDatasheet({
             </>
           )}
         </aside>
-
-        <div className="cc-ds-content">
-          {activeTab === 'concepts' ? (
-            activeConcept ? (
-              <ConceptDetailView
-                concept={activeConcept}
-                relatedSection={relatedSection}
-                onOpenRelatedSection={(sec) => {
-                  setSearchQuery('');
-                  onSelectTab(sec.tabId);
-                  onSelectSection(sec.id);
-                }}
-              />
-            ) : (
-              <div className="cc-ds-empty">용어를 선택하세요.</div>
-            )
-          ) : activeSection ? (
-            <SectionDetailView section={activeSection} liveRegisters={liveRegisters} />
-          ) : (
-            <div className="cc-ds-empty">섹션을 선택하세요.</div>
-          )}
-        </div>
       </div>
-    </FloatingWindowFrame>
+    </>
+  );
+
+  return (
+    <section
+      className="cc-docked-sidebar-pane cc-docked-docs"
+      data-testid="docs-sidebar-pane"
+      aria-label="Docs & Reference Manual"
+    >
+      <div className="cc-docked-sidebar-header">
+        <span className="cc-docked-sidebar-title">DOCS &amp; HELP</span>
+      </div>
+      {toolbarAndBody}
+    </section>
   );
 }

@@ -15,10 +15,7 @@ import {
 } from '../../core/build/BuildConfig';
 import type { BuildSuccessResult } from '../../core/build/BuildEngine';
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
-import {
-  debugPathsMatch,
-  type MemoryUsageSummary,
-} from '../../core/build/ElfParser';
+import type { MemoryUsageSummary } from '../../core/build/ElfParser';
 import {
   CurriculumRegistry,
   DEFAULT_STAGE_ID,
@@ -40,26 +37,33 @@ import {
 } from '../../core/simulation/VerificationRunner';
 import { buildLiveMmioRegisterMap } from '../../core/simulation/MmioBitfields';
 import {
-  unpackAnalogScopeBuffer,
-  unpackScopeBuffer,
-} from '../../core/simulation/OscilloscopeTrace';
-import {
-  applyWindowSnap,
-  clampWorkbenchLayout,
-  getSnapTargetBounds,
-  getSplitDividerBounds,
-  toggleLauncherWindowFocusFirst,
-  toggleOscilloscopeSnapBottom,
-  toggleWindowMaximize,
-  updateSplitRatio,
-  withFocusedWindow,
-  type FloatingWindowState,
+  BOTTOM_PANEL_DEFAULT_HEIGHT,
+  LEFT_SIDEBAR_DEFAULT_WIDTH,
+  RIGHT_SIDEBAR_DEFAULT_WIDTH,
+  clampDockedWorkbenchLayout,
+  closeEditorTab,
+  createDefaultDockedWorkbenchLayout,
+  getActiveFilePathFromDockedLayout,
+  openEditorTab,
+  removeFileFromDockedLayout,
+  renameFileInDockedLayout,
+  selectBottomPanelTab,
+  setBottomPanelHeight,
+  setBottomPanelSplitRatio,
+  setLeftSidebarWidth,
+  setRightSidebarWidth,
+  toggleActivityBarView,
+  toggleBottomPanel,
+  toggleBottomPanelMaximize,
+  toggleBottomPanelSplitWatch,
+  toggleLeftSidebar,
+  toggleRightSidebar,
+  type BottomPanelTab,
+  type DockedWorkbenchLayout,
+  type EditorPaneId,
+  type EditorTabKind,
   type MilestoneSnapshotRecord,
-  type SnapTarget,
   type StageProgressEntry,
-  type WindowBounds,
-  type WorkbenchLayout,
-  type WorkbenchWindowId,
 } from '../../core/persistence/WorkspacePersistence';
 import {
   createMilestoneSnapshot,
@@ -68,31 +72,40 @@ import {
 } from '../../core/persistence/MilestoneSnapshots';
 import {
   exportWorkspaceZip,
-  importWorkspaceZip,
+  importDockedWorkspaceZip,
 } from '../../core/persistence/ZipArchive';
+import {
+  unpackAnalogScopeBuffer,
+  unpackScopeBuffer,
+} from '../../core/simulation/OscilloscopeTrace';
 import { SYSTEM_OVERLAY_FILES } from '../../core/starter/starterFiles';
+import { getStageRank } from '../../core/starter/systemOverlay';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
-import type {
-  WorkspaceBridgeApi,
-  WorkspaceSavePayload,
+import {
+  formatAuxiliaryResourceKey,
+  type AuxiliarySyncState,
+  type WorkspaceBridgeApi,
+  type WorkspaceSavePayload,
 } from '../../main/ipcContract';
 import { SimulationClient } from '../simulation/SimulationClient';
-import type { EditorJumpLocation } from './CodeMirrorEditor';
+import { type EditorJumpLocation } from './CodeMirrorEditor';
+import { PaneWorkspace } from './PaneWorkspace';
 import { DiagnosticsDrawer, type DrawerTab } from './DiagnosticsDrawer';
 import { DebugWatchPanel } from './DebugWatchPanel';
+import { OscilloscopePanel, type ScopeWaveformFrame } from './OscilloscopePanel';
+import { ResizeSash } from './ResizeSash';
+import { getViewportSize } from './viewport';
+import { ExplorerSidebar } from './ExplorerSidebar';
 import { FloatingDatasheet } from './FloatingDatasheet';
-import { FloatingEditor } from './FloatingEditor';
-import { FloatingOscilloscope, type ScopeWaveformFrame } from './FloatingOscilloscope';
-import { FloatingSecondaryEditor } from './FloatingSecondaryEditor';
 import { MissionBriefingPanel } from './MissionBriefingPanel';
 import { InlineConceptProvider } from './InlineConceptText';
 import { BuildPipelineOverlay } from './BuildPipelineOverlay';
+import { StatusBar } from './StatusBar';
 import { TechTreeOverlay } from './TechTreeOverlay';
 import { TestbedStage } from './TestbedStage';
 import { useDatasheetNavigation } from './useDatasheetNavigation';
-import { getViewportSize } from './useWindowResize';
 
-const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
+export const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   status: 'idle',
   cycleCount: 0,
   elapsedMs: 0,
@@ -131,13 +144,24 @@ const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   watchVariables: [],
 };
 
+function isScopeUnlockedForStage(stageId?: string): boolean {
+  return getStageRank(stageId ?? DEFAULT_STAGE_ID) >= 2;
+}
+
+function toDrawerTab(tab: BottomPanelTab, isScopeUnlocked: boolean): DrawerTab {
+  if (tab === 'scope' && !isScopeUnlocked) {
+    return 'diag';
+  }
+  return tab;
+}
+
 interface WorkbenchShellProps {
   bridge: WorkspaceBridgeApi;
 }
 
 export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [playerFiles, setPlayerFiles] = useState<PlayerFileRecord[]>([]);
-  const [layout, setLayout] = useState<WorkbenchLayout | null>(null);
+  const [layout, setLayout] = useState<DockedWorkbenchLayout | null>(null);
   const [stageProgress, setStageProgress] = useState<Record<string, StageProgressEntry>>({});
   const [milestoneSnapshots, setMilestoneSnapshots] = useState<
     Record<string, MilestoneSnapshotRecord>
@@ -148,12 +172,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const registry = useMemo(() => new CurriculumRegistry(), []);
   const playableStageIds = useMemo(() => new Set(registry.getPlayableStageIds()), [registry]);
   const activeStageId = layout?.activeStageId ?? DEFAULT_STAGE_ID;
+  const isScopeUnlocked = isScopeUnlockedForStage(activeStageId);
 
   const [isBuilding, setIsBuilding] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [memoryUsage, setMemoryUsage] = useState<MemoryUsageSummary | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<DrawerTab>('diag');
   const [diagnostics, setDiagnostics] = useState<BuildDiagnostic[]>([]);
   const [rawLog, setRawLog] = useState('');
   const [preprocessedSource, setPreprocessedSource] = useState<string | null>(null);
@@ -162,10 +185,13 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [simSnapshot, setSimSnapshot] = useState<SimulationSnapshot>(INITIAL_SIM_SNAPSHOT);
   const [cursorSnapshot, setCursorSnapshot] = useState<SimulationSnapshot | null>(null);
   const [scopeFrames, setScopeFrames] = useState<ScopeWaveformFrame[]>([]);
+  const [isScopePoppedOut, setIsScopePoppedOut] = useState(false);
+  const [openAuxCount, setOpenAuxCount] = useState(0);
+  const poppedOutTabsRef = useRef<Map<string, { paneId: EditorPaneId; tab: EditorTabKind }>>(new Map());
   const [uartLog, setUartLog] = useState('');
   const [simSpeed, setSimSpeed] = useState(1);
-  const [snapPreviewTarget, setSnapPreviewTarget] = useState<SnapTarget>(null);
   const [breakpoints, setBreakpoints] = useState<SourceBreakpoint[]>([]);
+  const [dirtyPaths, setDirtyPaths] = useState<ReadonlySet<string>>(() => new Set());
   const breakpointsRef = useRef<SourceBreakpoint[]>([]);
   breakpointsRef.current = breakpoints;
 
@@ -174,10 +200,15 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const elfDirtyRef = useRef(true);
   const cachedMainObjectRef = useRef<Uint8Array | null>(null);
   const lastFaultCycleRef = useRef<number | null>(null);
-  const splitDragPointerIdRef = useRef<number | null>(null);
+  const sidebarStartWidthRef = useRef<Record<'left' | 'right', number>>({
+    left: LEFT_SIDEBAR_DEFAULT_WIDTH,
+    right: RIGHT_SIDEBAR_DEFAULT_WIDTH,
+  });
+  const bottomStartHeightRef = useRef(BOTTOM_PANEL_DEFAULT_HEIGHT);
+
   const latestWorkspaceRef = useRef<{
     playerFiles: PlayerFileRecord[];
-    layout: WorkbenchLayout | null;
+    layout: DockedWorkbenchLayout | null;
     stageProgress: Record<string, StageProgressEntry>;
     milestoneSnapshots: Record<string, MilestoneSnapshotRecord>;
     buildConfig: BuildConfiguration;
@@ -200,6 +231,66 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   if (simClientRef.current === null) {
     simClientRef.current = new SimulationClient();
   }
+
+  const persistNow = useCallback(
+    (payload: WorkspaceSavePayload) => {
+      void bridge.saveWorkspace(payload).then(() => {
+        setDirtyPaths((prev) => (prev.size === 0 ? prev : new Set()));
+      });
+    },
+    [bridge],
+  );
+
+  const schedulePersist = useCallback(
+    (payload: WorkspaceSavePayload) => {
+      if (saveTimerRef.current !== null) {
+        clearTimeout(saveTimerRef.current);
+      }
+      saveTimerRef.current = setTimeout(() => {
+        saveTimerRef.current = null;
+        persistNow(payload);
+      }, 150);
+    },
+    [persistNow],
+  );
+
+  const updateLayout = useCallback(
+    (
+      updater: (prev: DockedWorkbenchLayout) => DockedWorkbenchLayout,
+      immediate = true,
+    ) => {
+      setLayout((prev) => {
+        const base = prev ?? createDefaultDockedWorkbenchLayout(getViewportSize());
+        const next = clampDockedWorkbenchLayout(updater(base), getViewportSize());
+        const latest = latestWorkspaceRef.current;
+        const payload: WorkspaceSavePayload = {
+          playerFiles: latest.playerFiles,
+          layout: next,
+          stageProgress: latest.stageProgress,
+          milestoneSnapshots: latest.milestoneSnapshots,
+          buildConfig: latest.buildConfig,
+        };
+        if (immediate) {
+          persistNow(payload);
+        } else {
+          schedulePersist(payload);
+        }
+        return next;
+      });
+    },
+    [persistNow, schedulePersist],
+  );
+
+  const openBottomTab = useCallback(
+    (tab: BottomPanelTab) => {
+      updateLayout((prev) =>
+        selectBottomPanelTab(prev, tab, getViewportSize(), {
+          isScopeUnlocked: isScopeUnlockedForStage(prev.activeStageId),
+        }),
+      );
+    },
+    [updateLayout],
+  );
 
   useEffect(() => {
     const client = simClientRef.current!;
@@ -230,13 +321,19 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
                 ppMaxMv: analog?.ppMaxMv,
               },
             ];
-            return next.length > 32 ? next.slice(next.length - 32) : next;
+            return next.length > 240 ? next.slice(next.length - 240) : next;
           });
         }
       }
       if (snapshot.status === 'paused' && snapshot.cycleCount > 0) {
-        setDrawerTab((prev) => (prev === 'diag' ? 'watch' : prev));
-        setDrawerOpen(true);
+        updateLayout((prev) => ({
+          ...prev,
+          bottomPanel: {
+            ...prev.bottomPanel,
+            isOpen: true,
+            activeTab: prev.bottomPanel.activeTab === 'diag' ? 'watch' : prev.bottomPanel.activeTab,
+          },
+        }));
       }
       if (snapshot.hardFault && lastFaultCycleRef.current !== snapshot.cycleCount) {
         lastFaultCycleRef.current = snapshot.cycleCount;
@@ -253,8 +350,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           manualSectionId: 'mcu-memory-map',
         };
         setDiagnostics([faultDiag]);
-        setDrawerTab('diag');
-        setDrawerOpen(true);
+        openBottomTab('diag');
         if (fault.line) {
           setJumpToLocation((prev) => ({
             line: fault.line!,
@@ -264,17 +360,16 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         }
       }
     });
+
     let disposed = false;
     const unsubVerify = client.subscribeVerify((result) => {
       setIsVerifying(false);
       setSimSnapshot(result.snapshot);
       if (result.passed) {
         setDiagnostics([]);
-        setDrawerOpen(false);
       } else if (result.failureDiagnostic) {
         setDiagnostics([result.failureDiagnostic]);
-        setDrawerTab('diag');
-        setDrawerOpen(true);
+        openBottomTab('diag');
         if (result.failureDiagnostic.line) {
           setJumpToLocation((prev) => ({
             line: result.failureDiagnostic!.line!,
@@ -285,6 +380,17 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       }
 
       const latest = latestWorkspaceRef.current;
+      const nextLayout =
+        result.passed && latest.layout
+          ? {
+              ...latest.layout,
+              bottomPanel: { ...latest.layout.bottomPanel, isOpen: false },
+            }
+          : latest.layout;
+      if (result.passed && nextLayout) {
+        setLayout(nextLayout);
+      }
+
       const nextProgress: Record<string, StageProgressEntry> = {
         ...latest.stageProgress,
       };
@@ -312,10 +418,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         setStageProgress(reconciled);
         setMilestoneSnapshots(snapshots);
         const currentLatest = latestWorkspaceRef.current;
-        if (currentLatest.layout) {
-          void bridge.saveWorkspace({
+        const layoutToSave = nextLayout ?? currentLatest.layout;
+        if (layoutToSave) {
+          persistNow({
             playerFiles: currentLatest.playerFiles,
-            layout: currentLatest.layout,
+            layout: layoutToSave,
             stageProgress: reconciled,
             milestoneSnapshots: snapshots,
             buildConfig: currentLatest.buildConfig,
@@ -353,6 +460,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           }
         });
     });
+
     const unsubCursor = client.subscribeSnapshotCursor((snap) => {
       setCursorSnapshot(snap);
     });
@@ -364,27 +472,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       unsubCursor();
       client.dispose();
     };
-  }, [bridge]);
-
-  const persistNow = useCallback(
-    (payload: WorkspaceSavePayload) => {
-      void bridge.saveWorkspace(payload);
-    },
-    [bridge],
-  );
-
-  const schedulePersist = useCallback(
-    (payload: WorkspaceSavePayload) => {
-      if (saveTimerRef.current !== null) {
-        clearTimeout(saveTimerRef.current);
-      }
-      saveTimerRef.current = setTimeout(() => {
-        saveTimerRef.current = null;
-        persistNow(payload);
-      }, 150);
-    },
-    [persistNow],
-  );
+  }, [bridge, openBottomTab, registry, updateLayout]);
 
   useEffect(() => {
     let active = true;
@@ -429,106 +517,21 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         if (!prev) {
           return prev;
         }
-        const clamped = clampWorkbenchLayout(prev, getViewportSize());
-        schedulePersist({ playerFiles, layout: clamped, stageProgress, buildConfig });
+        const clamped = clampDockedWorkbenchLayout(prev, getViewportSize());
+        const latest = latestWorkspaceRef.current;
+        schedulePersist({
+          playerFiles: latest.playerFiles,
+          layout: clamped,
+          stageProgress: latest.stageProgress,
+          milestoneSnapshots: latest.milestoneSnapshots,
+          buildConfig: latest.buildConfig,
+        });
         return clamped;
       });
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
-  }, [buildConfig, playerFiles, schedulePersist, stageProgress]);
-
-  const updateLayout = useCallback(
-    (updater: (prev: WorkbenchLayout) => WorkbenchLayout, immediate = true) => {
-      setLayout((prev) => {
-        if (!prev) {
-          return prev;
-        }
-        const next = clampWorkbenchLayout(updater(prev), getViewportSize());
-        const payload: WorkspaceSavePayload = {
-          playerFiles,
-          layout: next,
-          stageProgress,
-          milestoneSnapshots,
-          buildConfig,
-        };
-        if (immediate) {
-          persistNow(payload);
-        } else {
-          schedulePersist(payload);
-        }
-        return next;
-      });
-    },
-    [buildConfig, milestoneSnapshots, persistNow, playerFiles, schedulePersist, stageProgress],
-  );
-
-  const updateWindow = useCallback(
-    (
-      windowKey: WorkbenchWindowId,
-      updater: (prev: FloatingWindowState) => FloatingWindowState,
-      immediate = true,
-    ) => {
-      updateLayout(
-        (prev) => ({
-          ...prev,
-          windows: {
-            ...prev.windows,
-            [windowKey]: updater(prev.windows[windowKey]),
-          },
-        }),
-        immediate,
-      );
-    },
-    [updateLayout],
-  );
-
-  const focusWindow = useCallback(
-    (target: WorkbenchWindowId) => {
-      updateLayout(
-        (prev) => ({
-          ...prev,
-          windows: withFocusedWindow(prev.windows, target),
-        }),
-        false,
-      );
-    },
-    [updateLayout],
-  );
-
-  const getWindowControlProps = useCallback(
-    (windowKey: WorkbenchWindowId) => {
-      const applyWindowBounds = (patch: Partial<WindowBounds>) =>
-        updateWindow(
-          windowKey,
-          (win) => ({
-            ...win,
-            ...patch,
-            snapEdge: null,
-            isSnappedLeft: false,
-            isSnappedBottom: false,
-            isMaximized: false,
-            restoreBounds: undefined,
-          }),
-          false,
-        );
-
-      return {
-        onMoveWindow: (nextX: number, nextY: number) =>
-          applyWindowBounds({ x: nextX, y: nextY }),
-        onResizeWindow: (nextBounds: WindowBounds) => applyWindowBounds(nextBounds),
-        onMinimize: () =>
-          updateWindow(windowKey, (win) => ({ ...win, isMinimized: true })),
-        onToggleMaximize: () =>
-          updateLayout((prev) => toggleWindowMaximize(prev, windowKey, getViewportSize())),
-        onFocusWindow: () => focusWindow(windowKey),
-        onSnapWindow: (target: Exclude<SnapTarget, null>) =>
-          updateLayout((prev) => applyWindowSnap(prev, windowKey, target, getViewportSize())),
-        onSnapPreviewChange: setSnapPreviewTarget,
-      };
-    },
-    [focusWindow, updateLayout, updateWindow],
-  );
+  }, [schedulePersist]);
 
   const {
     manualTab,
@@ -537,11 +540,15 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     activeConceptId,
     setManualSectionId,
     setConceptFilter,
-    setActiveConceptId,
     selectManualTab,
     openManualSection,
     openConceptHelp,
   } = useDatasheetNavigation(registry, updateLayout, activeStageId);
+
+  const activeFilePath = useMemo(
+    () => getActiveFilePathFromDockedLayout(layout, playerFiles[0]?.path ?? 'src/main.c'),
+    [layout, playerFiles],
+  );
 
   const updateFileContent = useCallback(
     (targetPath: string, nextCode: string) => {
@@ -550,6 +557,14 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       }
       elfDirtyRef.current = true;
       cachedMainObjectRef.current = null;
+      setDirtyPaths((prev) => {
+        if (prev.has(targetPath)) {
+          return prev;
+        }
+        const next = new Set(prev);
+        next.add(targetPath);
+        return next;
+      });
       setPlayerFiles((prev) => {
         const nextSeq = getNextMtimeSeq(prev);
         const exists = prev.some((f) => f.path === targetPath);
@@ -571,19 +586,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     [buildConfig, layout, milestoneSnapshots, schedulePersist, stageProgress],
   );
 
-  const handleCodeChange = useCallback(
-    (nextCode: string) => {
-      if (!layout) return;
-      updateFileContent(layout.activeFilePath, nextCode);
-    },
-    [layout, updateFileContent],
-  );
-
   const commitWorkspaceMutation = useCallback(
     (
       nextFiles: PlayerFileRecord[],
       nextBuildConfig: BuildConfiguration,
-      updateLayoutFn: (prev: WorkbenchLayout) => WorkbenchLayout,
+      updateLayoutFn: (prev: DockedWorkbenchLayout) => DockedWorkbenchLayout,
     ) => {
       elfDirtyRef.current = true;
       cachedMainObjectRef.current = null;
@@ -591,7 +598,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       setBuildConfig(nextBuildConfig);
       setLayout((prev) => {
         if (!prev) return prev;
-        const nextLayout = clampWorkbenchLayout(updateLayoutFn(prev), getViewportSize());
+        const nextLayout = clampDockedWorkbenchLayout(updateLayoutFn(prev), getViewportSize());
         persistNow({
           playerFiles: nextFiles,
           layout: nextLayout,
@@ -607,7 +614,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   const handleSelectFile = useCallback(
     (path: string) => {
-      updateLayout((prev) => ({ ...prev, activeFilePath: path }));
+      updateLayout((prev) => openEditorTab(prev, { kind: 'file', path }, getViewportSize()));
     },
     [updateLayout],
   );
@@ -631,10 +638,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       ];
       const nextBuildConfig = addSourceToBuildConfig(buildConfig, newPath);
 
-      commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) => ({
-        ...prev,
-        activeFilePath: newPath,
-      }));
+      commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) =>
+        openEditorTab(prev, { kind: 'file', path: newPath }, getViewportSize()),
+      );
       return null;
     },
     [buildConfig, commitWorkspaceMutation, playerFiles],
@@ -659,12 +665,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       );
       const nextBuildConfig = renameSourceInBuildConfig(buildConfig, oldPath, newPath);
 
-      commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) => ({
-        ...prev,
-        activeFilePath: prev.activeFilePath === oldPath ? newPath : prev.activeFilePath,
-        secondaryFilePath:
-          prev.secondaryFilePath === oldPath ? newPath : prev.secondaryFilePath,
-      }));
+      commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) =>
+        renameFileInDockedLayout(prev, oldPath, newPath, getViewportSize()),
+      );
       return null;
     },
     [buildConfig, commitWorkspaceMutation, playerFiles],
@@ -677,47 +680,14 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         return;
       }
       const nextBuildConfig = removeSourceFromBuildConfig(buildConfig, targetPath);
-
       const fallbackPath = nextFiles[0].path;
-      commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) => ({
-        ...prev,
-        activeFilePath: prev.activeFilePath === targetPath ? fallbackPath : prev.activeFilePath,
-        secondaryFilePath:
-          prev.secondaryFilePath === targetPath ? fallbackPath : prev.secondaryFilePath,
-      }));
+
+      commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) =>
+        removeFileFromDockedLayout(prev, targetPath, fallbackPath, getViewportSize()),
+      );
     },
     [buildConfig, commitWorkspaceMutation, playerFiles],
   );
-
-  const handleTearOff = useCallback(
-    (targetPath: string) => {
-      updateLayout((prev) => ({
-        ...prev,
-        secondaryFilePath: targetPath,
-        windows: {
-          ...withFocusedWindow(prev.windows, 'secondaryEditor'),
-          secondaryEditor: {
-            ...prev.windows.secondaryEditor,
-            isOpen: true,
-            isMinimized: false,
-            zIndex: 25,
-          },
-        },
-      }));
-    },
-    [updateLayout],
-  );
-
-  const activeFile = layout
-    ? playerFiles.find((f) => f.path === layout.activeFilePath)
-    : undefined;
-
-  const secondaryFilePath =
-    layout?.secondaryFilePath && playerFiles.some((f) => f.path === layout.secondaryFilePath)
-      ? layout.secondaryFilePath
-      : (playerFiles[0]?.path ?? 'src/main.c');
-
-  const secondaryFile = playerFiles.find((f) => f.path === secondaryFilePath);
 
   const filePaths = useMemo(
     () => playerFiles.map((f) => f.path).sort((a, b) => a.localeCompare(b)),
@@ -734,7 +704,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         setMemoryUsage(result.elf.memoryUsage);
         setPreprocessedSource(result.preprocessedSource);
         setDiagnostics([]);
-        setDrawerOpen(false);
+        updateLayout((prev) =>
+          prev.bottomPanel.activeTab === 'diag' && !prev.bottomPanel.isSplitWatchOpen
+            ? { ...prev, bottomPanel: { ...prev.bottomPanel, isOpen: false } }
+            : prev,
+        );
         elfDirtyRef.current = false;
         cachedMainObjectRef.current = result.objectBytes;
         lastFaultCycleRef.current = null;
@@ -750,13 +724,12 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       setMemoryUsage(null);
       setPreprocessedSource(null);
       setDiagnostics(result.diagnostics);
-      setDrawerTab('diag');
-      setDrawerOpen(true);
+      openBottomTab('diag');
       return false;
     } finally {
       setIsBuilding(false);
     }
-  }, [activeStageId, bridge, buildConfig, playerFiles]);
+  }, [activeStageId, bridge, buildConfig, openBottomTab, playerFiles, updateLayout]);
 
   const handleSandboxRun = useCallback(async () => {
     setCursorSnapshot(null);
@@ -800,8 +773,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       setRawLog(result.rawLog);
       if (!result.ok) {
         setDiagnostics(result.diagnostics);
-        setDrawerTab('diag');
-        setDrawerOpen(true);
+        openBottomTab('diag');
         setIsVerifying(false);
         return;
       }
@@ -812,7 +784,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       setIsVerifying(false);
       throw err;
     }
-  }, [activeStageId, bridge, buildConfig, playerFiles]);
+  }, [activeStageId, bridge, buildConfig, openBottomTab, playerFiles]);
 
   const handleChangeSpeed = useCallback((nextSpeed: number) => {
     setSimSpeed(nextSpeed);
@@ -823,21 +795,16 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     simClientRef.current?.setAuxInput(!simSnapshot.auxInputOn);
   }, [simSnapshot.auxInputOn]);
 
-  const activeFilePath = layout?.activeFilePath ?? 'src/main.c';
-
-  const handleToggleBreakpoint = useCallback(
-    (line: number) => {
-      setBreakpoints((prev) => {
-        const exists = prev.some((bp) => bp.file === activeFilePath && bp.line === line);
-        const next = exists
-          ? prev.filter((bp) => !(bp.file === activeFilePath && bp.line === line))
-          : [...prev, { file: activeFilePath, line }];
-        simClientRef.current?.setBreakpoints(next);
-        return next;
-      });
-    },
-    [activeFilePath],
-  );
+  const handleToggleBreakpoint = useCallback((targetPath: string, line: number) => {
+    setBreakpoints((prev) => {
+      const exists = prev.some((bp) => bp.file === targetPath && bp.line === line);
+      const next = exists
+        ? prev.filter((bp) => !(bp.file === targetPath && bp.line === line))
+        : [...prev, { file: targetPath, line }];
+      simClientRef.current?.setBreakpoints(next);
+      return next;
+    });
+  }, []);
 
   const handleDebugContinue = useCallback(() => {
     setCursorSnapshot(null);
@@ -859,63 +826,143 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     simClientRef.current?.stepInstruction();
   }, []);
 
-  const handleSelectSnapshotCycle = useCallback((cycle: number | null) => {
-    if (cycle === null) {
-      setCursorSnapshot(null);
-      return;
-    }
-    simClientRef.current?.querySnapshotAtCycle(cycle);
-  }, []);
-
   const displayedSnapshot = cursorSnapshot ?? simSnapshot;
-
-  const activeFileBreakpoints = useMemo(
-    () => breakpoints.filter((bp) => bp.file === activeFilePath).map((bp) => bp.line),
-    [activeFilePath, breakpoints],
-  );
-
-  const executionLine = useMemo(() => {
-    if (displayedSnapshot.status !== 'paused' && displayedSnapshot.status !== 'fault') {
-      return null;
-    }
-    if (!displayedSnapshot.location) {
-      return null;
-    }
-    return debugPathsMatch(displayedSnapshot.location.file, activeFilePath)
-      ? displayedSnapshot.location.line
-      : null;
-  }, [activeFilePath, displayedSnapshot.location, displayedSnapshot.status]);
 
   const liveRegisters = useMemo(
     () => buildLiveMmioRegisterMap(displayedSnapshot),
     [displayedSnapshot],
   );
 
-  const handleSelectDiagnostic = useCallback((diag: BuildDiagnostic) => {
-    if (diag.file) {
-      updateLayout((prev) => ({ ...prev, activeFilePath: diag.file! }), false);
-    }
-    if (diag.line) {
-      setJumpToLocation((prev) => ({
-        line: diag.line!,
-        column: diag.column,
-        seq: (prev?.seq ?? 0) + 1,
-      }));
-    }
-  }, [updateLayout]);
+  const buildAuxSyncState = useCallback(
+    (): AuxiliarySyncState => ({
+      activeStageId,
+      playerFiles,
+      dirtyPaths: [...dirtyPaths],
+      breakpoints,
+      simStatus: simSnapshot.status,
+      displayedSnapshot,
+      cursorSnapshot,
+      isSnapshotCursorActive: cursorSnapshot !== null,
+      liveRegisters,
+      scopeFrames,
+    }),
+    [
+      activeStageId,
+      breakpoints,
+      cursorSnapshot,
+      dirtyPaths,
+      displayedSnapshot,
+      liveRegisters,
+      playerFiles,
+      scopeFrames,
+      simSnapshot.status,
+    ],
+  );
 
-  const toggleLauncherWindow = useCallback(
-    (windowKey: WorkbenchWindowId) => {
-      updateLayout((prev) => ({
-        ...prev,
-        windows: toggleLauncherWindowFocusFirst(prev.windows, windowKey),
-      }));
+  const buildAuxSyncStateRef = useRef(buildAuxSyncState);
+  buildAuxSyncStateRef.current = buildAuxSyncState;
+
+  useEffect(() => {
+    if (openAuxCount > 0) {
+      bridge.syncAuxiliaryState?.(buildAuxSyncState());
+    }
+  }, [bridge, buildAuxSyncState, openAuxCount]);
+
+  useEffect(() => {
+    const unsubSyncReq = bridge.onAuxiliarySyncRequested?.(() => {
+      setOpenAuxCount((c) => Math.max(1, c));
+      bridge.syncAuxiliaryState?.(buildAuxSyncStateRef.current());
+    });
+    const unsubClosed = bridge.onAuxiliaryClosed?.((ev) => {
+      setOpenAuxCount((c) => Math.max(0, c - 1));
+      if (ev.target.kind === 'scope') {
+        setIsScopePoppedOut(false);
+        return;
+      }
+      const popped = poppedOutTabsRef.current.get(ev.resourceKey);
+      poppedOutTabsRef.current.delete(ev.resourceKey);
+      const tabToRestore: EditorTabKind = popped?.tab ?? ev.target;
+      const targetPane = popped?.paneId ?? 'primary';
+      updateLayout((prev) => openEditorTab(prev, tabToRestore, getViewportSize(), targetPane));
+    });
+    const unsubCmd = bridge.onAuxiliaryCommand?.((cmd) => {
+      if (cmd.type === 'code-change') {
+        updateFileContent(cmd.filePath, cmd.content);
+      } else if (cmd.type === 'toggle-breakpoint') {
+        handleToggleBreakpoint(cmd.filePath, cmd.line);
+      } else if (cmd.type === 'select-snapshot-cycle') {
+        simClientRef.current?.querySnapshotAtCycle(cmd.cycle);
+      } else if (cmd.type === 'open-manual-section') {
+        openManualSection(cmd.manualSectionId);
+      }
+    });
+    return () => {
+      unsubSyncReq?.();
+      unsubClosed?.();
+      unsubCmd?.();
+    };
+  }, [bridge, handleToggleBreakpoint, openManualSection, updateFileContent, updateLayout]);
+
+  const openAndSyncAuxiliaryWindow = useCallback(
+    (target: Parameters<NonNullable<WorkspaceBridgeApi['openAuxiliaryWindow']>>[0]) => {
+      if (!bridge.openAuxiliaryWindow) {
+        return;
+      }
+      void bridge.openAuxiliaryWindow(target).then((res) => {
+        if (!res.reused) {
+          setOpenAuxCount((c) => c + 1);
+        }
+        bridge.syncAuxiliaryState?.(buildAuxSyncStateRef.current());
+      });
+    },
+    [bridge],
+  );
+
+  const handlePopOutTab = useCallback(
+    (paneId: EditorPaneId, tabIndex: number) => {
+      if (!layout || !bridge.openAuxiliaryWindow) {
+        return;
+      }
+      const pane =
+        paneId === 'secondary' ? layout.editor.secondaryPane : layout.editor.primaryPane;
+      const tab = pane?.tabs[tabIndex];
+      if (!tab) {
+        return;
+      }
+      const resourceKey = formatAuxiliaryResourceKey(tab);
+      poppedOutTabsRef.current.set(resourceKey, { paneId, tab });
+      updateLayout((prev) => closeEditorTab(prev, paneId, tabIndex, getViewportSize()));
+      openAndSyncAuxiliaryWindow(tab);
+    },
+    [bridge.openAuxiliaryWindow, layout, openAndSyncAuxiliaryWindow, updateLayout],
+  );
+
+  const handlePopOutScope = useCallback(() => {
+    if (!bridge.openAuxiliaryWindow) {
+      return;
+    }
+    setIsScopePoppedOut(true);
+    openAndSyncAuxiliaryWindow({ kind: 'scope' });
+  }, [bridge.openAuxiliaryWindow, openAndSyncAuxiliaryWindow]);
+
+  const handleSelectDiagnostic = useCallback(
+    (diag: BuildDiagnostic) => {
+      if (diag.file) {
+        updateLayout(
+          (prev) => openEditorTab(prev, { kind: 'file', path: diag.file! }, getViewportSize()),
+          false,
+        );
+      }
+      if (diag.line) {
+        setJumpToLocation((prev) => ({
+          line: diag.line!,
+          column: diag.column,
+          seq: (prev?.seq ?? 0) + 1,
+        }));
+      }
     },
     [updateLayout],
   );
-
-  const isLauncherWindowActive = (windowKey: WorkbenchWindowId) =>
-    Boolean(layout?.windows[windowKey].isOpen && !layout.windows[windowKey].isMinimized);
 
   const handleApplyQuickFix = useCallback(
     (fix: DiagnosticQuickFix) => {
@@ -930,24 +977,17 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       const nextFiles = playerFiles.map((f) =>
         f.path === fix.file ? { ...f, content: nextContent, mtimeSeq: nextSeq } : f,
       );
-      elfDirtyRef.current = true;
-      cachedMainObjectRef.current = null;
-      setPlayerFiles(nextFiles);
       setDiagnostics((prev) => prev.filter((d) => d.quickFix !== fix));
-      updateLayout((prev) => ({ ...prev, activeFilePath: fix.file }));
-      persistNow({
-        playerFiles: nextFiles,
-        layout: { ...layout, activeFilePath: fix.file },
-        stageProgress,
-        buildConfig,
-      });
+      commitWorkspaceMutation(nextFiles, buildConfig, (prev) =>
+        openEditorTab(prev, { kind: 'file', path: fix.file }, getViewportSize()),
+      );
       setJumpToLocation((prev) => ({
         line: fix.line,
         column: 1,
         seq: (prev?.seq ?? 0) + 1,
       }));
     },
-    [buildConfig, layout, persistNow, playerFiles, stageProgress, updateLayout],
+    [buildConfig, commitWorkspaceMutation, layout, playerFiles],
   );
 
   const handleSelectStage = useCallback(
@@ -1065,14 +1105,59 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     return null;
   }, [chapterBadgeMeta, stageProgress]);
 
-  const viewport = getViewportSize();
-  const snapPreviewBounds = snapPreviewTarget
-    ? getSnapTargetBounds(snapPreviewTarget, viewport, layout?.splitRatio)
-    : null;
-  const splitDividerBounds =
-    layout && layout.activeMode === 'lab'
-      ? getSplitDividerBounds(layout, viewport)
-      : null;
+  const commitSidebarResize = (
+    side: 'left' | 'right',
+    deltaX: number,
+    immediate: boolean,
+  ) => {
+    const startWidth = sidebarStartWidthRef.current[side];
+    const nextWidth = side === 'left' ? startWidth + deltaX : startWidth - deltaX;
+    const viewport = getViewportSize();
+    updateLayout(
+      (prev) =>
+        side === 'left'
+          ? setLeftSidebarWidth(prev, nextWidth, viewport)
+          : setRightSidebarWidth(prev, nextWidth, viewport),
+      immediate,
+    );
+  };
+
+  const renderSidebarSash = (
+    side: 'left' | 'right',
+    width: number,
+    defaultWidth: number,
+  ) => (
+    <ResizeSash
+      orientation="vertical"
+      ariaLabel={`Resize ${side} sidebar`}
+      testId={`${side}-sidebar-sash`}
+      onDragStart={() => {
+        sidebarStartWidthRef.current[side] = width;
+      }}
+      onDrag={(_event, immediate, delta) => commitSidebarResize(side, delta.x, immediate)}
+      onDoubleClick={() =>
+        updateLayout((prev) =>
+          side === 'left'
+            ? setLeftSidebarWidth(prev, defaultWidth, getViewportSize())
+            : setRightSidebarWidth(prev, defaultWidth, getViewportSize()),
+        )
+      }
+    />
+  );
+
+  const commitBottomResize = (deltaY: number, immediate: boolean) => {
+    const nextHeight = bottomStartHeightRef.current - deltaY;
+    updateLayout(
+      (prev) => setBottomPanelHeight(prev, nextHeight, getViewportSize()),
+      immediate,
+    );
+  };
+
+  if (!layout) {
+    return (
+      <div className="cc-workbench-root cc-docked-shell" data-testid="workbench-loading" />
+    );
+  }
 
   return (
     <InlineConceptProvider
@@ -1081,441 +1166,483 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       onOpenConceptHelp={(conceptId) => openConceptHelp(conceptId)}
       onOpenManualSection={openManualSection}
     >
-    <div className="cc-workbench-root">
-      {snapPreviewTarget && snapPreviewBounds && (
-        <div
-          className="cc-snap-ghost-preview"
-          data-testid="snap-ghost-preview"
-          data-snap-target={snapPreviewTarget}
-          style={{
-            left: `${snapPreviewBounds.x}px`,
-            top: `${snapPreviewBounds.y}px`,
-            width: `${snapPreviewBounds.width}px`,
-            height: `${snapPreviewBounds.height}px`,
-          }}
-        />
-      )}
-      {splitDividerBounds && (
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Center split divider"
-          className="cc-split-divider"
-          data-testid="split-divider"
-          style={{
-            left: `${splitDividerBounds.x - Math.floor(splitDividerBounds.width / 2)}px`,
-            top: `${splitDividerBounds.y}px`,
-            width: `${splitDividerBounds.width}px`,
-            height: `${splitDividerBounds.height}px`,
-          }}
-          onPointerDown={(event) => {
-            event.stopPropagation();
-            splitDragPointerIdRef.current = event.pointerId;
-            event.currentTarget.setPointerCapture?.(event.pointerId);
-          }}
-          onPointerMove={(event) => {
-            if (splitDragPointerIdRef.current !== event.pointerId) {
-              return;
-            }
-            event.stopPropagation();
-            const currentViewport = getViewportSize();
-            const nextRatio = event.clientX / Math.max(1, currentViewport.width);
-            updateLayout((prev) => updateSplitRatio(prev, nextRatio, currentViewport), false);
-          }}
-          onPointerUp={(event) => {
-            if (splitDragPointerIdRef.current !== event.pointerId) {
-              return;
-            }
-            event.stopPropagation();
-            splitDragPointerIdRef.current = null;
-            event.currentTarget.releasePointerCapture?.(event.pointerId);
-            const currentViewport = getViewportSize();
-            const nextRatio = event.clientX / Math.max(1, currentViewport.width);
-            updateLayout((prev) => updateSplitRatio(prev, nextRatio, currentViewport), true);
-          }}
-          onPointerCancel={(event) => {
-            if (splitDragPointerIdRef.current === event.pointerId) {
-              splitDragPointerIdRef.current = null;
-              event.currentTarget.releasePointerCapture?.(event.pointerId);
-            }
-          }}
-        />
-      )}
-      {/* 100% Fullscreen Testbed Background Stage + Floating Testbed Window */}
-      <TestbedStage
-        windowState={layout?.windows.testbed ?? null}
-        stageId={activeStageId}
-        snapshot={simSnapshot}
-        speed={simSpeed}
-        isBuilding={isBuilding}
-        isVerifying={isVerifying}
-        onRun={() => void handleSandboxRun()}
-        onPause={handleSandboxPause}
-        onReset={handleSandboxReset}
-        onVerify={() => void handleVerify()}
-        onChangeSpeed={handleChangeSpeed}
-        onToggleAux={handleToggleAux}
-        {...getWindowControlProps('testbed')}
-        onSetCpVoltage={(mv) => simClientRef.current?.setCpVoltageMv(mv)}
-        onSetPpVoltage={(mv) => simClientRef.current?.setPpVoltageMv(mv)}
-        onSetDiodeShort={(shorted) => simClientRef.current?.setDiodeShort(shorted)}
-        onInjectCpGlitch={(mv, durationCycles) =>
-          simClientRef.current?.injectCpGlitch(mv, durationCycles)
-        }
-        onSetRcdTrip={(tripped) => simClientRef.current?.setRcdTrip(tripped)}
-        onSetRelayWelded={(welded) => simClientRef.current?.setRelayWelded(welded)}
-        onSetCurrentMa={(ma) => simClientRef.current?.setCurrentMa(ma)}
-        onSetTempC={(tempC) => simClientRef.current?.setTempC(tempC)}
-      />
-
-      {/* Top HUD */}
-      <header className="cc-top-hud">
-        <nav className="cc-hud-modes" aria-label="Workbench Modes">
-          <button
-            type="button"
-            className={`cc-hud-btn ${layout?.activeMode === 'lab' ? 'is-active' : ''}`}
-            onClick={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
-          >
-            [1. Lab &amp; Code]
-          </button>
-          <button
-            type="button"
-            className={`cc-hud-btn ${
-              !buildPipelineUnlocked
-                ? 'is-locked'
-                : layout?.activeMode === 'build_pipeline'
-                  ? 'is-active'
-                  : ''
-            }`}
-            disabled={!buildPipelineUnlocked}
-            data-testid="hud-mode-build-pipeline"
-            title={
-              buildPipelineUnlocked
-                ? 'Build Pipeline & Artifact Inspector'
-                : '2-2 진입 시 해금됩니다'
-            }
-            onClick={() =>
-              buildPipelineUnlocked &&
-              updateLayout((prev) => ({ ...prev, activeMode: 'build_pipeline' }))
-            }
-          >
-            {buildPipelineUnlocked ? '[2. Build Pipeline]' : '[🔒 2. Build Pipeline]'}
-          </button>
-          <button
-            type="button"
-            className={`cc-hud-btn ${layout?.activeMode === 'tech_tree' ? 'is-active' : ''}`}
-            onClick={() => updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }))}
-          >
-            [3. Tech Tree &amp; Cert]
-          </button>
-        </nav>
-
-        <div className="cc-hud-right">
-          {certifiedBadges.map((ch) => (
-            <span key={ch.certId} className="cc-hud-badge is-cert" data-testid={ch.certTestId}>
-              {ch.certLabel}
-            </span>
-          ))}
-          {regressedStages.length > 0 ? (
+      <div className="cc-workbench-root cc-docked-shell" data-testid="docked-workbench-shell">
+        {/* Top HUD */}
+        <header className="cc-top-hud">
+          <nav className="cc-hud-modes" aria-label="Workbench Modes">
             <button
               type="button"
-              className="cc-hud-badge is-warning"
-              data-testid="hud-regression-badge"
+              className={`cc-hud-btn ${layout.activeMode === 'lab' ? 'is-active' : ''}`}
+              onClick={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
+            >
+              [1. Lab &amp; Code]
+            </button>
+            <button
+              type="button"
+              className={`cc-hud-btn ${
+                !buildPipelineUnlocked
+                  ? 'is-locked'
+                  : layout.activeMode === 'build_pipeline'
+                    ? 'is-active'
+                    : ''
+              }`}
+              disabled={!buildPipelineUnlocked}
+              data-testid="hud-mode-build-pipeline"
+              title={
+                buildPipelineUnlocked
+                  ? 'Build Pipeline & Artifact Inspector'
+                  : '2-2 진입 시 해금됩니다'
+              }
+              onClick={() =>
+                buildPipelineUnlocked &&
+                updateLayout((prev) => ({ ...prev, activeMode: 'build_pipeline' }))
+              }
+            >
+              {buildPipelineUnlocked ? '[2. Build Pipeline]' : '[🔒 2. Build Pipeline]'}
+            </button>
+            <button
+              type="button"
+              className={`cc-hud-btn ${layout.activeMode === 'tech_tree' ? 'is-active' : ''}`}
               onClick={() => updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }))}
             >
-              회귀 경고: {regressedStages.join(', ')}
+              [3. Tech Tree &amp; Cert]
             </button>
-          ) : (
-            latestClearedChapterRegressionLabel && (
+          </nav>
+
+          <div className="cc-hud-right">
+            {certifiedBadges.map((ch) => (
+              <span key={ch.certId} className="cc-hud-badge is-cert" data-testid={ch.certTestId}>
+                {ch.certLabel}
+              </span>
+            ))}
+            {regressedStages.length > 0 ? (
               <button
                 type="button"
-                className="cc-hud-badge is-ok"
+                className="cc-hud-badge is-warning"
                 data-testid="hud-regression-badge"
                 onClick={() => updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }))}
               >
-                {latestClearedChapterRegressionLabel}
+                회귀 경고: {regressedStages.join(', ')}
               </button>
-            )
+            ) : (
+              latestClearedChapterRegressionLabel && (
+                <button
+                  type="button"
+                  className="cc-hud-badge is-ok"
+                  data-testid="hud-regression-badge"
+                  onClick={() => updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }))}
+                >
+                  {latestClearedChapterRegressionLabel}
+                </button>
+              )
+            )}
+
+            <div className="cc-hud-panel-toggles" role="group" aria-label="Panel Toggles">
+              <button
+                type="button"
+                className={`cc-hud-toggle-btn ${layout.leftSidebar.isOpen ? 'is-active' : ''}`}
+                data-testid="hud-toggle-left"
+                aria-pressed={layout.leftSidebar.isOpen}
+                title="왼쪽 사이드바 표시 전환"
+                onClick={() =>
+                  updateLayout((prev) => toggleLeftSidebar(prev, getViewportSize()))
+                }
+              >
+                ◧ Left
+              </button>
+              <button
+                type="button"
+                className={`cc-hud-toggle-btn ${layout.bottomPanel.isOpen ? 'is-active' : ''}`}
+                data-testid="hud-toggle-bottom"
+                aria-pressed={layout.bottomPanel.isOpen}
+                title="하단 패널 표시 전환"
+                onClick={() =>
+                  updateLayout((prev) => toggleBottomPanel(prev, getViewportSize()))
+                }
+              >
+                ⬓ Bottom
+              </button>
+              <button
+                type="button"
+                className={`cc-hud-toggle-btn ${layout.rightSidebar.isOpen ? 'is-active' : ''}`}
+                data-testid="hud-toggle-right"
+                aria-pressed={layout.rightSidebar.isOpen}
+                title="오른쪽 사이드바(Testbed) 표시 전환"
+                onClick={() =>
+                  updateLayout((prev) => toggleRightSidebar(prev, getViewportSize()))
+                }
+              >
+                ◨ Right
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Main VS Code Docked Body */}
+        <div className="cc-docked-body">
+          {/* Far-Left Activity Bar */}
+          <aside className="cc-activity-bar" aria-label="Activity Bar">
+            <button
+              type="button"
+              className={`cc-activity-btn ${
+                layout.leftSidebar.isOpen && layout.leftSidebar.view === 'explorer'
+                  ? 'is-active'
+                  : ''
+              }`}
+              data-testid="activity-bar-explorer"
+              aria-label="Explorer"
+              title="Explorer"
+              onClick={() =>
+                updateLayout((prev) =>
+                  toggleActivityBarView(prev, 'explorer', getViewportSize()),
+                )
+              }
+            >
+              📁
+            </button>
+            <button
+              type="button"
+              className={`cc-activity-btn ${
+                layout.leftSidebar.isOpen && layout.leftSidebar.view === 'briefing'
+                  ? 'is-active'
+                  : ''
+              }`}
+              data-testid="activity-bar-briefing"
+              aria-label="Briefing"
+              title="Stage Briefing"
+              onClick={() =>
+                updateLayout((prev) =>
+                  toggleActivityBarView(prev, 'briefing', getViewportSize()),
+                )
+              }
+            >
+              📋
+            </button>
+            <button
+              type="button"
+              className={`cc-activity-btn ${
+                layout.leftSidebar.isOpen && layout.leftSidebar.view === 'docs'
+                  ? 'is-active'
+                  : ''
+              }`}
+              data-testid="activity-bar-docs"
+              aria-label="Docs & Help"
+              title="Docs & Help"
+              onClick={() =>
+                updateLayout((prev) => toggleActivityBarView(prev, 'docs', getViewportSize()))
+              }
+            >
+              📖
+            </button>
+          </aside>
+
+          {/* Left Sidebar */}
+          {layout.leftSidebar.isOpen && (
+            <>
+              <aside
+                className="cc-left-sidebar"
+                data-testid="left-sidebar"
+                style={{ width: `${layout.leftSidebar.width}px` }}
+              >
+                {layout.leftSidebar.view === 'explorer' && (
+                  <ExplorerSidebar
+                    filePaths={filePaths}
+                    activeFilePath={activeFilePath}
+                    buildStage4Active={buildStage4Active}
+                    onSelectFile={handleSelectFile}
+                    onCreateFile={handleCreateFile}
+                    onRenameFile={handleRenameFile}
+                    onDeleteFile={handleDeleteFile}
+                  />
+                )}
+                {layout.leftSidebar.view === 'briefing' && activeStage && (
+                  <MissionBriefingPanel
+                    key={activeStage.id}
+                    stage={activeStage}
+                    isCleared={stageProgress[activeStageId]?.status === 'cleared'}
+                    onOpenManualSection={openManualSection}
+                    onOpenStageConcepts={() => openConceptHelp(undefined, 'stage')}
+                  />
+                )}
+                {layout.leftSidebar.view === 'docs' && (
+                  <FloatingDatasheet
+                    registry={registry}
+                    activeStageId={activeStageId}
+                    activeTab={manualTab}
+                    activeSectionId={manualSectionId}
+                    conceptFilter={conceptFilter}
+                    activeConceptId={activeConceptId}
+                    onSelectTab={selectManualTab}
+                    onSelectSection={openManualSection}
+                    onSelectConceptFilter={setConceptFilter}
+                    onSelectConcept={(conceptId) => openConceptHelp(conceptId)}
+                  />
+                )}
+              </aside>
+              {renderSidebarSash('left', layout.leftSidebar.width, LEFT_SIDEBAR_DEFAULT_WIDTH)}
+            </>
+          )}
+
+          {/* Center Workspace (Editor + Bottom Panel) */}
+          <main
+            className={`cc-center-workspace ${layout.bottomPanel.isOpen && layout.bottomPanel.isMaximized ? 'is-bottom-maximized' : ''}`}
+            data-testid="center-workspace"
+          >
+            <PaneWorkspace
+              editorLayout={layout.editor}
+              playerFiles={playerFiles}
+              dirtyPaths={dirtyPaths}
+              registry={registry}
+              activeStageId={activeStageId}
+              liveRegisters={liveRegisters}
+              memoryUsage={memoryUsage}
+              isBuilding={isBuilding}
+              hasPreprocessedSource={preprocessedSource !== null}
+              simStatus={simSnapshot.status}
+              displayedSnapshot={displayedSnapshot}
+              isSnapshotCursorActive={cursorSnapshot !== null}
+              breakpoints={breakpoints}
+              jumpToLocation={jumpToLocation}
+              onUpdateLayout={updateLayout}
+              onCodeChange={updateFileContent}
+              onToggleBreakpoint={handleToggleBreakpoint}
+              onBuild={() => void handleBuild()}
+              onOpenPreprocessed={() => openBottomTab('preprocessed')}
+              onDebugContinue={handleDebugContinue}
+              onDebugStepOver={handleDebugStepOver}
+              onDebugStepInto={handleDebugStepInto}
+              onDebugStepInstruction={handleDebugStepInstruction}
+              onOpenManualSection={openManualSection}
+              onPopOutTab={handlePopOutTab}
+            />
+
+            {layout.bottomPanel.isOpen && (
+              <>
+                {!layout.bottomPanel.isMaximized && (
+                  <ResizeSash
+                    orientation="horizontal"
+                    ariaLabel="Resize bottom panel"
+                    testId="bottom-panel-sash"
+                    onDragStart={() => {
+                      bottomStartHeightRef.current = layout.bottomPanel.height;
+                    }}
+                    onDrag={(_event, immediate, delta) => commitBottomResize(delta.y, immediate)}
+                    onDoubleClick={() =>
+                      updateLayout((prev) =>
+                        setBottomPanelHeight(prev, BOTTOM_PANEL_DEFAULT_HEIGHT, getViewportSize()),
+                      )
+                    }
+                  />
+                )}
+                <section
+                  className={`cc-bottom-panel ${layout.bottomPanel.isMaximized ? 'is-maximized' : ''}`}
+                  data-testid="bottom-panel"
+                  data-maximized={String(layout.bottomPanel.isMaximized)}
+                  style={
+                    layout.bottomPanel.isMaximized
+                      ? undefined
+                      : { height: `${layout.bottomPanel.height}px` }
+                  }
+                >
+                  <DiagnosticsDrawer
+                    isOpen
+                    isMaximized={layout.bottomPanel.isMaximized}
+                    isSplitWatchOpen={layout.bottomPanel.isSplitWatchOpen}
+                    splitRatio={layout.bottomPanel.splitRatio}
+                    activeTab={toDrawerTab(layout.bottomPanel.activeTab, isScopeUnlocked)}
+                    diagnostics={diagnostics}
+                    rawLog={rawLog}
+                    preprocessedSource={preprocessedSource}
+                    scopeUnlocked={isScopeUnlocked}
+                    isScopePoppedOut={isScopePoppedOut}
+                    onPopOutScope={handlePopOutScope}
+                    onFocusPoppedScope={handlePopOutScope}
+                    scopePanelSlot={
+                      <OscilloscopePanel
+                        stageId={activeStageId}
+                        simStatus={simSnapshot.status}
+                        frames={scopeFrames}
+                        cursorSnapshot={cursorSnapshot}
+                        onSelectSnapshotCycle={(cycle) =>
+                          simClientRef.current?.querySnapshotAtCycle(cycle)
+                        }
+                      />
+                    }
+                    watchPanelSlot={<DebugWatchPanel snapshot={displayedSnapshot} />}
+                    uartMonitorUnlocked={
+                      stageProgress['1-3']?.status === 'cleared' ||
+                      stageProgress['1-3']?.status === 'needs_reverify'
+                    }
+                    uartLog={uartLog}
+                    onClearUartLog={() => setUartLog('')}
+                    onSelectTab={(tab) => openBottomTab(tab)}
+                    onToggleSplitWatch={() =>
+                      updateLayout((prev) =>
+                        toggleBottomPanelSplitWatch(prev, getViewportSize(), { isScopeUnlocked }),
+                      )
+                    }
+                    onChangeSplitRatio={(ratio, commit) =>
+                      updateLayout(
+                        (prev) => setBottomPanelSplitRatio(prev, ratio, getViewportSize()),
+                        commit,
+                      )
+                    }
+                    onToggleMaximize={() =>
+                      updateLayout((prev) => toggleBottomPanelMaximize(prev, getViewportSize()))
+                    }
+                    onClose={() =>
+                      updateLayout((prev) => ({
+                        ...prev,
+                        bottomPanel: { ...prev.bottomPanel, isOpen: false },
+                      }))
+                    }
+                    onSelectDiagnostic={handleSelectDiagnostic}
+                    onApplyQuickFix={handleApplyQuickFix}
+                    onOpenManualSection={openManualSection}
+                  />
+                </section>
+              </>
+            )}
+          </main>
+
+          {/* Right Sidebar (Testbed 100%) or Collapsed Edge Tab */}
+          {layout.rightSidebar.isOpen ? (
+            <>
+              {renderSidebarSash('right', layout.rightSidebar.width, RIGHT_SIDEBAR_DEFAULT_WIDTH)}
+              <aside
+                className="cc-right-sidebar"
+                data-testid="right-sidebar"
+                style={{ width: `${layout.rightSidebar.width}px` }}
+              >
+                <TestbedStage
+                  stageId={activeStageId}
+                  snapshot={simSnapshot}
+                  speed={simSpeed}
+                  isBuilding={isBuilding}
+                  isVerifying={isVerifying}
+                  onRun={() => void handleSandboxRun()}
+                  onPause={handleSandboxPause}
+                  onReset={handleSandboxReset}
+                  onVerify={() => void handleVerify()}
+                  onChangeSpeed={handleChangeSpeed}
+                  onToggleAux={handleToggleAux}
+                  onCollapse={() =>
+                    updateLayout((prev) => toggleRightSidebar(prev, getViewportSize()))
+                  }
+                  onSetCpVoltage={(mv) => simClientRef.current?.setCpVoltageMv(mv)}
+                  onSetPpVoltage={(mv) => simClientRef.current?.setPpVoltageMv(mv)}
+                  onSetDiodeShort={(shorted) => simClientRef.current?.setDiodeShort(shorted)}
+                  onInjectCpGlitch={(mv, durationCycles) =>
+                    simClientRef.current?.injectCpGlitch(mv, durationCycles)
+                  }
+                  onSetRcdTrip={(tripped) => simClientRef.current?.setRcdTrip(tripped)}
+                  onSetRelayWelded={(welded) => simClientRef.current?.setRelayWelded(welded)}
+                  onSetCurrentMa={(ma) => simClientRef.current?.setCurrentMa(ma)}
+                  onSetTempC={(tempC) => simClientRef.current?.setTempC(tempC)}
+                />
+              </aside>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="cc-right-edge-tab"
+              data-testid="right-sidebar-edge-tab"
+              aria-label="Restore Testbed"
+              title="Testbed 열기"
+              onClick={() =>
+                updateLayout((prev) => toggleRightSidebar(prev, getViewportSize()))
+              }
+            >
+              Testbed
+            </button>
           )}
         </div>
-      </header>
 
-      {/* Floating Main Editor */}
-      {layout && (
-        <FloatingEditor
-          windowState={layout.windows.mainEditor}
-          folderTreeExpanded={layout.folderTreeExpanded}
-          filePaths={filePaths}
-          activeFilePath={layout.activeFilePath}
-          code={activeFile?.content ?? ''}
-          isBuilding={isBuilding}
-          buildStage4Active={buildStage4Active}
-          memoryUsage={memoryUsage}
-          hasPreprocessedSource={preprocessedSource !== null}
-          jumpToLocation={jumpToLocation}
-          simStatus={simSnapshot.status}
-          breakpoints={activeFileBreakpoints}
-          executionLine={executionLine}
-          onToggleBreakpoint={handleToggleBreakpoint}
-          onContinue={handleDebugContinue}
-          onStepOver={handleDebugStepOver}
-          onStepInto={handleDebugStepInto}
-          onStepInstruction={handleDebugStepInstruction}
-          diagnosticsDrawerSlot={
-            <DiagnosticsDrawer
-              isOpen={drawerOpen}
-              activeTab={drawerTab}
-              diagnostics={diagnostics}
-              rawLog={rawLog}
-              preprocessedSource={preprocessedSource}
-              watchPanelSlot={<DebugWatchPanel snapshot={displayedSnapshot} />}
-              uartMonitorUnlocked={
-                stageProgress['1-3']?.status === 'cleared' ||
-                stageProgress['1-3']?.status === 'needs_reverify'
-              }
-              uartLog={uartLog}
-              onClearUartLog={() => setUartLog('')}
-              onSelectTab={setDrawerTab}
-              onClose={() => setDrawerOpen(false)}
-              onSelectDiagnostic={handleSelectDiagnostic}
-              onApplyQuickFix={handleApplyQuickFix}
-              onOpenManualSection={openManualSection}
-            />
-          }
-          onSelectFile={handleSelectFile}
-          onCreateFile={handleCreateFile}
-          onRenameFile={handleRenameFile}
-          onDeleteFile={handleDeleteFile}
-          onTearOff={handleTearOff}
-          onCodeChange={handleCodeChange}
-          onBuild={() => void handleBuild()}
-          onTogglePreprocessedPreview={() => {
-            setDrawerTab('preprocessed');
-            setDrawerOpen(true);
-          }}
-          onToggleFolderTree={() =>
-            updateLayout((prev) => ({
-              ...prev,
-              folderTreeExpanded: !prev.folderTreeExpanded,
-            }))
-          }
-          {...getWindowControlProps('mainEditor')}
-          onOpenManualSection={openManualSection}
-        />
-      )}
-
-      {/* Floating Secondary Editor (Tear-off) */}
-      {layout && (
-        <FloatingSecondaryEditor
-          windowState={layout.windows.secondaryEditor}
-          filePaths={filePaths}
-          activeFilePath={secondaryFilePath}
-          code={secondaryFile?.content ?? ''}
-          onSelectFile={(path) =>
-            updateLayout((prev) => ({ ...prev, secondaryFilePath: path }))
-          }
-          onCodeChange={(nextCode) => updateFileContent(secondaryFilePath, nextCode)}
-          onOpenManualSection={openManualSection}
-          onClose={() =>
-            updateWindow('secondaryEditor', (win) => ({ ...win, isOpen: false }))
-          }
-          {...getWindowControlProps('secondaryEditor')}
-        />
-      )}
-
-      {/* Active Stage Mission Briefing & Hints (Floating Window) */}
-      {layout && layout.activeMode === 'lab' && activeStage && (
-        <MissionBriefingPanel
-          key={activeStage.id}
-          stage={activeStage}
-          isCleared={stageProgress[activeStageId]?.status === 'cleared'}
-          windowState={layout.windows.briefing}
-          onOpenManualSection={openManualSection}
-          onOpenStageConcepts={() => openConceptHelp(undefined, 'stage')}
-          {...getWindowControlProps('briefing')}
-        />
-      )}
-
-      {/* Floating Reference Manual (Datasheet) */}
-      {layout && (
-        <FloatingDatasheet
-          registry={registry}
-          windowState={layout.windows.datasheet}
-          activeStageId={activeStageId}
-          activeTab={manualTab}
-          activeSectionId={manualSectionId}
-          conceptFilter={conceptFilter}
-          activeConceptId={activeConceptId}
-          liveRegisters={liveRegisters}
-          onSelectTab={selectManualTab}
-          onSelectSection={setManualSectionId}
-          onSelectConceptFilter={setConceptFilter}
-          onSelectConcept={setActiveConceptId}
-          onClose={() =>
-            updateWindow('datasheet', (win) => ({ ...win, isOpen: false }))
-          }
-          {...getWindowControlProps('datasheet')}
-        />
-      )}
-
-      {/* Floating Oscilloscope (unlocked from stage 1-2) */}
-      {layout && activeStageId !== '1-1' && (
-        <FloatingOscilloscope
-          windowState={layout.windows.oscilloscope}
+        {/* Bottom Status Bar */}
+        <StatusBar
           stageId={activeStageId}
           simStatus={simSnapshot.status}
-          frames={scopeFrames}
-          cursorSnapshot={cursorSnapshot}
-          onSelectSnapshotCycle={handleSelectSnapshotCycle}
-          onToggleSnapBottom={() =>
-            updateLayout((prev) => toggleOscilloscopeSnapBottom(prev, getViewportSize()))
-          }
-          onClose={() =>
-            updateWindow('oscilloscope', (win) => ({ ...win, isOpen: false }))
-          }
-          {...getWindowControlProps('oscilloscope')}
+          diagnosticCount={diagnostics.length}
+          memoryUsage={memoryUsage}
+          onClickDiagnostics={() => openBottomTab('diag')}
         />
-      )}
 
-      {/* [2. Build Pipeline] Glass Overlay */}
-      {layout && layout.activeMode === 'build_pipeline' && buildPipelineUnlocked && (
-        <BuildPipelineOverlay
-          availableSources={availableSources}
-          buildConfig={buildConfig}
-          lastBuild={lastBuildSuccess}
-          isBuilding={isBuilding}
-          o2Unlocked={o2Unlocked}
-          buildStage4Active={buildStage4Active}
-          makefileContent={playerFiles.find((f) => f.path === 'Makefile')?.content}
-          onChangeBuildConfig={(nextConfig) =>
-            commitWorkspaceMutation(playerFiles, nextConfig, (prev) => prev)
-          }
-          onBuild={() => void handleBuild()}
-          onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
-        />
-      )}
-
-      {/* [3. Tech Tree & Cert] 5-Chapter Overview */}
-      {layout && layout.activeMode === 'tech_tree' && (
-        <TechTreeOverlay
-          tree={techTree}
-          activeStageId={activeStageId}
-          playableStageIds={playableStageIds}
-          playerFiles={playerFiles}
-          milestoneSnapshots={milestoneSnapshots}
-          onSelectStage={handleSelectStage}
-          onRestoreSnapshotFiles={(certId, selectedPaths) => {
-            const snap = milestoneSnapshots[certId];
-            if (!snap) return;
-            const restored = restoreSnapshotFiles(playerFiles, snap, selectedPaths);
-            commitWorkspaceMutation(restored, buildConfig, (prev) => prev);
-          }}
-          onExportZip={() => {
-            const zipBytes = exportWorkspaceZip({
-              playerFiles,
-              layout,
-              stageProgress,
-              milestoneSnapshots,
-              buildConfig,
-            });
-            const blobBytes = new Uint8Array(zipBytes);
-            const blob = new Blob([blobBytes], { type: 'application/zip' });
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = 'charge-craft-backup.zip';
-            link.click();
-            URL.revokeObjectURL(url);
-          }}
-          onImportZip={async (zipBytes) => {
-            const imported = await importWorkspaceZip(zipBytes, {
-              viewport: getViewportSize(),
-              overlayFiles: SYSTEM_OVERLAY_FILES,
-              stageScenarioRevs: registry.getAllScenarioRevs(),
-            });
-            const importedFiles = imported.vfs.getPlayerFiles();
-            elfDirtyRef.current = true;
-            cachedMainObjectRef.current = null;
-            setPlayerFiles(importedFiles);
-            setLayout(imported.layout);
-            setStageProgress(imported.stageProgress);
-            setMilestoneSnapshots(imported.milestoneSnapshots);
-            setBuildConfig(imported.buildConfig);
-            await bridge.saveWorkspace({
-              playerFiles: importedFiles,
-              layout: imported.layout,
-              stageProgress: imported.stageProgress,
-              milestoneSnapshots: imported.milestoneSnapshots,
-              buildConfig: imported.buildConfig,
-            });
-          }}
-          onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
-        />
-      )}
-
-      {/* Bottom-Left Launcher Bar */}
-      <footer className="cc-launcher-bar" aria-label="Tool Launcher">
-        <button
-          type="button"
-          className={`cc-launcher-btn ${isLauncherWindowActive('mainEditor') ? 'is-active' : ''}`}
-          onClick={() => toggleLauncherWindow('mainEditor')}
-        >
-          Main Editor
-        </button>
-        <button
-          type="button"
-          className={`cc-launcher-btn ${isLauncherWindowActive('testbed') ? 'is-active' : ''}`}
-          onClick={() => toggleLauncherWindow('testbed')}
-        >
-          Testbed
-        </button>
-        {layout?.windows.secondaryEditor.isOpen && (
-          <button
-            type="button"
-            className={`cc-launcher-btn ${
-              isLauncherWindowActive('secondaryEditor') ? 'is-active' : ''
-            }`}
-            onClick={() => toggleLauncherWindow('secondaryEditor')}
-          >
-            Secondary Editor
-          </button>
+        {/* [2. Build Pipeline] Glass Overlay */}
+        {layout.activeMode === 'build_pipeline' && buildPipelineUnlocked && (
+          <BuildPipelineOverlay
+            availableSources={availableSources}
+            buildConfig={buildConfig}
+            lastBuild={lastBuildSuccess}
+            isBuilding={isBuilding}
+            o2Unlocked={o2Unlocked}
+            buildStage4Active={buildStage4Active}
+            makefileContent={playerFiles.find((f) => f.path === 'Makefile')?.content}
+            onChangeBuildConfig={(nextConfig) =>
+              commitWorkspaceMutation(playerFiles, nextConfig, (prev) => prev)
+            }
+            onBuild={() => void handleBuild()}
+            onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
+          />
         )}
-        {activeStageId === '1-1' ? (
-          <button
-            type="button"
-            className="cc-launcher-btn is-locked"
-            disabled
-            title="스테이지 1-2에서 해금됩니다"
-          >
-            🔒 Oscilloscope
-          </button>
-        ) : (
-          <button
-            type="button"
-            className={`cc-launcher-btn ${
-              isLauncherWindowActive('oscilloscope') ? 'is-active' : ''
-            }`}
-            onClick={() => toggleLauncherWindow('oscilloscope')}
-          >
-            Oscilloscope
-          </button>
+
+        {/* [3. Tech Tree & Cert] 5-Chapter Overview */}
+        {layout.activeMode === 'tech_tree' && (
+          <TechTreeOverlay
+            tree={techTree}
+            activeStageId={activeStageId}
+            playableStageIds={playableStageIds}
+            playerFiles={playerFiles}
+            milestoneSnapshots={milestoneSnapshots}
+            onSelectStage={handleSelectStage}
+            onRestoreSnapshotFiles={(certId, selectedPaths) => {
+              const snap = milestoneSnapshots[certId];
+              if (!snap) return;
+              const restored = restoreSnapshotFiles(playerFiles, snap, selectedPaths);
+              commitWorkspaceMutation(restored, buildConfig, (prev) => prev);
+            }}
+            onExportZip={() => {
+              const zipBytes = exportWorkspaceZip({
+                playerFiles,
+                layout,
+                stageProgress,
+                milestoneSnapshots,
+                buildConfig,
+              });
+              const blobBytes = new Uint8Array(zipBytes);
+              const blob = new Blob([blobBytes], { type: 'application/zip' });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = 'charge-craft-backup.zip';
+              link.click();
+              URL.revokeObjectURL(url);
+            }}
+            onImportZip={async (zipBytes) => {
+              const imported = await importDockedWorkspaceZip(zipBytes, {
+                viewport: getViewportSize(),
+                overlayFiles: SYSTEM_OVERLAY_FILES,
+                stageScenarioRevs: registry.getAllScenarioRevs(),
+              });
+              const importedFiles = imported.vfs.getPlayerFiles();
+              elfDirtyRef.current = true;
+              cachedMainObjectRef.current = null;
+              setPlayerFiles(importedFiles);
+              setLayout(imported.layout);
+              setStageProgress(imported.stageProgress);
+              setMilestoneSnapshots(imported.milestoneSnapshots);
+              setBuildConfig(imported.buildConfig);
+              await bridge.saveWorkspace({
+                playerFiles: importedFiles,
+                layout: imported.layout,
+                stageProgress: imported.stageProgress,
+                milestoneSnapshots: imported.milestoneSnapshots,
+                buildConfig: imported.buildConfig,
+              });
+            }}
+            onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
+          />
         )}
-        <button
-          type="button"
-          className={`cc-launcher-btn ${isLauncherWindowActive('datasheet') ? 'is-active' : ''}`}
-          onClick={() => toggleLauncherWindow('datasheet')}
-        >
-          Docs &amp; Help
-        </button>
-        <button
-          type="button"
-          className={`cc-launcher-btn ${isLauncherWindowActive('briefing') ? 'is-active' : ''}`}
-          onClick={() => toggleLauncherWindow('briefing')}
-        >
-          Briefing
-        </button>
-      </footer>
-    </div>
+      </div>
     </InlineConceptProvider>
   );
 }

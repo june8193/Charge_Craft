@@ -15,7 +15,14 @@ import {
   STARTER_FILES,
   SYSTEM_OVERLAY_FILES,
 } from '../core/starter/starterFiles';
+import {
+  AuxiliaryWindowManager,
+  type AuxiliaryBrowserWindowLike,
+} from './AuxiliaryWindowManager';
 import type {
+  AuxiliaryClosedEvent,
+  AuxiliaryCommand,
+  AuxiliarySyncState,
   WorkspaceBridgeApi,
   WorkspaceSavePayload,
   WorkspaceSnapshotDto,
@@ -38,8 +45,60 @@ const NOOP_TOOLCHAIN: ToolchainRunner = {
   },
 };
 
+function createSubscribable<T>() {
+  const listeners = new Set<(payload: T) => void>();
+  return {
+    emit(payload: T) {
+      for (const listener of [...listeners]) {
+        listener(payload);
+      }
+    },
+    subscribe(listener: (payload: T) => void): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
 export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): WorkspaceBridgeApi {
   const service = createWorkspaceService(new InMemoryStorage(), toolchain);
+  const stateSyncBus = createSubscribable<AuxiliarySyncState>();
+  const commandBus = createSubscribable<AuxiliaryCommand>();
+  const closedBus = createSubscribable<AuxiliaryClosedEvent>();
+  const syncRequestBus = createSubscribable<string>();
+
+  const auxManager = new AuxiliaryWindowManager({
+    createWindow: () => {
+      let destroyed = false;
+      const closedListeners: Array<() => void> = [];
+      const fakeWin: AuxiliaryBrowserWindowLike = {
+        isDestroyed: () => destroyed,
+        show: () => {},
+        focus: () => {},
+        close: () => {
+          if (destroyed) {
+            return;
+          }
+          destroyed = true;
+          for (const cb of closedListeners) {
+            cb();
+          }
+        },
+        on: (_event, listener) => {
+          closedListeners.push(listener);
+          return fakeWin;
+        },
+        webContents: {
+          send: () => {},
+        },
+      };
+      return fakeWin;
+    },
+    onAuxiliaryClosed: (ev) => closedBus.emit(ev),
+  });
+
   return {
     loadWorkspace: (viewport) => service.load(viewport),
     saveWorkspace: (payload) => service.save(payload),
@@ -47,6 +106,15 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
       service.build(playerFiles, stageId, buildConfig),
     buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
       service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig),
+    openAuxiliaryWindow: async (target) => auxManager.openAuxiliaryWindow(target),
+    closeAuxiliaryWindow: async (windowId) => auxManager.closeAuxiliaryWindow(windowId),
+    requestAuxiliarySync: (windowId) => syncRequestBus.emit(windowId),
+    syncAuxiliaryState: (state) => stateSyncBus.emit(state),
+    sendAuxiliaryCommand: (command) => commandBus.emit(command),
+    onAuxiliaryStateSync: (listener) => stateSyncBus.subscribe(listener),
+    onAuxiliaryCommand: (listener) => commandBus.subscribe(listener),
+    onAuxiliaryClosed: (listener) => closedBus.subscribe(listener),
+    onAuxiliarySyncRequested: (listener) => syncRequestBus.subscribe(listener),
   };
 }
 
@@ -76,7 +144,7 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
   return {
     async load(viewport: ViewportSize): Promise<WorkspaceSnapshotDto> {
       makeCache.targets = {};
-      const loaded = await persistence.load({
+      const loaded = await persistence.loadDocked({
         overlayFiles: SYSTEM_OVERLAY_FILES,
         starterFiles: STARTER_FILES,
         viewport,
@@ -119,7 +187,7 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
         activeBuildConfig = payload.buildConfig;
       }
 
-      await persistence.save({
+      await persistence.saveDocked({
         vfs: activeVfs,
         layout: payload.layout,
         stageProgress: payload.stageProgress,

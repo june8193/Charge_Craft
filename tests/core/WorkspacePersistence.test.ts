@@ -5,11 +5,16 @@ import {
   applyWindowSnap,
   clampWorkbenchLayout,
   computeResizedBounds,
+  createDefaultDockedWorkbenchLayout,
   createDefaultWorkbenchLayout,
   detectSnapTarget,
   getSnapTargetBounds,
   getSplitDividerBounds,
   hasActiveSplitPair,
+  openEditorTab,
+  splitEditorPane,
+  toggleActivityBarView,
+  toggleBottomPanelSplitWatch,
   toggleLauncherWindowFocusFirst,
   toggleOscilloscopeSnapBottom,
   toggleWindowMaximize,
@@ -767,5 +772,100 @@ describe('WorkspacePersistence', () => {
     expect(openedDatasheet.datasheet.isOpen).toBe(true);
     expect(openedDatasheet.datasheet.isMinimized).toBe(false);
     expect(openedDatasheet.datasheet.zIndex).toBeGreaterThan(openedDatasheet.mainEditor.zIndex);
+  });
+
+  it('migrates legacy floating SaveEnvelopeV1 and SaveEnvelopeV2 into DockedWorkbenchLayout without losing player data', async () => {
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    const viewport = { width: 1440, height: 900 };
+    const floatingLayout = createDefaultWorkbenchLayout(viewport);
+    floatingLayout.activeStageId = '1-3';
+    floatingLayout.activeMode = 'build_pipeline';
+    floatingLayout.activeFilePath = 'src/uart.c';
+
+    // 1. Legacy SaveEnvelopeV1 with floating layout
+    const v1Save: SaveEnvelopeV1 = {
+      schemaVersion: 1,
+      playerFiles: [
+        { path: 'src/main.c', content: 'int main(void) { return 0; }\n', mtimeSeq: 1 },
+        { path: 'src/uart.c', content: 'void uart_init(void) {}\n', mtimeSeq: 2 },
+      ],
+      stageProgress: { '1-1': { status: 'cleared' }, '1-2': { status: 'cleared' } },
+      workbenchLayout: floatingLayout,
+      buildConfig: {
+        compileSources: ['src/main.c', 'src/uart.c'],
+        linkObjects: ['build/src/main.o', 'build/src/uart.o'],
+        includeDirs: ['include'],
+        defines: ['USE_UART=1'],
+        wall: true,
+        optLevel: '-O2',
+      },
+    };
+    await storage.writeTextAtomic('workspace.json', JSON.stringify(v1Save));
+
+    const migratedV1 = await persistence.loadDocked({ viewport });
+    expect(migratedV1.layout.schemaVersion).toBe(2);
+    expect(migratedV1.layout.activeStageId).toBe('1-3');
+    expect(migratedV1.layout.activeMode).toBe('build_pipeline');
+    expect(migratedV1.layout.editor.primaryPane.tabs).toEqual([{ kind: 'file', path: 'src/uart.c' }]);
+    expect(migratedV1.layout.leftSidebar.view).toBe('explorer');
+    expect(migratedV1.layout.rightSidebar.isOpen).toBe(true);
+    expect(migratedV1.vfs.read('src/uart.c')?.content).toBe('void uart_init(void) {}\n');
+    expect(migratedV1.stageProgress['1-2']?.status).toBe('cleared');
+    expect(migratedV1.buildConfig.optLevel).toBe('-O2');
+
+    // 2. Legacy SaveEnvelopeV2 with floating layout + milestoneSnapshots
+    const v2Save: SaveEnvelopeV2 = {
+      schemaVersion: 2,
+      playerFiles: [{ path: 'src/main.c', content: '// v2 code\n', mtimeSeq: 5 }],
+      stageProgress: { '1-4': { status: 'cleared' } },
+      milestoneSnapshots: {
+        'ch1-cert': {
+          certId: 'ch1-cert',
+          capturedAt: '2026-01-01T00:00:00Z',
+          files: [{ path: 'src/main.c', content: '// cert\n', mtimeSeq: 4 }],
+        },
+      },
+      workbenchLayout: floatingLayout,
+    };
+    await storage.writeTextAtomic('workspace.json', JSON.stringify(v2Save));
+
+    const migratedV2 = await persistence.loadDocked({ viewport });
+    expect(migratedV2.layout.schemaVersion).toBe(2);
+    expect(migratedV2.layout.activeStageId).toBe('1-3');
+    expect(migratedV2.vfs.read('src/main.c')?.content).toBe('// v2 code\n');
+    expect(migratedV2.stageProgress['1-4']?.status).toBe('cleared');
+    expect(migratedV2.milestoneSnapshots['ch1-cert']?.certId).toBe('ch1-cert');
+  });
+
+  it('saves and restores DockedWorkbenchLayout with viewport clamping on reload', async () => {
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    const vfs = new WorkspaceVfs();
+    vfs.write('src/main.c', 'int main(void) { return 1; }\n');
+    vfs.write('include/gpio.h', '#pragma once\n');
+
+    const wideViewport = { width: 1440, height: 900 };
+    let layout = createDefaultDockedWorkbenchLayout(wideViewport);
+    layout = toggleActivityBarView(layout, 'docs', wideViewport);
+    layout = { ...layout, leftSidebar: { ...layout.leftSidebar, width: 450 } };
+    layout = openEditorTab(layout, { kind: 'file', path: 'include/gpio.h' }, wideViewport);
+    layout = splitEditorPane(layout, wideViewport);
+    layout = toggleBottomPanelSplitWatch(layout, wideViewport, { isScopeUnlocked: true });
+
+    await persistence.saveDocked({
+      vfs,
+      layout,
+      stageProgress: { '1-2': { status: 'cleared' } },
+    });
+
+    // Reload on smaller viewport: leftSidebar.width clamps to 1000 * 0.4 = 400
+    const restored = await persistence.loadDocked({ viewport: { width: 1000, height: 600 } });
+    expect(restored.layout.leftSidebar.view).toBe('docs');
+    expect(restored.layout.leftSidebar.width).toBe(400);
+    expect(restored.layout.bottomPanel.isSplitWatchOpen).toBe(true);
+    expect(restored.layout.editor.secondaryPane).not.toBeNull();
+    expect(restored.layout.editor.primaryPane.tabs).toHaveLength(2);
+    expect(restored.vfs.read('include/gpio.h')?.content).toBe('#pragma once\n');
   });
 });

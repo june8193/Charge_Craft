@@ -9,31 +9,77 @@ import {
 import {
   clampWorkbenchLayout,
   createDefaultWorkbenchLayout,
+  migrateLegacyLayoutToDocked,
+  type DockedWorkbenchLayout,
   type ViewportSize,
   type WorkbenchLayout,
 } from './WorkbenchLayout';
 
 export {
+  BOTTOM_PANEL_DEFAULT_HEIGHT,
+  LEFT_SIDEBAR_DEFAULT_WIDTH,
+  RIGHT_SIDEBAR_DEFAULT_WIDTH,
   applyWindowSnap,
+  clampBottomPanelHeight,
+  clampBottomSplitRatio,
+  clampDockedWorkbenchLayout,
+  clampEditorSplitRatio,
+  clampLeftSidebarWidth,
+  clampRightSidebarWidth,
   clampSplitRatio,
   clampWindowToViewport,
   clampWorkbenchLayout,
+  closeEditorTab,
+  collapseSecondaryEditorPane,
   computeResizedBounds,
+  createDefaultDockedWorkbenchLayout,
   createDefaultWorkbenchLayout,
   detectSnapTarget,
+  getActiveFilePathFromDockedLayout,
   getSnapTargetBounds,
   getSplitDividerBounds,
   getWindowSnapEdge,
   hasActiveSplitPair,
+  isDockedWorkbenchLayout,
+  isSameEditorTab,
   isWindowSnappedOrMaximized,
+  migrateLegacyLayoutToDocked,
+  moveEditorTabToPane,
+  openEditorTab,
+  removeFileFromDockedLayout,
+  renameFileInDockedLayout,
+  reorderEditorTab,
+  selectBottomPanelTab,
+  selectEditorTab,
+  setActiveEditorPane,
+  setBottomPanelHeight,
+  setBottomPanelSplitRatio,
+  setEditorSplitRatio,
+  setLeftSidebarWidth,
+  setRightSidebarWidth,
+  splitEditorPane,
+  toggleActivityBarView,
+  toggleBottomPanel,
+  toggleBottomPanelMaximize,
+  toggleBottomPanelSplitWatch,
   toggleLauncherWindowFocusFirst,
+  toggleLeftSidebar,
   toggleMainEditorSnapLeft,
   toggleOscilloscopeSnapBottom,
+  toggleRightSidebar,
   toggleWindowMaximize,
   unsnapWindowForDrag,
   updateSplitRatio,
   withFocusedWindow,
+  type BottomPanelTab,
+  type BottomPanelUnlockOptions,
+  type DockedWorkbenchLayout,
+  type EditorDocTab,
+  type EditorPaneId,
+  type EditorPaneState,
+  type EditorTabKind,
   type FloatingWindowState,
+  type LeftSidebarView,
   type ResizeDirection,
   type SnapEdge,
   type SnapTarget,
@@ -110,6 +156,22 @@ export interface LoadWorkspaceOptions {
 export interface LoadedWorkspace {
   vfs: WorkspaceVfs;
   layout: WorkbenchLayout;
+  stageProgress: Record<string, StageProgressEntry>;
+  milestoneSnapshots: Record<string, MilestoneSnapshotRecord>;
+  buildConfig: BuildConfiguration;
+}
+
+export interface SaveDockedWorkspaceInput {
+  vfs: WorkspaceVfs;
+  layout: DockedWorkbenchLayout;
+  stageProgress: Record<string, StageProgressEntry>;
+  milestoneSnapshots?: Record<string, MilestoneSnapshotRecord>;
+  buildConfig?: BuildConfiguration;
+}
+
+export interface LoadedDockedWorkspace {
+  vfs: WorkspaceVfs;
+  layout: DockedWorkbenchLayout;
   stageProgress: Record<string, StageProgressEntry>;
   milestoneSnapshots: Record<string, MilestoneSnapshotRecord>;
   buildConfig: BuildConfiguration;
@@ -243,14 +305,11 @@ export function upcastSaveEnvelope(
   return null;
 }
 
-/**
- * Hydrates a LoadedWorkspace from an upcasted SaveEnvelopeV2 and optional override files.
- */
-export function hydrateLoadedWorkspace(
+function hydrateWorkspaceCore(
   envelope: SaveEnvelopeV2 | null,
   options: LoadWorkspaceOptions,
   overridePlayerFiles?: PlayerFileRecord[],
-): LoadedWorkspace {
+) {
   const playerFiles =
     overridePlayerFiles && overridePlayerFiles.length > 0
       ? overridePlayerFiles
@@ -267,13 +326,10 @@ export function hydrateLoadedWorkspace(
     }
   }
 
-  const rawLayout = envelope?.workbenchLayout ?? createDefaultWorkbenchLayout(options.viewport);
-  const layout = clampWorkbenchLayout(rawLayout, options.viewport);
   const buildConfig = normalizeBuildConfiguration(envelope?.buildConfig, vfs.getPlayerFiles());
 
   return {
     vfs,
-    layout,
     stageProgress: applyScenarioRevisionMigration(
       envelope?.stageProgress ?? {},
       options.stageScenarioRevs,
@@ -284,8 +340,44 @@ export function hydrateLoadedWorkspace(
 }
 
 /**
+ * Hydrates a LoadedWorkspace from an upcasted SaveEnvelopeV2 and optional override files.
+ */
+export function hydrateLoadedWorkspace(
+  envelope: SaveEnvelopeV2 | null,
+  options: LoadWorkspaceOptions,
+  overridePlayerFiles?: PlayerFileRecord[],
+): LoadedWorkspace {
+  const core = hydrateWorkspaceCore(envelope, options, overridePlayerFiles);
+  const rawLayout = envelope?.workbenchLayout ?? createDefaultWorkbenchLayout(options.viewport);
+  const layout = clampWorkbenchLayout(rawLayout, options.viewport);
+
+  return {
+    ...core,
+    layout,
+  };
+}
+
+/**
+ * Hydrates a LoadedDockedWorkspace from an upcasted SaveEnvelopeV2, migrating
+ * legacy floating layouts into DockedWorkbenchLayout defaults.
+ */
+export function hydrateLoadedDockedWorkspace(
+  envelope: SaveEnvelopeV2 | null,
+  options: LoadWorkspaceOptions,
+  overridePlayerFiles?: PlayerFileRecord[],
+): LoadedDockedWorkspace {
+  const core = hydrateWorkspaceCore(envelope, options, overridePlayerFiles);
+  const layout = migrateLegacyLayoutToDocked(envelope?.workbenchLayout, options.viewport);
+
+  return {
+    ...core,
+    layout,
+  };
+}
+
+/**
  * Persists and restores player workspace files (excluding build artifacts),
- * stage progress, milestone snapshots, and viewport-clamped floating workbench layout as SaveEnvelope v2.
+ * stage progress, milestone snapshots, and viewport-clamped workbench layout as SaveEnvelope v2.
  */
 export class WorkspacePersistence {
   private readonly storage: StorageBackend;
@@ -296,30 +388,51 @@ export class WorkspacePersistence {
     this.key = key;
   }
 
-  async save(input: SaveWorkspaceInput): Promise<void> {
+  private async writeEnvelope(
+    input: {
+      vfs: WorkspaceVfs;
+      stageProgress: Record<string, StageProgressEntry>;
+      milestoneSnapshots?: Record<string, MilestoneSnapshotRecord>;
+      buildConfig?: BuildConfiguration;
+    },
+    workbenchLayout: WorkbenchLayout | DockedWorkbenchLayout,
+  ): Promise<void> {
     const playerFiles = cloneSourceFiles(input.vfs.getPlayerFiles());
-
-    const envelope: SaveEnvelopeV2 = {
-      schemaVersion: 2,
+    const envelope = {
+      schemaVersion: 2 as const,
       playerFiles,
       stageProgress: input.stageProgress,
       milestoneSnapshots: normalizeMilestoneSnapshots(input.milestoneSnapshots),
-      workbenchLayout: input.layout,
+      workbenchLayout,
       ...(input.buildConfig ? { buildConfig: input.buildConfig } : {}),
     };
-
     await this.storage.writeTextAtomic(this.key, JSON.stringify(envelope, null, 2));
   }
 
-  async load(options: LoadWorkspaceOptions): Promise<LoadedWorkspace> {
+  private async readUpcastedEnvelope(viewport: ViewportSize): Promise<SaveEnvelopeV2 | null> {
     const raw = await this.storage.readText(this.key);
-    let envelope: SaveEnvelopeV2 | null = null;
-
-    if (raw !== null) {
-      const parsed = JSON.parse(raw) as unknown;
-      envelope = upcastSaveEnvelope(parsed, options.viewport);
+    if (raw === null) {
+      return null;
     }
+    const parsed = JSON.parse(raw) as unknown;
+    return upcastSaveEnvelope(parsed, viewport);
+  }
 
+  async save(input: SaveWorkspaceInput): Promise<void> {
+    await this.writeEnvelope(input, input.layout);
+  }
+
+  async load(options: LoadWorkspaceOptions): Promise<LoadedWorkspace> {
+    const envelope = await this.readUpcastedEnvelope(options.viewport);
     return hydrateLoadedWorkspace(envelope, options);
+  }
+
+  async saveDocked(input: SaveDockedWorkspaceInput): Promise<void> {
+    await this.writeEnvelope(input, input.layout);
+  }
+
+  async loadDocked(options: LoadWorkspaceOptions): Promise<LoadedDockedWorkspace> {
+    const envelope = await this.readUpcastedEnvelope(options.viewport);
+    return hydrateLoadedDockedWorkspace(envelope, options);
   }
 }

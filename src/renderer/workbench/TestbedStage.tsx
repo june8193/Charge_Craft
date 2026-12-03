@@ -1,5 +1,4 @@
 import { isBuildStage4Active } from '../../core/build/BuildConfig';
-import type { FloatingWindowState } from '../../core/persistence/WorkspacePersistence';
 import {
   CP_EV_STATES,
   PP_CABLE_STATES,
@@ -10,7 +9,6 @@ import { TIM0_CR_DC_LOW, TIM0_CR_PWM_EN } from '../../core/simulation/MemoryMap'
 import { SIMULATION_SPEED_OPTIONS } from '../../core/simulation/SimulationProtocol';
 import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
 import { hasAdc0AnalogStage } from '../../core/starter/systemOverlay';
-import { FloatingWindowFrame, type FloatingWindowControlProps } from './FloatingWindowFrame';
 
 interface VoltagePreset {
   readonly label: string;
@@ -96,9 +94,9 @@ function VoltagePresetGroup({
   );
 }
 
-interface TestbedStageProps extends Partial<FloatingWindowControlProps> {
-  windowState?: FloatingWindowState | null;
+interface TestbedStageProps {
   stageId?: string;
+  onCollapse?: () => void;
   snapshot: SimulationSnapshot;
   speed: number;
   isBuilding: boolean;
@@ -120,8 +118,8 @@ interface TestbedStageProps extends Partial<FloatingWindowControlProps> {
 }
 
 export function TestbedStage({
-  windowState = null,
   stageId = '1-1',
+  onCollapse,
   snapshot,
   speed,
   isBuilding,
@@ -132,13 +130,6 @@ export function TestbedStage({
   onVerify,
   onChangeSpeed,
   onToggleAux,
-  onMoveWindow,
-  onResizeWindow,
-  onMinimize,
-  onToggleMaximize,
-  onFocusWindow,
-  onSnapWindow,
-  onSnapPreviewChange,
   onSetCpVoltage,
   onSetPpVoltage,
   onSetDiodeShort,
@@ -163,9 +154,23 @@ export function TestbedStage({
       <div className="cc-testbed-header">
         <div className="cc-testbed-title-row">
           <span className="cc-badge">TESTBED // STAGE {stageId}</span>
-          <span className={`cc-sim-status is-${snapshot.status}`} data-testid="testbed-status">
-            {snapshot.status.toUpperCase()}
-          </span>
+          <div className="cc-testbed-header-actions">
+            <span className={`cc-sim-status is-${snapshot.status}`} data-testid="testbed-status">
+              {snapshot.status.toUpperCase()}
+            </span>
+            {onCollapse && (
+              <button
+                type="button"
+                className="cc-sidebar-collapse-btn"
+                data-testid="right-sidebar-collapse-btn"
+                aria-label="Collapse Testbed"
+                title="Testbed 접기"
+                onClick={onCollapse}
+              >
+                ›
+              </button>
+            )}
+          </div>
         </div>
         <span>EVSE Virtual MCU Bench (RV32IM · 10 MHz)</span>
         <div className="cc-testbed-clock" data-testid="testbed-clock">
@@ -372,33 +377,9 @@ export function TestbedStage({
     </div>
   );
 
-  const noopMove = () => {};
-  const noopResize = () => {};
-  const noopVoid = () => {};
-
   return (
     <main className="cc-testbed-stage" data-testid="testbed-stage">
-      {windowState ? (
-        <FloatingWindowFrame
-          windowState={windowState}
-          title={`Testbed — Stage ${stageId}`}
-          windowLabel="Testbed"
-          testId="floating-testbed"
-          ariaLabel="Testbed Bench Window"
-          className="cc-floating-testbed"
-          onMoveWindow={onMoveWindow ?? noopMove}
-          onResizeWindow={onResizeWindow ?? noopResize}
-          onMinimize={onMinimize ?? noopVoid}
-          onToggleMaximize={onToggleMaximize ?? noopVoid}
-          onFocusWindow={onFocusWindow ?? noopVoid}
-          onSnapWindow={onSnapWindow}
-          onSnapPreviewChange={onSnapPreviewChange}
-        >
-          {boardContent}
-        </FloatingWindowFrame>
-      ) : (
-        boardContent
-      )}
+      {boardContent}
     </main>
   );
 }

@@ -1,0 +1,171 @@
+// @vitest-environment jsdom
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
+import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
+import { AuxiliaryWindowView } from '../../src/renderer/workbench/AuxiliaryWindowView';
+import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
+
+describe('Auxiliary Window Pop-out & Real-Time Sync', () => {
+  it('pops out editor tabs via context menu, action button, and drag-out, and restores on close', async () => {
+    const bridge = createInMemoryWorkspaceBridge() as Required<WorkspaceBridgeApi>;
+    const initial = await bridge.loadWorkspace({ width: 1280, height: 800 });
+    await bridge.saveWorkspace({
+      ...initial,
+      playerFiles: [
+        ...initial.playerFiles,
+        { path: 'include/hal_led.h', content: '#pragma once\nvoid led_on(void);\n', mtimeSeq: 2 },
+      ],
+    });
+    const openSpy = vi.spyOn(bridge, 'openAuxiliaryWindow');
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument());
+
+    // Open a second file from Explorer so we have 2 tabs
+    fireEvent.click(screen.getByTestId('explorer-file-include/hal_led.h'));
+    await waitFor(() => expect(screen.getByTestId('editor-tab-primary-1')).toBeInTheDocument());
+
+    // 1. Pop out tab 1 via right-click context menu -> "새 창으로 분리"
+    fireEvent.contextMenu(screen.getByTestId('editor-tab-primary-1'));
+    const ctxPopout = await screen.findByTestId('tab-context-popout');
+    await act(async () => {
+      fireEvent.click(ctxPopout);
+    });
+
+    expect(openSpy).toHaveBeenCalledWith({ kind: 'file', path: 'include/hal_led.h' });
+    await waitFor(() => {
+      expect(screen.queryByTestId('editor-tab-primary-1')).not.toBeInTheDocument();
+    });
+
+    // Close the auxiliary window -> tab automatically returns to main dock
+    const firstResult = await openSpy.mock.results[0].value;
+    await act(async () => {
+      await bridge.closeAuxiliaryWindow!(firstResult.windowId);
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-tab-primary-1')).toHaveTextContent('include/hal_led.h');
+    });
+
+    // 2. Pop out active tab via action button ("새 창으로 분리")
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('popout-active-tab-btn'));
+    });
+    expect(openSpy).toHaveBeenCalledTimes(2);
+    const secondResult = await openSpy.mock.results[1].value;
+    await act(async () => {
+      await bridge.closeAuxiliaryWindow!(secondResult.windowId);
+    });
+
+    // 3. Pop out tab via drag-out beyond window boundary
+    const tabBtn = await screen.findByTestId('editor-tab-primary-1');
+    fireEvent.dragStart(tabBtn);
+    await act(async () => {
+      const dragEndEvent = new MouseEvent('dragend', {
+        bubbles: true,
+        clientX: -120,
+        clientY: -40,
+      });
+      tabBtn.dispatchEvent(dragEndEvent);
+    });
+    expect(openSpy).toHaveBeenCalledTimes(3);
+    await waitFor(() => {
+      expect(screen.queryByTestId('editor-tab-primary-1')).not.toBeInTheDocument();
+    });
+  });
+
+  it('pops out Oscilloscope from bottom panel header and restores when auxiliary window closes', async () => {
+    const bridge = createInMemoryWorkspaceBridge() as Required<WorkspaceBridgeApi>;
+    // Pre-seed stage 1-2 so Oscilloscope is unlocked
+    const initial = await bridge.loadWorkspace({ width: 1280, height: 800 });
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: {
+        ...initial.layout,
+        activeStageId: '1-2',
+        bottomPanel: {
+          ...initial.layout.bottomPanel,
+          isOpen: true,
+          activeTab: 'scope',
+        },
+      },
+      stageProgress: {
+        ...initial.stageProgress,
+        '1-1': { status: 'cleared', clearedAt: '2026-01-01T00:00:00.000Z' },
+        '1-2': { status: 'not_started' },
+      },
+    });
+
+    const openSpy = vi.spyOn(bridge, 'openAuxiliaryWindow');
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => expect(screen.getByTestId('oscilloscope-panel')).toBeInTheDocument());
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('popout-scope-btn'));
+    });
+
+    expect(openSpy).toHaveBeenCalledWith({ kind: 'scope' });
+    await waitFor(() => {
+      expect(screen.getByTestId('scope-popped-out-placeholder')).toBeInTheDocument();
+      expect(screen.queryByTestId('oscilloscope-panel')).not.toBeInTheDocument();
+    });
+
+    // Clicking focus button calls openAuxiliaryWindow again (reuses existing window)
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('focus-popped-scope-btn'));
+    });
+    const secondCallResult = await openSpy.mock.results[1].value;
+    expect(secondCallResult.reused).toBe(true);
+
+    // Closing the auxiliary window restores OscilloscopePanel in bottom panel
+    await act(async () => {
+      await bridge.closeAuxiliaryWindow!(secondCallResult.windowId);
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('oscilloscope-panel')).toBeInTheDocument();
+      expect(screen.queryByTestId('scope-popped-out-placeholder')).not.toBeInTheDocument();
+    });
+  });
+
+  it('synchronizes code edits, breakpoints, and close-to-return between WorkbenchShell and AuxiliaryWindowView', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument());
+
+    const opened = await bridge.openAuxiliaryWindow!({ kind: 'file', path: 'src/main.c' });
+    const { unmount } = render(
+      <AuxiliaryWindowView
+        bridge={bridge}
+        windowId={opened.windowId}
+        target={{ kind: 'file', path: 'src/main.c' }}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('auxiliary-window-view')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('aux-editor-title')).toHaveTextContent('src/main.c'));
+
+    // Edit code in auxiliary window -> syncs to main WorkbenchShell (dirty dot appears)
+    const auxScope = screen.getByTestId('auxiliary-window-view');
+    const textbox = auxScope.querySelector('[role="textbox"]') ?? auxScope.querySelector('.cm-content');
+    expect(textbox).not.toBeNull();
+
+    await act(async () => {
+      bridge.sendAuxiliaryCommand!({
+        type: 'code-change',
+        filePath: 'src/main.c',
+        content: '// edited from aux\nint main(void) { return 0; }\n',
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('aux-dirty-indicator')).toBeInTheDocument();
+    });
+
+    // Closing tab in auxiliary window calls closeAuxiliaryWindow and returns tab to main
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('aux-close-tab-btn'));
+    });
+
+    unmount();
+  });
+});

@@ -23,6 +23,18 @@ export interface UnpackedAnalogScopeBuffer {
   ppMaxMv: Int16Array;
 }
 
+export interface ScopeWaveformFrame {
+  startCycle: number;
+  endCycle: number;
+  bucketCount: number;
+  minMasks: Uint8Array;
+  maxMasks: Uint8Array;
+  cpMinMv?: Int16Array;
+  cpMaxMv?: Int16Array;
+  ppMinMv?: Int16Array;
+  ppMaxMv?: Int16Array;
+}
+
 export function packPinMask(
   contactorCoilOn: boolean,
   statusLedOn: boolean,
