@@ -19,7 +19,7 @@ import type { SimulationSnapshot, SimulationStatus } from '../../core/simulation
 import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
 import { ConceptDetailView, SectionDetailView } from './FloatingDatasheet';
 import { formatMemoryUsageBadge } from './StatusBar';
-import { getViewportSize } from './useWindowResize';
+import { getViewportSize } from './viewport';
 
 const DEFAULT_EDITOR_SPLIT_RATIO = 0.5;
 

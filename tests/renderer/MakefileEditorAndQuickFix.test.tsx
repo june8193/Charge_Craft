@@ -19,14 +19,14 @@ describe('Makefile Editor Tab Visualization & One-Click Quick Fix', () => {
 
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
 
-    // Makefile should be injected non-destructively and visible in workspace tree without 🔒 lock
+    // Makefile should be injected non-destructively and visible in Explorer without 🔒 lock
     await waitFor(() => {
-      expect(screen.getByTestId('tree-file-Makefile')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-Makefile')).toBeInTheDocument();
     });
     expect(screen.queryByText('🔒 Makefile')).not.toBeInTheDocument();
 
     // Open Makefile in editor
-    fireEvent.click(screen.getByTestId('tree-file-Makefile'));
+    fireEvent.click(screen.getByTestId('explorer-file-Makefile'));
     await waitFor(() => {
       expect(screen.getByTestId('codemirror-editor')).toHaveAttribute(
         'data-tab-visualization',
@@ -61,7 +61,7 @@ describe('Makefile Editor Tab Visualization & One-Click Quick Fix', () => {
     render(<WorkbenchShell bridge={bridge} />);
 
     await waitFor(() => {
-      expect(screen.getByTestId('tree-file-Makefile')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-Makefile')).toBeInTheDocument();
     });
 
     // Trigger Build -> should fail with missing separator & show Quick Fix button

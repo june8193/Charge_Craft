@@ -1,6 +1,6 @@
 # Charge Craft UI 용어 사전 (`docs/ui-glossary.md`)
 
-Charge Craft의 UI 영역, 플로팅 창, 오버레이, 내부 컨트롤 및 인터랙션 상태에 대한 표준 용어 사전입니다.
+Charge Craft의 UI 영역, 도킹 패널, Electron 보조 창, 오버레이, 내부 컨트롤 및 인터랙션 상태에 대한 표준 용어 사전입니다.
 AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 사용하면 정확한 컴포넌트와 영역을 모호함 없이 지정할 수 있습니다.
 도메인 핵심 개념은 루트 [`GLOSSARY.md`](../GLOSSARY.md)를 참고하세요.
 

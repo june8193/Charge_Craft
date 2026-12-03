@@ -94,6 +94,7 @@ import { DiagnosticsDrawer, type DrawerTab } from './DiagnosticsDrawer';
 import { DebugWatchPanel } from './DebugWatchPanel';
 import { OscilloscopePanel, type ScopeWaveformFrame } from './OscilloscopePanel';
 import { ResizeSash } from './ResizeSash';
+import { getViewportSize } from './viewport';
 import { ExplorerSidebar } from './ExplorerSidebar';
 import { FloatingDatasheet } from './FloatingDatasheet';
 import { MissionBriefingPanel } from './MissionBriefingPanel';
@@ -103,7 +104,6 @@ import { StatusBar } from './StatusBar';
 import { TechTreeOverlay } from './TechTreeOverlay';
 import { TestbedStage } from './TestbedStage';
 import { useDatasheetNavigation } from './useDatasheetNavigation';
-import { getViewportSize } from './useWindowResize';
 
 export const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   status: 'idle',
@@ -367,10 +367,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       setSimSnapshot(result.snapshot);
       if (result.passed) {
         setDiagnostics([]);
-        updateLayout((prev) => ({
-          ...prev,
-          bottomPanel: { ...prev.bottomPanel, isOpen: false },
-        }));
       } else if (result.failureDiagnostic) {
         setDiagnostics([result.failureDiagnostic]);
         openBottomTab('diag');
@@ -384,6 +380,17 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       }
 
       const latest = latestWorkspaceRef.current;
+      const nextLayout =
+        result.passed && latest.layout
+          ? {
+              ...latest.layout,
+              bottomPanel: { ...latest.layout.bottomPanel, isOpen: false },
+            }
+          : latest.layout;
+      if (result.passed && nextLayout) {
+        setLayout(nextLayout);
+      }
+
       const nextProgress: Record<string, StageProgressEntry> = {
         ...latest.stageProgress,
       };
@@ -411,10 +418,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         setStageProgress(reconciled);
         setMilestoneSnapshots(snapshots);
         const currentLatest = latestWorkspaceRef.current;
-        if (currentLatest.layout) {
-          void bridge.saveWorkspace({
+        const layoutToSave = nextLayout ?? currentLatest.layout;
+        if (layoutToSave) {
+          persistNow({
             playerFiles: currentLatest.playerFiles,
-            layout: currentLatest.layout,
+            layout: layoutToSave,
             stageProgress: reconciled,
             milestoneSnapshots: snapshots,
             buildConfig: currentLatest.buildConfig,
@@ -1507,7 +1515,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
                 style={{ width: `${layout.rightSidebar.width}px` }}
               >
                 <TestbedStage
-                  windowState={null}
                   stageId={activeStageId}
                   snapshot={simSnapshot}
                   speed={simSpeed}

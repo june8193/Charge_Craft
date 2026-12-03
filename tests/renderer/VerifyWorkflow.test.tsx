@@ -16,6 +16,13 @@ import {
 } from '../fixtures/ch2GoldenHal';
 import { createCh3GoldenProject } from '../fixtures/ch3GoldenFirmware';
 
+async function ensureBriefingOpen(): Promise<void> {
+  const btn = await screen.findByTestId('activity-bar-briefing');
+  if (!screen.queryByTestId('mission-briefing-panel')) {
+    fireEvent.click(btn);
+  }
+}
+
 function createPersistentRealBridge(storage: InMemoryStorage): WorkspaceBridgeApi {
   const service = createWorkspaceService(storage, new NativeCompilerToolchain());
   return {
@@ -82,13 +89,15 @@ describe('Stage 1-1 Verify & Clear Loop Integration', () => {
     expect(screen.getByTestId('diagnostic-card-0')).toHaveTextContent('Verify 실패');
     expect(screen.getByTestId('testbed-status')).toHaveTextContent('HALTED');
 
-    // Deep-link button opens Datasheet
+    // Deep-link button opens Docs & Help sidebar and editor doc tab
     fireEvent.click(screen.getByTestId('diagnostic-manual-link-0'));
     await waitFor(() => {
-      expect(screen.getByTestId('floating-datasheet')).toBeInTheDocument();
+      expect(screen.getByTestId('docs-sidebar-pane')).toBeInTheDocument();
+      expect(screen.getByTestId('editor-doc-view-primary')).toBeInTheDocument();
     });
 
-    // Stage 1-1 remains uncleared
+    // Stage 1-1 remains uncleared (switch to Briefing view)
+    await ensureBriefingOpen();
     expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('ACTIVE');
   });
 
@@ -109,6 +118,10 @@ describe('Stage 1-1 Verify & Clear Loop Integration', () => {
       expect(screen.getByTestId('verify-btn')).toBeInTheDocument();
     });
 
+    await ensureBriefingOpen();
+    await waitFor(() => {
+      expect(screen.getByTestId('mission-briefing-panel')).toBeInTheDocument();
+    });
     fireEvent.click(screen.getByTestId('verify-btn'));
 
     await waitFor(
@@ -117,6 +130,10 @@ describe('Stage 1-1 Verify & Clear Loop Integration', () => {
       },
       { timeout: 5000 },
     );
+    await waitFor(async () => {
+      const saved = await bridge.loadWorkspace({ width: 1440, height: 900 });
+      expect(saved.stageProgress['1-1']?.status).toBe('cleared');
+    });
 
     unmount();
 
@@ -124,6 +141,7 @@ describe('Stage 1-1 Verify & Clear Loop Integration', () => {
     const restartedBridge = createPersistentRealBridge(storage);
     render(<WorkbenchShell bridge={restartedBridge} />);
 
+    await ensureBriefingOpen();
     await waitFor(() => {
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
     });
@@ -176,6 +194,7 @@ describe('Stage 1-2 Switching, Stub Copy & Verify Loop Integration', () => {
 
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
 
+    await ensureBriefingOpen();
     await waitFor(() => {
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-1. 비트와 LED');
     });
@@ -243,6 +262,7 @@ describe('Stage 1-2 Switching, Stub Copy & Verify Loop Integration', () => {
     });
 
     const { unmount: unmount2 } = render(<WorkbenchShell bridge={bridge} />);
+    await ensureBriefingOpen();
     await waitFor(() => {
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-2. 접점 읽기');
     });
@@ -254,6 +274,10 @@ describe('Stage 1-2 Switching, Stub Copy & Verify Loop Integration', () => {
       },
       { timeout: 5000 },
     );
+    await waitFor(async () => {
+      const saved = await bridge.loadWorkspace({ width: 1440, height: 900 });
+      expect(saved.stageProgress['1-2']?.status).toBe('cleared');
+    });
 
     unmount2();
 
@@ -261,6 +285,7 @@ describe('Stage 1-2 Switching, Stub Copy & Verify Loop Integration', () => {
     const restartedBridge = createPersistentRealBridge(storage);
     render(<WorkbenchShell bridge={restartedBridge} />);
 
+    await ensureBriefingOpen();
     await waitFor(() => {
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-2. 접점 읽기');
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
@@ -334,16 +359,21 @@ describe('Stage 1-3 Serial Monitor Unlock, Persistence & Oscilloscope UART_TX', 
 
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
 
+    await ensureBriefingOpen();
     await waitFor(() => {
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-3. 시리얼 모니터 개통');
     });
 
-    // Open Oscilloscope from launcher bar and verify UART_TX channel on 1-3
-    fireEvent.click(screen.getByText('Oscilloscope'));
+    // Open bottom panel and switch to Oscilloscope tab to verify UART_TX channel on 1-3
+    fireEvent.click(screen.getByTestId('hud-toggle-bottom'));
     await waitFor(() => {
-      expect(screen.getByTestId('floating-oscilloscope')).toBeInTheDocument();
+      expect(screen.getByTestId('drawer-tab-scope')).toBeInTheDocument();
     });
-    expect(screen.getByTestId('floating-oscilloscope')).toHaveTextContent('UART_TX');
+    fireEvent.click(screen.getByTestId('drawer-tab-scope'));
+    await waitFor(() => {
+      expect(screen.getByTestId('oscilloscope-panel')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('oscilloscope-panel')).toHaveTextContent('UART_TX');
 
     // Verify 1-3 passes and unlocks UART0 Serial Monitor
     fireEvent.click(screen.getByTestId('verify-btn'));
@@ -353,6 +383,10 @@ describe('Stage 1-3 Serial Monitor Unlock, Persistence & Oscilloscope UART_TX', 
       },
       { timeout: 5000 },
     );
+    await waitFor(async () => {
+      const saved = await bridge.loadWorkspace({ width: 1440, height: 900 });
+      expect(saved.stageProgress['1-3']?.status).toBe('cleared');
+    });
 
     unmount();
 
@@ -360,6 +394,7 @@ describe('Stage 1-3 Serial Monitor Unlock, Persistence & Oscilloscope UART_TX', 
     const restartedBridge = createPersistentRealBridge(storage);
     render(<WorkbenchShell bridge={restartedBridge} />);
 
+    await ensureBriefingOpen();
     await waitFor(() => {
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
     });
@@ -448,6 +483,7 @@ describe('Stage 1-4 Testbed CP/PP Presets, Oscilloscope Analog Channels & Verify
 
     render(<WorkbenchShell bridge={bridge} />);
 
+    await ensureBriefingOpen();
     await waitFor(() => {
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-4. 아날로그 세계');
     });
@@ -465,19 +501,23 @@ describe('Stage 1-4 Testbed CP/PP Presets, Oscilloscope Analog Channels & Verify
     });
 
     // Oscilloscope shows CP_VOLT and PP_VOLT channels
-    fireEvent.click(screen.getByText('Oscilloscope'));
+    fireEvent.click(screen.getByTestId('hud-toggle-bottom'));
     await waitFor(() => {
-      expect(screen.getByTestId('floating-oscilloscope')).toBeInTheDocument();
+      expect(screen.getByTestId('drawer-tab-scope')).toBeInTheDocument();
     });
-    const scope = screen.getByTestId('floating-oscilloscope');
+    fireEvent.click(screen.getByTestId('drawer-tab-scope'));
+    await waitFor(() => {
+      expect(screen.getByTestId('oscilloscope-panel')).toBeInTheDocument();
+    });
+    const scope = screen.getByTestId('oscilloscope-panel');
     expect(scope).toHaveTextContent('CP_VOLT');
     expect(scope).toHaveTextContent('PP_VOLT');
     expect(scope).not.toHaveTextContent('🔒 CP/PP');
 
-    // Docs & Reference Manual unlocks ADC0 section with live bitfield registers
-    fireEvent.click(screen.getByText('Docs & Help'));
+    // Docs & Help unlocks ADC0 section with live bitfield registers
+    fireEvent.click(screen.getByTestId('activity-bar-docs'));
     await waitFor(() => {
-      expect(screen.getByTestId('floating-datasheet')).toBeInTheDocument();
+      expect(screen.getByTestId('docs-sidebar-pane')).toBeInTheDocument();
     });
     fireEvent.click(screen.getByText(/5\. ADC0/));
     await waitFor(() => {
@@ -488,6 +528,7 @@ describe('Stage 1-4 Testbed CP/PP Presets, Oscilloscope Analog Channels & Verify
 
     // Verify 1-4 passes
     fireEvent.click(screen.getByTestId('verify-btn'));
+    await ensureBriefingOpen();
     await waitFor(
       () => {
         expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
@@ -621,6 +662,7 @@ describe('Stage 1-5 Ch 1 Certification & Non-Blocking Regression Badge E2E', () 
 
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
 
+    await ensureBriefingOpen();
     await waitFor(() => {
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-5. Ch 1 Certification');
     });
@@ -690,6 +732,7 @@ bool gpio_read_aux(void) {
       { timeout: 6000 },
     );
 
+    await ensureBriefingOpen();
     expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
 
     fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
@@ -744,9 +787,9 @@ bool gpio_read_aux(void) {
     fireEvent.doubleClick(screen.getByTestId('tech-node-2-1'));
 
     await waitFor(() => {
-      expect(screen.getByTestId('tree-file-src/prep_lab.c')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-src/prep_lab.c')).toBeInTheDocument();
     });
-    expect(screen.getByTestId('tree-file-include/hal/board_defs.h')).toBeInTheDocument();
+    expect(screen.getByTestId('explorer-file-include/hal/board_defs.h')).toBeInTheDocument();
     expect(screen.getByTestId('hud-mode-build-pipeline')).toBeDisabled();
 
     unmount();
@@ -773,11 +816,11 @@ bool gpio_read_aux(void) {
     fireEvent.doubleClick(screen.getByTestId('tech-node-2-2'));
 
     await waitFor(() => {
-      expect(screen.getByTestId('tree-file-src/hal_status.c')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-src/hal_status.c')).toBeInTheDocument();
     });
 
     // Existing src/main.c is preserved
-    fireEvent.click(screen.getByTestId('tree-file-src/main.c'));
+    fireEvent.click(screen.getByTestId('explorer-file-src/main.c'));
     await waitFor(() => {
       expect(screen.getByTestId('codemirror-editor')).toHaveTextContent('player-preserved-marker');
     });
@@ -816,6 +859,7 @@ describe('Stage 2-5 Ch 2 Certification & Non-Blocking Regression Badge E2E', () 
 
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
 
+    await ensureBriefingOpen();
     await waitFor(() => {
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('2-5. Ch 2 Certification');
     });
@@ -894,6 +938,7 @@ describe('Stage 2-5 Ch 2 Certification & Non-Blocking Regression Badge E2E', () 
       { timeout: 6000 },
     );
 
+    await ensureBriefingOpen();
     expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
 
     fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
@@ -953,6 +998,7 @@ describe('Stage 3-4 Ch 3 Certification & Non-Blocking Regression Badge E2E', () 
 
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
 
+    await ensureBriefingOpen();
     await waitFor(() => {
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('3-4. Ch 3 Certification');
     });
@@ -1020,6 +1066,7 @@ describe('Stage 3-4 Ch 3 Certification & Non-Blocking Regression Badge E2E', () 
       { timeout: 8000 },
     );
 
+    await ensureBriefingOpen();
     expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
 
     fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));

@@ -5,70 +5,70 @@ import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 
-describe('Multi-file Folder Tree CRUD, Secondary Tear-off Editor & Multi-file Build', () => {
-  it('creates, renames, and deletes .c/.h files in folder tree, rejects overlay paths, and persists across remount', async () => {
+describe('Multi-file Explorer CRUD, 2-Pane Split Editor & Multi-file Build', () => {
+  it('creates, renames, and deletes .c/.h files in Explorer, rejects overlay paths, and persists across remount', async () => {
     const bridge = createInMemoryWorkspaceBridge();
-    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
+    const { container, unmount } = render(<WorkbenchShell bridge={bridge} />);
 
     await waitFor(() => {
-      expect(screen.getByTestId('floating-main-editor')).toBeInTheDocument();
+      expect(screen.getByTestId('pane-workspace')).toBeInTheDocument();
     });
 
     // Open New File form
-    fireEvent.click(screen.getByTestId('new-file-btn'));
-    const input = screen.getByTestId('new-file-input');
+    fireEvent.click(screen.getByTestId('explorer-new-file-btn'));
+    const input = screen.getByLabelText('New file path');
 
     // Reject system/ overlay path
     fireEvent.change(input, { target: { value: 'system/crt0.s' } });
-    fireEvent.click(screen.getByTestId('new-file-confirm'));
-    expect(screen.getByTestId('file-tree-error')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(container.querySelector('.cc-tree-error')).toBeInTheDocument();
 
     // Create include/hal_led.h
     fireEvent.change(input, { target: { value: 'include/hal_led.h' } });
-    fireEvent.click(screen.getByTestId('new-file-confirm'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
 
     await waitFor(() => {
-      expect(screen.getByTestId('tree-file-include/hal_led.h')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-include/hal_led.h')).toBeInTheDocument();
     });
 
     // Rename include/hal_led.h -> include/hal_gpio.h
-    fireEvent.click(screen.getByTestId('rename-file-include/hal_led.h'));
-    const renameInput = screen.getByTestId('rename-file-input');
+    fireEvent.click(screen.getByRole('button', { name: 'Rename include/hal_led.h' }));
+    const renameInput = screen.getByLabelText('Rename file path');
     fireEvent.change(renameInput, { target: { value: 'include/hal_gpio.h' } });
-    fireEvent.click(screen.getByTestId('rename-file-confirm'));
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
 
     await waitFor(() => {
-      expect(screen.getByTestId('tree-file-include/hal_gpio.h')).toBeInTheDocument();
-      expect(screen.queryByTestId('tree-file-include/hal_led.h')).not.toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-include/hal_gpio.h')).toBeInTheDocument();
+      expect(screen.queryByTestId('explorer-file-include/hal_led.h')).not.toBeInTheDocument();
     });
 
     // Create src/hal_gpio.c
-    fireEvent.click(screen.getByTestId('new-file-btn'));
-    fireEvent.change(screen.getByTestId('new-file-input'), {
+    fireEvent.click(screen.getByTestId('explorer-new-file-btn'));
+    fireEvent.change(screen.getByLabelText('New file path'), {
       target: { value: 'src/hal_gpio.c' },
     });
-    fireEvent.click(screen.getByTestId('new-file-confirm'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
 
     await waitFor(() => {
-      expect(screen.getByTestId('tree-file-src/hal_gpio.c')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-src/hal_gpio.c')).toBeInTheDocument();
     });
 
     // Delete src/hal_gpio.c
-    fireEvent.click(screen.getByTestId('delete-file-src/hal_gpio.c'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete src/hal_gpio.c' }));
     await waitFor(() => {
-      expect(screen.queryByTestId('tree-file-src/hal_gpio.c')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('explorer-file-src/hal_gpio.c')).not.toBeInTheDocument();
     });
 
     // Remount and verify include/hal_gpio.h persisted while src/hal_gpio.c stayed deleted
     unmount();
     render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
-      expect(screen.getByTestId('tree-file-include/hal_gpio.h')).toBeInTheDocument();
-      expect(screen.queryByTestId('tree-file-src/hal_gpio.c')).not.toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-include/hal_gpio.h')).toBeInTheDocument();
+      expect(screen.queryByTestId('explorer-file-src/hal_gpio.c')).not.toBeInTheDocument();
     });
   });
 
-  it('tears off secondary floating editor, switches files, minimizes/closes, and persists layout across remount', async () => {
+  it('splits into 2-pane editor, switches files in secondary pane, persists layout across remount, and collapses on last tab close', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
     await bridge.saveWorkspace({
@@ -81,42 +81,38 @@ describe('Multi-file Folder Tree CRUD, Secondary Tear-off Editor & Multi-file Bu
 
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
-      expect(screen.getByTestId('floating-main-editor')).toBeInTheDocument();
+      expect(screen.getByTestId('pane-workspace')).toBeInTheDocument();
     });
 
-    // Tear off secondary editor
-    fireEvent.click(screen.getByTestId('tear-off-editor-btn'));
+    // Split into 2 panes
+    fireEvent.click(screen.getByTestId('split-editor-btn'));
     await waitFor(() => {
-      expect(screen.getByTestId('floating-secondary-editor')).toBeInTheDocument();
+      expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
     });
 
-    // Switch secondary editor to include/hal_led.h
-    const select = screen.getByTestId('secondary-file-select') as HTMLSelectElement;
-    fireEvent.change(select, { target: { value: 'include/hal_led.h' } });
+    // Focus secondary pane and open include/hal_led.h in it
+    fireEvent.click(screen.getByTestId('editor-pane-secondary'));
+    fireEvent.click(screen.getByTestId('explorer-file-include/hal_led.h'));
     await waitFor(() => {
-      const secWin = screen.getByTestId('floating-secondary-editor');
-      expect(secWin.textContent).toContain('void led_on(void);');
+      const secPane = screen.getByTestId('editor-pane-secondary');
+      expect(secPane.textContent).toContain('void led_on(void);');
     });
 
-    // Remount and verify secondary editor stays open with include/hal_led.h
+    // Remount and verify secondary pane stays open with include/hal_led.h
     unmount();
     render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
-      const secWin = screen.getByTestId('floating-secondary-editor');
-      expect(secWin).toBeInTheDocument();
-      expect(secWin.textContent).toContain('void led_on(void);');
+      const secPane = screen.getByTestId('editor-pane-secondary');
+      expect(secPane).toBeInTheDocument();
+      expect(secPane.textContent).toContain('void led_on(void);');
     });
 
-    // Minimize and restore via launcher
-    fireEvent.click(screen.getByRole('button', { name: /Minimize Secondary Editor/i }));
-    expect(screen.queryByTestId('floating-secondary-editor')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Secondary Editor/i }));
-    expect(screen.getByTestId('floating-secondary-editor')).toBeInTheDocument();
-
-    // Close secondary editor
-    fireEvent.click(screen.getByRole('button', { name: /Close Secondary Editor/i }));
-    expect(screen.queryByTestId('floating-secondary-editor')).not.toBeInTheDocument();
+    // Close tabs in secondary pane until it auto-collapses
+    fireEvent.click(screen.getByTestId('close-tab-secondary-1'));
+    fireEvent.click(screen.getByTestId('close-tab-secondary-0'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('editor-pane-secondary')).not.toBeInTheDocument();
+    });
   });
 
   it('builds multi-file workspace (src/main.c + src/hal_led.c + include/hal_led.h) via Build button', async () => {

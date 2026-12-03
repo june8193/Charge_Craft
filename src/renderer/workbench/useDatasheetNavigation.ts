@@ -9,7 +9,7 @@ import {
   type DockedWorkbenchLayout,
   type EditorDocTab,
 } from '../../core/persistence/DockedWorkbenchLayout';
-import { getViewportSize } from './useWindowResize';
+import { getViewportSize } from './viewport';
 
 const MANUAL_TO_EDITOR_DOC_TAB: Record<ManualTabId, EditorDocTab> = {
   mcu: 'datasheet',
