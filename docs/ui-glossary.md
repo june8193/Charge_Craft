@@ -62,7 +62,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 
 | 대표 용어 | 화면 라벨 | 코드 파일 · 컴포넌트 | 역할 · 설명 |
 | --- | --- | --- | --- |
-| **파일 탐색기 사이드바 (ExplorerSidebar)** | `EXPLORER`, `src/`, `include/`, `+ New File`, `✎`, `🗑`, `🔒 Makefile` | `src/renderer/workbench/ExplorerSidebar.tsx` | 왼쪽 사이드바 `Explorer` 뷰의 VFS 프로젝트 파일 탐색·생성·이름변경·삭제 및 Ch 4 이전 잠금 슬롯 표시 영역 |
+| **파일 탐색기 사이드바 (ExplorerSidebar)** | `EXPLORER`, `CHARGE_CRAFT`, `include`, `src`, `New File`, `New Folder`, `Collapse All`, `▾`/`▸`, `✎`, `🗑`, `🔒 Makefile` | `src/renderer/workbench/ExplorerSidebar.tsx`, `src/renderer/workbench/explorerTreeModel.ts` | 왼쪽 사이드바 `Explorer` 뷰의 VS Code 스타일 임의 깊이 중첩 폴더 트리(인덴트 가이드·폴더/확장자 SVG 아이콘·파일명 표시), 접기/펼치기 섹션, 파일/세션 빈 폴더 생성·이름변경·삭제 및 Ch 4 이전 잠금 슬롯 표시 영역 |
 | **에디터 상단 바 (Tab Bar)** | 활성 파일명, `●` 미저장 표시, `×` 탭 닫기, `↗ 새 창으로 분리`, `Split`, `Flash ... / SRAM ...`, `.i Preview`, `Build` | `PaneWorkspace.tsx` (`.cc-tab-bar`, `.cc-editor-tab`, `.cc-tab-context-menu`) | 패인별 다중 탭 전환·닫기·드래그 앤 드롭·우클릭/버튼/창 밖 드래그로 보조 창 분리, 우측 2패인 분할, 메모리 사용량 배지, 전처리 미리보기, 빌드 실행 |
 | **다중 탭 2패인 에디터 (PaneWorkspace)** | `primary` / `secondary` 패인, 수직 분할선 | `src/renderer/workbench/PaneWorkspace.tsx` (`.cc-pane-workspace`, `.cc-pane-split-sash`, `.cc-editor-doc-view`) | 좌·우 2패인 분할(`25%~75%` 드래그 조절, 보조 패인 마지막 탭 닫힘 시 자동 축소), 탭 DnD 순서 변경·패인 간 이동, 코드 파일 및 `Docs & Help` 문서 탭(`SectionDetailView`/`ConceptDetailView`) 렌더링 지원 |
 | **디버그 툴바 (Debug Toolbar)** | `Continue`, `Step Over`, `Step Into`, `Inst Step (1 cyc)`, `Snapshot Cursor (Read-Only)` | `PaneWorkspace.tsx` (`.cc-debug-toolbar`) | 시뮬레이션 일시정지(`paused`) 상태에서 소스·명령어 단위 단계 실행 및 스냅샷 커서 읽기 전용 상태를 표시하는 툴바 |
@@ -128,3 +128,4 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **모드 전환 (Lab & Code / Build Pipeline / Tech Tree & Cert)** | 상단 HUD의 3개 탭으로 작업 모드를 전환하는 상태. `lab`에서는 도킹 워크벤치가 표시되고, 나머지 두 모드에서는 풀스크린 오버레이가 열림 | `layout.activeMode` (`'lab' \| 'build_pipeline' \| 'tech_tree'`) |
 | **인라인 용어 툴팁 · 팝오버 (InlineConceptText)** | 미션 브리핑·매뉴얼 본문·진단 카드에서 해금된 용어 첫 등장에 점선 밑줄을 표시하고, 호버 시 요약 툴팁, 클릭 시 쉬운 비유와 `Concepts & Help`/`관련 기술 문서` 딥링크 팝오버를 띄우는 인터랙션 (`Esc`/바깥 클릭/`×`로 닫힘) | `InlineConceptText.tsx`, `useDatasheetNavigation.ts` |
 | **보조 창 분리 · 자동 복귀 (Auxiliary Window Pop-out)** | 에디터 탭 우클릭/액션 버튼/창 밖 드래그 아웃 및 `Oscilloscope` 헤더의 `↗ 새 창으로 분리`로 별도 Electron 보조 창을 열고, 중복 분리 시 기존 창을 포커스하며, 보조 창 또는 마지막 탭을 닫으면 메인 도킹으로 자동 복귀하고 코드·브레이크포인트·파형·스냅샷 커서를 실시간 동기화함 | `AuxiliaryWindowManager.ts`, `AuxiliaryWindowView.tsx`, `WorkbenchShell.tsx` |
+| **탐색기 폴더 · 섹션 접기/펼치기 (Explorer Collapse/Expand)** | `CHARGE_CRAFT` 워크스페이스 섹션 헤더 및 개별 폴더(`▾`/`▸`) 클릭으로 하위 트리를 접거나 펼치고, 상단 툴바 `Collapse All`로 모든 열린 폴더를 일괄 접음 | `ExplorerSidebar.tsx`, `explorerTreeModel.ts`, `collapsedFolders`, `isWorkspaceExpanded` |

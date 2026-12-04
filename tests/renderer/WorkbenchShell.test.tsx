@@ -133,7 +133,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
 
     // Explorer shows VFS tree and locked Makefile
     expect(screen.getByTestId('explorer-file-src/main.c')).toBeInTheDocument();
-    expect(screen.getByText('include/')).toBeInTheDocument();
+    expect(screen.getByTestId('explorer-folder-include')).toHaveTextContent('include');
     expect(screen.getByText(/🔒 Makefile/i)).toBeInTheDocument();
 
     // Create a new file in Explorer
@@ -370,5 +370,78 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     // Diag is active by default
     const diagTab = screen.getByRole('button', { name: /Auto-Error \/ Diag/i });
     expect(diagTab).toHaveClass('is-active');
+  });
+
+  it('renders VS Code nested Explorer tree with CHARGE_CRAFT header, toolbar, basename rows, indent guides, and folder collapse/expand', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      playerFiles: [
+        ...initial.playerFiles,
+        { path: 'include/hal/board_defs.h', content: '#pragma once\n#define BOARD_REV 2\n', mtimeSeq: 2 },
+        { path: 'src/hal/led.c', content: 'void led_init(void) {}\n', mtimeSeq: 3 },
+      ],
+    });
+
+    const { container } = render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-include/hal/board_defs.h')).toBeInTheDocument();
+    });
+
+    // Section header CHARGE_CRAFT and toolbar buttons
+    const sectionHeader = screen.getByTestId('explorer-section-header');
+    expect(sectionHeader).toHaveTextContent('CHARGE_CRAFT');
+    expect(screen.getByTestId('explorer-new-file-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('explorer-new-folder-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('explorer-collapse-all-btn')).toBeInTheDocument();
+
+    // Basename only on file rows (not full path) + SVG icons + indent guides
+    const boardDefsBtn = screen.getByTestId('explorer-file-include/hal/board_defs.h');
+    expect(boardDefsBtn).toHaveTextContent('board_defs.h');
+    expect(boardDefsBtn.textContent).not.toContain('include/hal/');
+    expect(boardDefsBtn.querySelector('svg.cc-tree-icon')).not.toBeNull();
+    const boardDefsRow = boardDefsBtn.closest('[role="treeitem"]');
+    expect(boardDefsRow?.querySelectorAll('.cc-tree-indent-guide').length).toBe(2);
+
+    // Ordering: include -> include/hal -> board_defs.h -> src -> src/hal -> led.c -> main.c -> locked Makefile
+    const treeItems = Array.from(container.querySelectorAll('[role="treeitem"]')).map((el) =>
+      el.getAttribute('data-explorer-path'),
+    );
+    expect(treeItems).toEqual([
+      'include',
+      'include/hal',
+      'include/hal/board_defs.h',
+      'src',
+      'src/hal',
+      'src/hal/led.c',
+      'src/main.c',
+      'Makefile',
+    ]);
+
+    // Toggle folder collapse/expand
+    const srcHalFolder = screen.getByTestId('explorer-folder-src/hal');
+    expect(srcHalFolder).toHaveTextContent('▾');
+    fireEvent.click(srcHalFolder);
+    expect(screen.queryByTestId('explorer-file-src/hal/led.c')).not.toBeInTheDocument();
+    expect(screen.getByTestId('explorer-folder-src/hal')).toHaveTextContent('▸');
+
+    fireEvent.click(screen.getByTestId('explorer-folder-src/hal'));
+    expect(screen.getByTestId('explorer-file-src/hal/led.c')).toBeInTheDocument();
+
+    // Collapse All collapses all open folders
+    fireEvent.click(screen.getByTestId('explorer-collapse-all-btn'));
+    expect(screen.queryByTestId('explorer-file-include/hal/board_defs.h')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('explorer-file-src/main.c')).not.toBeInTheDocument();
+
+    // Re-expand include -> include/hal and select file
+    fireEvent.click(screen.getByTestId('explorer-folder-include'));
+    fireEvent.click(screen.getByTestId('explorer-folder-include/hal'));
+    fireEvent.click(screen.getByTestId('explorer-file-include/hal/board_defs.h'));
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('include/hal/board_defs.h');
+
+    // Collapsing CHARGE_CRAFT section header hides tree
+    fireEvent.click(screen.getByTestId('explorer-section-toggle'));
+    expect(screen.queryByTestId('explorer-folder-include')).not.toBeInTheDocument();
   });
 });
