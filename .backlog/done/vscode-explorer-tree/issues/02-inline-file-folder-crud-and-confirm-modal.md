@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-nested-tree-and-vscode-layout
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `New File` 실행 시 현재 선택된 폴더(미선택 시 `src/`) 하위에 인라인 입력창을 열어 `.c`/`.h` 파일을 생성하고(폴더 경로 접두 입력 포함), 시스템 오버레이·루트 생성·중복 경로·비허용 확장자는 인라인 에러로 차단한다.
 - [ ] `New Folder` 실행 시 `src/` 또는 `include/` 하위에 인라인 입력창을 열어 새 하위 폴더를 생성하며, 빈 폴더는 세션 UI 상태로 유지하고 내부에 파일이 생성되면 워크스페이스 파일 목록으로 자동 영속화된다.

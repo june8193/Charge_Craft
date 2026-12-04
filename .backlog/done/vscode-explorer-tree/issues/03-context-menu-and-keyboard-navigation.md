@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-inline-file-folder-crud-and-confirm-modal
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 폴더·파일·탐색기 빈 영역 우클릭 시 대상 유형과 보호 여부에 따라 `New File`, `New Folder`, `Rename`, `Delete`, `Copy Path` 항목이 분기되는 커스텀 컨텍스트 메뉴를 표시한다(바깥 클릭 또는 `Escape`로 닫힘).
 - [ ] 컨텍스트 메뉴의 `Copy Path`는 해당 항목의 VFS 상대 경로를 클립보드에 복사한다.

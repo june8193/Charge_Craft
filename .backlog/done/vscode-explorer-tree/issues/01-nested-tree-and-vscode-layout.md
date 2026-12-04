@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 파일 경로 목록과 세션 빈 폴더 목록을 병합해 임의 깊이의 일반 트리(Compact Folders 미적용)를 생성하고, `include`·`src`는 비어 있어도 항상 표시하며 동일 깊이에서 폴더 우선 알파벳 정렬 후 파일을 정렬한다.
 - [ ] 루트 레벨 `Makefile`(또는 Ch 4 이전 잠금 슬롯 `🔒 Makefile`)은 폴더 아래 루트 레벨에 표시한다.

@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-nested-tree-and-vscode-layout
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `dirtyPaths`에 포함된 파일 행 우측에 미저장 인디케이터(`●`)를 표시하고, 저장 완료 시 즉시 제거한다.
 - [ ] `diagnostics`에 에러 또는 경고가 있는 파일 행에 심각도별 색상 강조와 건수 배지를 표시한다(에러와 경고가 함께 있으면 에러 우선 또는 합산/대표 심각도 규칙을 일관되게 적용).

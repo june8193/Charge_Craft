@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-inline-file-folder-crud-and-confirm-modal
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 비보호 파일 및 사용자 생성 하위 폴더를 드래그해 `src/`, `include/` 및 그 하위 폴더에 드롭하면 경로가 이동되고, `BuildConfig`·열린 에디터 탭(`DockedWorkbenchLayout`)·빈 폴더 상태가 일괄 동기화된다.
 - [ ] 드래그 오버 시 유효한 대상 폴더 행을 시각적으로 하이라이트한다.
