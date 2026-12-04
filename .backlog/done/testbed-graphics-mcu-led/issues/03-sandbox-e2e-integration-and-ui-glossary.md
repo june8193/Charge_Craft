@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-sim-state-sync-and-board-interactions
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `WorkbenchShell` 통합 심에서 실제 C 펌웨어(`GPIO_DIR`, `GPIO_BSRR`, `GPIO_IN`)를 빌드하고 `Sandbox Run` 실행 시, 그래픽 보드의 `STATUS LED (Pin 1)` 구동, `AUX SW (Pin 8)` 직접 클릭 시 `CONTACTOR COIL (Pin 0)` 록스텝 개폐, `Pause`/`Reset` 연동이 기존 4개 카드와 일치함을 E2E 테스트로 검증한다.
 - [ ] `docs/ui-glossary.md`에 테스트베드 그래픽 보드 대표 용어, 코드 매핑, Hi-Z·보드 `AUX SW` 직접 클릭 등 인터랙션 상태가 반영되었는지 확인한다.

@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-pcb-board-and-gpio-signal-flow
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `snapshot.status === 'paused'`(또는 읽기 전용 스냅샷 커서 상태)일 때 연속 트레이스 흐름 애니메이션이 일시정지 상태로 전환되며, 스텝 실행으로 `LOW → HIGH` 전환이 발생하면 단발 펄스는 정상 트리거됨을 검증한다.
 - [ ] `speed` 값(`0.1x ~ 5x`) 변경에 따라 트레이스 흐름 애니메이션 주기가 완만한 클램핑 범위 내에서 조절됨을 검증한다.

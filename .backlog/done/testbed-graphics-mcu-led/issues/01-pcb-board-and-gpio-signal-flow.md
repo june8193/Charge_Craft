@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `TestbedStage` 공개 컴포넌트 심을 통해 Stage 1-1 그래픽 보드가 기존 4개 LED/IO 카드 상단에 함께 렌더링되고, 기존 카드의 `data-testid`와 `data-on` 동작이 그대로 유지됨을 검증한다.
 - [ ] `GPIO_DIR`과 `GPIO_OUT`/`GPIO_IN` 상태에 따라 각 핀 트레이스가 `'low'`, `'driven'`, `'hiz'`로 구분되며, 출력 핀은 `MCU → 부품`, 입력 핀(`Pin 8`)은 `AUX SW → MCU` 방향성 흐름을 표시함을 검증한다.
