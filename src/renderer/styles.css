@@ -3507,3 +3507,56 @@ body,
   color: var(--cc-text-strong);
   cursor: pointer;
 }
+
+.cc-tree-item.is-selected {
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.cc-tree-danger-btn {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(239, 68, 68, 0.22);
+  color: #fecaca;
+}
+
+.cc-tree-danger-btn:hover {
+  background: rgba(239, 68, 68, 0.35);
+}
+
+.cc-explorer-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 6, 23, 0.65);
+}
+
+.cc-explorer-modal {
+  width: min(360px, 90vw);
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid var(--cc-border);
+  background: var(--cc-panel);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+.cc-explorer-modal-title {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--cc-text-strong);
+}
+
+.cc-explorer-modal-message {
+  margin: 0 0 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--cc-text);
+}
+
+.cc-explorer-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

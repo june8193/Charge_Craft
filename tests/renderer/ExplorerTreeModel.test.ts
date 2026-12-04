@@ -3,6 +3,12 @@ import {
   buildExplorerTree,
   collectFolderPaths,
   flattenExplorerTree,
+  planFolderDelete,
+  planFolderRename,
+  resolveBasenameRenamePath,
+  resolveNewFilePath,
+  resolveNewFolderPath,
+  resolveTargetFolder,
 } from '../../src/renderer/workbench/explorerTreeModel';
 
 describe('explorerTreeModel', () => {
@@ -113,5 +119,112 @@ describe('explorerTreeModel', () => {
       '0:folder:src:false',
       '0:file:Makefile:false',
     ]);
+  });
+
+  it('resolves target folder from selection (defaulting to src) and resolves new file/folder paths', () => {
+    const files = ['src/main.c', 'include/hal/led.h', 'Makefile'];
+    const emptyFolders = ['src/drivers'];
+
+    expect(resolveTargetFolder(null, files, emptyFolders)).toBe('src');
+    expect(resolveTargetFolder('Makefile', files, emptyFolders)).toBe('src');
+    expect(resolveTargetFolder('include', files, emptyFolders)).toBe('include');
+    expect(resolveTargetFolder('src/drivers', files, emptyFolders)).toBe('src/drivers');
+    expect(resolveTargetFolder('include/hal/led.h', files, emptyFolders)).toBe('include/hal');
+
+    // Relative to target folder
+    expect(resolveNewFilePath('include/hal', 'gpio.h')).toEqual({
+      ok: true,
+      path: 'include/hal/gpio.h',
+    });
+    expect(resolveNewFilePath('src', 'drivers/pwm.c')).toEqual({
+      ok: true,
+      path: 'src/drivers/pwm.c',
+    });
+    // Explicit workspace-prefixed input
+    expect(resolveNewFilePath('src', 'include/hal_led.h')).toEqual({
+      ok: true,
+      path: 'include/hal_led.h',
+    });
+    expect(resolveNewFilePath('src', 'system/crt0.s')).toEqual({
+      ok: true,
+      path: 'system/crt0.s',
+    });
+    // Reject invalid segments
+    expect(resolveNewFilePath('src', '../evil.c').ok).toBe(false);
+    expect(resolveNewFilePath('src', '/abs.c').ok).toBe(false);
+    expect(resolveNewFilePath('src', '').ok).toBe(false);
+
+    // New folder validation
+    expect(resolveNewFolderPath('src', 'hal', files, emptyFolders)).toEqual({
+      ok: true,
+      path: 'src/hal',
+    });
+    expect(resolveNewFolderPath('src', 'include/gpio', files, emptyFolders)).toEqual({
+      ok: true,
+      path: 'include/gpio',
+    });
+    expect(resolveNewFolderPath('src', 'drivers', files, emptyFolders).ok).toBe(false);
+    expect(resolveNewFolderPath('include', 'hal', files, emptyFolders).ok).toBe(false);
+    expect(resolveNewFolderPath('src', 'system/boot', files, emptyFolders).ok).toBe(false);
+    expect(resolveNewFolderPath('src', 'main.c/sub', files, emptyFolders).ok).toBe(false);
+  });
+
+  it('resolves basename rename paths and blocks slashes or protected files', () => {
+    expect(resolveBasenameRenamePath('include/hal/led.h', 'gpio.h')).toEqual({
+      ok: true,
+      path: 'include/hal/gpio.h',
+    });
+    expect(resolveBasenameRenamePath('src/main.c', 'app.c').ok).toBe(false);
+    expect(resolveBasenameRenamePath('Makefile', 'Makefile2').ok).toBe(false);
+    expect(resolveBasenameRenamePath('include/led.h', 'sub/led.h').ok).toBe(false);
+    expect(resolveBasenameRenamePath('include/led.h', '').ok).toBe(false);
+  });
+
+  it('plans atomic folder rename and delete while blocking protected paths and collisions', () => {
+    const files = [
+      'src/main.c',
+      'src/drivers/pwm.c',
+      'src/drivers/nested/adc.c',
+      'src/hal/led.c',
+      'Makefile',
+    ];
+    const emptyFolders = ['src/drivers/empty_sub'];
+
+    // Protected folders cannot be renamed or deleted
+    expect(planFolderRename('src', 'src2', files, emptyFolders, {}).ok).toBe(false);
+    expect(planFolderRename('include', 'inc', files, emptyFolders, {}).ok).toBe(false);
+    expect(planFolderDelete('src', files, emptyFolders).ok).toBe(false);
+    expect(planFolderDelete('include', files, emptyFolders).ok).toBe(false);
+
+    // Collision with existing folder is blocked
+    expect(planFolderRename('src/drivers', 'hal', files, emptyFolders, {}).ok).toBe(false);
+
+    // Valid folder rename produces atomic file & emptyFolder renames
+    const renameResult = planFolderRename('src/drivers', 'periph', files, emptyFolders, {});
+    expect(renameResult).toEqual({
+      ok: true,
+      plan: {
+        oldFolderPath: 'src/drivers',
+        newFolderPath: 'src/periph',
+        fileRenames: [
+          { oldPath: 'src/drivers/pwm.c', newPath: 'src/periph/pwm.c' },
+          { oldPath: 'src/drivers/nested/adc.c', newPath: 'src/periph/nested/adc.c' },
+        ],
+        emptyFolderRenames: [
+          { oldPath: 'src/drivers/empty_sub', newPath: 'src/periph/empty_sub' },
+        ],
+      },
+    });
+
+    // Valid folder delete collects nested files and empty folders
+    const deleteResult = planFolderDelete('src/drivers', files, emptyFolders);
+    expect(deleteResult).toEqual({
+      ok: true,
+      plan: {
+        folderPath: 'src/drivers',
+        deletedFilePaths: ['src/drivers/pwm.c', 'src/drivers/nested/adc.c'],
+        deletedEmptyFolders: ['src/drivers/empty_sub'],
+      },
+    });
   });
 });

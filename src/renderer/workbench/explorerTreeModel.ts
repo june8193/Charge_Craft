@@ -205,3 +205,287 @@ export function collectFolderPaths(nodes: readonly ExplorerTreeNode[]): string[]
   visit(nodes);
   return paths;
 }
+
+export type PathResolutionResult = { ok: true; path: string } | { ok: false; error: string };
+
+function collectKnownFolders(
+  filePaths: readonly string[],
+  emptyFolders: readonly string[],
+): Set<string> {
+  const folders = new Set<string>(DEFAULT_ROOT_FOLDERS);
+  const addAncestors = (segments: string[]) => {
+    for (let i = 1; i <= segments.length; i += 1) {
+      folders.add(segments.slice(0, i).join('/'));
+    }
+  };
+  for (const folder of emptyFolders) {
+    const segs = normalizePathSegments(folder);
+    if (segs.length > 0) addAncestors(segs);
+  }
+  for (const file of filePaths) {
+    const segs = normalizePathSegments(file);
+    if (segs.length > 1) addAncestors(segs.slice(0, -1));
+  }
+  return folders;
+}
+
+function isEditableWorkspaceSubpath(path: string): boolean {
+  return (
+    path === 'src' ||
+    path === 'include' ||
+    path.startsWith('src/') ||
+    path.startsWith('include/')
+  );
+}
+
+function resolveCandidatePath(
+  targetFolder: string,
+  rawInput: string,
+  allowTrailingSlash: boolean,
+): PathResolutionResult {
+  const trimmed = rawInput.trim().replace(/\\/g, '/');
+  if (!trimmed || trimmed.startsWith('/')) {
+    return { ok: false, error: '유효하지 않은 경로입니다.' };
+  }
+  if (!allowTrailingSlash && trimmed.endsWith('/')) {
+    return { ok: false, error: '유효하지 않은 파일 경로입니다.' };
+  }
+  const cleaned = allowTrailingSlash ? trimmed.replace(/\/+$/g, '') : trimmed;
+  if (!cleaned) {
+    return { ok: false, error: '경로를 입력하세요.' };
+  }
+  const segments = cleaned.split('/');
+  if (segments.some((seg) => seg.length === 0 || seg === '.' || seg === '..')) {
+    return { ok: false, error: '유효하지 않은 경로입니다.' };
+  }
+  const hasExplicitRoot =
+    isEditableWorkspaceSubpath(cleaned) ||
+    cleaned === 'Makefile' ||
+    cleaned.startsWith('system/');
+
+  const baseFolder = isEditableWorkspaceSubpath(targetFolder) ? targetFolder : 'src';
+  const fullPath = hasExplicitRoot ? cleaned : `${baseFolder}/${cleaned}`;
+  return { ok: true, path: fullPath };
+}
+
+/**
+ * Resolves the target folder (under src/ or include/) for New File / New Folder
+ * from the currently selected explorer path, defaulting to 'src'.
+ */
+export function resolveTargetFolder(
+  selectedPath: string | null,
+  filePaths: readonly string[],
+  emptyFolders: readonly string[] = [],
+): string {
+  if (!selectedPath) {
+    return 'src';
+  }
+  const knownFolders = collectKnownFolders(filePaths, emptyFolders);
+  if (knownFolders.has(selectedPath) && isEditableWorkspaceSubpath(selectedPath)) {
+    return selectedPath;
+  }
+  const lastSlash = selectedPath.lastIndexOf('/');
+  if (lastSlash > 0) {
+    const parent = selectedPath.slice(0, lastSlash);
+    if (isEditableWorkspaceSubpath(parent)) {
+      return parent;
+    }
+  }
+  return 'src';
+}
+
+/**
+ * Resolves a New File inline input against the target folder, allowing explicit workspace prefixes.
+ */
+export function resolveNewFilePath(targetFolder: string, rawInput: string): PathResolutionResult {
+  return resolveCandidatePath(targetFolder, rawInput, false);
+}
+
+/**
+ * Validates and resolves a New Folder inline input under src/ or include/.
+ */
+export function resolveNewFolderPath(
+  targetFolder: string,
+  rawInput: string,
+  filePaths: readonly string[],
+  emptyFolders: readonly string[] = [],
+): PathResolutionResult {
+  const candidate = resolveCandidatePath(targetFolder, rawInput, true);
+  if (!candidate.ok) {
+    return candidate;
+  }
+  const folderPath = candidate.path;
+  if (!folderPath.startsWith('src/') && !folderPath.startsWith('include/')) {
+    return { ok: false, error: '폴더는 src/ 또는 include/ 하위에만 생성할 수 있습니다.' };
+  }
+  const knownFolders = collectKnownFolders(filePaths, emptyFolders);
+  if (knownFolders.has(folderPath) || filePaths.includes(folderPath)) {
+    return { ok: false, error: `이미 존재하는 경로입니다: ${folderPath}` };
+  }
+  const segments = folderPath.split('/');
+  for (let i = 1; i < segments.length; i += 1) {
+    const ancestor = segments.slice(0, i).join('/');
+    if (filePaths.includes(ancestor)) {
+      return { ok: false, error: `파일 하위에 폴더를 생성할 수 없습니다: ${ancestor}` };
+    }
+  }
+  return { ok: true, path: folderPath };
+}
+
+export interface FolderRenamePlan {
+  oldFolderPath: string;
+  newFolderPath: string;
+  fileRenames: Array<{ oldPath: string; newPath: string }>;
+  emptyFolderRenames: Array<{ oldPath: string; newPath: string }>;
+}
+
+export interface FolderDeletePlan {
+  folderPath: string;
+  deletedFilePaths: string[];
+  deletedEmptyFolders: string[];
+}
+
+function validateSingleSegmentName(
+  rawName: string,
+  kindLabel: string,
+): PathResolutionResult {
+  const trimmed = rawName.trim();
+  if (!trimmed) {
+    return { ok: false, error: `${kindLabel} 이름을 입력하세요.` };
+  }
+  if (trimmed.includes('/') || trimmed.includes('\\') || trimmed === '.' || trimmed === '..') {
+    return { ok: false, error: `이름변경에는 ${kindLabel} 이름만 입력할 수 있습니다.` };
+  }
+  return { ok: true, path: trimmed };
+}
+
+function joinWithParent(targetPath: string, newName: string): string {
+  const lastSlash = targetPath.lastIndexOf('/');
+  return lastSlash > 0 ? `${targetPath.slice(0, lastSlash)}/${newName}` : newName;
+}
+
+/**
+ * Resolves a basename-only file rename while blocking protected paths and path separators.
+ */
+export function resolveBasenameRenamePath(
+  oldPath: string,
+  rawNewName: string,
+): PathResolutionResult {
+  if (isProtectedExplorerPath(oldPath)) {
+    return { ok: false, error: `보호된 파일은 이름을 변경할 수 없습니다: ${oldPath}` };
+  }
+  const nameCheck = validateSingleSegmentName(rawNewName, '파일');
+  if (!nameCheck.ok) {
+    return nameCheck;
+  }
+  return { ok: true, path: joinWithParent(oldPath, nameCheck.path) };
+}
+
+/**
+ * Plans an atomic subfolder rename (nested files + session empty folders),
+ * blocking protected paths, overlay collisions, and existing target collisions.
+ */
+export function planFolderRename(
+  oldFolderPath: string,
+  rawNewName: string,
+  filePaths: readonly string[],
+  emptyFolders: readonly string[] = [],
+  overlayFiles: Record<string, string> = {},
+): { ok: true; plan: FolderRenamePlan } | { ok: false; error: string } {
+  if (isProtectedExplorerPath(oldFolderPath)) {
+    return { ok: false, error: `보호된 폴더는 이름을 변경할 수 없습니다: ${oldFolderPath}` };
+  }
+  const prefix = `${oldFolderPath}/`;
+  const nestedFiles = filePaths.filter((p) => p.startsWith(prefix));
+  if (nestedFiles.some((p) => isProtectedExplorerPath(p))) {
+    return { ok: false, error: '보호된 파일이 포함된 폴더는 이름을 변경할 수 없습니다.' };
+  }
+
+  const nameCheck = validateSingleSegmentName(rawNewName, '폴더');
+  if (!nameCheck.ok) {
+    return nameCheck;
+  }
+
+  const newFolderPath = joinWithParent(oldFolderPath, nameCheck.path);
+  if (newFolderPath === oldFolderPath) {
+    return {
+      ok: true,
+      plan: {
+        oldFolderPath,
+        newFolderPath,
+        fileRenames: [],
+        emptyFolderRenames: [],
+      },
+    };
+  }
+
+  const knownFolders = collectKnownFolders(filePaths, emptyFolders);
+  if (
+    knownFolders.has(newFolderPath) ||
+    filePaths.includes(newFolderPath) ||
+    Object.prototype.hasOwnProperty.call(overlayFiles, newFolderPath)
+  ) {
+    return { ok: false, error: `이미 존재하는 경로입니다: ${newFolderPath}` };
+  }
+
+  const fileRenames = nestedFiles.map((oldPath) => ({
+    oldPath,
+    newPath: `${newFolderPath}${oldPath.slice(oldFolderPath.length)}`,
+  }));
+
+  for (const rename of fileRenames) {
+    if (
+      filePaths.includes(rename.newPath) ||
+      Object.prototype.hasOwnProperty.call(overlayFiles, rename.newPath)
+    ) {
+      return { ok: false, error: `대상 경로가 충돌합니다: ${rename.newPath}` };
+    }
+  }
+
+  const emptyFolderRenames = emptyFolders
+    .filter((f) => f === oldFolderPath || f.startsWith(prefix))
+    .map((oldPath) => ({
+      oldPath,
+      newPath: `${newFolderPath}${oldPath.slice(oldFolderPath.length)}`,
+    }));
+
+  return {
+    ok: true,
+    plan: {
+      oldFolderPath,
+      newFolderPath,
+      fileRenames,
+      emptyFolderRenames,
+    },
+  };
+}
+
+/**
+ * Plans an atomic subfolder delete (nested files + session empty folders),
+ * blocking protected folders and folders containing protected files.
+ */
+export function planFolderDelete(
+  folderPath: string,
+  filePaths: readonly string[],
+  emptyFolders: readonly string[] = [],
+): { ok: true; plan: FolderDeletePlan } | { ok: false; error: string } {
+  if (isProtectedExplorerPath(folderPath)) {
+    return { ok: false, error: `보호된 폴더는 삭제할 수 없습니다: ${folderPath}` };
+  }
+  const prefix = `${folderPath}/`;
+  const deletedFilePaths = filePaths.filter((p) => p.startsWith(prefix));
+  if (deletedFilePaths.some((p) => isProtectedExplorerPath(p))) {
+    return { ok: false, error: '보호된 파일이 포함된 폴더는 삭제할 수 없습니다.' };
+  }
+  const deletedEmptyFolders = emptyFolders.filter(
+    (f) => f === folderPath || f.startsWith(prefix),
+  );
+  return {
+    ok: true,
+    plan: {
+      folderPath,
+      deletedFilePaths,
+      deletedEmptyFolders,
+    },
+  };
+}

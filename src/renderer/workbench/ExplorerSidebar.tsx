@@ -3,8 +3,24 @@ import {
   buildExplorerTree,
   collectFolderPaths,
   flattenExplorerTree,
+  resolveBasenameRenamePath,
+  resolveNewFilePath,
+  resolveNewFolderPath,
+  resolveTargetFolder,
   type FlatExplorerRow,
 } from './explorerTreeModel';
+
+export type RenameFolderResult =
+  | {
+      ok: true;
+      newFolderPath: string;
+      emptyFolderRenames: Array<{ oldPath: string; newPath: string }>;
+    }
+  | { ok: false; error: string };
+
+export type DeleteFolderResult =
+  | { ok: true; deletedEmptyFolders: string[] }
+  | { ok: false; error: string };
 
 interface ExplorerSidebarProps {
   filePaths: readonly string[];
@@ -14,6 +30,12 @@ interface ExplorerSidebarProps {
   onCreateFile: (path: string) => string | null;
   onRenameFile: (oldPath: string, newPath: string) => string | null;
   onDeleteFile: (path: string) => void;
+  onRenameFolder: (
+    oldFolderPath: string,
+    newFolderName: string,
+    emptyFolders: readonly string[],
+  ) => RenameFolderResult;
+  onDeleteFolder: (folderPath: string, emptyFolders: readonly string[]) => DeleteFolderResult;
 }
 
 function FolderSvgIcon({ isOpen }: { isOpen: boolean }) {
@@ -157,23 +179,6 @@ function InlinePathForm({
   );
 }
 
-function normalizeNewFolderPath(rawPath: string): { ok: true; path: string } | { ok: false; error: string } {
-  const cleaned = rawPath
-    .trim()
-    .replace(/\\/g, '/')
-    .replace(/\/+$/g, '');
-  if (!cleaned) {
-    return { ok: false, error: '폴더 경로를 입력하세요.' };
-  }
-  if (!cleaned.startsWith('src/') && !cleaned.startsWith('include/')) {
-    return { ok: false, error: '폴더는 src/ 또는 include/ 하위에만 생성할 수 있습니다.' };
-  }
-  if (cleaned.split('/').some((seg) => seg.length === 0 || seg === '.' || seg === '..')) {
-    return { ok: false, error: '유효하지 않은 폴더 경로입니다.' };
-  }
-  return { ok: true, path: cleaned };
-}
-
 export function ExplorerSidebar({
   filePaths,
   activeFilePath,
@@ -182,17 +187,28 @@ export function ExplorerSidebar({
   onCreateFile,
   onRenameFile,
   onDeleteFile,
+  onRenameFolder,
+  onDeleteFolder,
 }: ExplorerSidebarProps) {
   const [isWorkspaceExpanded, setIsWorkspaceExpanded] = useState(true);
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
   const [emptyFolders, setEmptyFolders] = useState<string[]>([]);
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
 
-  const [creatingFile, setCreatingFile] = useState(false);
-  const [newFilePath, setNewFilePath] = useState('');
-  const [creatingFolder, setCreatingFolder] = useState(false);
-  const [newFolderPath, setNewFolderPath] = useState('');
-  const [renamingPath, setRenamingPath] = useState<string | null>(null);
+  const [creatingMode, setCreatingMode] = useState<'file' | 'folder' | null>(null);
+  const [createTargetFolder, setCreateTargetFolder] = useState<string>('src');
+  const [newEntryInput, setNewEntryInput] = useState('');
+  const [renamingTarget, setRenamingTarget] = useState<{
+    kind: 'file' | 'folder';
+    path: string;
+  } | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<{
+    kind: 'file' | 'folder';
+    path: string;
+    name: string;
+    affectedFileCount: number;
+  } | null>(null);
   const [treeError, setTreeError] = useState<string | null>(null);
 
   const showLockedMakefile = !buildStage4Active && !filePaths.includes('Makefile');
@@ -206,6 +222,17 @@ export function ExplorerSidebar({
     () => flattenExplorerTree(tree, collapsedFolders),
     [tree, collapsedFolders],
   );
+
+  const expandFolderAncestors = (folderPath: string) => {
+    const segments = folderPath.split('/');
+    setCollapsedFolders((prev) => {
+      const next = new Set(prev);
+      for (let i = 1; i <= segments.length; i += 1) {
+        next.delete(segments.slice(0, i).join('/'));
+      }
+      return next;
+    });
+  };
 
   const toggleFolder = (folderPath: string) => {
     setCollapsedFolders((prev) => {
@@ -223,56 +250,151 @@ export function ExplorerSidebar({
     setCollapsedFolders(new Set(collectFolderPaths(tree)));
   };
 
+  const resetCreateState = () => {
+    setTreeError(null);
+    setNewEntryInput('');
+    setCreatingMode(null);
+  };
+
   const toggleCreateMode = (mode: 'file' | 'folder') => {
     setIsWorkspaceExpanded(true);
     setTreeError(null);
-    if (mode === 'file') {
-      setCreatingFolder(false);
-      setCreatingFile((prev) => !prev);
+    if (creatingMode === mode) {
+      resetCreateState();
       return;
     }
-    setCreatingFile(false);
-    setCreatingFolder((prev) => !prev);
+    const targetFolder = resolveTargetFolder(selectedPath, filePaths, emptyFolders);
+    setCreateTargetFolder(targetFolder);
+    expandFolderAncestors(targetFolder);
+    setNewEntryInput('');
+    setCreatingMode(mode);
   };
 
   const handleConfirmCreateFile = () => {
-    const err = onCreateFile(newFilePath);
+    const resolved = resolveNewFilePath(createTargetFolder, newEntryInput);
+    if (!resolved.ok) {
+      setTreeError(resolved.error);
+      return;
+    }
+    const err = onCreateFile(resolved.path);
     if (err) {
       setTreeError(err);
       return;
     }
-    setTreeError(null);
-    setNewFilePath('');
-    setCreatingFile(false);
+    const lastSlash = resolved.path.lastIndexOf('/');
+    if (lastSlash > 0) {
+      expandFolderAncestors(resolved.path.slice(0, lastSlash));
+    }
+    setSelectedPath(resolved.path);
+    resetCreateState();
   };
 
   const handleConfirmCreateFolder = () => {
-    const check = normalizeNewFolderPath(newFolderPath);
-    if (!check.ok) {
-      setTreeError(check.error);
+    const resolved = resolveNewFolderPath(
+      createTargetFolder,
+      newEntryInput,
+      filePaths,
+      emptyFolders,
+    );
+    if (!resolved.ok) {
+      setTreeError(resolved.error);
       return;
     }
-    setEmptyFolders((prev) => (prev.includes(check.path) ? prev : [...prev, check.path]));
-    setCollapsedFolders((prev) => {
-      const next = new Set(prev);
-      next.delete(check.path);
-      return next;
-    });
-    setTreeError(null);
-    setNewFolderPath('');
-    setCreatingFolder(false);
+    setEmptyFolders((prev) => (prev.includes(resolved.path) ? prev : [...prev, resolved.path]));
+    expandFolderAncestors(resolved.path);
+    setSelectedPath(resolved.path);
+    resetCreateState();
   };
 
   const handleConfirmRename = () => {
-    if (!renamingPath) return;
-    const err = onRenameFile(renamingPath, renameValue);
-    if (err) {
-      setTreeError(err);
+    if (!renamingTarget) return;
+    if (renamingTarget.kind === 'file') {
+      const resolved = resolveBasenameRenamePath(renamingTarget.path, renameValue);
+      if (!resolved.ok) {
+        setTreeError(resolved.error);
+        return;
+      }
+      const err = onRenameFile(renamingTarget.path, resolved.path);
+      if (err) {
+        setTreeError(err);
+        return;
+      }
+      setSelectedPath(resolved.path);
+      setTreeError(null);
+      setRenamingTarget(null);
+      setRenameValue('');
       return;
     }
+
+    const result = onRenameFolder(renamingTarget.path, renameValue, emptyFolders);
+    if (!result.ok) {
+      setTreeError(result.error);
+      return;
+    }
+    const emptyRenameMap = new Map(
+      result.emptyFolderRenames.map((r) => [r.oldPath, r.newPath]),
+    );
+    if (emptyRenameMap.size > 0) {
+      setEmptyFolders((prev) => prev.map((f) => emptyRenameMap.get(f) ?? f));
+    }
+    const oldPrefix = `${renamingTarget.path}/`;
+    setCollapsedFolders((prev) => {
+      const next = new Set<string>();
+      for (const p of prev) {
+        if (p === renamingTarget.path || p.startsWith(oldPrefix)) {
+          next.add(`${result.newFolderPath}${p.slice(renamingTarget.path.length)}`);
+        } else {
+          next.add(p);
+        }
+      }
+      return next;
+    });
+    setSelectedPath(result.newFolderPath);
     setTreeError(null);
-    setRenamingPath(null);
+    setRenamingTarget(null);
     setRenameValue('');
+  };
+
+  const requestDelete = (row: FlatExplorerRow) => {
+    if (row.isProtected) return;
+    setTreeError(null);
+    const affectedFileCount =
+      row.kind === 'folder'
+        ? filePaths.filter((p) => p.startsWith(`${row.path}/`)).length
+        : 1;
+    setPendingDelete({
+      kind: row.kind === 'folder' ? 'folder' : 'file',
+      path: row.path,
+      name: row.name,
+      affectedFileCount,
+    });
+  };
+
+  const handleConfirmDelete = () => {
+    if (!pendingDelete) return;
+    if (pendingDelete.kind === 'file') {
+      onDeleteFile(pendingDelete.path);
+      if (selectedPath === pendingDelete.path) {
+        setSelectedPath(null);
+      }
+      setPendingDelete(null);
+      return;
+    }
+    const result = onDeleteFolder(pendingDelete.path, emptyFolders);
+    if (!result.ok) {
+      setTreeError(result.error);
+      setPendingDelete(null);
+      return;
+    }
+    const deletedEmptySet = new Set(result.deletedEmptyFolders);
+    if (deletedEmptySet.size > 0) {
+      setEmptyFolders((prev) => prev.filter((f) => !deletedEmptySet.has(f)));
+    }
+    const prefix = `${pendingDelete.path}/`;
+    if (selectedPath === pendingDelete.path || selectedPath?.startsWith(prefix)) {
+      setSelectedPath(null);
+    }
+    setPendingDelete(null);
   };
 
   const renderIndentGuides = (depth: number) => {
@@ -290,8 +412,90 @@ export function ExplorerSidebar({
     );
   };
 
+  const renderInlineCreateRow = (depth: number) => {
+    if (!creatingMode) return null;
+    const isFile = creatingMode === 'file';
+    return (
+      <div
+        key={`__inline_create__:${createTargetFolder}`}
+        className="cc-tree-item cc-tree-inline-create-row"
+        style={{ paddingLeft: `${8 + depth * 14}px` }}
+        data-testid="explorer-inline-create-row"
+      >
+        {renderIndentGuides(depth)}
+        <InlinePathForm
+          ariaLabel={isFile ? 'New file path' : 'New folder path'}
+          placeholder={isFile ? `${createTargetFolder}/foo.c` : `${createTargetFolder}/sub`}
+          submitLabel={isFile ? 'Add' : 'Add Folder'}
+          value={newEntryInput}
+          onChange={setNewEntryInput}
+          onConfirm={isFile ? handleConfirmCreateFile : handleConfirmCreateFolder}
+          onCancel={resetCreateState}
+        />
+      </div>
+    );
+  };
+
+  const renderRowActions = (row: FlatExplorerRow) => {
+    if (row.isProtected) return null;
+    const kind = row.kind === 'folder' ? 'folder' : 'file';
+    return (
+      <span className="cc-tree-row-actions">
+        <button
+          type="button"
+          className="cc-tree-icon-btn"
+          title={`Rename ${row.path}`}
+          aria-label={`Rename ${row.path}`}
+          onClick={() => {
+            setRenamingTarget({ kind, path: row.path });
+            setRenameValue(row.name);
+            setTreeError(null);
+          }}
+        >
+          ✎
+        </button>
+        <button
+          type="button"
+          className="cc-tree-icon-btn"
+          title={`Delete ${row.path}`}
+          aria-label={`Delete ${row.path}`}
+          onClick={() => requestDelete(row)}
+        >
+          🗑
+        </button>
+      </span>
+    );
+  };
+
   const renderTreeRow = (row: FlatExplorerRow) => {
     const rowIndentStyle = { paddingLeft: `${8 + row.depth * 14}px` };
+    const isSelected = selectedPath === row.path;
+
+    if (renamingTarget?.path === row.path) {
+      return (
+        <div
+          key={row.id}
+          role="treeitem"
+          data-explorer-path={row.path}
+          className="cc-tree-item"
+          style={rowIndentStyle}
+        >
+          {renderIndentGuides(row.depth)}
+          <InlinePathForm
+            ariaLabel={renamingTarget.kind === 'folder' ? 'Rename folder path' : 'Rename file path'}
+            submitLabel="OK"
+            value={renameValue}
+            onChange={setRenameValue}
+            onConfirm={handleConfirmRename}
+            onCancel={() => {
+              setRenamingTarget(null);
+              setRenameValue('');
+              setTreeError(null);
+            }}
+          />
+        </div>
+      );
+    }
 
     if (row.kind === 'folder') {
       return (
@@ -299,8 +503,9 @@ export function ExplorerSidebar({
           key={row.id}
           role="treeitem"
           aria-expanded={row.isExpanded}
+          aria-selected={isSelected}
           data-explorer-path={row.path}
-          className="cc-tree-item cc-tree-folder-row"
+          className={`cc-tree-item cc-tree-folder-row ${isSelected ? 'is-selected' : ''}`}
         >
           {renderIndentGuides(row.depth)}
           <button
@@ -308,7 +513,10 @@ export function ExplorerSidebar({
             className="cc-tree-row-btn cc-tree-folder-btn"
             style={rowIndentStyle}
             data-testid={`explorer-folder-${row.path}`}
-            onClick={() => toggleFolder(row.path)}
+            onClick={() => {
+              setSelectedPath(row.path);
+              toggleFolder(row.path);
+            }}
           >
             <span className="cc-tree-chevron" aria-hidden="true">
               {row.isExpanded ? '▾' : '▸'}
@@ -316,6 +524,7 @@ export function ExplorerSidebar({
             <FolderSvgIcon isOpen={row.isExpanded} />
             <span className="cc-tree-label">{row.name}</span>
           </button>
+          {renderRowActions(row)}
         </div>
       );
     }
@@ -337,33 +546,16 @@ export function ExplorerSidebar({
       );
     }
 
-    if (renamingPath === row.path) {
-      return (
-        <div key={row.id} role="treeitem" data-explorer-path={row.path} className="cc-tree-item">
-          <InlinePathForm
-            ariaLabel="Rename file path"
-            submitLabel="OK"
-            value={renameValue}
-            onChange={setRenameValue}
-            onConfirm={handleConfirmRename}
-            onCancel={() => {
-              setRenamingPath(null);
-              setTreeError(null);
-            }}
-          />
-        </div>
-      );
-    }
-
     const isActive = activeFilePath === row.path;
+    const isFileSelected = isSelected || isActive;
 
     return (
       <div
         key={row.id}
         role="treeitem"
-        aria-selected={isActive}
+        aria-selected={isFileSelected}
         data-explorer-path={row.path}
-        className={`cc-tree-item cc-tree-file-row ${isActive ? 'is-active' : ''}`}
+        className={`cc-tree-item cc-tree-file-row ${isActive ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''}`}
       >
         {renderIndentGuides(row.depth)}
         <button
@@ -372,38 +564,16 @@ export function ExplorerSidebar({
           style={rowIndentStyle}
           data-testid={`explorer-file-${row.path}`}
           title={row.path}
-          onClick={() => onSelectFile(row.path)}
+          onClick={() => {
+            setSelectedPath(row.path);
+            onSelectFile(row.path);
+          }}
         >
           <span className="cc-tree-chevron-spacer" aria-hidden="true" />
           <FileTypeSvgIcon fileName={row.name} />
           <span className="cc-tree-label">{row.name}</span>
         </button>
-        {!row.isProtected && (
-          <span className="cc-tree-row-actions">
-            <button
-              type="button"
-              className="cc-tree-icon-btn"
-              title={`Rename ${row.path}`}
-              aria-label={`Rename ${row.path}`}
-              onClick={() => {
-                setRenamingPath(row.path);
-                setRenameValue(row.path);
-                setTreeError(null);
-              }}
-            >
-              ✎
-            </button>
-            <button
-              type="button"
-              className="cc-tree-icon-btn"
-              title={`Delete ${row.path}`}
-              aria-label={`Delete ${row.path}`}
-              onClick={() => onDeleteFile(row.path)}
-            >
-              🗑
-            </button>
-          </span>
-        )}
+        {renderRowActions(row)}
       </div>
     );
   };
@@ -465,44 +635,67 @@ export function ExplorerSidebar({
 
         {isWorkspaceExpanded && (
           <div className="cc-docked-sidebar-body cc-explorer-body">
-            {creatingFile && (
-              <InlinePathForm
-                ariaLabel="New file path"
-                placeholder="src/foo.c or include/foo.h"
-                submitLabel="Add"
-                value={newFilePath}
-                onChange={setNewFilePath}
-                onConfirm={handleConfirmCreateFile}
-                onCancel={() => {
-                  setCreatingFile(false);
-                  setTreeError(null);
-                }}
-              />
-            )}
-
-            {creatingFolder && (
-              <InlinePathForm
-                ariaLabel="New folder path"
-                placeholder="src/drivers or include/hal"
-                submitLabel="Add Folder"
-                value={newFolderPath}
-                onChange={setNewFolderPath}
-                onConfirm={handleConfirmCreateFolder}
-                onCancel={() => {
-                  setCreatingFolder(false);
-                  setTreeError(null);
-                }}
-              />
-            )}
-
             {treeError && <div className="cc-tree-error">{treeError}</div>}
 
             <div className="cc-explorer-tree" role="tree" aria-label="CHARGE_CRAFT files">
-              {visibleRows.map(renderTreeRow)}
+              {visibleRows.flatMap((row) => {
+                const elements = [renderTreeRow(row)];
+                if (creatingMode && row.kind === 'folder' && row.path === createTargetFolder) {
+                  elements.push(renderInlineCreateRow(row.depth + 1)!);
+                }
+                return elements;
+              })}
             </div>
           </div>
         )}
       </div>
+
+      {pendingDelete && (
+        <div
+          className="cc-explorer-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="삭제 확인"
+          data-testid="explorer-delete-modal"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setPendingDelete(null);
+            }
+          }}
+        >
+          <div className="cc-explorer-modal">
+            <h3 className="cc-explorer-modal-title">
+              {pendingDelete.kind === 'folder' ? '폴더 삭제 확인' : '파일 삭제 확인'}
+            </h3>
+            <p className="cc-explorer-modal-message">
+              {pendingDelete.kind === 'folder'
+                ? pendingDelete.affectedFileCount > 0
+                  ? `'${pendingDelete.path}' 폴더와 하위 파일 ${pendingDelete.affectedFileCount}개를 삭제하시겠습니까?`
+                  : `'${pendingDelete.path}' 빈 폴더를 삭제하시겠습니까?`
+                : `'${pendingDelete.path}' 파일을 삭제하시겠습니까?`}
+            </p>
+            <div className="cc-explorer-modal-actions">
+              <button
+                type="button"
+                className="cc-tree-mini-btn"
+                data-testid="explorer-delete-cancel-btn"
+                onClick={() => setPendingDelete(null)}
+                autoFocus
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                className="cc-tree-mini-btn cc-tree-danger-btn"
+                data-testid="explorer-delete-confirm-btn"
+                onClick={handleConfirmDelete}
+              >
+                삭제
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

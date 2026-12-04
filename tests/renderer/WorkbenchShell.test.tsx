@@ -444,4 +444,140 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     fireEvent.click(screen.getByTestId('explorer-section-toggle'));
     expect(screen.queryByTestId('explorer-folder-include')).not.toBeInTheDocument();
   });
+
+  it('creates files under selected/default folder, creates session empty folders, and persists files added inside them', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const { container, unmount } = render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-folder-src')).toBeInTheDocument();
+    });
+
+    // Unselected defaults to src/: typing basename creates src/util.c
+    fireEvent.click(screen.getByTestId('explorer-new-file-btn'));
+    const fileInput = screen.getByLabelText('New file path');
+    // Bad extension rejected with inline error
+    fireEvent.change(fileInput, { target: { value: 'notes.txt' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(container.querySelector('.cc-tree-error')).toBeInTheDocument();
+
+    fireEvent.change(fileInput, { target: { value: 'util.c' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/util.c')).toBeInTheDocument();
+    });
+
+    // Select src folder and create empty subfolder 'drivers'
+    fireEvent.click(screen.getByTestId('explorer-folder-src'));
+    fireEvent.click(screen.getByTestId('explorer-new-folder-btn'));
+    const folderInput = screen.getByLabelText('New folder path');
+    fireEvent.change(folderInput, { target: { value: 'drivers' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Folder' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-folder-src/drivers')).toBeInTheDocument();
+    });
+
+    // Select src/drivers and create pwm.c inside it -> persists across remount
+    fireEvent.click(screen.getByTestId('explorer-folder-src/drivers'));
+    fireEvent.click(screen.getByTestId('explorer-new-file-btn'));
+    fireEvent.change(screen.getByLabelText('New file path'), {
+      target: { value: 'pwm.c' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/drivers/pwm.c')).toBeInTheDocument();
+    });
+
+    unmount();
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/drivers/pwm.c')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-src/util.c')).toBeInTheDocument();
+    });
+  });
+
+  it('batch-renames and batch-deletes user subfolders with BuildConfig/tab sync, confirm modal, and protected path guards', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      playerFiles: [
+        ...initial.playerFiles,
+        { path: 'src/drivers/pwm.c', content: 'void pwm_init(void) {}\n', mtimeSeq: 2 },
+        { path: 'src/drivers/nested/adc.c', content: 'void adc_init(void) {}\n', mtimeSeq: 3 },
+      ],
+      buildConfig: {
+        compileSources: ['src/main.c', 'src/drivers/pwm.c', 'src/drivers/nested/adc.c'],
+        linkObjects: ['build/src/main.o', 'build/src/drivers/pwm.o', 'build/src/drivers/nested/adc.o'],
+        includeDirs: ['include'],
+        defines: [],
+        wall: false,
+        optLevel: '-O0',
+      },
+    });
+
+    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/drivers/pwm.c')).toBeInTheDocument();
+    });
+
+    // Protected targets have no rename/delete buttons
+    expect(screen.queryByRole('button', { name: 'Rename src' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete src' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rename include' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete include' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rename src/main.c' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete src/main.c' })).not.toBeInTheDocument();
+
+    // Open src/drivers/pwm.c in editor tab
+    fireEvent.click(screen.getByTestId('explorer-file-src/drivers/pwm.c'));
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/drivers/pwm.c');
+
+    // Rename folder src/drivers -> src/periph
+    fireEvent.click(screen.getByRole('button', { name: 'Rename src/drivers' }));
+    const renameFolderInput = screen.getByLabelText('Rename folder path');
+    expect(renameFolderInput).toHaveValue('drivers');
+    fireEvent.change(renameFolderInput, { target: { value: 'periph' } });
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-folder-src/periph')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-src/periph/pwm.c')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-src/periph/nested/adc.c')).toBeInTheDocument();
+      expect(screen.queryByTestId('explorer-folder-src/drivers')).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/periph/pwm.c');
+
+    // Verify BuildConfig & persistence after rename
+    const afterRename = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    expect(afterRename.buildConfig?.compileSources).toEqual([
+      'src/main.c',
+      'src/periph/pwm.c',
+      'src/periph/nested/adc.c',
+    ]);
+    expect(afterRename.buildConfig?.linkObjects).toEqual([
+      'build/src/main.o',
+      'build/src/periph/pwm.o',
+      'build/src/periph/nested/adc.o',
+    ]);
+
+    // Delete folder src/periph via custom confirmation modal
+    fireEvent.click(screen.getByRole('button', { name: 'Delete src/periph' }));
+    expect(screen.getByTestId('explorer-delete-modal')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('explorer-delete-confirm-btn'));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('explorer-folder-src/periph')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('explorer-file-src/periph/pwm.c')).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/main.c');
+
+    unmount();
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/main.c')).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId('explorer-folder-src/periph')).not.toBeInTheDocument();
+    const afterDelete = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    expect(afterDelete.buildConfig?.compileSources).toEqual(['src/main.c']);
+  });
 });
