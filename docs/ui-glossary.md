@@ -17,8 +17,8 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | 액티비티 | 왼쪽 사이드바 (리사이즈/접기) | 중앙 에디터 영역                 | 오른쪽 사이드바 (리사이즈/접기) |
 | 바      | - Explorer (VFS 트리)      | - 활성 파일 바 / Build / .i   | - Testbed 100% 전용           |
 | [📁]    | - Briefing (단독 배치)     | - 디버그 툴바 (Paused 시)     |   (헤더/클럭, 실행 컨트롤,     |
-| [📋]    | - Docs & Help (매뉴얼/용어) | - 코드 에디터 본문 (CodeMirror)|    LED/IO 카드, 전압 프리셋,   |
-| [📖]    |                            |------------------------------|    Ch 4 결함 주입)            |
+| [📋]    | - Docs & Help (매뉴얼/용어) | - 코드 에디터 본문 (CodeMirror)|    PCB 그래픽 보드, LED/IO 카드,|
+| [📖]    |                            |------------------------------|    전압 프리셋, Ch 4 결함 주입)|
 |         |                            | 하단 패널 (리사이즈/최대화/분할)| * 접힘 시 우측 끝 세로 Edge 탭 |
 |         |                            | (Scope/Diag/Raw/.i/Watch/UART)|   [Testbed]로 축소             |
 +---------------------------------------------------------------------------------------------------+
@@ -129,3 +129,5 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **모드 전환 (Lab & Code / Build Pipeline / Tech Tree & Cert)** | 상단 HUD의 3개 탭으로 작업 모드를 전환하는 상태. `lab`에서는 도킹 워크벤치가 표시되고, 나머지 두 모드에서는 풀스크린 오버레이가 열림 | `layout.activeMode` (`'lab' \| 'build_pipeline' \| 'tech_tree'`) |
 | **인라인 용어 툴팁 · 팝오버 (InlineConceptText)** | 미션 브리핑·매뉴얼 본문·진단 카드에서 해금된 용어 첫 등장에 점선 밑줄을 표시하고, 호버 시 요약 툴팁, 클릭 시 쉬운 비유와 `Concepts & Help`/`관련 기술 문서` 딥링크 팝오버를 띄우는 인터랙션 (`Esc`/바깥 클릭/`×`로 닫힘) | `InlineConceptText.tsx`, `useDatasheetNavigation.ts` |
 | **보조 창 분리 · 자동 복귀 (Auxiliary Window Pop-out)** | 에디터 탭 우클릭/액션 버튼/창 밖 드래그 아웃 및 `Oscilloscope` 헤더의 `↗ 새 창으로 분리`로 별도 Electron 보조 창을 열고, 중복 분리 시 기존 창을 포커스하며, 보조 창 또는 마지막 탭을 닫으면 메인 도킹으로 자동 복귀하고 코드·브레이크포인트·파형·스냅샷 커서를 실시간 동기화함 | `AuxiliaryWindowManager.ts`, `AuxiliaryWindowView.tsx`, `WorkbenchShell.tsx` |
+| **테스트베드 PCB 신호 흐름 · Hi-Z 경고 (Signal Flow & Hi-Z Warning)** | 출력(`P0`/`P1`/`P2`) 및 입력(`P8`) 트레이스에 `driven` 시 방향성 연속 흐름(`MCU → 부품` / `AUX SW → MCU`)과 `LOW → HIGH` 단발 이동 펄스를 재생하고, `GPIO_DIR=0`·`GPIO_OUT=1`일 때 `Hi-Z!` 경고 배지 표시 및 LED/코일 구동을 차단함. `PAUSED`/스냅샷 커서에서는 연속 흐름을 일시정지(스텝 전환 시 단발 펄스만 재생)하며, 배속(`0.1x~5x`)에 따라 주기를 완만히 클램핑(`350ms~1400ms`)하고 `HARDFAULT` 시 MCU에 붉은 경고/`FAULT` 배지를 표시함 | `testbedBoardModel.ts`, `buildTestbedBoardViewModel`, `PinSignalState`, `McuVisualState` |
+| **테스트베드 PCB 보드 직접 조작 · 호버 툴팁 (Board Direct AUX Toggle & Tooltip)** | 보드 위 `AUX SW (Pin 8)`(`pcb-part-aux-sw`) 클릭 또는 `Enter`/`Space` 키로 `AUX INPUT`을 직접 토글해 펌웨어 `GPIO_IN[8]` 및 `CONTACTOR COIL`과 록스텝 연동하며, MCU·4개 부품 호버/포커스 시 핀 번호와 MMIO 레지스터 비트 툴팁(`pcb-tooltip`)을 표시함 | `TestbedPcbBoard.tsx`, `onToggleAux`, `pcb-part-aux-sw`, `pcb-tooltip` |
