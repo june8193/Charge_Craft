@@ -1651,7 +1651,8 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               >
                 <TestbedStage
                   stageId={activeStageId}
-                  snapshot={simSnapshot}
+                  snapshot={displayedSnapshot}
+                  isSnapshotCursorActive={cursorSnapshot !== null}
                   speed={simSpeed}
                   isBuilding={isBuilding}
                   isVerifying={isVerifying}

@@ -9,6 +9,8 @@ import { TIM0_CR_DC_LOW, TIM0_CR_PWM_EN } from '../../core/simulation/MemoryMap'
 import { SIMULATION_SPEED_OPTIONS } from '../../core/simulation/SimulationProtocol';
 import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
 import { hasAdc0AnalogStage } from '../../core/starter/systemOverlay';
+import { TestbedPcbBoard } from './TestbedPcbBoard';
+import { buildTestbedBoardViewModel } from './testbedBoardModel';
 
 interface VoltagePreset {
   readonly label: string;
@@ -98,6 +100,7 @@ interface TestbedStageProps {
   stageId?: string;
   onCollapse?: () => void;
   snapshot: SimulationSnapshot;
+  isSnapshotCursorActive?: boolean;
   speed: number;
   isBuilding: boolean;
   isVerifying: boolean;
@@ -121,6 +124,7 @@ export function TestbedStage({
   stageId = '1-1',
   onCollapse,
   snapshot,
+  isSnapshotCursorActive = false,
   speed,
   isBuilding,
   isVerifying,
@@ -148,6 +152,10 @@ export function TestbedStage({
   const isOvertemp = tempC >= 85;
   const cpPresets = showEvseFaultControls ? CP_CH3_VOLTAGE_PRESETS : CP_VOLTAGE_PRESETS;
   const ppPresets = showEvseFaultControls ? PP_CH3_VOLTAGE_PRESETS : PP_VOLTAGE_PRESETS;
+  const boardViewModel = buildTestbedBoardViewModel(snapshot, stageId, {
+    speed,
+    isSnapshotCursorActive,
+  });
 
   const boardContent = (
     <div className="cc-testbed-board">
@@ -231,6 +239,8 @@ export function TestbedStage({
                 </select>
               </label>
             </div>
+
+            <TestbedPcbBoard viewModel={boardViewModel} onToggleAux={onToggleAux} />
 
             <div className="cc-testbed-leds">
               <div

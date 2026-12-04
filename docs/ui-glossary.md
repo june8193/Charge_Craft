@@ -17,8 +17,8 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | 액티비티 | 왼쪽 사이드바 (리사이즈/접기) | 중앙 에디터 영역                 | 오른쪽 사이드바 (리사이즈/접기) |
 | 바      | - Explorer (VFS 트리)      | - 활성 파일 바 / Build / .i   | - Testbed 100% 전용           |
 | [📁]    | - Briefing (단독 배치)     | - 디버그 툴바 (Paused 시)     |   (헤더/클럭, 실행 컨트롤,     |
-| [📋]    | - Docs & Help (매뉴얼/용어) | - 코드 에디터 본문 (CodeMirror)|    LED/IO 카드, 전압 프리셋,   |
-| [📖]    |                            |------------------------------|    Ch 4 결함 주입)            |
+| [📋]    | - Docs & Help (매뉴얼/용어) | - 코드 에디터 본문 (CodeMirror)|    PCB 그래픽 보드, LED/IO 카드,|
+| [📖]    |                            |------------------------------|    전압 프리셋, Ch 4 결함 주입)|
 |         |                            | 하단 패널 (리사이즈/최대화/분할)| * 접힘 시 우측 끝 세로 Edge 탭 |
 |         |                            | (Scope/Diag/Raw/.i/Watch/UART)|   [Testbed]로 축소             |
 +---------------------------------------------------------------------------------------------------+
@@ -54,6 +54,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **테스트베드 스테이지 (TestbedStage)** | `TESTBED // STAGE {id}`, `›` | `src/renderer/workbench/TestbedStage.tsx` (`.cc-testbed-stage`) | 오른쪽 사이드바 100%를 차지하는 시뮬레이션 무대 컨테이너 및 헤더 접기(`›`) 컨트롤 |
 | **테스트베드 헤더 / 클럭 표시부** | `TESTBED // STAGE {id}`, `IDLE`/`RUNNING`/`PAUSED`, `10 MHz · ... ms (... cyc)` | `TestbedStage.tsx` (`.cc-testbed-header`) | 현재 스테이지, 가상 MCU 실행 상태, 경과 시간(ms) 및 누적 사이클 표시 |
 | **샌드박스 실행 컨트롤 바** | `Sandbox Run`, `Pause`, `Reset`, `Verify`, `Speed` (`1x`~) | `TestbedStage.tsx` (`.cc-sandbox-controls`) | 가상 MCU 자유 실행·일시정지·초기화, 스테이지 검증(`Verify`), 배속 조절 컨트롤 |
+| **테스트베드 PCB 그래픽 보드 (TestbedPcbBoard)** | `RV32IM MCU`, `FAULT`, `STATUS LED`, `FAULT LED`, `COIL (OPEN/CLOSED)`, `AUX ON/OFF`, `Hi-Z!`, `EXPANSION SLOT` | `TestbedPcbBoard.tsx`, `testbedBoardModel.ts` (`.cc-pcb-board-wrap`) | Stage 1-1 기준 Virtual MCU와 4개 부품(`P0`/`P1`/`P2`/`P8`) 구리 트레이스 신호 흐름(단발 펄스·연속 흐름·`GPIO_DIR` Hi-Z 경고), `PAUSED`/스냅샷 커서 일시정지, 배속(`0.1x~5x`) 클램핑 속도 스케일링, `HARDFAULT` 붉은 경고/`FAULT` 배지, `AUX SW` 직접 클릭 토글 및 부품 호버 핀/MMIO 툴팁(`.cc-pcb-tooltip`) 제공 |
 | **하드웨어 LED · 입출력 카드** | `STATUS LED (Pin 1)`, `FAULT LED (Pin 2)`, `CONTACTOR COIL (Pin 0)`, `AUX INPUT (Pin 8)` | `TestbedStage.tsx` (`.cc-testbed-leds`) | GPIO 출력 상태 시각화 카드 및 `AUX INPUT` 수동 `ON/OFF` 토글 버튼 |
 | **아날로그 전압 프리셋 패널** | `CP VOLTAGE (CH0)`, `PP VOLTAGE (CH1)` | `TestbedStage.tsx` (`VoltagePresetGroup`) | ADC0 채널별 전압 프리셋 버튼 및 현재 mV 수치 표시 (스테이지 `1-4` 이후 표시) |
 | **EVSE 상태 배지 · 결함 주입 패널** | `EVSE CP / PP STATE`, `D1 Diode Short`, `Inject CP Glitch`, `RCD Trip`, `Relay Weld`, `Overcurrent`, `Over-Temp` | `TestbedStage.tsx` (`testbed-evse-controls`) | IEC 61851-1 CP/PP 상태·PWM 듀티 배지 및 하드웨어 결함 주입 토글/버튼 (Ch 4 이후 표시) |
@@ -132,3 +133,5 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **탐색기 컨텍스트 메뉴 · 키보드 탐색 (Explorer Context Menu & Keyboard Navigation)** | 폴더·파일·빈 영역 우클릭 시 대상 유형과 보호 여부에 따라 `New File`/`New Folder`/`Rename`/`Delete`/`Copy Path` 메뉴를 표시(바깥 클릭/`Esc` 닫힘)하며, 트리 포커스 상태에서 `↑`/`↓`/`←`/`→`/`Enter`/`F2`/`Delete`/`Escape`로 탐색·편집·삭제 모달을 제어함 | `ExplorerSidebar.tsx`, `explorerTreeModel.ts`, `contextMenu`, `selectedPath` |
 | **탐색기 미저장 `●` · 진단 배지 버블업 (Explorer Status Badges & Bubbling)** | `dirtyPaths`에 포함된 파일 행 우측에 미저장 `●`을 표시(저장 시 즉시 제거)하고, `diagnostics`가 있는 파일 행에 심각도별 색상·건수 배지를 표시하며 모든 조상 폴더 행에 에러 우선 상태 점(dot)을 버블업함 | `ExplorerSidebar.tsx`, `explorerTreeModel.ts`, `dirtyPaths`, `diagnostics` |
 | **탐색기 드래그 앤 드롭 파일·폴더 이동 (Explorer Drag & Drop Move)** | 비보호 파일 및 사용자 생성 하위 폴더를 `src/`·`include/` 및 하위 폴더로 드래그 앤 드롭 이동(유효 대상 폴더 `is-drop-target` 하이라이트)하며, `BuildConfig`·열린 에디터 탭·세션 빈 폴더·접힘 상태를 일괄 동기화함. 보호 대상(`src`, `include`, `src/main.c`, `Makefile`) 드래그와 루트·자기 자신·자기 하위 폴더 드롭 및 이름 충돌은 차단하고 인라인 에러(`.cc-tree-error`)를 표시함 | `ExplorerSidebar.tsx`, `explorerTreeModel.ts`, `WorkbenchShell.tsx`, `planExplorerMove`, `isValidExplorerDropTarget` |
+| **테스트베드 PCB 신호 흐름 · Hi-Z 경고 (Signal Flow & Hi-Z Warning)** | 출력(`P0`/`P1`/`P2`) 및 입력(`P8`) 트레이스에 `driven` 시 방향성 연속 흐름(`MCU → 부품` / `AUX SW → MCU`)과 `LOW → HIGH` 단발 이동 펄스를 재생하고, `GPIO_DIR=0`·`GPIO_OUT=1`일 때 `Hi-Z!` 경고 배지 표시 및 LED/코일 구동을 차단함. `PAUSED`/스냅샷 커서에서는 연속 흐름을 일시정지(스텝 전환 시 단발 펄스만 재생)하며, 배속(`0.1x~5x`)에 따라 주기를 완만히 클램핑(`350ms~1400ms`)하고 `HARDFAULT` 시 MCU에 붉은 경고/`FAULT` 배지를 표시함 | `testbedBoardModel.ts`, `buildTestbedBoardViewModel`, `PinSignalState`, `McuVisualState` |
+| **테스트베드 PCB 보드 직접 조작 · 호버 툴팁 (Board Direct AUX Toggle & Tooltip)** | 보드 위 `AUX SW (Pin 8)`(`pcb-part-aux-sw`) 클릭 또는 `Enter`/`Space` 키로 `AUX INPUT`을 직접 토글해 펌웨어 `GPIO_IN[8]` 및 `CONTACTOR COIL`과 록스텝 연동하며, MCU·4개 부품 호버/포커스 시 핀 번호와 MMIO 레지스터 비트 툴팁(`pcb-tooltip`)을 표시함 | `TestbedPcbBoard.tsx`, `onToggleAux`, `pcb-part-aux-sw`, `pcb-tooltip` |

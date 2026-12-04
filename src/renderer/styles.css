@@ -3635,3 +3635,253 @@ body,
 .cc-tree-item.is-dragging {
   opacity: 0.55;
 }
+
+/* Stage 1-1 Testbed PCB Graphic Board */
+.cc-pcb-board-wrap {
+  position: relative;
+  width: 100%;
+  margin: 10px 0 12px;
+  border-radius: var(--cc-radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--cc-border-subtle);
+  background: #0a1410;
+}
+
+.cc-pcb-svg {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+}
+
+.cc-pcb-substrate {
+  fill: #0d1f18;
+  stroke: #1e4233;
+  stroke-width: 1.5;
+}
+
+.cc-pcb-trace-base {
+  stroke: #24483a;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cc-pcb-trace-group.is-driven .cc-pcb-trace-base {
+  stroke: #3b7f5a;
+}
+
+.cc-pcb-trace-group.is-hiz .cc-pcb-trace-base {
+  stroke: #d97706;
+  stroke-dasharray: 5 4;
+}
+
+.cc-pcb-trace-flow {
+  stroke: transparent;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cc-pcb-trace-flow.is-active {
+  stroke: #34d399;
+  stroke-dasharray: 6 10;
+  animation: cc-pcb-flow 850ms linear infinite;
+}
+
+.cc-pcb-trace-flow.is-active.is-paused {
+  animation-play-state: paused;
+}
+
+.cc-pcb-trace-pulse {
+  stroke: transparent;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cc-pcb-trace-pulse.is-pulsing {
+  stroke: #a7f3d0;
+  stroke-dasharray: 14 96;
+  animation: cc-pcb-pulse 450ms ease-out 1;
+}
+
+@keyframes cc-pcb-flow {
+  from {
+    stroke-dashoffset: 16;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes cc-pcb-pulse {
+  from {
+    stroke-dashoffset: 110;
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+.cc-pcb-pin-label {
+  fill: #8fb8a6;
+  font-family: var(--cc-font-mono);
+  font-weight: 600;
+}
+
+.cc-pcb-hiz-badge {
+  fill: #fbbf24;
+  font-family: var(--cc-font-mono);
+  font-weight: 700;
+}
+
+.cc-pcb-mcu-body {
+  fill: #18202c;
+  stroke: #475569;
+  stroke-width: 2;
+}
+
+.cc-pcb-mcu.is-running .cc-pcb-mcu-body {
+  stroke: #38bdf8;
+}
+
+.cc-pcb-mcu.is-fault .cc-pcb-mcu-body {
+  fill: #2c1215;
+  stroke: #ef4444;
+  filter: drop-shadow(0 0 6px rgba(239, 68, 68, 0.55));
+}
+
+.cc-pcb-mcu-fault-bg {
+  fill: #dc2626;
+}
+
+.cc-pcb-mcu-fault-text {
+  fill: #ffffff;
+  font-family: var(--cc-font-mono);
+  font-weight: 700;
+}
+
+.cc-pcb-mcu-title {
+  fill: #e2e8f0;
+  font-family: var(--cc-font-mono);
+  font-weight: 700;
+}
+
+.cc-pcb-mcu-sub {
+  fill: #94a3b8;
+  font-family: var(--cc-font-mono);
+}
+
+.cc-pcb-part-label {
+  fill: #cbd5e1;
+  font-family: var(--cc-font-mono);
+  font-weight: 600;
+}
+
+.cc-pcb-led-ring {
+  fill: #111827;
+  stroke: #334155;
+  stroke-width: 1.5;
+}
+
+.cc-pcb-led-core.is-green {
+  fill: #1e3a2f;
+}
+
+.cc-pcb-part.is-lit-green .cc-pcb-led-core.is-green {
+  fill: #22c55e;
+  filter: drop-shadow(0 0 6px rgba(34, 197, 94, 0.9));
+}
+
+.cc-pcb-led-core.is-red {
+  fill: #3f1d20;
+}
+
+.cc-pcb-part.is-lit-red .cc-pcb-led-core.is-red {
+  fill: #ef4444;
+  filter: drop-shadow(0 0 6px rgba(239, 68, 68, 0.9));
+}
+
+.cc-pcb-coil-box,
+.cc-pcb-aux-box {
+  fill: #131b26;
+  stroke: #334155;
+  stroke-width: 1.5;
+}
+
+.cc-pcb-part.is-coil-closed .cc-pcb-coil-box {
+  stroke: #f59e0b;
+}
+
+.cc-pcb-coil-arm {
+  stroke: #94a3b8;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  transition: all 140ms ease-out;
+}
+
+.cc-pcb-part.is-coil-closed .cc-pcb-coil-arm {
+  stroke: #fbbf24;
+}
+
+.cc-pcb-part.is-aux-active .cc-pcb-aux-box {
+  stroke: #22d3ee;
+}
+
+.cc-pcb-aux-interactive {
+  cursor: pointer;
+}
+
+.cc-pcb-aux-interactive:hover .cc-pcb-aux-box,
+.cc-pcb-aux-interactive:focus-visible .cc-pcb-aux-box {
+  stroke: #38bdf8;
+}
+
+.cc-pcb-slot-box {
+  fill: rgba(15, 23, 42, 0.7);
+  stroke: #2c4a3e;
+  stroke-dasharray: 4 3;
+  stroke-width: 1;
+}
+
+.cc-pcb-slot-label {
+  fill: #64748b;
+  font-family: var(--cc-font-mono);
+}
+
+.cc-pcb-tooltip {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  padding: 6px 8px;
+  border-radius: var(--cc-radius-sm);
+  border: 1px solid var(--cc-border-strong);
+  background: rgba(15, 23, 42, 0.94);
+  color: var(--cc-text-primary);
+  font-size: 11px;
+  line-height: 1.35;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.cc-pcb-tooltip-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.cc-pcb-tooltip-pin {
+  color: #38bdf8;
+  font-family: var(--cc-font-mono);
+}
+
+.cc-pcb-tooltip-mmio {
+  margin-top: 2px;
+  color: var(--cc-text-muted);
+  font-family: var(--cc-font-mono);
+}
