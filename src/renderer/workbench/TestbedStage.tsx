@@ -100,6 +100,7 @@ interface TestbedStageProps {
   stageId?: string;
   onCollapse?: () => void;
   snapshot: SimulationSnapshot;
+  isSnapshotCursorActive?: boolean;
   speed: number;
   isBuilding: boolean;
   isVerifying: boolean;
@@ -123,6 +124,7 @@ export function TestbedStage({
   stageId = '1-1',
   onCollapse,
   snapshot,
+  isSnapshotCursorActive = false,
   speed,
   isBuilding,
   isVerifying,
@@ -150,7 +152,10 @@ export function TestbedStage({
   const isOvertemp = tempC >= 85;
   const cpPresets = showEvseFaultControls ? CP_CH3_VOLTAGE_PRESETS : CP_VOLTAGE_PRESETS;
   const ppPresets = showEvseFaultControls ? PP_CH3_VOLTAGE_PRESETS : PP_VOLTAGE_PRESETS;
-  const boardViewModel = buildTestbedBoardViewModel(snapshot, stageId);
+  const boardViewModel = buildTestbedBoardViewModel(snapshot, stageId, {
+    speed,
+    isSnapshotCursorActive,
+  });
 
   const boardContent = (
     <div className="cc-testbed-board">
@@ -235,7 +240,7 @@ export function TestbedStage({
               </label>
             </div>
 
-            <TestbedPcbBoard viewModel={boardViewModel} />
+            <TestbedPcbBoard viewModel={boardViewModel} onToggleAux={onToggleAux} />
 
             <div className="cc-testbed-leds">
               <div

@@ -19,8 +19,28 @@ export interface PinVisualModel {
 export interface TestbedBoardViewModel {
   stageId: string;
   mcuState: McuVisualState;
+  flowPaused: boolean;
+  flowDurationMs: number;
   modules: readonly TestbedBoardModule[];
   pins: Record<TestbedPinNumber, PinVisualModel>;
+}
+
+export interface TestbedBoardViewModelOptions {
+  speed?: number;
+  isSnapshotCursorActive?: boolean;
+}
+
+const MIN_FLOW_DURATION_MS = 350;
+const MAX_FLOW_DURATION_MS = 1400;
+const BASE_FLOW_DURATION_MS = 850;
+const MIN_SPEED = 0.1;
+const MAX_SPEED = 5;
+
+function computeFlowDurationMs(speed: number | undefined): number {
+  const safeSpeed = typeof speed === 'number' && Number.isFinite(speed) ? speed : 1;
+  const clampedSpeed = Math.min(MAX_SPEED, Math.max(MIN_SPEED, safeSpeed));
+  const scaled = Math.round(BASE_FLOW_DURATION_MS / Math.pow(clampedSpeed, 0.55));
+  return Math.min(MAX_FLOW_DURATION_MS, Math.max(MIN_FLOW_DURATION_MS, scaled));
 }
 
 function readBit(word: number, bit: number): boolean {
@@ -81,10 +101,14 @@ function buildAuxInputPinModel(snapshot: SimulationSnapshot): PinVisualModel {
 export function buildTestbedBoardViewModel(
   snapshot: SimulationSnapshot,
   stageId: string,
+  options?: TestbedBoardViewModelOptions,
 ): TestbedBoardViewModel {
+  const flowPaused = snapshot.status === 'paused' || Boolean(options?.isSnapshotCursorActive);
   return {
     stageId,
     mcuState: resolveMcuState(snapshot),
+    flowPaused,
+    flowDurationMs: computeFlowDurationMs(options?.speed),
     modules: ['gpio'],
     pins: {
       0: buildOutputPinModel(0, snapshot),

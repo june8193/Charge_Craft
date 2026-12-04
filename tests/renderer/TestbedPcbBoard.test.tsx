@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { SimulationSnapshot } from '../../src/core/simulation/SimulationSession';
 import { TestbedStage } from '../../src/renderer/workbench/TestbedStage';
 
@@ -46,14 +46,20 @@ function createSnapshot(overrides: Partial<SimulationSnapshot> = {}): Simulation
   };
 }
 
-function renderTestbed(
+function buildStageElement(
   snapshotOverrides: Partial<SimulationSnapshot> = {},
-  props: { stageId?: string; speed?: number } = {},
+  props: {
+    stageId?: string;
+    speed?: number;
+    isSnapshotCursorActive?: boolean;
+    onToggleAux?: () => void;
+  } = {},
 ) {
-  return render(
+  return (
     <TestbedStage
       stageId={props.stageId ?? '1-1'}
       snapshot={createSnapshot(snapshotOverrides)}
+      isSnapshotCursorActive={props.isSnapshotCursorActive}
       speed={props.speed ?? 1}
       isBuilding={false}
       isVerifying={false}
@@ -62,9 +68,21 @@ function renderTestbed(
       onReset={vi.fn()}
       onVerify={vi.fn()}
       onChangeSpeed={vi.fn()}
-      onToggleAux={vi.fn()}
-    />,
+      onToggleAux={props.onToggleAux ?? vi.fn()}
+    />
   );
+}
+
+function renderTestbed(
+  snapshotOverrides: Partial<SimulationSnapshot> = {},
+  props: {
+    stageId?: string;
+    speed?: number;
+    isSnapshotCursorActive?: boolean;
+    onToggleAux?: () => void;
+  } = {},
+) {
+  return render(buildStageElement(snapshotOverrides, props));
 }
 
 describe('TestbedStage Stage 1-1 PCB Graphic Board', () => {
@@ -158,26 +176,14 @@ describe('TestbedStage Stage 1-1 PCB Graphic Board', () => {
 
     // Transition Pin 0 & Pin 1 from LOW -> HIGH (driven)
     rerender(
-      <TestbedStage
-        stageId="1-1"
-        snapshot={createSnapshot({
-          status: 'running',
-          gpioDir: 0x7,
-          gpioOut: 0x3,
-          gpioIn: 0x3,
-          contactorCoilOn: true,
-          statusLedOn: true,
-        })}
-        speed={1}
-        isBuilding={false}
-        isVerifying={false}
-        onRun={vi.fn()}
-        onPause={vi.fn()}
-        onReset={vi.fn()}
-        onVerify={vi.fn()}
-        onChangeSpeed={vi.fn()}
-        onToggleAux={vi.fn()}
-      />,
+      buildStageElement({
+        status: 'running',
+        gpioDir: 0x7,
+        gpioOut: 0x3,
+        gpioIn: 0x3,
+        contactorCoilOn: true,
+        statusLedOn: true,
+      }),
     );
 
     expect(screen.getByTestId('pcb-pulse-pin-0')).toHaveAttribute('data-pulse-active', 'true');
@@ -207,5 +213,168 @@ describe('TestbedStage Stage 1-1 PCB Graphic Board', () => {
     }
 
     expect(screen.getByTestId('pcb-extension-slot')).toHaveAttribute('data-modules', 'gpio');
+  });
+
+  it('pauses continuous trace flow when paused or in read-only snapshot cursor while still firing single-shot pulses on LOW->HIGH step', () => {
+    const { rerender } = renderTestbed({
+      status: 'paused',
+      gpioDir: 0x7,
+      gpioOut: 0x2,
+      gpioIn: 0x2,
+      statusLedOn: true,
+    });
+
+    expect(screen.getByTestId('pcb-flow-pin-1')).toHaveAttribute('data-active', 'true');
+    expect(screen.getByTestId('pcb-flow-pin-1')).toHaveAttribute('data-flow-paused', 'true');
+    expect(screen.getByTestId('pcb-flow-pin-1')).toHaveClass('is-paused');
+
+    // Step execution while paused: Pin 0 transitions LOW -> HIGH (driven)
+    rerender(
+      buildStageElement({
+        status: 'paused',
+        gpioDir: 0x7,
+        gpioOut: 0x3,
+        gpioIn: 0x3,
+        statusLedOn: true,
+        contactorCoilOn: true,
+      }),
+    );
+
+    expect(screen.getByTestId('pcb-flow-pin-0')).toHaveAttribute('data-flow-paused', 'true');
+    expect(screen.getByTestId('pcb-pulse-pin-0')).toHaveAttribute('data-pulse-active', 'true');
+    expect(screen.getByTestId('pcb-pulse-pin-0')).toHaveAttribute('data-pulse-seq', '1');
+
+    // Read-only Snapshot Cursor active even if status is running/idle
+    rerender(
+      buildStageElement(
+        {
+          status: 'running',
+          gpioDir: 0x7,
+          gpioOut: 0x1,
+          gpioIn: 0x1,
+          contactorCoilOn: true,
+        },
+        { isSnapshotCursorActive: true },
+      ),
+    );
+
+    expect(screen.getByTestId('pcb-flow-pin-0')).toHaveAttribute('data-flow-paused', 'true');
+    expect(screen.getByTestId('pcb-flow-pin-0')).toHaveClass('is-paused');
+  });
+
+  it('scales trace flow animation duration smoothly within clamped bounds across 0.1x to 5x speed', () => {
+    const getFlowDuration = (speed: number): number => {
+      const { unmount } = renderTestbed(
+        {
+          status: 'running',
+          gpioDir: 0x7,
+          gpioOut: 0x2,
+          gpioIn: 0x2,
+          statusLedOn: true,
+        },
+        { speed },
+      );
+      const flowEl = screen.getByTestId('pcb-flow-pin-1');
+      const rawAttr = flowEl.getAttribute('data-flow-duration-ms');
+      const styleDuration = flowEl.style.animationDuration;
+      expect(rawAttr).not.toBeNull();
+      expect(styleDuration).toBe(`${rawAttr}ms`);
+      const ms = Number(rawAttr);
+      unmount();
+      return ms;
+    };
+
+    const d01 = getFlowDuration(0.1);
+    const d05 = getFlowDuration(0.5);
+    const d1 = getFlowDuration(1);
+    const d2 = getFlowDuration(2);
+    const d5 = getFlowDuration(5);
+
+    expect(d01).toBeLessThanOrEqual(1400);
+    expect(d5).toBeGreaterThanOrEqual(350);
+    expect(d01).toBeGreaterThanOrEqual(d05);
+    expect(d05).toBeGreaterThan(d1);
+    expect(d1).toBeGreaterThan(d2);
+    expect(d2).toBeGreaterThan(d5);
+  });
+
+  it('transitions MCU package to fault state with red warning class and FAULT badge when hardFault is non-null', () => {
+    const { rerender } = renderTestbed({
+      status: 'running',
+      hardFault: null,
+    });
+
+    expect(screen.getByTestId('pcb-mcu')).toHaveAttribute('data-mcu-state', 'running');
+    expect(screen.queryByTestId('pcb-mcu-fault-badge')).toBeNull();
+
+    rerender(
+      buildStageElement({
+        status: 'fault',
+        hardFault: {
+          kind: 'unmapped_access',
+          pc: 0x08000100,
+          faultAddress: 0xdeadbeef,
+          reason: 'Bus fault at 0xdeadbeef',
+          file: null,
+          line: null,
+          column: null,
+        },
+      }),
+    );
+
+    const mcu = screen.getByTestId('pcb-mcu');
+    expect(mcu).toHaveAttribute('data-mcu-state', 'fault');
+    expect(mcu).toHaveClass('is-fault');
+    const faultBadge = screen.getByTestId('pcb-mcu-fault-badge');
+    expect(faultBadge).toBeInTheDocument();
+    expect(faultBadge).toHaveTextContent('FAULT');
+  });
+
+  it('calls onToggleAux when clicking AUX SW (Pin 8) directly on the PCB board and stays synchronized with AUX INPUT card', () => {
+    const onToggleAux = vi.fn();
+    const { rerender } = renderTestbed(
+      { auxInputOn: false, gpioIn: 0 },
+      { onToggleAux },
+    );
+
+    const auxPart = screen.getByTestId('pcb-part-aux-sw');
+    expect(auxPart).toHaveAttribute('data-active', 'false');
+    expect(screen.getByTestId('testbed-aux-indicator')).toHaveAttribute('data-on', 'false');
+
+    fireEvent.click(auxPart);
+    expect(onToggleAux).toHaveBeenCalledTimes(1);
+
+    rerender(buildStageElement({ auxInputOn: true, gpioIn: 1 << 8 }, { onToggleAux }));
+
+    expect(screen.getByTestId('pcb-part-aux-sw')).toHaveAttribute('data-active', 'true');
+    expect(screen.getByTestId('pcb-part-aux-sw')).toHaveTextContent('AUX ON');
+    expect(screen.getByTestId('testbed-aux-indicator')).toHaveAttribute('data-on', 'true');
+    expect(screen.getByTestId('testbed-aux-toggle')).toHaveTextContent('ON');
+  });
+
+  it('shows pin number and MMIO register/bit tooltip when hovering MCU, STATUS LED, FAULT LED, CONTACTOR COIL, or AUX SW', () => {
+    renderTestbed();
+
+    const expectations: Array<{ testId: string; expectedTexts: string[] }> = [
+      { testId: 'pcb-mcu', expectedTexts: ['GPIO', 'GPIO_DIR', 'GPIO_OUT', 'GPIO_IN'] },
+      { testId: 'pcb-part-status-led', expectedTexts: ['Pin 1', 'GPIO_DIR[1]', 'GPIO_OUT[1]'] },
+      { testId: 'pcb-part-fault-led', expectedTexts: ['Pin 2', 'GPIO_DIR[2]', 'GPIO_OUT[2]'] },
+      { testId: 'pcb-part-contactor-coil', expectedTexts: ['Pin 0', 'GPIO_DIR[0]', 'GPIO_OUT[0]'] },
+      { testId: 'pcb-part-aux-sw', expectedTexts: ['Pin 8', 'GPIO_IN[8]'] },
+    ];
+
+    expect(screen.queryByTestId('pcb-tooltip')).toBeNull();
+
+    for (const { testId, expectedTexts } of expectations) {
+      const part = screen.getByTestId(testId);
+      fireEvent.mouseEnter(part);
+      const tooltip = screen.getByTestId('pcb-tooltip');
+      expect(tooltip).toBeInTheDocument();
+      for (const expected of expectedTexts) {
+        expect(tooltip).toHaveTextContent(expected);
+      }
+      fireEvent.mouseLeave(part);
+      expect(screen.queryByTestId('pcb-tooltip')).toBeNull();
+    }
   });
 });

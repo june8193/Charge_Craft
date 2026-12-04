@@ -8,6 +8,7 @@ import type {
 
 interface TestbedPcbBoardProps {
   viewModel: TestbedBoardViewModel;
+  onToggleAux?: () => void;
 }
 
 type OutputPinNumber = 0 | 1 | 2;
@@ -56,12 +57,16 @@ const TRACE_GEOMETRIES: readonly TraceGeometry[] = [
 function TraceElement({
   geometry,
   pinModel,
+  flowPaused,
+  flowDurationMs,
   pulseSeq,
   pulseActive,
   onPulseEnd,
 }: {
   geometry: TraceGeometry;
   pinModel: PinVisualModel;
+  flowPaused: boolean;
+  flowDurationMs: number;
   pulseSeq: number;
   pulseActive: boolean;
   onPulseEnd?: () => void;
@@ -79,10 +84,13 @@ function TraceElement({
     >
       <path className="cc-pcb-trace-base" d={geometry.path} fill="none" />
       <path
-        className={`cc-pcb-trace-flow ${isDriven ? 'is-active' : ''}`}
+        className={`cc-pcb-trace-flow ${isDriven ? 'is-active' : ''} ${flowPaused ? 'is-paused' : ''}`}
         data-testid={`pcb-flow-pin-${geometry.pin}`}
         data-active={isDriven ? 'true' : 'false'}
+        data-flow-paused={flowPaused ? 'true' : 'false'}
+        data-flow-duration-ms={String(flowDurationMs)}
         data-flow-direction={flowDirection}
+        style={{ animationDuration: `${flowDurationMs}ms` }}
         d={geometry.path}
         fill="none"
       />
@@ -115,6 +123,49 @@ function TraceElement({
   );
 }
 
+type PcbPartId = 'mcu' | 'status-led' | 'fault-led' | 'contactor-coil' | 'aux-sw';
+
+interface PcbPartTooltipInfo {
+  title: string;
+  pinLabel: string;
+  mmioLabel: string;
+}
+
+const PCB_PART_TOOLTIPS: Record<PcbPartId, PcbPartTooltipInfo> = {
+  mcu: {
+    title: 'RV32IM Virtual MCU',
+    pinLabel: 'GPIO Base 0x4001_0000',
+    mmioLabel: 'GPIO_DIR (0x00) · GPIO_OUT (0x04) · GPIO_IN (0x08) · GPIO_BSRR (0x0C)',
+  },
+  'status-led': {
+    title: 'STATUS LED',
+    pinLabel: 'Pin 1 (PA1 · Output)',
+    mmioLabel: 'GPIO_DIR[1], GPIO_OUT[1] / GPIO_BSRR[1|17]',
+  },
+  'fault-led': {
+    title: 'FAULT LED',
+    pinLabel: 'Pin 2 (PA2 · Output)',
+    mmioLabel: 'GPIO_DIR[2], GPIO_OUT[2] / GPIO_BSRR[2|18]',
+  },
+  'contactor-coil': {
+    title: 'CONTACTOR COIL',
+    pinLabel: 'Pin 0 (PA0 · Output)',
+    mmioLabel: 'GPIO_DIR[0], GPIO_OUT[0] / GPIO_BSRR[0|16]',
+  },
+  'aux-sw': {
+    title: 'AUX SW',
+    pinLabel: 'Pin 8 (PA8 · Input)',
+    mmioLabel: 'GPIO_DIR[8]=0, GPIO_IN[8] (Click to toggle)',
+  },
+};
+
+interface PartHoverProps {
+  onMouseEnter: () => void;
+  onMouseLeave: () => void;
+  onFocus: () => void;
+  onBlur: () => void;
+}
+
 function LedPart({
   testId,
   label,
@@ -122,6 +173,7 @@ function LedPart({
   cy,
   labelY,
   pinModel,
+  hoverProps,
 }: {
   testId: string;
   label: string;
@@ -129,6 +181,7 @@ function LedPart({
   cy: number;
   labelY: number;
   pinModel: PinVisualModel;
+  hoverProps: PartHoverProps;
 }) {
   const lit = pinModel.signalState === 'driven';
   return (
@@ -137,6 +190,7 @@ function LedPart({
       data-testid={testId}
       data-lit={lit ? 'true' : 'false'}
       data-signal-state={pinModel.signalState}
+      {...hoverProps}
     >
       <circle cx="78" cy={cy} r="14" className="cc-pcb-led-ring" />
       <circle cx="78" cy={cy} r="8" className={`cc-pcb-led-core is-${color}`} />
@@ -147,7 +201,7 @@ function LedPart({
   );
 }
 
-export function TestbedPcbBoard({ viewModel }: TestbedPcbBoardProps) {
+export function TestbedPcbBoard({ viewModel, onToggleAux }: TestbedPcbBoardProps) {
   const statusPin = viewModel.pins[1];
   const faultPin = viewModel.pins[2];
   const coilPin = viewModel.pins[0];
@@ -169,6 +223,7 @@ export function TestbedPcbBoard({ viewModel }: TestbedPcbBoardProps) {
     1: false,
     2: false,
   });
+  const [hoveredPart, setHoveredPart] = useState<PcbPartId | null>(null);
 
   useEffect(() => {
     const prev = prevSignalsRef.current;
@@ -217,6 +272,14 @@ export function TestbedPcbBoard({ viewModel }: TestbedPcbBoardProps) {
     setPulseActive((current) => (current[pin] ? { ...current, [pin]: false } : current));
   };
 
+  const tooltipInfo = hoveredPart ? PCB_PART_TOOLTIPS[hoveredPart] : null;
+  const hoverHandlers = (part: PcbPartId): PartHoverProps => ({
+    onMouseEnter: () => setHoveredPart(part),
+    onMouseLeave: () => setHoveredPart((current) => (current === part ? null : current)),
+    onFocus: () => setHoveredPart(part),
+    onBlur: () => setHoveredPart((current) => (current === part ? null : current)),
+  });
+
   return (
     <div className="cc-pcb-board-wrap" data-testid="testbed-pcb-board">
       <svg
@@ -243,6 +306,8 @@ export function TestbedPcbBoard({ viewModel }: TestbedPcbBoardProps) {
               key={geom.pin}
               geometry={geom}
               pinModel={viewModel.pins[geom.pin]}
+              flowPaused={viewModel.flowPaused}
+              flowDurationMs={viewModel.flowDurationMs}
               pulseSeq={isOut ? pulseSeq[geom.pin as OutputPinNumber] : 0}
               pulseActive={isOut ? pulseActive[geom.pin as OutputPinNumber] : false}
               onPulseEnd={isOut ? () => handlePulseEnd(geom.pin) : undefined}
@@ -255,14 +320,23 @@ export function TestbedPcbBoard({ viewModel }: TestbedPcbBoardProps) {
           className={`cc-pcb-mcu is-${viewModel.mcuState}`}
           data-testid="pcb-mcu"
           data-mcu-state={viewModel.mcuState}
+          {...hoverHandlers('mcu')}
         >
           <rect x="132" y="84" width="96" height="84" rx="6" className="cc-pcb-mcu-body" />
-          <text x="180" y="122" textAnchor="middle" className="cc-pcb-mcu-title" fontSize={13}>
+          <text x="180" y="114" textAnchor="middle" className="cc-pcb-mcu-title" fontSize={13}>
             RV32IM
           </text>
-          <text x="180" y="140" textAnchor="middle" className="cc-pcb-mcu-sub" fontSize={12}>
+          <text x="180" y="132" textAnchor="middle" className="cc-pcb-mcu-sub" fontSize={12}>
             MCU
           </text>
+          {viewModel.mcuState === 'fault' && (
+            <g className="cc-pcb-mcu-fault-badge" data-testid="pcb-mcu-fault-badge">
+              <rect x="148" y="142" width="64" height="18" rx="3" className="cc-pcb-mcu-fault-bg" />
+              <text x="180" y="155" textAnchor="middle" className="cc-pcb-mcu-fault-text" fontSize={12}>
+                FAULT
+              </text>
+            </g>
+          )}
         </g>
 
         {/* STATUS LED (Pin 1) */}
@@ -273,6 +347,7 @@ export function TestbedPcbBoard({ viewModel }: TestbedPcbBoardProps) {
           cy={44}
           labelY={22}
           pinModel={statusPin}
+          hoverProps={hoverHandlers('status-led')}
         />
 
         {/* FAULT LED (Pin 2) */}
@@ -283,6 +358,7 @@ export function TestbedPcbBoard({ viewModel }: TestbedPcbBoardProps) {
           cy={208}
           labelY={234}
           pinModel={faultPin}
+          hoverProps={hoverHandlers('fault-led')}
         />
 
         {/* CONTACTOR COIL (Pin 0) */}
@@ -291,6 +367,7 @@ export function TestbedPcbBoard({ viewModel }: TestbedPcbBoardProps) {
           data-testid="pcb-part-contactor-coil"
           data-contact-state={coilClosed ? 'closed' : 'open'}
           data-signal-state={coilPin.signalState}
+          {...hoverHandlers('contactor-coil')}
         >
           <rect x="250" y="28" width="64" height="30" rx="5" className="cc-pcb-coil-box" />
           <line
@@ -307,10 +384,22 @@ export function TestbedPcbBoard({ viewModel }: TestbedPcbBoardProps) {
 
         {/* AUX SW (Pin 8) */}
         <g
-          className={`cc-pcb-part ${auxActive ? 'is-aux-active' : ''}`}
+          className={`cc-pcb-part cc-pcb-aux-interactive ${auxActive ? 'is-aux-active' : ''}`}
           data-testid="pcb-part-aux-sw"
           data-active={auxActive ? 'true' : 'false'}
           data-signal-state={auxPin.signalState}
+          role="button"
+          tabIndex={0}
+          aria-pressed={auxActive}
+          aria-label="Toggle AUX SW (Pin 8)"
+          onClick={() => onToggleAux?.()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onToggleAux?.();
+            }
+          }}
+          {...hoverHandlers('aux-sw')}
         >
           <rect x="250" y="194" width="64" height="28" rx="5" className="cc-pcb-aux-box" />
           <text x="282" y="212" textAnchor="middle" className="cc-pcb-part-label" fontSize={12}>
@@ -330,6 +419,21 @@ export function TestbedPcbBoard({ viewModel }: TestbedPcbBoardProps) {
           </text>
         </g>
       </svg>
+
+      {tooltipInfo && (
+        <div
+          className="cc-pcb-tooltip"
+          role="tooltip"
+          data-testid="pcb-tooltip"
+          data-part={hoveredPart}
+        >
+          <div className="cc-pcb-tooltip-title">
+            <span>{tooltipInfo.title}</span>
+            <span className="cc-pcb-tooltip-pin">{tooltipInfo.pinLabel}</span>
+          </div>
+          <div className="cc-pcb-tooltip-mmio">{tooltipInfo.mmioLabel}</div>
+        </div>
+      )}
     </div>
   );
 }
