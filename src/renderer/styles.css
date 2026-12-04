@@ -3354,6 +3354,11 @@ body,
   flex-direction: column;
 }
 
+.cc-explorer-tree:focus {
+  outline: 1px solid rgba(56, 189, 248, 0.35);
+  outline-offset: -1px;
+}
+
 .cc-tree-item {
   position: relative;
   display: flex;

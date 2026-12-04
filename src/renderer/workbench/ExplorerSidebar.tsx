@@ -1,12 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildExplorerTree,
   collectFolderPaths,
   flattenExplorerTree,
+  getExplorerContextMenuItems,
   resolveBasenameRenamePath,
+  resolveExplorerArrowNavigation,
   resolveNewFilePath,
   resolveNewFolderPath,
   resolveTargetFolder,
+  type ExplorerContextMenuAction,
   type FlatExplorerRow,
 } from './explorerTreeModel';
 
@@ -167,8 +170,14 @@ function InlinePathForm({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') onConfirm();
-          if (e.key === 'Escape') onCancel();
+          if (e.key === 'Enter') {
+            e.stopPropagation();
+            onConfirm();
+          }
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            onCancel();
+          }
         }}
         autoFocus
       />
@@ -210,6 +219,36 @@ export function ExplorerSidebar({
     affectedFileCount: number;
   } | null>(null);
   const [treeError, setTreeError] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    target:
+      | { kind: 'folder' | 'file'; path: string; name: string; isProtected: boolean }
+      | { kind: 'empty' };
+  } | null>(null);
+  const contextMenuRef = useRef<HTMLDivElement | null>(null);
+  const treeRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (contextMenuRef.current && contextMenuRef.current.contains(e.target as Node)) {
+        return;
+      }
+      setContextMenu(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setContextMenu(null);
+      }
+    };
+    window.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [contextMenu]);
 
   const showLockedMakefile = !buildStage4Active && !filePaths.includes('Makefile');
 
@@ -256,18 +295,23 @@ export function ExplorerSidebar({
     setCreatingMode(null);
   };
 
-  const toggleCreateMode = (mode: 'file' | 'folder') => {
+  const startCreateInFolder = (mode: 'file' | 'folder', targetFolder: string) => {
     setIsWorkspaceExpanded(true);
     setTreeError(null);
-    if (creatingMode === mode) {
-      resetCreateState();
-      return;
-    }
-    const targetFolder = resolveTargetFolder(selectedPath, filePaths, emptyFolders);
     setCreateTargetFolder(targetFolder);
     expandFolderAncestors(targetFolder);
     setNewEntryInput('');
     setCreatingMode(mode);
+  };
+
+  const toggleCreateMode = (mode: 'file' | 'folder') => {
+    if (creatingMode === mode) {
+      setIsWorkspaceExpanded(true);
+      resetCreateState();
+      return;
+    }
+    const targetFolder = resolveTargetFolder(selectedPath, filePaths, emptyFolders);
+    startCreateInFolder(mode, targetFolder);
   };
 
   const handleConfirmCreateFile = () => {
@@ -355,19 +399,76 @@ export function ExplorerSidebar({
     setRenameValue('');
   };
 
-  const requestDelete = (row: FlatExplorerRow) => {
-    if (row.isProtected) return;
+  const requestDelete = (target: {
+    kind: 'folder' | 'file';
+    path: string;
+    name: string;
+    isProtected: boolean;
+  }) => {
+    if (target.isProtected) return;
     setTreeError(null);
     const affectedFileCount =
-      row.kind === 'folder'
-        ? filePaths.filter((p) => p.startsWith(`${row.path}/`)).length
+      target.kind === 'folder'
+        ? filePaths.filter((p) => p.startsWith(`${target.path}/`)).length
         : 1;
     setPendingDelete({
-      kind: row.kind === 'folder' ? 'folder' : 'file',
-      path: row.path,
-      name: row.name,
+      kind: target.kind,
+      path: target.path,
+      name: target.name,
       affectedFileCount,
     });
+  };
+
+  const startRename = (kind: 'folder' | 'file', path: string, name: string) => {
+    setRenamingTarget({ kind, path });
+    setRenameValue(name);
+    setTreeError(null);
+  };
+
+  const openRowContextMenu = (e: React.MouseEvent, row: FlatExplorerRow) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (row.kind === 'locked') return;
+    setSelectedPath(row.path);
+    setContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      target: {
+        kind: row.kind,
+        path: row.path,
+        name: row.name,
+        isProtected: row.isProtected,
+      },
+    });
+  };
+
+  const handleContextMenuAction = (action: ExplorerContextMenuAction) => {
+    if (!contextMenu) return;
+    const { target } = contextMenu;
+    setContextMenu(null);
+
+    if (action === 'new-file') {
+      startCreateInFolder('file', target.kind === 'folder' ? target.path : 'src');
+      return;
+    }
+    if (action === 'new-folder') {
+      startCreateInFolder('folder', target.kind === 'folder' ? target.path : 'src');
+      return;
+    }
+    if (target.kind === 'empty') return;
+
+    if (action === 'copy-path') {
+      void navigator.clipboard?.writeText(target.path)?.catch(() => {});
+      return;
+    }
+    if (target.isProtected) return;
+    if (action === 'rename') {
+      startRename(target.kind, target.path, target.name);
+      return;
+    }
+    if (action === 'delete') {
+      requestDelete(target);
+    }
   };
 
   const handleConfirmDelete = () => {
@@ -397,6 +498,75 @@ export function ExplorerSidebar({
     setPendingDelete(null);
   };
 
+  const handleTreeKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+      return;
+    }
+    if (creatingMode || renamingTarget || pendingDelete) {
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (contextMenu) {
+        e.preventDefault();
+        setContextMenu(null);
+      }
+      return;
+    }
+    if (
+      e.key === 'ArrowUp' ||
+      e.key === 'ArrowDown' ||
+      e.key === 'ArrowLeft' ||
+      e.key === 'ArrowRight'
+    ) {
+      e.preventDefault();
+      const nav = resolveExplorerArrowNavigation(e.key, visibleRows, selectedPath);
+      if (nav.type === 'select') {
+        setSelectedPath(nav.path);
+      } else if (nav.type === 'expand') {
+        expandFolderAncestors(nav.folderPath);
+      } else if (nav.type === 'collapse') {
+        setCollapsedFolders((prev) => new Set(prev).add(nav.folderPath));
+      }
+      return;
+    }
+
+    const selectedRow = selectedPath
+      ? visibleRows.find((row) => row.path === selectedPath)
+      : undefined;
+    if (!selectedRow) return;
+
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (selectedRow.kind === 'folder') {
+        toggleFolder(selectedRow.path);
+      } else if (selectedRow.kind === 'file') {
+        onSelectFile(selectedRow.path);
+      }
+      return;
+    }
+
+    if (selectedRow.isProtected || selectedRow.kind === 'locked') return;
+
+    if (e.key === 'F2') {
+      e.preventDefault();
+      startRename(
+        selectedRow.kind === 'folder' ? 'folder' : 'file',
+        selectedRow.path,
+        selectedRow.name,
+      );
+      return;
+    }
+
+    if (e.key === 'Delete') {
+      e.preventDefault();
+      requestDelete({
+        kind: selectedRow.kind === 'folder' ? 'folder' : 'file',
+        path: selectedRow.path,
+        name: selectedRow.name,
+        isProtected: selectedRow.isProtected,
+      });
+    }
+  };
   const renderIndentGuides = (depth: number) => {
     if (depth <= 0) return null;
     return (
@@ -436,36 +606,6 @@ export function ExplorerSidebar({
     );
   };
 
-  const renderRowActions = (row: FlatExplorerRow) => {
-    if (row.isProtected) return null;
-    const kind = row.kind === 'folder' ? 'folder' : 'file';
-    return (
-      <span className="cc-tree-row-actions">
-        <button
-          type="button"
-          className="cc-tree-icon-btn"
-          title={`Rename ${row.path}`}
-          aria-label={`Rename ${row.path}`}
-          onClick={() => {
-            setRenamingTarget({ kind, path: row.path });
-            setRenameValue(row.name);
-            setTreeError(null);
-          }}
-        >
-          ✎
-        </button>
-        <button
-          type="button"
-          className="cc-tree-icon-btn"
-          title={`Delete ${row.path}`}
-          aria-label={`Delete ${row.path}`}
-          onClick={() => requestDelete(row)}
-        >
-          🗑
-        </button>
-      </span>
-    );
-  };
 
   const renderTreeRow = (row: FlatExplorerRow) => {
     const rowIndentStyle = { paddingLeft: `${8 + row.depth * 14}px` };
@@ -501,11 +641,13 @@ export function ExplorerSidebar({
       return (
         <div
           key={row.id}
+          id={`explorer-treeitem-${row.id}`}
           role="treeitem"
           aria-expanded={row.isExpanded}
           aria-selected={isSelected}
           data-explorer-path={row.path}
           className={`cc-tree-item cc-tree-folder-row ${isSelected ? 'is-selected' : ''}`}
+          onContextMenu={(e) => openRowContextMenu(e, row)}
         >
           {renderIndentGuides(row.depth)}
           <button
@@ -524,7 +666,6 @@ export function ExplorerSidebar({
             <FolderSvgIcon isOpen={row.isExpanded} />
             <span className="cc-tree-label">{row.name}</span>
           </button>
-          {renderRowActions(row)}
         </div>
       );
     }
@@ -533,11 +674,16 @@ export function ExplorerSidebar({
       return (
         <div
           key={row.id}
+          id={`explorer-treeitem-${row.id}`}
           role="treeitem"
           data-explorer-path={row.path}
           className="cc-tree-item cc-tree-locked-item"
           style={rowIndentStyle}
           title={`${row.unlockHint ?? ''} 시 해금됩니다`}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
         >
           {renderIndentGuides(row.depth)}
           <span className="cc-tree-locked-label">🔒 {row.name}</span>
@@ -552,10 +698,12 @@ export function ExplorerSidebar({
     return (
       <div
         key={row.id}
+        id={`explorer-treeitem-${row.id}`}
         role="treeitem"
         aria-selected={isFileSelected}
         data-explorer-path={row.path}
         className={`cc-tree-item cc-tree-file-row ${isActive ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''}`}
+        onContextMenu={(e) => openRowContextMenu(e, row)}
       >
         {renderIndentGuides(row.depth)}
         <button
@@ -573,7 +721,6 @@ export function ExplorerSidebar({
           <FileTypeSvgIcon fileName={row.name} />
           <span className="cc-tree-label">{row.name}</span>
         </button>
-        {renderRowActions(row)}
       </div>
     );
   };
@@ -634,10 +781,32 @@ export function ExplorerSidebar({
         </div>
 
         {isWorkspaceExpanded && (
-          <div className="cc-docked-sidebar-body cc-explorer-body">
+          <div
+            className="cc-docked-sidebar-body cc-explorer-body"
+            data-testid="explorer-body"
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setContextMenu({ x: e.clientX, y: e.clientY, target: { kind: 'empty' } });
+            }}
+          >
             {treeError && <div className="cc-tree-error">{treeError}</div>}
 
-            <div className="cc-explorer-tree" role="tree" aria-label="CHARGE_CRAFT files">
+            <div
+              ref={treeRef}
+              className="cc-explorer-tree"
+              role="tree"
+              aria-label="CHARGE_CRAFT files"
+              tabIndex={0}
+              aria-activedescendant={
+                selectedPath
+                  ? (() => {
+                      const activeRow = visibleRows.find((r) => r.path === selectedPath);
+                      return activeRow ? `explorer-treeitem-${activeRow.id}` : undefined;
+                    })()
+                  : undefined
+              }
+              onKeyDown={handleTreeKeyDown}
+            >
               {visibleRows.flatMap((row) => {
                 const elements = [renderTreeRow(row)];
                 if (creatingMode && row.kind === 'folder' && row.path === createTargetFolder) {
@@ -649,6 +818,28 @@ export function ExplorerSidebar({
           </div>
         )}
       </div>
+
+      {contextMenu && (
+        <div
+          ref={contextMenuRef}
+          className="cc-tab-context-menu cc-explorer-context-menu"
+          data-testid="explorer-context-menu"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          role="menu"
+        >
+          {getExplorerContextMenuItems(contextMenu.target).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="menuitem"
+              className="cc-tab-context-item cc-explorer-context-item"
+              onClick={() => handleContextMenuAction(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {pendingDelete && (
         <div

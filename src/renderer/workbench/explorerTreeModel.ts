@@ -489,3 +489,128 @@ export function planFolderDelete(
     },
   };
 }
+
+export type ExplorerContextMenuAction =
+  | 'new-file'
+  | 'new-folder'
+  | 'rename'
+  | 'delete'
+  | 'copy-path';
+
+export interface ExplorerContextMenuItem {
+  id: ExplorerContextMenuAction;
+  label: string;
+}
+
+export type ExplorerContextTarget =
+  | { kind: 'folder'; isProtected?: boolean }
+  | { kind: 'file'; isProtected?: boolean }
+  | { kind: 'empty' };
+
+/**
+ * Returns the VS Code-style context menu items for a folder, file, or empty explorer area.
+ */
+export function getExplorerContextMenuItems(
+  target: ExplorerContextTarget,
+): ExplorerContextMenuItem[] {
+  if (target.kind === 'empty') {
+    return [
+      { id: 'new-file', label: 'New File' },
+      { id: 'new-folder', label: 'New Folder' },
+    ];
+  }
+
+  const items: ExplorerContextMenuItem[] = [];
+  if (target.kind === 'folder') {
+    items.push(
+      { id: 'new-file', label: 'New File' },
+      { id: 'new-folder', label: 'New Folder' },
+    );
+  }
+  if (!target.isProtected) {
+    items.push(
+      { id: 'rename', label: 'Rename' },
+      { id: 'delete', label: 'Delete' },
+    );
+  }
+  items.push({ id: 'copy-path', label: 'Copy Path' });
+  return items;
+}
+
+export type ExplorerArrowKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
+
+export type ExplorerArrowResult =
+  | { type: 'select'; path: string }
+  | { type: 'expand'; folderPath: string }
+  | { type: 'collapse'; folderPath: string }
+  | { type: 'none' };
+
+/**
+ * Resolves VS Code explorer tree keyboard navigation for ArrowUp/ArrowDown/ArrowLeft/ArrowRight.
+ */
+export function resolveExplorerArrowNavigation(
+  key: ExplorerArrowKey,
+  visibleRows: readonly FlatExplorerRow[],
+  selectedPath: string | null,
+): ExplorerArrowResult {
+  if (visibleRows.length === 0) {
+    return { type: 'none' };
+  }
+
+  const currentIndex = selectedPath
+    ? visibleRows.findIndex((row) => row.path === selectedPath)
+    : -1;
+
+  if (key === 'ArrowDown') {
+    if (currentIndex === -1) {
+      return { type: 'select', path: visibleRows[0].path };
+    }
+    if (currentIndex + 1 < visibleRows.length) {
+      return { type: 'select', path: visibleRows[currentIndex + 1].path };
+    }
+    return { type: 'none' };
+  }
+
+  if (key === 'ArrowUp') {
+    if (currentIndex === -1) {
+      return { type: 'select', path: visibleRows[visibleRows.length - 1].path };
+    }
+    if (currentIndex > 0) {
+      return { type: 'select', path: visibleRows[currentIndex - 1].path };
+    }
+    return { type: 'none' };
+  }
+
+  if (currentIndex === -1) {
+    return { type: 'select', path: visibleRows[0].path };
+  }
+
+  const currentRow = visibleRows[currentIndex];
+
+  if (key === 'ArrowRight') {
+    if (currentRow.kind !== 'folder') {
+      return { type: 'none' };
+    }
+    if (!currentRow.isExpanded) {
+      return { type: 'expand', folderPath: currentRow.path };
+    }
+    const nextRow = visibleRows[currentIndex + 1];
+    if (nextRow && nextRow.depth > currentRow.depth) {
+      return { type: 'select', path: nextRow.path };
+    }
+    return { type: 'none' };
+  }
+
+  // ArrowLeft
+  if (currentRow.kind === 'folder' && currentRow.isExpanded) {
+    return { type: 'collapse', folderPath: currentRow.path };
+  }
+  const lastSlash = currentRow.path.lastIndexOf('/');
+  if (lastSlash > 0) {
+    const parentPath = currentRow.path.slice(0, lastSlash);
+    if (visibleRows.some((row) => row.path === parentPath)) {
+      return { type: 'select', path: parentPath };
+    }
+  }
+  return { type: 'none' };
+}

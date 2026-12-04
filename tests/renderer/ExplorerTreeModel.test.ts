@@ -3,9 +3,11 @@ import {
   buildExplorerTree,
   collectFolderPaths,
   flattenExplorerTree,
+  getExplorerContextMenuItems,
   planFolderDelete,
   planFolderRename,
   resolveBasenameRenamePath,
+  resolveExplorerArrowNavigation,
   resolveNewFilePath,
   resolveNewFolderPath,
   resolveTargetFolder,
@@ -225,6 +227,82 @@ describe('explorerTreeModel', () => {
         deletedFilePaths: ['src/drivers/pwm.c', 'src/drivers/nested/adc.c'],
         deletedEmptyFolders: ['src/drivers/empty_sub'],
       },
+    });
+  });
+
+  it('branches context menu items by target kind and protection status', () => {
+    expect(getExplorerContextMenuItems({ kind: 'folder', isProtected: false }).map((i) => i.label)).toEqual([
+      'New File',
+      'New Folder',
+      'Rename',
+      'Delete',
+      'Copy Path',
+    ]);
+    expect(getExplorerContextMenuItems({ kind: 'folder', isProtected: true }).map((i) => i.label)).toEqual([
+      'New File',
+      'New Folder',
+      'Copy Path',
+    ]);
+    expect(getExplorerContextMenuItems({ kind: 'file', isProtected: false }).map((i) => i.label)).toEqual([
+      'Rename',
+      'Delete',
+      'Copy Path',
+    ]);
+    expect(getExplorerContextMenuItems({ kind: 'file', isProtected: true }).map((i) => i.label)).toEqual([
+      'Copy Path',
+    ]);
+    expect(getExplorerContextMenuItems({ kind: 'empty' }).map((i) => i.label)).toEqual([
+      'New File',
+      'New Folder',
+    ]);
+  });
+
+  it('resolves arrow key navigation for vertical movement, expand/collapse, and parent/first-child jumps', () => {
+    const tree = buildExplorerTree(['src/main.c', 'src/drivers/pwm.c'], [], {
+      showLockedMakefile: false,
+    });
+    // Collapsed src/drivers initially
+    const rowsCollapsed = flattenExplorerTree(tree, new Set(['src/drivers']));
+    // Rows: include, src, src/drivers (collapsed), src/main.c
+    expect(resolveExplorerArrowNavigation('ArrowDown', rowsCollapsed, null)).toEqual({
+      type: 'select',
+      path: 'include',
+    });
+    expect(resolveExplorerArrowNavigation('ArrowDown', rowsCollapsed, 'include')).toEqual({
+      type: 'select',
+      path: 'src',
+    });
+    expect(resolveExplorerArrowNavigation('ArrowUp', rowsCollapsed, 'src')).toEqual({
+      type: 'select',
+      path: 'include',
+    });
+    // ArrowRight on collapsed folder expands it
+    expect(resolveExplorerArrowNavigation('ArrowRight', rowsCollapsed, 'src/drivers')).toEqual({
+      type: 'expand',
+      folderPath: 'src/drivers',
+    });
+    // ArrowLeft on collapsed folder jumps to parent folder
+    expect(resolveExplorerArrowNavigation('ArrowLeft', rowsCollapsed, 'src/drivers')).toEqual({
+      type: 'select',
+      path: 'src',
+    });
+
+    // Expanded src/drivers
+    const rowsExpanded = flattenExplorerTree(tree, new Set());
+    // ArrowRight on expanded folder moves to first child
+    expect(resolveExplorerArrowNavigation('ArrowRight', rowsExpanded, 'src/drivers')).toEqual({
+      type: 'select',
+      path: 'src/drivers/pwm.c',
+    });
+    // ArrowLeft on file moves to parent folder
+    expect(resolveExplorerArrowNavigation('ArrowLeft', rowsExpanded, 'src/drivers/pwm.c')).toEqual({
+      type: 'select',
+      path: 'src/drivers',
+    });
+    // ArrowLeft on expanded folder collapses it
+    expect(resolveExplorerArrowNavigation('ArrowLeft', rowsExpanded, 'src/drivers')).toEqual({
+      type: 'collapse',
+      folderPath: 'src/drivers',
     });
   });
 });

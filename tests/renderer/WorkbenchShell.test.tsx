@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
@@ -520,20 +520,23 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
       expect(screen.getByTestId('explorer-file-src/drivers/pwm.c')).toBeInTheDocument();
     });
 
-    // Protected targets have no rename/delete buttons
+    // Protected targets have no row action buttons (pure VS Code interaction)
     expect(screen.queryByRole('button', { name: 'Rename src' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete src' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Rename include' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete include' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Rename src/main.c' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete src/main.c' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rename src/drivers' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete src/drivers' })).not.toBeInTheDocument();
 
     // Open src/drivers/pwm.c in editor tab
     fireEvent.click(screen.getByTestId('explorer-file-src/drivers/pwm.c'));
     expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/drivers/pwm.c');
 
-    // Rename folder src/drivers -> src/periph
-    fireEvent.click(screen.getByRole('button', { name: 'Rename src/drivers' }));
+    // Rename folder src/drivers -> src/periph via right-click context menu
+    fireEvent.contextMenu(screen.getByTestId('explorer-folder-src/drivers'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
     const renameFolderInput = screen.getByLabelText('Rename folder path');
     expect(renameFolderInput).toHaveValue('drivers');
     fireEvent.change(renameFolderInput, { target: { value: 'periph' } });
@@ -560,8 +563,9 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
       'build/src/periph/nested/adc.o',
     ]);
 
-    // Delete folder src/periph via custom confirmation modal
-    fireEvent.click(screen.getByRole('button', { name: 'Delete src/periph' }));
+    // Delete folder src/periph via right-click context menu + custom confirmation modal
+    fireEvent.contextMenu(screen.getByTestId('explorer-folder-src/periph'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(screen.getByTestId('explorer-delete-modal')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('explorer-delete-confirm-btn'));
 
@@ -579,5 +583,171 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     expect(screen.queryByTestId('explorer-folder-src/periph')).not.toBeInTheDocument();
     const afterDelete = await bridge.loadWorkspace({ width: 1440, height: 900 });
     expect(afterDelete.buildConfig?.compileSources).toEqual(['src/main.c']);
+  });
+
+  it('shows branched explorer right-click context menu, closes on outside click/Escape, and copies VFS path', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      playerFiles: [
+        ...initial.playerFiles,
+        { path: 'src/drivers/pwm.c', content: 'void pwm_init(void) {}\n', mtimeSeq: 2 },
+      ],
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/drivers/pwm.c')).toBeInTheDocument();
+    });
+
+    // 1. Protected folder (src): New File, New Folder, Copy Path only
+    fireEvent.contextMenu(screen.getByTestId('explorer-folder-src'));
+    let menu = screen.getByTestId('explorer-context-menu');
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
+      'New File',
+      'New Folder',
+      'Copy Path',
+    ]);
+    // Escape closes context menu
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('explorer-context-menu')).not.toBeInTheDocument();
+
+    // 2. Unprotected folder (src/drivers): New File, New Folder, Rename, Delete, Copy Path
+    fireEvent.contextMenu(screen.getByTestId('explorer-folder-src/drivers'));
+    menu = screen.getByTestId('explorer-context-menu');
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
+      'New File',
+      'New Folder',
+      'Rename',
+      'Delete',
+      'Copy Path',
+    ]);
+    // Outside click closes context menu
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByTestId('explorer-context-menu')).not.toBeInTheDocument();
+
+    // 3. Protected file (src/main.c): Copy Path only
+    fireEvent.contextMenu(screen.getByTestId('explorer-file-src/main.c'));
+    menu = screen.getByTestId('explorer-context-menu');
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Copy Path']);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Copy Path' }));
+    expect(writeText).toHaveBeenCalledWith('src/main.c');
+    expect(screen.queryByTestId('explorer-context-menu')).not.toBeInTheDocument();
+
+    // 4. Unprotected file (src/drivers/pwm.c): Rename, Delete, Copy Path
+    fireEvent.contextMenu(screen.getByTestId('explorer-file-src/drivers/pwm.c'));
+    menu = screen.getByTestId('explorer-context-menu');
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
+      'Rename',
+      'Delete',
+      'Copy Path',
+    ]);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Copy Path' }));
+    expect(writeText).toHaveBeenCalledWith('src/drivers/pwm.c');
+
+    // 5. Empty explorer area: New File, New Folder -> creates file under src/
+    fireEvent.contextMenu(screen.getByTestId('explorer-body'));
+    menu = screen.getByTestId('explorer-context-menu');
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
+      'New File',
+      'New Folder',
+    ]);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'New File' }));
+    fireEvent.change(screen.getByLabelText('New file path'), { target: { value: 'ctx.c' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/ctx.c')).toBeInTheDocument();
+    });
+  });
+
+  it('supports keyboard navigation (ArrowUp/Down/Left/Right), Enter, F2, Delete, and Escape in explorer tree', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      playerFiles: [
+        ...initial.playerFiles,
+        { path: 'src/drivers/pwm.c', content: 'void pwm_init(void) {}\n', mtimeSeq: 2 },
+      ],
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/drivers/pwm.c')).toBeInTheDocument();
+    });
+
+    const tree = screen.getByRole('tree', { name: 'CHARGE_CRAFT files' });
+    tree.focus();
+
+    // ArrowDown moves selection from first row (include) -> src -> src/drivers
+    fireEvent.keyDown(tree, { key: 'ArrowDown' });
+    expect(screen.getByTestId('explorer-folder-include').closest('[role="treeitem"]')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    fireEvent.keyDown(tree, { key: 'ArrowDown' });
+    expect(screen.getByTestId('explorer-folder-src').closest('[role="treeitem"]')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    fireEvent.keyDown(tree, { key: 'ArrowDown' });
+    expect(
+      screen.getByTestId('explorer-folder-src/drivers').closest('[role="treeitem"]'),
+    ).toHaveAttribute('aria-selected', 'true');
+
+    // F2 on protected folder (src) does nothing; on non-protected src/drivers opens rename
+    fireEvent.keyDown(tree, { key: 'ArrowUp' }); // back to src
+    fireEvent.keyDown(tree, { key: 'F2' });
+    expect(screen.queryByLabelText('Rename folder path')).not.toBeInTheDocument();
+    fireEvent.keyDown(tree, { key: 'Delete' });
+    expect(screen.queryByTestId('explorer-delete-modal')).not.toBeInTheDocument();
+
+    fireEvent.keyDown(tree, { key: 'ArrowDown' }); // src/drivers (expanded)
+    // ArrowLeft collapses expanded folder src/drivers
+    fireEvent.keyDown(tree, { key: 'ArrowLeft' });
+    expect(screen.queryByTestId('explorer-file-src/drivers/pwm.c')).not.toBeInTheDocument();
+
+    // ArrowRight expands collapsed folder src/drivers
+    fireEvent.keyDown(tree, { key: 'ArrowRight' });
+    expect(screen.getByTestId('explorer-file-src/drivers/pwm.c')).toBeInTheDocument();
+
+    // ArrowRight on already expanded folder moves to first child (src/drivers/pwm.c)
+    fireEvent.keyDown(tree, { key: 'ArrowRight' });
+    expect(
+      screen.getByTestId('explorer-file-src/drivers/pwm.c').closest('[role="treeitem"]'),
+    ).toHaveAttribute('aria-selected', 'true');
+
+    // Enter on file opens it in editor
+    fireEvent.keyDown(tree, { key: 'Enter' });
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/drivers/pwm.c');
+
+    // F2 on non-protected file starts inline rename; Escape cancels it
+    fireEvent.keyDown(tree, { key: 'F2' });
+    expect(screen.getByLabelText('Rename file path')).toHaveValue('pwm.c');
+    fireEvent.keyDown(screen.getByLabelText('Rename file path'), { key: 'Escape' });
+    expect(screen.queryByLabelText('Rename file path')).not.toBeInTheDocument();
+
+    // ArrowLeft on file moves back to parent folder (src/drivers)
+    fireEvent.keyDown(tree, { key: 'ArrowLeft' });
+    expect(
+      screen.getByTestId('explorer-folder-src/drivers').closest('[role="treeitem"]'),
+    ).toHaveAttribute('aria-selected', 'true');
+
+    // Delete on non-protected folder opens custom delete modal; Escape closes it
+    fireEvent.keyDown(tree, { key: 'Delete' });
+    expect(screen.getByTestId('explorer-delete-modal')).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByTestId('explorer-delete-modal'), { key: 'Escape' });
+    expect(screen.queryByTestId('explorer-delete-modal')).not.toBeInTheDocument();
+
+    // Enter on folder toggles collapse/expand
+    fireEvent.keyDown(tree, { key: 'Enter' });
+    expect(screen.queryByTestId('explorer-file-src/drivers/pwm.c')).not.toBeInTheDocument();
   });
 });
