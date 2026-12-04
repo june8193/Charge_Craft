@@ -894,4 +894,136 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     expect(screen.getByTestId('explorer-folder-diag-include/hal')).toHaveClass('is-warning');
     expect(screen.getByTestId('explorer-folder-diag-include')).toHaveClass('is-warning');
   });
+
+  it('moves files and user subfolders via drag-and-drop with drop highlight, BuildConfig/tab/empty-folder sync, and protected/root/self/collision blocks', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      playerFiles: [
+        ...initial.playerFiles,
+        { path: 'src/hal/led.c', content: 'void led_on(void) {}\n', mtimeSeq: 2 },
+        { path: 'src/drivers/nested/adc.c', content: 'void adc_init(void) {}\n', mtimeSeq: 3 },
+        { path: 'src/drivers/dup.c', content: 'void dup_a(void) {}\n', mtimeSeq: 4 },
+        { path: 'src/other/dup.c', content: 'void dup_b(void) {}\n', mtimeSeq: 5 },
+      ],
+      buildConfig: {
+        compileSources: ['src/main.c', 'src/hal/led.c', 'src/drivers/nested/adc.c'],
+        linkObjects: ['build/src/main.o', 'build/src/hal/led.o', 'build/src/drivers/nested/adc.o'],
+        includeDirs: ['include'],
+        defines: [],
+        wall: false,
+        optLevel: '-O0',
+      },
+    });
+
+    const { container, unmount } = render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/hal/led.c')).toBeInTheDocument();
+    });
+
+    // Create an empty session subfolder under src/drivers to verify empty folder sync on move
+    fireEvent.click(screen.getByTestId('explorer-folder-src/drivers'));
+    fireEvent.click(screen.getByTestId('explorer-new-folder-btn'));
+    fireEvent.change(screen.getByLabelText('New folder path'), { target: { value: 'empty_sub' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Folder' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-folder-src/drivers/empty_sub')).toBeInTheDocument();
+    });
+
+    // Protected targets are non-draggable and attempting dragStart shows inline error
+    const mainFileRow = screen.getByTestId('explorer-file-src/main.c').closest('[role="treeitem"]')!;
+    const srcFolderRow = screen.getByTestId('explorer-folder-src').closest('[role="treeitem"]')!;
+    const includeFolderRow = screen.getByTestId('explorer-folder-include').closest('[role="treeitem"]')!;
+    expect(mainFileRow).toHaveAttribute('draggable', 'false');
+    expect(srcFolderRow).toHaveAttribute('draggable', 'false');
+    expect(includeFolderRow).toHaveAttribute('draggable', 'false');
+
+    fireEvent.dragStart(mainFileRow);
+    expect(container.querySelector('.cc-tree-error')).toBeInTheDocument();
+
+    // Open src/hal/led.c so we verify open editor tab sync
+    fireEvent.click(screen.getByTestId('explorer-file-src/hal/led.c'));
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/hal/led.c');
+
+    // Drag src/hal/led.c over src/drivers -> highlights target folder, drop moves file
+    const ledFileRow = screen.getByTestId('explorer-file-src/hal/led.c').closest('[role="treeitem"]')!;
+    const driversFolderRow = screen.getByTestId('explorer-folder-src/drivers').closest('[role="treeitem"]')!;
+    expect(ledFileRow).toHaveAttribute('draggable', 'true');
+
+    fireEvent.dragStart(ledFileRow);
+    fireEvent.dragOver(driversFolderRow);
+    expect(driversFolderRow).toHaveClass('is-drop-target');
+    fireEvent.drop(driversFolderRow);
+    fireEvent.dragEnd(ledFileRow);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/drivers/led.c')).toBeInTheDocument();
+      expect(screen.queryByTestId('explorer-file-src/hal/led.c')).not.toBeInTheDocument();
+    });
+    expect(driversFolderRow).not.toHaveClass('is-drop-target');
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/drivers/led.c');
+
+    // Name collision blocked with inline error: src/other/dup.c -> src/drivers (already has dup.c)
+    const otherDupRow = screen.getByTestId('explorer-file-src/other/dup.c').closest('[role="treeitem"]')!;
+    fireEvent.dragStart(otherDupRow);
+    fireEvent.dragOver(driversFolderRow);
+    fireEvent.drop(driversFolderRow);
+    fireEvent.dragEnd(otherDupRow);
+    expect(container.querySelector('.cc-tree-error')).toBeInTheDocument();
+    expect(screen.getByTestId('explorer-file-src/other/dup.c')).toBeInTheDocument();
+
+    // Root-level drop blocked with inline error
+    fireEvent.dragStart(otherDupRow);
+    fireEvent.dragOver(screen.getByTestId('explorer-body'));
+    fireEvent.drop(screen.getByTestId('explorer-body'));
+    fireEvent.dragEnd(otherDupRow);
+    expect(container.querySelector('.cc-tree-error')).toBeInTheDocument();
+
+    // Drag subfolder src/drivers onto its own descendant src/drivers/nested -> no highlight, drop blocked with error
+    const currentDriversRow = screen.getByTestId('explorer-folder-src/drivers').closest('[role="treeitem"]')!;
+    const nestedRow = screen.getByTestId('explorer-folder-src/drivers/nested').closest('[role="treeitem"]')!;
+    fireEvent.dragStart(currentDriversRow);
+    fireEvent.dragOver(nestedRow);
+    expect(nestedRow).not.toHaveClass('is-drop-target');
+    fireEvent.drop(nestedRow);
+    fireEvent.dragEnd(currentDriversRow);
+    expect(container.querySelector('.cc-tree-error')).toBeInTheDocument();
+
+    // Drag subfolder src/drivers onto include -> moves files, empty subfolder, BuildConfig, and open tab
+    fireEvent.dragStart(currentDriversRow);
+    fireEvent.dragOver(includeFolderRow);
+    expect(includeFolderRow).toHaveClass('is-drop-target');
+    fireEvent.drop(includeFolderRow);
+    fireEvent.dragEnd(currentDriversRow);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-folder-include/drivers')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-include/drivers/led.c')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-include/drivers/nested/adc.c')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-folder-include/drivers/empty_sub')).toBeInTheDocument();
+      expect(screen.queryByTestId('explorer-folder-src/drivers')).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('include/drivers/led.c');
+
+    const saved = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    expect(saved.buildConfig?.compileSources).toEqual([
+      'src/main.c',
+      'include/drivers/led.c',
+      'include/drivers/nested/adc.c',
+    ]);
+    expect(saved.buildConfig?.linkObjects).toEqual([
+      'build/src/main.o',
+      'build/include/drivers/led.o',
+      'build/include/drivers/nested/adc.o',
+    ]);
+
+    // Remount and verify persisted file moves
+    unmount();
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-include/drivers/led.c')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-include/drivers/nested/adc.c')).toBeInTheDocument();
+    });
+  });
 });

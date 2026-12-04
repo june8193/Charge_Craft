@@ -102,10 +102,12 @@ import { getViewportSize } from './viewport';
 import {
   ExplorerSidebar,
   type DeleteFolderResult,
+  type MoveExplorerItemResult,
   type RenameFolderResult,
 } from './ExplorerSidebar';
 import {
   isProtectedExplorerPath,
+  planExplorerMove,
   planFolderDelete,
   planFolderRename,
 } from './explorerTreeModel';
@@ -708,6 +710,22 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     [buildConfig, commitWorkspaceMutation, playerFiles],
   );
 
+  const applyBatchFileRenames = useCallback(
+    (fileRenames: readonly { oldPath: string; newPath: string }[]) => {
+      if (fileRenames.length === 0) return;
+      const renameMap = new Map(fileRenames.map((r) => [r.oldPath, r.newPath]));
+      const nextFiles = playerFiles.map((f) => {
+        const nextPath = renameMap.get(f.path);
+        return nextPath ? { ...f, path: nextPath } : f;
+      });
+      const nextBuildConfig = renameSourcesInBuildConfig(buildConfig, fileRenames);
+      commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) =>
+        renameFilesInDockedLayout(prev, fileRenames, getViewportSize()),
+      );
+    },
+    [buildConfig, commitWorkspaceMutation, playerFiles],
+  );
+
   const handleRenameFolder = useCallback(
     (
       oldFolderPath: string,
@@ -725,24 +743,46 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         return result;
       }
       const { plan } = result;
-      if (plan.fileRenames.length > 0) {
-        const renameMap = new Map(plan.fileRenames.map((r) => [r.oldPath, r.newPath]));
-        const nextFiles = playerFiles.map((f) => {
-          const nextPath = renameMap.get(f.path);
-          return nextPath ? { ...f, path: nextPath } : f;
-        });
-        const nextBuildConfig = renameSourcesInBuildConfig(buildConfig, plan.fileRenames);
-        commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) =>
-          renameFilesInDockedLayout(prev, plan.fileRenames, getViewportSize()),
-        );
-      }
+      applyBatchFileRenames(plan.fileRenames);
       return {
         ok: true,
         newFolderPath: plan.newFolderPath,
         emptyFolderRenames: plan.emptyFolderRenames,
       };
     },
-    [buildConfig, commitWorkspaceMutation, playerFiles],
+    [applyBatchFileRenames, playerFiles],
+  );
+
+  const handleMoveExplorerItem = useCallback(
+    (
+      sourceKind: 'file' | 'folder',
+      sourcePath: string,
+      targetFolderPath: string,
+      emptyFolders: readonly string[],
+    ): MoveExplorerItemResult => {
+      const result = planExplorerMove(
+        sourceKind,
+        sourcePath,
+        targetFolderPath,
+        playerFiles.map((f) => f.path),
+        emptyFolders,
+        SYSTEM_OVERLAY_FILES,
+      );
+      if (!result.ok) {
+        return result;
+      }
+      const { plan } = result;
+      if (plan.changed) {
+        applyBatchFileRenames(plan.fileRenames);
+      }
+      return {
+        ok: true,
+        newPath: plan.newPath,
+        changed: plan.changed,
+        emptyFolderRenames: plan.emptyFolderRenames,
+      };
+    },
+    [applyBatchFileRenames, playerFiles],
   );
 
   const handleDeleteFolder = useCallback(
@@ -1447,6 +1487,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
                     onDeleteFile={handleDeleteFile}
                     onRenameFolder={handleRenameFolder}
                     onDeleteFolder={handleDeleteFolder}
+                    onMoveExplorerItem={handleMoveExplorerItem}
                   />
                 )}
                 {layout.leftSidebar.view === 'briefing' && activeStage && (

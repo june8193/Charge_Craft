@@ -5,6 +5,8 @@ import {
   collectFolderPaths,
   flattenExplorerTree,
   getExplorerContextMenuItems,
+  isValidExplorerDropTarget,
+  planExplorerMove,
   planFolderDelete,
   planFolderRename,
   resolveBasenameRenamePath,
@@ -358,5 +360,83 @@ describe('explorerTreeModel', () => {
       severity: 'warning',
     });
     expect(summary.size).toBe(8);
+  });
+
+  it('plans file and folder moves while blocking protected, root, self/descendant, and colliding targets', () => {
+    const files = [
+      'src/main.c',
+      'src/hal/led.c',
+      'src/drivers/pwm.c',
+      'src/drivers/nested/adc.c',
+      'include/hal/led.h',
+      'Makefile',
+    ];
+    const emptyFolders = ['src/drivers/empty_sub', 'include/empty_inc'];
+
+    // Valid drop target checks
+    expect(isValidExplorerDropTarget('file', 'src/hal/led.c', 'src/drivers')).toBe(true);
+    expect(isValidExplorerDropTarget('folder', 'src/drivers', 'include')).toBe(true);
+    expect(isValidExplorerDropTarget('file', 'src/hal/led.c', 'src/hal')).toBe(false); // same parent
+    expect(isValidExplorerDropTarget('folder', 'src/drivers', 'src/drivers')).toBe(false); // self
+    expect(isValidExplorerDropTarget('folder', 'src/drivers', 'src/drivers/nested')).toBe(false); // descendant
+    expect(isValidExplorerDropTarget('file', 'src/hal/led.c', '')).toBe(false); // root
+
+    // Protected sources blocked
+    expect(planExplorerMove('file', 'src/main.c', 'src/drivers', files, emptyFolders, {}).ok).toBe(false);
+    expect(planExplorerMove('file', 'Makefile', 'src', files, emptyFolders, {}).ok).toBe(false);
+    expect(planExplorerMove('folder', 'src', 'include', files, emptyFolders, {}).ok).toBe(false);
+    expect(planExplorerMove('folder', 'include', 'src', files, emptyFolders, {}).ok).toBe(false);
+
+    // Root-level drop blocked
+    expect(planExplorerMove('file', 'src/hal/led.c', '', files, emptyFolders, {}).ok).toBe(false);
+    expect(planExplorerMove('folder', 'src/drivers', '', files, emptyFolders, {}).ok).toBe(false);
+
+    // Self / descendant drop blocked
+    expect(planExplorerMove('folder', 'src/drivers', 'src/drivers', files, emptyFolders, {}).ok).toBe(false);
+    expect(
+      planExplorerMove('folder', 'src/drivers', 'src/drivers/nested', files, emptyFolders, {}).ok,
+    ).toBe(false);
+
+    // Name collision blocked
+    expect(
+      planExplorerMove('file', 'src/hal/led.c', 'src/drivers', ['src/drivers/led.c', ...files], emptyFolders, {})
+        .ok,
+    ).toBe(false);
+    expect(
+      planExplorerMove('folder', 'src/hal', 'include', files, emptyFolders, {}).ok,
+    ).toBe(false); // include/hal already exists
+
+    // Valid file move
+    expect(planExplorerMove('file', 'src/hal/led.c', 'src/drivers', files, emptyFolders, {})).toEqual({
+      ok: true,
+      plan: {
+        sourceKind: 'file',
+        sourcePath: 'src/hal/led.c',
+        targetFolderPath: 'src/drivers',
+        newPath: 'src/drivers/led.c',
+        changed: true,
+        fileRenames: [{ oldPath: 'src/hal/led.c', newPath: 'src/drivers/led.c' }],
+        emptyFolderRenames: [],
+      },
+    });
+
+    // Valid folder move with nested files and empty folders
+    expect(planExplorerMove('folder', 'src/drivers', 'include', files, emptyFolders, {})).toEqual({
+      ok: true,
+      plan: {
+        sourceKind: 'folder',
+        sourcePath: 'src/drivers',
+        targetFolderPath: 'include',
+        newPath: 'include/drivers',
+        changed: true,
+        fileRenames: [
+          { oldPath: 'src/drivers/pwm.c', newPath: 'include/drivers/pwm.c' },
+          { oldPath: 'src/drivers/nested/adc.c', newPath: 'include/drivers/nested/adc.c' },
+        ],
+        emptyFolderRenames: [
+          { oldPath: 'src/drivers/empty_sub', newPath: 'include/drivers/empty_sub' },
+        ],
+      },
+    });
   });
 });

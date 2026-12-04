@@ -5,6 +5,7 @@ import {
   collectFolderPaths,
   flattenExplorerTree,
   getExplorerContextMenuItems,
+  isValidExplorerDropTarget,
   resolveBasenameRenamePath,
   resolveExplorerArrowNavigation,
   resolveNewFilePath,
@@ -28,6 +29,15 @@ export type DeleteFolderResult =
   | { ok: true; deletedEmptyFolders: string[] }
   | { ok: false; error: string };
 
+export type MoveExplorerItemResult =
+  | {
+      ok: true;
+      newPath: string;
+      changed: boolean;
+      emptyFolderRenames: Array<{ oldPath: string; newPath: string }>;
+    }
+  | { ok: false; error: string };
+
 interface ExplorerSidebarProps {
   filePaths: readonly string[];
   activeFilePath: string;
@@ -44,6 +54,12 @@ interface ExplorerSidebarProps {
     emptyFolders: readonly string[],
   ) => RenameFolderResult;
   onDeleteFolder: (folderPath: string, emptyFolders: readonly string[]) => DeleteFolderResult;
+  onMoveExplorerItem?: (
+    sourceKind: 'file' | 'folder',
+    sourcePath: string,
+    targetFolderPath: string,
+    emptyFolders: readonly string[],
+  ) => MoveExplorerItemResult;
 }
 
 function FolderSvgIcon({ isOpen }: { isOpen: boolean }) {
@@ -216,6 +232,7 @@ export function ExplorerSidebar({
   onDeleteFile,
   onRenameFolder,
   onDeleteFolder,
+  onMoveExplorerItem,
 }: ExplorerSidebarProps) {
   const [isWorkspaceExpanded, setIsWorkspaceExpanded] = useState(true);
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
@@ -237,6 +254,11 @@ export function ExplorerSidebar({
     affectedFileCount: number;
   } | null>(null);
   const [treeError, setTreeError] = useState<string | null>(null);
+  const [draggingItem, setDraggingItem] = useState<{
+    kind: 'file' | 'folder';
+    path: string;
+  } | null>(null);
+  const [dragOverFolderPath, setDragOverFolderPath] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -373,6 +395,29 @@ export function ExplorerSidebar({
     resetCreateState();
   };
 
+  const remapFolderUiState = (
+    oldFolderPath: string,
+    newFolderPath: string,
+    emptyFolderRenames: Array<{ oldPath: string; newPath: string }>,
+  ) => {
+    const emptyRenameMap = new Map(emptyFolderRenames.map((r) => [r.oldPath, r.newPath]));
+    if (emptyRenameMap.size > 0) {
+      setEmptyFolders((prev) => prev.map((f) => emptyRenameMap.get(f) ?? f));
+    }
+    const oldPrefix = `${oldFolderPath}/`;
+    setCollapsedFolders((prev) => {
+      const next = new Set<string>();
+      for (const p of prev) {
+        if (p === oldFolderPath || p.startsWith(oldPrefix)) {
+          next.add(`${newFolderPath}${p.slice(oldFolderPath.length)}`);
+        } else {
+          next.add(p);
+        }
+      }
+      return next;
+    });
+  };
+
   const handleConfirmRename = () => {
     if (!renamingTarget) return;
     if (renamingTarget.kind === 'file') {
@@ -398,24 +443,7 @@ export function ExplorerSidebar({
       setTreeError(result.error);
       return;
     }
-    const emptyRenameMap = new Map(
-      result.emptyFolderRenames.map((r) => [r.oldPath, r.newPath]),
-    );
-    if (emptyRenameMap.size > 0) {
-      setEmptyFolders((prev) => prev.map((f) => emptyRenameMap.get(f) ?? f));
-    }
-    const oldPrefix = `${renamingTarget.path}/`;
-    setCollapsedFolders((prev) => {
-      const next = new Set<string>();
-      for (const p of prev) {
-        if (p === renamingTarget.path || p.startsWith(oldPrefix)) {
-          next.add(`${result.newFolderPath}${p.slice(renamingTarget.path.length)}`);
-        } else {
-          next.add(p);
-        }
-      }
-      return next;
-    });
+    remapFolderUiState(renamingTarget.path, result.newFolderPath, result.emptyFolderRenames);
     setSelectedPath(result.newFolderPath);
     setTreeError(null);
     setRenamingTarget(null);
@@ -590,6 +618,72 @@ export function ExplorerSidebar({
       });
     }
   };
+  const handleRowDragStart = (e: React.DragEvent, row: FlatExplorerRow) => {
+    if (row.kind === 'locked' || row.isProtected) {
+      e.preventDefault();
+      setDraggingItem(null);
+      setDragOverFolderPath(null);
+      setTreeError(`보호된 항목은 이동할 수 없습니다: ${row.path}`);
+      return;
+    }
+    const item = { kind: row.kind, path: row.path } as const;
+    setTreeError(null);
+    setDraggingItem(item);
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('application/x-cc-explorer-item', JSON.stringify(item));
+    }
+  };
+
+  const handleRowDragEnd = () => {
+    setDraggingItem(null);
+    setDragOverFolderPath(null);
+  };
+
+  const resolveDraggedItem = (
+    e: React.DragEvent,
+  ): { kind: 'file' | 'folder'; path: string } | null => {
+    if (draggingItem) return draggingItem;
+    const raw = e.dataTransfer?.getData('application/x-cc-explorer-item');
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as { kind?: string; path?: string };
+      if ((parsed.kind === 'file' || parsed.kind === 'folder') && typeof parsed.path === 'string') {
+        return { kind: parsed.kind, path: parsed.path };
+      }
+    } catch {
+      // ignore malformed drag payload
+    }
+    return null;
+  };
+
+  const handleDropOnTarget = (e: React.DragEvent, targetFolderPath: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOverFolderPath(null);
+    const item = resolveDraggedItem(e);
+    setDraggingItem(null);
+    if (!item || !onMoveExplorerItem) return;
+
+    const result = onMoveExplorerItem(item.kind, item.path, targetFolderPath, emptyFolders);
+    if (!result.ok) {
+      setTreeError(result.error);
+      return;
+    }
+    if (!result.changed) {
+      setTreeError(null);
+      return;
+    }
+    if (item.kind === 'folder') {
+      remapFolderUiState(item.path, result.newPath, result.emptyFolderRenames);
+    }
+    if (targetFolderPath) {
+      expandFolderAncestors(targetFolderPath);
+    }
+    setSelectedPath(result.newPath);
+    setTreeError(null);
+  };
+
   const renderIndentGuides = (depth: number) => {
     if (depth <= 0) return null;
     return (
@@ -662,6 +756,8 @@ export function ExplorerSidebar({
 
     if (row.kind === 'folder') {
       const diagSummary = diagnosticMap.get(row.path);
+      const isDropTarget = dragOverFolderPath === row.path;
+      const isDragging = draggingItem?.path === row.path;
       return (
         <div
           key={row.id}
@@ -670,8 +766,34 @@ export function ExplorerSidebar({
           aria-expanded={row.isExpanded}
           aria-selected={isSelected}
           data-explorer-path={row.path}
-          className={`cc-tree-item cc-tree-folder-row ${isSelected ? 'is-selected' : ''} ${diagSummary ? `is-diag-${diagSummary.severity}` : ''}`}
+          draggable={!row.isProtected}
+          className={`cc-tree-item cc-tree-folder-row ${isSelected ? 'is-selected' : ''} ${isDropTarget ? 'is-drop-target' : ''} ${isDragging ? 'is-dragging' : ''} ${diagSummary ? `is-diag-${diagSummary.severity}` : ''}`}
           onContextMenu={(e) => openRowContextMenu(e, row)}
+          onDragStart={(e) => handleRowDragStart(e, row)}
+          onDragEnd={handleRowDragEnd}
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (
+              draggingItem &&
+              isValidExplorerDropTarget(draggingItem.kind, draggingItem.path, row.path)
+            ) {
+              if (dragOverFolderPath !== row.path) {
+                setDragOverFolderPath(row.path);
+              }
+            } else if (dragOverFolderPath === row.path) {
+              setDragOverFolderPath(null);
+            }
+          }}
+          onDragLeave={(e) => {
+            if (
+              dragOverFolderPath === row.path &&
+              !e.currentTarget.contains(e.relatedTarget as Node | null)
+            ) {
+              setDragOverFolderPath(null);
+            }
+          }}
+          onDrop={(e) => handleDropOnTarget(e, row.path)}
         >
           {renderIndentGuides(row.depth)}
           <button
@@ -730,6 +852,7 @@ export function ExplorerSidebar({
     const isFileSelected = isSelected || isActive;
     const isDirty = dirtyPaths?.has(row.path) ?? false;
     const diagSummary = diagnosticMap.get(row.path);
+    const isDragging = draggingItem?.path === row.path;
 
     return (
       <div
@@ -738,8 +861,11 @@ export function ExplorerSidebar({
         role="treeitem"
         aria-selected={isFileSelected}
         data-explorer-path={row.path}
-        className={`cc-tree-item cc-tree-file-row ${isActive ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''} ${diagSummary ? `is-diag-${diagSummary.severity}` : ''}`}
+        draggable={!row.isProtected}
+        className={`cc-tree-item cc-tree-file-row ${isActive ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''} ${isDragging ? 'is-dragging' : ''} ${diagSummary ? `is-diag-${diagSummary.severity}` : ''}`}
         onContextMenu={(e) => openRowContextMenu(e, row)}
+        onDragStart={(e) => handleRowDragStart(e, row)}
+        onDragEnd={handleRowDragEnd}
       >
         {renderIndentGuides(row.depth)}
         <button
@@ -848,6 +974,15 @@ export function ExplorerSidebar({
               e.preventDefault();
               setContextMenu({ x: e.clientX, y: e.clientY, target: { kind: 'empty' } });
             }}
+            onDragOver={(e) => {
+              if (draggingItem) {
+                e.preventDefault();
+                if (dragOverFolderPath !== null) {
+                  setDragOverFolderPath(null);
+                }
+              }
+            }}
+            onDrop={(e) => handleDropOnTarget(e, '')}
           >
             {treeError && <div className="cc-tree-error">{treeError}</div>}
 

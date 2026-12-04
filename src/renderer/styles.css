@@ -3625,3 +3625,13 @@ body,
 .cc-tree-diag-dot.is-warning {
   background: #fbbf24;
 }
+
+.cc-tree-folder-row.is-drop-target {
+  background: rgba(56, 189, 248, 0.16);
+  outline: 1px dashed var(--cc-accent-border);
+  outline-offset: -1px;
+}
+
+.cc-tree-item.is-dragging {
+  opacity: 0.55;
+}

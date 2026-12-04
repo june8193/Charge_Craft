@@ -381,32 +381,29 @@ export function resolveBasenameRenamePath(
   return { ok: true, path: joinWithParent(oldPath, nameCheck.path) };
 }
 
-/**
- * Plans an atomic subfolder rename (nested files + session empty folders),
- * blocking protected paths, overlay collisions, and existing target collisions.
- */
-export function planFolderRename(
+function getParentFolderPath(path: string): string {
+  const lastSlash = path.lastIndexOf('/');
+  return lastSlash > 0 ? path.slice(0, lastSlash) : '';
+}
+
+function getBaseName(path: string): string {
+  const lastSlash = path.lastIndexOf('/');
+  return lastSlash >= 0 ? path.slice(lastSlash + 1) : path;
+}
+
+function buildFolderSubtreeRenamePlan(
   oldFolderPath: string,
-  rawNewName: string,
+  newFolderPath: string,
   filePaths: readonly string[],
-  emptyFolders: readonly string[] = [],
-  overlayFiles: Record<string, string> = {},
+  emptyFolders: readonly string[],
+  overlayFiles: Record<string, string>,
 ): { ok: true; plan: FolderRenamePlan } | { ok: false; error: string } {
-  if (isProtectedExplorerPath(oldFolderPath)) {
-    return { ok: false, error: `보호된 폴더는 이름을 변경할 수 없습니다: ${oldFolderPath}` };
-  }
   const prefix = `${oldFolderPath}/`;
   const nestedFiles = filePaths.filter((p) => p.startsWith(prefix));
   if (nestedFiles.some((p) => isProtectedExplorerPath(p))) {
-    return { ok: false, error: '보호된 파일이 포함된 폴더는 이름을 변경할 수 없습니다.' };
+    return { ok: false, error: '보호된 파일이 포함된 폴더는 변경할 수 없습니다.' };
   }
 
-  const nameCheck = validateSingleSegmentName(rawNewName, '폴더');
-  if (!nameCheck.ok) {
-    return nameCheck;
-  }
-
-  const newFolderPath = joinWithParent(oldFolderPath, nameCheck.path);
   if (newFolderPath === oldFolderPath) {
     return {
       ok: true,
@@ -456,6 +453,167 @@ export function planFolderRename(
       newFolderPath,
       fileRenames,
       emptyFolderRenames,
+    },
+  };
+}
+
+/**
+ * Plans an atomic subfolder rename (nested files + session empty folders),
+ * blocking protected paths, overlay collisions, and existing target collisions.
+ */
+export function planFolderRename(
+  oldFolderPath: string,
+  rawNewName: string,
+  filePaths: readonly string[],
+  emptyFolders: readonly string[] = [],
+  overlayFiles: Record<string, string> = {},
+): { ok: true; plan: FolderRenamePlan } | { ok: false; error: string } {
+  if (isProtectedExplorerPath(oldFolderPath)) {
+    return { ok: false, error: `보호된 폴더는 이름을 변경할 수 없습니다: ${oldFolderPath}` };
+  }
+  const nameCheck = validateSingleSegmentName(rawNewName, '폴더');
+  if (!nameCheck.ok) {
+    return nameCheck;
+  }
+
+  const newFolderPath = joinWithParent(oldFolderPath, nameCheck.path);
+  return buildFolderSubtreeRenamePlan(
+    oldFolderPath,
+    newFolderPath,
+    filePaths,
+    emptyFolders,
+    overlayFiles,
+  );
+}
+
+export interface ExplorerMovePlan {
+  sourceKind: 'file' | 'folder';
+  sourcePath: string;
+  targetFolderPath: string;
+  newPath: string;
+  changed: boolean;
+  fileRenames: Array<{ oldPath: string; newPath: string }>;
+  emptyFolderRenames: Array<{ oldPath: string; newPath: string }>;
+}
+
+export type ExplorerMovePlanResult =
+  | { ok: true; plan: ExplorerMovePlan }
+  | { ok: false; error: string };
+
+function getMoveStructureError(
+  sourceKind: 'file' | 'folder',
+  sourcePath: string,
+  targetFolderPath: string,
+): string | null {
+  if (isProtectedExplorerPath(sourcePath)) {
+    return `보호된 항목은 이동할 수 없습니다: ${sourcePath}`;
+  }
+  if (!isEditableWorkspaceSubpath(targetFolderPath)) {
+    return '루트 레벨로는 이동할 수 없습니다. src/ 또는 include/ 하위 폴더에 드롭하세요.';
+  }
+  if (
+    sourceKind === 'folder' &&
+    (targetFolderPath === sourcePath || targetFolderPath.startsWith(`${sourcePath}/`))
+  ) {
+    return '자기 자신이나 하위 폴더로는 이동할 수 없습니다.';
+  }
+  return null;
+}
+
+/**
+ * Returns whether dragging sourcePath onto targetFolderPath is structurally valid for drop highlighting.
+ */
+export function isValidExplorerDropTarget(
+  sourceKind: 'file' | 'folder',
+  sourcePath: string,
+  targetFolderPath: string,
+): boolean {
+  if (getMoveStructureError(sourceKind, sourcePath, targetFolderPath) !== null) {
+    return false;
+  }
+  return getParentFolderPath(sourcePath) !== targetFolderPath;
+}
+
+/**
+ * Plans an atomic file or subfolder drag-and-drop move under src/ or include/,
+ * blocking protected targets, root-level drops, self/descendant drops, and collisions.
+ */
+export function planExplorerMove(
+  sourceKind: 'file' | 'folder',
+  sourcePath: string,
+  targetFolderPath: string,
+  filePaths: readonly string[],
+  emptyFolders: readonly string[] = [],
+  overlayFiles: Record<string, string> = {},
+): ExplorerMovePlanResult {
+  const structureError = getMoveStructureError(sourceKind, sourcePath, targetFolderPath);
+  if (structureError) {
+    return { ok: false, error: structureError };
+  }
+  const knownFolders = collectKnownFolders(filePaths, emptyFolders);
+  if (!knownFolders.has(targetFolderPath)) {
+    return { ok: false, error: `유효하지 않은 대상 폴더입니다: ${targetFolderPath}` };
+  }
+
+  const newPath = `${targetFolderPath}/${getBaseName(sourcePath)}`;
+  if (newPath === sourcePath) {
+    return {
+      ok: true,
+      plan: {
+        sourceKind,
+        sourcePath,
+        targetFolderPath,
+        newPath,
+        changed: false,
+        fileRenames: [],
+        emptyFolderRenames: [],
+      },
+    };
+  }
+
+  if (sourceKind === 'file') {
+    if (
+      filePaths.includes(newPath) ||
+      knownFolders.has(newPath) ||
+      Object.prototype.hasOwnProperty.call(overlayFiles, newPath)
+    ) {
+      return { ok: false, error: `이미 존재하는 경로입니다: ${newPath}` };
+    }
+    return {
+      ok: true,
+      plan: {
+        sourceKind,
+        sourcePath,
+        targetFolderPath,
+        newPath,
+        changed: true,
+        fileRenames: [{ oldPath: sourcePath, newPath }],
+        emptyFolderRenames: [],
+      },
+    };
+  }
+
+  const folderResult = buildFolderSubtreeRenamePlan(
+    sourcePath,
+    newPath,
+    filePaths,
+    emptyFolders,
+    overlayFiles,
+  );
+  if (!folderResult.ok) {
+    return folderResult;
+  }
+
+  return {
+    ok: true,
+    plan: {
+      sourceKind,
+      sourcePath,
+      targetFolderPath,
+      newPath,
+      changed: true,
+      fileRenames: folderResult.plan.fileRenames,
+      emptyFolderRenames: folderResult.plan.emptyFolderRenames,
     },
   };
 }
