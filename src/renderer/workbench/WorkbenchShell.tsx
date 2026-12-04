@@ -1438,6 +1438,8 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
                   <ExplorerSidebar
                     filePaths={filePaths}
                     activeFilePath={activeFilePath}
+                    dirtyPaths={dirtyPaths}
+                    diagnostics={diagnostics}
                     buildStage4Active={buildStage4Active}
                     onSelectFile={handleSelectFile}
                     onCreateFile={handleCreateFile}

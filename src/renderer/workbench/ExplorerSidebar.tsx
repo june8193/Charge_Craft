@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  aggregateExplorerDiagnostics,
   buildExplorerTree,
   collectFolderPaths,
   flattenExplorerTree,
@@ -10,6 +11,8 @@ import {
   resolveNewFolderPath,
   resolveTargetFolder,
   type ExplorerContextMenuAction,
+  type ExplorerDiagnosticInput,
+  type ExplorerDiagnosticSummary,
   type FlatExplorerRow,
 } from './explorerTreeModel';
 
@@ -28,6 +31,8 @@ export type DeleteFolderResult =
 interface ExplorerSidebarProps {
   filePaths: readonly string[];
   activeFilePath: string;
+  dirtyPaths?: ReadonlySet<string>;
+  diagnostics?: readonly ExplorerDiagnosticInput[];
   buildStage4Active?: boolean;
   onSelectFile: (path: string) => void;
   onCreateFile: (path: string) => string | null;
@@ -188,9 +193,22 @@ function InlinePathForm({
   );
 }
 
+function formatDiagnosticTitle(summary: ExplorerDiagnosticSummary): string {
+  const parts: string[] = [];
+  if (summary.errorCount > 0) {
+    parts.push(`${summary.errorCount} ${summary.errorCount === 1 ? 'error' : 'errors'}`);
+  }
+  if (summary.warningCount > 0) {
+    parts.push(`${summary.warningCount} ${summary.warningCount === 1 ? 'warning' : 'warnings'}`);
+  }
+  return parts.join(', ');
+}
+
 export function ExplorerSidebar({
   filePaths,
   activeFilePath,
+  dirtyPaths,
+  diagnostics = [],
   buildStage4Active = false,
   onSelectFile,
   onCreateFile,
@@ -260,6 +278,11 @@ export function ExplorerSidebar({
   const visibleRows = useMemo(
     () => flattenExplorerTree(tree, collapsedFolders),
     [tree, collapsedFolders],
+  );
+
+  const diagnosticMap = useMemo(
+    () => aggregateExplorerDiagnostics(diagnostics),
+    [diagnostics],
   );
 
   const expandFolderAncestors = (folderPath: string) => {
@@ -638,6 +661,7 @@ export function ExplorerSidebar({
     }
 
     if (row.kind === 'folder') {
+      const diagSummary = diagnosticMap.get(row.path);
       return (
         <div
           key={row.id}
@@ -646,7 +670,7 @@ export function ExplorerSidebar({
           aria-expanded={row.isExpanded}
           aria-selected={isSelected}
           data-explorer-path={row.path}
-          className={`cc-tree-item cc-tree-folder-row ${isSelected ? 'is-selected' : ''}`}
+          className={`cc-tree-item cc-tree-folder-row ${isSelected ? 'is-selected' : ''} ${diagSummary ? `is-diag-${diagSummary.severity}` : ''}`}
           onContextMenu={(e) => openRowContextMenu(e, row)}
         >
           {renderIndentGuides(row.depth)}
@@ -665,6 +689,16 @@ export function ExplorerSidebar({
             </span>
             <FolderSvgIcon isOpen={row.isExpanded} />
             <span className="cc-tree-label">{row.name}</span>
+            {diagSummary && (
+              <span className="cc-tree-status-indicators">
+                <span
+                  className={`cc-tree-diag-dot is-${diagSummary.severity}`}
+                  data-testid={`explorer-folder-diag-${row.path}`}
+                  title={formatDiagnosticTitle(diagSummary)}
+                  aria-label={formatDiagnosticTitle(diagSummary)}
+                />
+              </span>
+            )}
           </button>
         </div>
       );
@@ -694,6 +728,8 @@ export function ExplorerSidebar({
 
     const isActive = activeFilePath === row.path;
     const isFileSelected = isSelected || isActive;
+    const isDirty = dirtyPaths?.has(row.path) ?? false;
+    const diagSummary = diagnosticMap.get(row.path);
 
     return (
       <div
@@ -702,7 +738,7 @@ export function ExplorerSidebar({
         role="treeitem"
         aria-selected={isFileSelected}
         data-explorer-path={row.path}
-        className={`cc-tree-item cc-tree-file-row ${isActive ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''}`}
+        className={`cc-tree-item cc-tree-file-row ${isActive ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''} ${diagSummary ? `is-diag-${diagSummary.severity}` : ''}`}
         onContextMenu={(e) => openRowContextMenu(e, row)}
       >
         {renderIndentGuides(row.depth)}
@@ -720,6 +756,30 @@ export function ExplorerSidebar({
           <span className="cc-tree-chevron-spacer" aria-hidden="true" />
           <FileTypeSvgIcon fileName={row.name} />
           <span className="cc-tree-label">{row.name}</span>
+          {(isDirty || diagSummary) && (
+            <span className="cc-tree-status-indicators">
+              {isDirty && (
+                <span
+                  className="cc-tree-dirty-dot"
+                  data-testid={`explorer-dirty-${row.path}`}
+                  title="Unsaved changes"
+                  aria-label="Unsaved changes"
+                >
+                  ●
+                </span>
+              )}
+              {diagSummary && (
+                <span
+                  className={`cc-tree-diag-badge is-${diagSummary.severity}`}
+                  data-testid={`explorer-diag-badge-${row.path}`}
+                  title={formatDiagnosticTitle(diagSummary)}
+                  aria-label={formatDiagnosticTitle(diagSummary)}
+                >
+                  {diagSummary.severity === 'error' ? diagSummary.errorCount : diagSummary.warningCount}
+                </span>
+              )}
+            </span>
+          )}
         </button>
       </div>
     );

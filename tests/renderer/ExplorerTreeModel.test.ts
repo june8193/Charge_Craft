@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  aggregateExplorerDiagnostics,
   buildExplorerTree,
   collectFolderPaths,
   flattenExplorerTree,
@@ -304,5 +305,58 @@ describe('explorerTreeModel', () => {
       type: 'collapse',
       folderPath: 'src/drivers',
     });
+  });
+
+  it('aggregates file diagnostics and bubbles severity up to all ancestor folders with error priority', () => {
+    const summary = aggregateExplorerDiagnostics([
+      { file: 'src/hal/gpio/pin.c', severity: 'warning' },
+      { file: 'src/hal/gpio/pin.c', severity: 'warning' },
+      { file: 'src/hal/pwm.c', severity: 'error' },
+      { file: 'src/hal/pwm.c', severity: 'warning' },
+      { file: 'include/hal/board.h', severity: 'warning' },
+      { file: null, severity: 'error' },
+    ]);
+
+    expect(summary.get('src/hal/gpio/pin.c')).toEqual({
+      errorCount: 0,
+      warningCount: 2,
+      severity: 'warning',
+    });
+    expect(summary.get('src/hal/pwm.c')).toEqual({
+      errorCount: 1,
+      warningCount: 1,
+      severity: 'error',
+    });
+    expect(summary.get('src/hal/gpio')).toEqual({
+      errorCount: 0,
+      warningCount: 2,
+      severity: 'warning',
+    });
+    expect(summary.get('src/hal')).toEqual({
+      errorCount: 1,
+      warningCount: 3,
+      severity: 'error',
+    });
+    expect(summary.get('src')).toEqual({
+      errorCount: 1,
+      warningCount: 3,
+      severity: 'error',
+    });
+    expect(summary.get('include/hal')).toEqual({
+      errorCount: 0,
+      warningCount: 1,
+      severity: 'warning',
+    });
+    expect(summary.get('include')).toEqual({
+      errorCount: 0,
+      warningCount: 1,
+      severity: 'warning',
+    });
+    expect(summary.get('include/hal/board.h')).toEqual({
+      errorCount: 0,
+      warningCount: 1,
+      severity: 'warning',
+    });
+    expect(summary.size).toBe(8);
   });
 });

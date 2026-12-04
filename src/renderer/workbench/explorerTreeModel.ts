@@ -614,3 +614,61 @@ export function resolveExplorerArrowNavigation(
   }
   return { type: 'none' };
 }
+
+export interface ExplorerDiagnosticSummary {
+  errorCount: number;
+  warningCount: number;
+  severity: 'error' | 'warning';
+}
+
+export interface ExplorerDiagnosticInput {
+  file: string | null;
+  severity: 'error' | 'warning';
+}
+
+function recordDiagnosticOnPath(
+  map: Map<string, ExplorerDiagnosticSummary>,
+  path: string,
+  severity: 'error' | 'warning',
+): void {
+  const existing = map.get(path);
+  if (!existing) {
+    map.set(path, {
+      errorCount: severity === 'error' ? 1 : 0,
+      warningCount: severity === 'warning' ? 1 : 0,
+      severity,
+    });
+    return;
+  }
+  const errorCount = existing.errorCount + (severity === 'error' ? 1 : 0);
+  const warningCount = existing.warningCount + (severity === 'warning' ? 1 : 0);
+  existing.errorCount = errorCount;
+  existing.warningCount = warningCount;
+  existing.severity = errorCount > 0 ? 'error' : 'warning';
+}
+
+/**
+ * Aggregates file diagnostics and bubbles severity counts up to all ancestor folders.
+ * Errors always take precedence over warnings when both exist under a file or folder.
+ */
+export function aggregateExplorerDiagnostics(
+  diagnostics: readonly ExplorerDiagnosticInput[],
+): Map<string, ExplorerDiagnosticSummary> {
+  const summaryMap = new Map<string, ExplorerDiagnosticSummary>();
+
+  for (const diag of diagnostics) {
+    if (!diag.file) continue;
+    const segments = normalizePathSegments(diag.file);
+    if (segments.length === 0) continue;
+
+    const filePath = segments.join('/');
+    recordDiagnosticOnPath(summaryMap, filePath, diag.severity);
+
+    for (let i = 1; i < segments.length; i += 1) {
+      const ancestorPath = segments.slice(0, i).join('/');
+      recordDiagnosticOnPath(summaryMap, ancestorPath, diag.severity);
+    }
+  }
+
+  return summaryMap;
+}

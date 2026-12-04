@@ -3565,3 +3565,63 @@ body,
   justify-content: flex-end;
   gap: 8px;
 }
+
+.cc-tree-status-indicators {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.cc-tree-dirty-dot {
+  color: var(--cc-accent-border);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.cc-tree-item.is-diag-error .cc-tree-label {
+  color: #f87171;
+}
+
+.cc-tree-item.is-diag-warning .cc-tree-label {
+  color: #fbbf24;
+}
+
+.cc-tree-diag-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.cc-tree-diag-badge.is-error {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+}
+
+.cc-tree-diag-badge.is-warning {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+}
+
+.cc-tree-diag-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex: 0 0 6px;
+}
+
+.cc-tree-diag-dot.is-error {
+  background: #f87171;
+}
+
+.cc-tree-diag-dot.is-warning {
+  background: #fbbf24;
+}

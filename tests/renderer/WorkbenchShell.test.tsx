@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { EditorView } from '@codemirror/view';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
@@ -749,5 +750,148 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     // Enter on folder toggles collapse/expand
     fireEvent.keyDown(tree, { key: 'Enter' });
     expect(screen.queryByTestId('explorer-file-src/drivers/pwm.c')).not.toBeInTheDocument();
+  });
+
+  it('shows dirty indicator (●) on unsaved Explorer file rows and removes it when save completes', async () => {
+    const baseBridge = createInMemoryWorkspaceBridge();
+    let resolvePendingSave: (() => void) | null = null;
+    const bridge: WorkspaceBridgeApi = {
+      ...baseBridge,
+      saveWorkspace: vi.fn<WorkspaceBridgeApi['saveWorkspace']>(async (payload) => {
+        const saved = await baseBridge.saveWorkspace(payload);
+        await new Promise<void>((resolve) => {
+          resolvePendingSave = () => resolve();
+        });
+        return saved;
+      }),
+    };
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
+    });
+
+    expect(screen.queryByTestId('explorer-dirty-src/main.c')).not.toBeInTheDocument();
+
+    const cmRoot = screen.getByTestId('codemirror-editor').querySelector('.cm-editor') as HTMLElement | null;
+    expect(cmRoot).not.toBeNull();
+    const cmView = EditorView.findFromDOM(cmRoot!);
+    expect(cmView).not.toBeNull();
+    cmView!.dispatch({
+      changes: { from: 0, insert: '// unsaved edit\n' },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-dirty-src/main.c')).toHaveTextContent('●');
+    });
+
+    // Wait for debounced saveWorkspace call, then resolve it
+    await waitFor(() => {
+      expect(bridge.saveWorkspace).toHaveBeenCalled();
+      expect(resolvePendingSave).not.toBeNull();
+    });
+    resolvePendingSave!();
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('explorer-dirty-src/main.c')).not.toBeInTheDocument();
+    });
+  });
+
+  it('displays file diagnostic severity badges and bubbles error-priority dots to all ancestor folders', async () => {
+    const baseBridge = createInMemoryWorkspaceBridge();
+    const initial = await baseBridge.loadWorkspace({ width: 1440, height: 900 });
+    await baseBridge.saveWorkspace({
+      ...initial,
+      playerFiles: [
+        ...initial.playerFiles,
+        { path: 'src/hal/pwm.c', content: 'int pwm(void) { return 0; }\n', mtimeSeq: 2 },
+        { path: 'src/hal/gpio/pin.c', content: 'int pin(void) { return 0; }\n', mtimeSeq: 3 },
+        { path: 'include/hal/board.h', content: '#pragma once\n', mtimeSeq: 4 },
+      ],
+    });
+
+    const bridge: WorkspaceBridgeApi = {
+      ...baseBridge,
+      buildProject: vi.fn<WorkspaceBridgeApi['buildProject']>(async () => ({
+        ok: false,
+        failedStage: 'compile',
+        rawLog: 'compile failed',
+        diagnostics: [
+          {
+            stage: 'compile',
+            stageLabel: '컴파일',
+            severity: 'error',
+            message: 'expected ;',
+            explanation: 'missing semicolon',
+            file: 'src/hal/pwm.c',
+            line: 1,
+            column: 10,
+            manualSectionId: 'c-syntax',
+          },
+          {
+            stage: 'compile',
+            stageLabel: '컴파일',
+            severity: 'warning',
+            message: 'unused variable',
+            explanation: 'unused var',
+            file: 'src/hal/pwm.c',
+            line: 1,
+            column: 5,
+            manualSectionId: 'c-syntax',
+          },
+          {
+            stage: 'compile',
+            stageLabel: '컴파일',
+            severity: 'warning',
+            message: 'implicit conversion',
+            explanation: 'conversion warning',
+            file: 'src/hal/gpio/pin.c',
+            line: 1,
+            column: 1,
+            manualSectionId: 'c-syntax',
+          },
+          {
+            stage: 'compile',
+            stageLabel: '컴파일',
+            severity: 'warning',
+            message: 'header warning',
+            explanation: 'header warn',
+            file: 'include/hal/board.h',
+            line: 1,
+            column: 1,
+            manualSectionId: 'c-syntax',
+          },
+        ],
+      })),
+    };
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/hal/pwm.c')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('build-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-diag-badge-src/hal/pwm.c')).toHaveTextContent('1');
+    });
+
+    // File rows: severity emphasis + representative count badge
+    expect(screen.getByTestId('explorer-diag-badge-src/hal/pwm.c')).toHaveClass('is-error');
+    expect(screen.getByTestId('explorer-file-src/hal/pwm.c').closest('[role="treeitem"]')).toHaveClass('is-diag-error');
+
+    expect(screen.getByTestId('explorer-diag-badge-src/hal/gpio/pin.c')).toHaveTextContent('1');
+    expect(screen.getByTestId('explorer-diag-badge-src/hal/gpio/pin.c')).toHaveClass('is-warning');
+    expect(screen.getByTestId('explorer-file-src/hal/gpio/pin.c').closest('[role="treeitem"]')).toHaveClass('is-diag-warning');
+
+    expect(screen.getByTestId('explorer-diag-badge-include/hal/board.h')).toHaveTextContent('1');
+    expect(screen.getByTestId('explorer-diag-badge-include/hal/board.h')).toHaveClass('is-warning');
+
+    // Ancestor folders: status dots bubbled up with error taking priority over warning
+    expect(screen.getByTestId('explorer-folder-diag-src/hal/gpio')).toHaveClass('is-warning');
+    expect(screen.getByTestId('explorer-folder-diag-src/hal')).toHaveClass('is-error');
+    expect(screen.getByTestId('explorer-folder-diag-src')).toHaveClass('is-error');
+    expect(screen.getByTestId('explorer-folder-diag-include/hal')).toHaveClass('is-warning');
+    expect(screen.getByTestId('explorer-folder-diag-include')).toHaveClass('is-warning');
   });
 });
