@@ -810,14 +810,17 @@ function mapPaneTabs(
   });
 }
 
-export function renameFileInDockedLayout(
+export function renameFilesInDockedLayout(
   layout: DockedWorkbenchLayout,
-  oldPath: string,
-  newPath: string,
+  renames: readonly { oldPath: string; newPath: string }[],
   viewport: ViewportSize,
 ): DockedWorkbenchLayout {
-  const mapTab = (tab: EditorTabKind): EditorTabKind =>
-    tab.kind === 'file' && tab.path === oldPath ? { kind: 'file', path: newPath } : tab;
+  const renameMap = new Map(renames.map((r) => [r.oldPath, r.newPath]));
+  const mapTab = (tab: EditorTabKind): EditorTabKind => {
+    if (tab.kind !== 'file') return tab;
+    const nextPath = renameMap.get(tab.path);
+    return nextPath ? { kind: 'file', path: nextPath } : tab;
+  };
 
   return clampDockedWorkbenchLayout(
     {
@@ -834,14 +837,24 @@ export function renameFileInDockedLayout(
   );
 }
 
-export function removeFileFromDockedLayout(
+export function renameFileInDockedLayout(
   layout: DockedWorkbenchLayout,
-  targetPath: string,
+  oldPath: string,
+  newPath: string,
+  viewport: ViewportSize,
+): DockedWorkbenchLayout {
+  return renameFilesInDockedLayout(layout, [{ oldPath, newPath }], viewport);
+}
+
+export function removeFilesFromDockedLayout(
+  layout: DockedWorkbenchLayout,
+  targetPaths: readonly string[],
   fallbackPath: string,
   viewport: ViewportSize,
 ): DockedWorkbenchLayout {
+  const targetSet = new Set(targetPaths);
   const filterTab = (tab: EditorTabKind): EditorTabKind | null =>
-    tab.kind === 'file' && tab.path === targetPath ? null : tab;
+    tab.kind === 'file' && targetSet.has(tab.path) ? null : tab;
 
   const nextPrimary = mapPaneTabs(layout.editor.primaryPane, filterTab);
   const nextSecondary = layout.editor.secondaryPane
@@ -862,6 +875,15 @@ export function removeFileFromDockedLayout(
     },
     viewport,
   );
+}
+
+export function removeFileFromDockedLayout(
+  layout: DockedWorkbenchLayout,
+  targetPath: string,
+  fallbackPath: string,
+  viewport: ViewportSize,
+): DockedWorkbenchLayout {
+  return removeFilesFromDockedLayout(layout, [targetPath], fallbackPath, viewport);
 }
 
 export function migrateLegacyLayoutToDocked(

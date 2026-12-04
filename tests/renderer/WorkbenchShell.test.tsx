@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { EditorView } from '@codemirror/view';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
@@ -133,7 +134,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
 
     // Explorer shows VFS tree and locked Makefile
     expect(screen.getByTestId('explorer-file-src/main.c')).toBeInTheDocument();
-    expect(screen.getByText('include/')).toBeInTheDocument();
+    expect(screen.getByTestId('explorer-folder-include')).toHaveTextContent('include');
     expect(screen.getByText(/🔒 Makefile/i)).toBeInTheDocument();
 
     // Create a new file in Explorer
@@ -370,5 +371,659 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     // Diag is active by default
     const diagTab = screen.getByRole('button', { name: /Auto-Error \/ Diag/i });
     expect(diagTab).toHaveClass('is-active');
+  });
+
+  it('renders VS Code nested Explorer tree with CHARGE_CRAFT header, toolbar, basename rows, indent guides, and folder collapse/expand', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      playerFiles: [
+        ...initial.playerFiles,
+        { path: 'include/hal/board_defs.h', content: '#pragma once\n#define BOARD_REV 2\n', mtimeSeq: 2 },
+        { path: 'src/hal/led.c', content: 'void led_init(void) {}\n', mtimeSeq: 3 },
+      ],
+    });
+
+    const { container } = render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-include/hal/board_defs.h')).toBeInTheDocument();
+    });
+
+    // Section header CHARGE_CRAFT and toolbar buttons
+    const sectionHeader = screen.getByTestId('explorer-section-header');
+    expect(sectionHeader).toHaveTextContent('CHARGE_CRAFT');
+    expect(screen.getByTestId('explorer-new-file-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('explorer-new-folder-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('explorer-collapse-all-btn')).toBeInTheDocument();
+
+    // Basename only on file rows (not full path) + SVG icons + indent guides
+    const boardDefsBtn = screen.getByTestId('explorer-file-include/hal/board_defs.h');
+    expect(boardDefsBtn).toHaveTextContent('board_defs.h');
+    expect(boardDefsBtn.textContent).not.toContain('include/hal/');
+    expect(boardDefsBtn.querySelector('svg.cc-tree-icon')).not.toBeNull();
+    const boardDefsRow = boardDefsBtn.closest('[role="treeitem"]');
+    expect(boardDefsRow?.querySelectorAll('.cc-tree-indent-guide').length).toBe(2);
+
+    // Ordering: include -> include/hal -> board_defs.h -> src -> src/hal -> led.c -> main.c -> locked Makefile
+    const treeItems = Array.from(container.querySelectorAll('[role="treeitem"]')).map((el) =>
+      el.getAttribute('data-explorer-path'),
+    );
+    expect(treeItems).toEqual([
+      'include',
+      'include/hal',
+      'include/hal/board_defs.h',
+      'src',
+      'src/hal',
+      'src/hal/led.c',
+      'src/main.c',
+      'Makefile',
+    ]);
+
+    // Toggle folder collapse/expand
+    const srcHalFolder = screen.getByTestId('explorer-folder-src/hal');
+    expect(srcHalFolder).toHaveTextContent('▾');
+    fireEvent.click(srcHalFolder);
+    expect(screen.queryByTestId('explorer-file-src/hal/led.c')).not.toBeInTheDocument();
+    expect(screen.getByTestId('explorer-folder-src/hal')).toHaveTextContent('▸');
+
+    fireEvent.click(screen.getByTestId('explorer-folder-src/hal'));
+    expect(screen.getByTestId('explorer-file-src/hal/led.c')).toBeInTheDocument();
+
+    // Collapse All collapses all open folders
+    fireEvent.click(screen.getByTestId('explorer-collapse-all-btn'));
+    expect(screen.queryByTestId('explorer-file-include/hal/board_defs.h')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('explorer-file-src/main.c')).not.toBeInTheDocument();
+
+    // Re-expand include -> include/hal and select file
+    fireEvent.click(screen.getByTestId('explorer-folder-include'));
+    fireEvent.click(screen.getByTestId('explorer-folder-include/hal'));
+    fireEvent.click(screen.getByTestId('explorer-file-include/hal/board_defs.h'));
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('include/hal/board_defs.h');
+
+    // Collapsing CHARGE_CRAFT section header hides tree
+    fireEvent.click(screen.getByTestId('explorer-section-toggle'));
+    expect(screen.queryByTestId('explorer-folder-include')).not.toBeInTheDocument();
+  });
+
+  it('creates files under selected/default folder, creates session empty folders, and persists files added inside them', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const { container, unmount } = render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-folder-src')).toBeInTheDocument();
+    });
+
+    // Unselected defaults to src/: typing basename creates src/util.c
+    fireEvent.click(screen.getByTestId('explorer-new-file-btn'));
+    const fileInput = screen.getByLabelText('New file path');
+    // Bad extension rejected with inline error
+    fireEvent.change(fileInput, { target: { value: 'notes.txt' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(container.querySelector('.cc-tree-error')).toBeInTheDocument();
+
+    fireEvent.change(fileInput, { target: { value: 'util.c' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/util.c')).toBeInTheDocument();
+    });
+
+    // Select src folder and create empty subfolder 'drivers'
+    fireEvent.click(screen.getByTestId('explorer-folder-src'));
+    fireEvent.click(screen.getByTestId('explorer-new-folder-btn'));
+    const folderInput = screen.getByLabelText('New folder path');
+    fireEvent.change(folderInput, { target: { value: 'drivers' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Folder' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-folder-src/drivers')).toBeInTheDocument();
+    });
+
+    // Select src/drivers and create pwm.c inside it -> persists across remount
+    fireEvent.click(screen.getByTestId('explorer-folder-src/drivers'));
+    fireEvent.click(screen.getByTestId('explorer-new-file-btn'));
+    fireEvent.change(screen.getByLabelText('New file path'), {
+      target: { value: 'pwm.c' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/drivers/pwm.c')).toBeInTheDocument();
+    });
+
+    unmount();
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/drivers/pwm.c')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-src/util.c')).toBeInTheDocument();
+    });
+  });
+
+  it('batch-renames and batch-deletes user subfolders with BuildConfig/tab sync, confirm modal, and protected path guards', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      playerFiles: [
+        ...initial.playerFiles,
+        { path: 'src/drivers/pwm.c', content: 'void pwm_init(void) {}\n', mtimeSeq: 2 },
+        { path: 'src/drivers/nested/adc.c', content: 'void adc_init(void) {}\n', mtimeSeq: 3 },
+      ],
+      buildConfig: {
+        compileSources: ['src/main.c', 'src/drivers/pwm.c', 'src/drivers/nested/adc.c'],
+        linkObjects: ['build/src/main.o', 'build/src/drivers/pwm.o', 'build/src/drivers/nested/adc.o'],
+        includeDirs: ['include'],
+        defines: [],
+        wall: false,
+        optLevel: '-O0',
+      },
+    });
+
+    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/drivers/pwm.c')).toBeInTheDocument();
+    });
+
+    // Protected targets have no row action buttons (pure VS Code interaction)
+    expect(screen.queryByRole('button', { name: 'Rename src' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete src' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rename include' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete include' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rename src/main.c' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete src/main.c' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rename src/drivers' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete src/drivers' })).not.toBeInTheDocument();
+
+    // Open src/drivers/pwm.c in editor tab
+    fireEvent.click(screen.getByTestId('explorer-file-src/drivers/pwm.c'));
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/drivers/pwm.c');
+
+    // Rename folder src/drivers -> src/periph via right-click context menu
+    fireEvent.contextMenu(screen.getByTestId('explorer-folder-src/drivers'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const renameFolderInput = screen.getByLabelText('Rename folder path');
+    expect(renameFolderInput).toHaveValue('drivers');
+    fireEvent.change(renameFolderInput, { target: { value: 'periph' } });
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-folder-src/periph')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-src/periph/pwm.c')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-src/periph/nested/adc.c')).toBeInTheDocument();
+      expect(screen.queryByTestId('explorer-folder-src/drivers')).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/periph/pwm.c');
+
+    // Verify BuildConfig & persistence after rename
+    const afterRename = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    expect(afterRename.buildConfig?.compileSources).toEqual([
+      'src/main.c',
+      'src/periph/pwm.c',
+      'src/periph/nested/adc.c',
+    ]);
+    expect(afterRename.buildConfig?.linkObjects).toEqual([
+      'build/src/main.o',
+      'build/src/periph/pwm.o',
+      'build/src/periph/nested/adc.o',
+    ]);
+
+    // Delete folder src/periph via right-click context menu + custom confirmation modal
+    fireEvent.contextMenu(screen.getByTestId('explorer-folder-src/periph'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(screen.getByTestId('explorer-delete-modal')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('explorer-delete-confirm-btn'));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('explorer-folder-src/periph')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('explorer-file-src/periph/pwm.c')).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/main.c');
+
+    unmount();
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/main.c')).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId('explorer-folder-src/periph')).not.toBeInTheDocument();
+    const afterDelete = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    expect(afterDelete.buildConfig?.compileSources).toEqual(['src/main.c']);
+  });
+
+  it('shows branched explorer right-click context menu, closes on outside click/Escape, and copies VFS path', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      playerFiles: [
+        ...initial.playerFiles,
+        { path: 'src/drivers/pwm.c', content: 'void pwm_init(void) {}\n', mtimeSeq: 2 },
+      ],
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/drivers/pwm.c')).toBeInTheDocument();
+    });
+
+    // 1. Protected folder (src): New File, New Folder, Copy Path only
+    fireEvent.contextMenu(screen.getByTestId('explorer-folder-src'));
+    let menu = screen.getByTestId('explorer-context-menu');
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
+      'New File',
+      'New Folder',
+      'Copy Path',
+    ]);
+    // Escape closes context menu
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('explorer-context-menu')).not.toBeInTheDocument();
+
+    // 2. Unprotected folder (src/drivers): New File, New Folder, Rename, Delete, Copy Path
+    fireEvent.contextMenu(screen.getByTestId('explorer-folder-src/drivers'));
+    menu = screen.getByTestId('explorer-context-menu');
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
+      'New File',
+      'New Folder',
+      'Rename',
+      'Delete',
+      'Copy Path',
+    ]);
+    // Outside click closes context menu
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByTestId('explorer-context-menu')).not.toBeInTheDocument();
+
+    // 3. Protected file (src/main.c): Copy Path only
+    fireEvent.contextMenu(screen.getByTestId('explorer-file-src/main.c'));
+    menu = screen.getByTestId('explorer-context-menu');
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Copy Path']);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Copy Path' }));
+    expect(writeText).toHaveBeenCalledWith('src/main.c');
+    expect(screen.queryByTestId('explorer-context-menu')).not.toBeInTheDocument();
+
+    // 4. Unprotected file (src/drivers/pwm.c): Rename, Delete, Copy Path
+    fireEvent.contextMenu(screen.getByTestId('explorer-file-src/drivers/pwm.c'));
+    menu = screen.getByTestId('explorer-context-menu');
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
+      'Rename',
+      'Delete',
+      'Copy Path',
+    ]);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Copy Path' }));
+    expect(writeText).toHaveBeenCalledWith('src/drivers/pwm.c');
+
+    // 5. Empty explorer area: New File, New Folder -> creates file under src/
+    fireEvent.contextMenu(screen.getByTestId('explorer-body'));
+    menu = screen.getByTestId('explorer-context-menu');
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
+      'New File',
+      'New Folder',
+    ]);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'New File' }));
+    fireEvent.change(screen.getByLabelText('New file path'), { target: { value: 'ctx.c' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/ctx.c')).toBeInTheDocument();
+    });
+  });
+
+  it('supports keyboard navigation (ArrowUp/Down/Left/Right), Enter, F2, Delete, and Escape in explorer tree', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      playerFiles: [
+        ...initial.playerFiles,
+        { path: 'src/drivers/pwm.c', content: 'void pwm_init(void) {}\n', mtimeSeq: 2 },
+      ],
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/drivers/pwm.c')).toBeInTheDocument();
+    });
+
+    const tree = screen.getByRole('tree', { name: 'CHARGE_CRAFT files' });
+    tree.focus();
+
+    // ArrowDown moves selection from first row (include) -> src -> src/drivers
+    fireEvent.keyDown(tree, { key: 'ArrowDown' });
+    expect(screen.getByTestId('explorer-folder-include').closest('[role="treeitem"]')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    fireEvent.keyDown(tree, { key: 'ArrowDown' });
+    expect(screen.getByTestId('explorer-folder-src').closest('[role="treeitem"]')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    fireEvent.keyDown(tree, { key: 'ArrowDown' });
+    expect(
+      screen.getByTestId('explorer-folder-src/drivers').closest('[role="treeitem"]'),
+    ).toHaveAttribute('aria-selected', 'true');
+
+    // F2 on protected folder (src) does nothing; on non-protected src/drivers opens rename
+    fireEvent.keyDown(tree, { key: 'ArrowUp' }); // back to src
+    fireEvent.keyDown(tree, { key: 'F2' });
+    expect(screen.queryByLabelText('Rename folder path')).not.toBeInTheDocument();
+    fireEvent.keyDown(tree, { key: 'Delete' });
+    expect(screen.queryByTestId('explorer-delete-modal')).not.toBeInTheDocument();
+
+    fireEvent.keyDown(tree, { key: 'ArrowDown' }); // src/drivers (expanded)
+    // ArrowLeft collapses expanded folder src/drivers
+    fireEvent.keyDown(tree, { key: 'ArrowLeft' });
+    expect(screen.queryByTestId('explorer-file-src/drivers/pwm.c')).not.toBeInTheDocument();
+
+    // ArrowRight expands collapsed folder src/drivers
+    fireEvent.keyDown(tree, { key: 'ArrowRight' });
+    expect(screen.getByTestId('explorer-file-src/drivers/pwm.c')).toBeInTheDocument();
+
+    // ArrowRight on already expanded folder moves to first child (src/drivers/pwm.c)
+    fireEvent.keyDown(tree, { key: 'ArrowRight' });
+    expect(
+      screen.getByTestId('explorer-file-src/drivers/pwm.c').closest('[role="treeitem"]'),
+    ).toHaveAttribute('aria-selected', 'true');
+
+    // Enter on file opens it in editor
+    fireEvent.keyDown(tree, { key: 'Enter' });
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/drivers/pwm.c');
+
+    // F2 on non-protected file starts inline rename; Escape cancels it
+    fireEvent.keyDown(tree, { key: 'F2' });
+    expect(screen.getByLabelText('Rename file path')).toHaveValue('pwm.c');
+    fireEvent.keyDown(screen.getByLabelText('Rename file path'), { key: 'Escape' });
+    expect(screen.queryByLabelText('Rename file path')).not.toBeInTheDocument();
+
+    // ArrowLeft on file moves back to parent folder (src/drivers)
+    fireEvent.keyDown(tree, { key: 'ArrowLeft' });
+    expect(
+      screen.getByTestId('explorer-folder-src/drivers').closest('[role="treeitem"]'),
+    ).toHaveAttribute('aria-selected', 'true');
+
+    // Delete on non-protected folder opens custom delete modal; Escape closes it
+    fireEvent.keyDown(tree, { key: 'Delete' });
+    expect(screen.getByTestId('explorer-delete-modal')).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByTestId('explorer-delete-modal'), { key: 'Escape' });
+    expect(screen.queryByTestId('explorer-delete-modal')).not.toBeInTheDocument();
+
+    // Enter on folder toggles collapse/expand
+    fireEvent.keyDown(tree, { key: 'Enter' });
+    expect(screen.queryByTestId('explorer-file-src/drivers/pwm.c')).not.toBeInTheDocument();
+  });
+
+  it('shows dirty indicator (●) on unsaved Explorer file rows and removes it when save completes', async () => {
+    const baseBridge = createInMemoryWorkspaceBridge();
+    let resolvePendingSave: (() => void) | null = null;
+    const bridge: WorkspaceBridgeApi = {
+      ...baseBridge,
+      saveWorkspace: vi.fn<WorkspaceBridgeApi['saveWorkspace']>(async (payload) => {
+        const saved = await baseBridge.saveWorkspace(payload);
+        await new Promise<void>((resolve) => {
+          resolvePendingSave = () => resolve();
+        });
+        return saved;
+      }),
+    };
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
+    });
+
+    expect(screen.queryByTestId('explorer-dirty-src/main.c')).not.toBeInTheDocument();
+
+    const cmRoot = screen.getByTestId('codemirror-editor').querySelector('.cm-editor') as HTMLElement | null;
+    expect(cmRoot).not.toBeNull();
+    const cmView = EditorView.findFromDOM(cmRoot!);
+    expect(cmView).not.toBeNull();
+    cmView!.dispatch({
+      changes: { from: 0, insert: '// unsaved edit\n' },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-dirty-src/main.c')).toHaveTextContent('●');
+    });
+
+    // Wait for debounced saveWorkspace call, then resolve it
+    await waitFor(() => {
+      expect(bridge.saveWorkspace).toHaveBeenCalled();
+      expect(resolvePendingSave).not.toBeNull();
+    });
+    resolvePendingSave!();
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('explorer-dirty-src/main.c')).not.toBeInTheDocument();
+    });
+  });
+
+  it('displays file diagnostic severity badges and bubbles error-priority dots to all ancestor folders', async () => {
+    const baseBridge = createInMemoryWorkspaceBridge();
+    const initial = await baseBridge.loadWorkspace({ width: 1440, height: 900 });
+    await baseBridge.saveWorkspace({
+      ...initial,
+      playerFiles: [
+        ...initial.playerFiles,
+        { path: 'src/hal/pwm.c', content: 'int pwm(void) { return 0; }\n', mtimeSeq: 2 },
+        { path: 'src/hal/gpio/pin.c', content: 'int pin(void) { return 0; }\n', mtimeSeq: 3 },
+        { path: 'include/hal/board.h', content: '#pragma once\n', mtimeSeq: 4 },
+      ],
+    });
+
+    const bridge: WorkspaceBridgeApi = {
+      ...baseBridge,
+      buildProject: vi.fn<WorkspaceBridgeApi['buildProject']>(async () => ({
+        ok: false,
+        failedStage: 'compile',
+        rawLog: 'compile failed',
+        diagnostics: [
+          {
+            stage: 'compile',
+            stageLabel: '컴파일',
+            severity: 'error',
+            message: 'expected ;',
+            explanation: 'missing semicolon',
+            file: 'src/hal/pwm.c',
+            line: 1,
+            column: 10,
+            manualSectionId: 'c-syntax',
+          },
+          {
+            stage: 'compile',
+            stageLabel: '컴파일',
+            severity: 'warning',
+            message: 'unused variable',
+            explanation: 'unused var',
+            file: 'src/hal/pwm.c',
+            line: 1,
+            column: 5,
+            manualSectionId: 'c-syntax',
+          },
+          {
+            stage: 'compile',
+            stageLabel: '컴파일',
+            severity: 'warning',
+            message: 'implicit conversion',
+            explanation: 'conversion warning',
+            file: 'src/hal/gpio/pin.c',
+            line: 1,
+            column: 1,
+            manualSectionId: 'c-syntax',
+          },
+          {
+            stage: 'compile',
+            stageLabel: '컴파일',
+            severity: 'warning',
+            message: 'header warning',
+            explanation: 'header warn',
+            file: 'include/hal/board.h',
+            line: 1,
+            column: 1,
+            manualSectionId: 'c-syntax',
+          },
+        ],
+      })),
+    };
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/hal/pwm.c')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('build-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-diag-badge-src/hal/pwm.c')).toHaveTextContent('1');
+    });
+
+    // File rows: severity emphasis + representative count badge
+    expect(screen.getByTestId('explorer-diag-badge-src/hal/pwm.c')).toHaveClass('is-error');
+    expect(screen.getByTestId('explorer-file-src/hal/pwm.c').closest('[role="treeitem"]')).toHaveClass('is-diag-error');
+
+    expect(screen.getByTestId('explorer-diag-badge-src/hal/gpio/pin.c')).toHaveTextContent('1');
+    expect(screen.getByTestId('explorer-diag-badge-src/hal/gpio/pin.c')).toHaveClass('is-warning');
+    expect(screen.getByTestId('explorer-file-src/hal/gpio/pin.c').closest('[role="treeitem"]')).toHaveClass('is-diag-warning');
+
+    expect(screen.getByTestId('explorer-diag-badge-include/hal/board.h')).toHaveTextContent('1');
+    expect(screen.getByTestId('explorer-diag-badge-include/hal/board.h')).toHaveClass('is-warning');
+
+    // Ancestor folders: status dots bubbled up with error taking priority over warning
+    expect(screen.getByTestId('explorer-folder-diag-src/hal/gpio')).toHaveClass('is-warning');
+    expect(screen.getByTestId('explorer-folder-diag-src/hal')).toHaveClass('is-error');
+    expect(screen.getByTestId('explorer-folder-diag-src')).toHaveClass('is-error');
+    expect(screen.getByTestId('explorer-folder-diag-include/hal')).toHaveClass('is-warning');
+    expect(screen.getByTestId('explorer-folder-diag-include')).toHaveClass('is-warning');
+  });
+
+  it('moves files and user subfolders via drag-and-drop with drop highlight, BuildConfig/tab/empty-folder sync, and protected/root/self/collision blocks', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      playerFiles: [
+        ...initial.playerFiles,
+        { path: 'src/hal/led.c', content: 'void led_on(void) {}\n', mtimeSeq: 2 },
+        { path: 'src/drivers/nested/adc.c', content: 'void adc_init(void) {}\n', mtimeSeq: 3 },
+        { path: 'src/drivers/dup.c', content: 'void dup_a(void) {}\n', mtimeSeq: 4 },
+        { path: 'src/other/dup.c', content: 'void dup_b(void) {}\n', mtimeSeq: 5 },
+      ],
+      buildConfig: {
+        compileSources: ['src/main.c', 'src/hal/led.c', 'src/drivers/nested/adc.c'],
+        linkObjects: ['build/src/main.o', 'build/src/hal/led.o', 'build/src/drivers/nested/adc.o'],
+        includeDirs: ['include'],
+        defines: [],
+        wall: false,
+        optLevel: '-O0',
+      },
+    });
+
+    const { container, unmount } = render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/hal/led.c')).toBeInTheDocument();
+    });
+
+    // Create an empty session subfolder under src/drivers to verify empty folder sync on move
+    fireEvent.click(screen.getByTestId('explorer-folder-src/drivers'));
+    fireEvent.click(screen.getByTestId('explorer-new-folder-btn'));
+    fireEvent.change(screen.getByLabelText('New folder path'), { target: { value: 'empty_sub' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Folder' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-folder-src/drivers/empty_sub')).toBeInTheDocument();
+    });
+
+    // Protected targets are non-draggable and attempting dragStart shows inline error
+    const mainFileRow = screen.getByTestId('explorer-file-src/main.c').closest('[role="treeitem"]')!;
+    const srcFolderRow = screen.getByTestId('explorer-folder-src').closest('[role="treeitem"]')!;
+    const includeFolderRow = screen.getByTestId('explorer-folder-include').closest('[role="treeitem"]')!;
+    expect(mainFileRow).toHaveAttribute('draggable', 'false');
+    expect(srcFolderRow).toHaveAttribute('draggable', 'false');
+    expect(includeFolderRow).toHaveAttribute('draggable', 'false');
+
+    fireEvent.dragStart(mainFileRow);
+    expect(container.querySelector('.cc-tree-error')).toBeInTheDocument();
+
+    // Open src/hal/led.c so we verify open editor tab sync
+    fireEvent.click(screen.getByTestId('explorer-file-src/hal/led.c'));
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/hal/led.c');
+
+    // Drag src/hal/led.c over src/drivers -> highlights target folder, drop moves file
+    const ledFileRow = screen.getByTestId('explorer-file-src/hal/led.c').closest('[role="treeitem"]')!;
+    const driversFolderRow = screen.getByTestId('explorer-folder-src/drivers').closest('[role="treeitem"]')!;
+    expect(ledFileRow).toHaveAttribute('draggable', 'true');
+
+    fireEvent.dragStart(ledFileRow);
+    fireEvent.dragOver(driversFolderRow);
+    expect(driversFolderRow).toHaveClass('is-drop-target');
+    fireEvent.drop(driversFolderRow);
+    fireEvent.dragEnd(ledFileRow);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-src/drivers/led.c')).toBeInTheDocument();
+      expect(screen.queryByTestId('explorer-file-src/hal/led.c')).not.toBeInTheDocument();
+    });
+    expect(driversFolderRow).not.toHaveClass('is-drop-target');
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/drivers/led.c');
+
+    // Name collision blocked with inline error: src/other/dup.c -> src/drivers (already has dup.c)
+    const otherDupRow = screen.getByTestId('explorer-file-src/other/dup.c').closest('[role="treeitem"]')!;
+    fireEvent.dragStart(otherDupRow);
+    fireEvent.dragOver(driversFolderRow);
+    fireEvent.drop(driversFolderRow);
+    fireEvent.dragEnd(otherDupRow);
+    expect(container.querySelector('.cc-tree-error')).toBeInTheDocument();
+    expect(screen.getByTestId('explorer-file-src/other/dup.c')).toBeInTheDocument();
+
+    // Root-level drop blocked with inline error
+    fireEvent.dragStart(otherDupRow);
+    fireEvent.dragOver(screen.getByTestId('explorer-body'));
+    fireEvent.drop(screen.getByTestId('explorer-body'));
+    fireEvent.dragEnd(otherDupRow);
+    expect(container.querySelector('.cc-tree-error')).toBeInTheDocument();
+
+    // Drag subfolder src/drivers onto its own descendant src/drivers/nested -> no highlight, drop blocked with error
+    const currentDriversRow = screen.getByTestId('explorer-folder-src/drivers').closest('[role="treeitem"]')!;
+    const nestedRow = screen.getByTestId('explorer-folder-src/drivers/nested').closest('[role="treeitem"]')!;
+    fireEvent.dragStart(currentDriversRow);
+    fireEvent.dragOver(nestedRow);
+    expect(nestedRow).not.toHaveClass('is-drop-target');
+    fireEvent.drop(nestedRow);
+    fireEvent.dragEnd(currentDriversRow);
+    expect(container.querySelector('.cc-tree-error')).toBeInTheDocument();
+
+    // Drag subfolder src/drivers onto include -> moves files, empty subfolder, BuildConfig, and open tab
+    fireEvent.dragStart(currentDriversRow);
+    fireEvent.dragOver(includeFolderRow);
+    expect(includeFolderRow).toHaveClass('is-drop-target');
+    fireEvent.drop(includeFolderRow);
+    fireEvent.dragEnd(currentDriversRow);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-folder-include/drivers')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-include/drivers/led.c')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-include/drivers/nested/adc.c')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-folder-include/drivers/empty_sub')).toBeInTheDocument();
+      expect(screen.queryByTestId('explorer-folder-src/drivers')).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId('active-editor-file')).toHaveTextContent('include/drivers/led.c');
+
+    const saved = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    expect(saved.buildConfig?.compileSources).toEqual([
+      'src/main.c',
+      'include/drivers/led.c',
+      'include/drivers/nested/adc.c',
+    ]);
+    expect(saved.buildConfig?.linkObjects).toEqual([
+      'build/src/main.o',
+      'build/include/drivers/led.o',
+      'build/include/drivers/nested/adc.o',
+    ]);
+
+    // Remount and verify persisted file moves
+    unmount();
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-include/drivers/led.c')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-file-include/drivers/nested/adc.c')).toBeInTheDocument();
+    });
   });
 });

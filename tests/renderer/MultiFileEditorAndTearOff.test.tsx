@@ -31,10 +31,12 @@ describe('Multi-file Explorer CRUD, 2-Pane Split Editor & Multi-file Build', () 
       expect(screen.getByTestId('explorer-file-include/hal_led.h')).toBeInTheDocument();
     });
 
-    // Rename include/hal_led.h -> include/hal_gpio.h
-    fireEvent.click(screen.getByRole('button', { name: 'Rename include/hal_led.h' }));
+    // Rename include/hal_led.h -> include/hal_gpio.h via context menu + basename inline input
+    fireEvent.contextMenu(screen.getByTestId('explorer-file-include/hal_led.h'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
     const renameInput = screen.getByLabelText('Rename file path');
-    fireEvent.change(renameInput, { target: { value: 'include/hal_gpio.h' } });
+    expect(renameInput).toHaveValue('hal_led.h');
+    fireEvent.change(renameInput, { target: { value: 'hal_gpio.h' } });
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
 
     await waitFor(() => {
@@ -53,8 +55,17 @@ describe('Multi-file Explorer CRUD, 2-Pane Split Editor & Multi-file Build', () 
       expect(screen.getByTestId('explorer-file-src/hal_gpio.c')).toBeInTheDocument();
     });
 
-    // Delete src/hal_gpio.c
-    fireEvent.click(screen.getByRole('button', { name: 'Delete src/hal_gpio.c' }));
+    // Delete src/hal_gpio.c via context menu + custom delete confirmation modal (cancel first, then confirm)
+    fireEvent.contextMenu(screen.getByTestId('explorer-file-src/hal_gpio.c'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(screen.getByTestId('explorer-delete-modal')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('explorer-delete-cancel-btn'));
+    expect(screen.queryByTestId('explorer-delete-modal')).not.toBeInTheDocument();
+    expect(screen.getByTestId('explorer-file-src/hal_gpio.c')).toBeInTheDocument();
+
+    fireEvent.contextMenu(screen.getByTestId('explorer-file-src/hal_gpio.c'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(screen.getByTestId('explorer-delete-confirm-btn'));
     await waitFor(() => {
       expect(screen.queryByTestId('explorer-file-src/hal_gpio.c')).not.toBeInTheDocument();
     });

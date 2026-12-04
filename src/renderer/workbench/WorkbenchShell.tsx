@@ -9,7 +9,9 @@ import {
   isBuildStage4Active,
   isO2OptimizationUnlocked,
   removeSourceFromBuildConfig,
+  removeSourcesFromBuildConfig,
   renameSourceInBuildConfig,
+  renameSourcesInBuildConfig,
   validateEditableSourcePath,
   type BuildConfiguration,
 } from '../../core/build/BuildConfig';
@@ -46,7 +48,9 @@ import {
   getActiveFilePathFromDockedLayout,
   openEditorTab,
   removeFileFromDockedLayout,
+  removeFilesFromDockedLayout,
   renameFileInDockedLayout,
+  renameFilesInDockedLayout,
   selectBottomPanelTab,
   setBottomPanelHeight,
   setBottomPanelSplitRatio,
@@ -95,7 +99,18 @@ import { DebugWatchPanel } from './DebugWatchPanel';
 import { OscilloscopePanel, type ScopeWaveformFrame } from './OscilloscopePanel';
 import { ResizeSash } from './ResizeSash';
 import { getViewportSize } from './viewport';
-import { ExplorerSidebar } from './ExplorerSidebar';
+import {
+  ExplorerSidebar,
+  type DeleteFolderResult,
+  type MoveExplorerItemResult,
+  type RenameFolderResult,
+} from './ExplorerSidebar';
+import {
+  isProtectedExplorerPath,
+  planExplorerMove,
+  planFolderDelete,
+  planFolderRename,
+} from './explorerTreeModel';
 import { FloatingDatasheet } from './FloatingDatasheet';
 import { MissionBriefingPanel } from './MissionBriefingPanel';
 import { InlineConceptProvider } from './InlineConceptText';
@@ -648,6 +663,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   const handleRenameFile = useCallback(
     (oldPath: string, rawNewPath: string): string | null => {
+      if (isProtectedExplorerPath(oldPath)) {
+        return `보호된 파일은 이름을 변경할 수 없습니다: ${oldPath}`;
+      }
       if (oldPath === rawNewPath.trim()) {
         return null;
       }
@@ -675,6 +693,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   const handleDeleteFile = useCallback(
     (targetPath: string) => {
+      if (isProtectedExplorerPath(targetPath)) {
+        return;
+      }
       const nextFiles = playerFiles.filter((f) => f.path !== targetPath);
       if (nextFiles.length === 0) {
         return;
@@ -685,6 +706,115 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) =>
         removeFileFromDockedLayout(prev, targetPath, fallbackPath, getViewportSize()),
       );
+    },
+    [buildConfig, commitWorkspaceMutation, playerFiles],
+  );
+
+  const applyBatchFileRenames = useCallback(
+    (fileRenames: readonly { oldPath: string; newPath: string }[]) => {
+      if (fileRenames.length === 0) return;
+      const renameMap = new Map(fileRenames.map((r) => [r.oldPath, r.newPath]));
+      const nextFiles = playerFiles.map((f) => {
+        const nextPath = renameMap.get(f.path);
+        return nextPath ? { ...f, path: nextPath } : f;
+      });
+      const nextBuildConfig = renameSourcesInBuildConfig(buildConfig, fileRenames);
+      commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) =>
+        renameFilesInDockedLayout(prev, fileRenames, getViewportSize()),
+      );
+    },
+    [buildConfig, commitWorkspaceMutation, playerFiles],
+  );
+
+  const handleRenameFolder = useCallback(
+    (
+      oldFolderPath: string,
+      newFolderName: string,
+      emptyFolders: readonly string[],
+    ): RenameFolderResult => {
+      const result = planFolderRename(
+        oldFolderPath,
+        newFolderName,
+        playerFiles.map((f) => f.path),
+        emptyFolders,
+        SYSTEM_OVERLAY_FILES,
+      );
+      if (!result.ok) {
+        return result;
+      }
+      const { plan } = result;
+      applyBatchFileRenames(plan.fileRenames);
+      return {
+        ok: true,
+        newFolderPath: plan.newFolderPath,
+        emptyFolderRenames: plan.emptyFolderRenames,
+      };
+    },
+    [applyBatchFileRenames, playerFiles],
+  );
+
+  const handleMoveExplorerItem = useCallback(
+    (
+      sourceKind: 'file' | 'folder',
+      sourcePath: string,
+      targetFolderPath: string,
+      emptyFolders: readonly string[],
+    ): MoveExplorerItemResult => {
+      const result = planExplorerMove(
+        sourceKind,
+        sourcePath,
+        targetFolderPath,
+        playerFiles.map((f) => f.path),
+        emptyFolders,
+        SYSTEM_OVERLAY_FILES,
+      );
+      if (!result.ok) {
+        return result;
+      }
+      const { plan } = result;
+      if (plan.changed) {
+        applyBatchFileRenames(plan.fileRenames);
+      }
+      return {
+        ok: true,
+        newPath: plan.newPath,
+        changed: plan.changed,
+        emptyFolderRenames: plan.emptyFolderRenames,
+      };
+    },
+    [applyBatchFileRenames, playerFiles],
+  );
+
+  const handleDeleteFolder = useCallback(
+    (
+      folderPath: string,
+      emptyFolders: readonly string[],
+    ): DeleteFolderResult => {
+      const result = planFolderDelete(
+        folderPath,
+        playerFiles.map((f) => f.path),
+        emptyFolders,
+      );
+      if (!result.ok) {
+        return result;
+      }
+      const { plan } = result;
+      if (plan.deletedFilePaths.length > 0) {
+        const deletedSet = new Set(plan.deletedFilePaths);
+        const nextFiles = playerFiles.filter((f) => !deletedSet.has(f.path));
+        if (nextFiles.length === 0) {
+          return { ok: false, error: '워크스페이스의 마지막 파일은 삭제할 수 없습니다.' };
+        }
+        const nextBuildConfig = removeSourcesFromBuildConfig(buildConfig, plan.deletedFilePaths);
+        const fallbackPath = nextFiles[0].path;
+        commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) =>
+          removeFilesFromDockedLayout(prev, plan.deletedFilePaths, fallbackPath, getViewportSize()),
+        );
+      }
+      return {
+        ok: true,
+        deletedEmptyFolders: plan.deletedEmptyFolders,
+      };
     },
     [buildConfig, commitWorkspaceMutation, playerFiles],
   );
@@ -1348,11 +1478,16 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
                   <ExplorerSidebar
                     filePaths={filePaths}
                     activeFilePath={activeFilePath}
+                    dirtyPaths={dirtyPaths}
+                    diagnostics={diagnostics}
                     buildStage4Active={buildStage4Active}
                     onSelectFile={handleSelectFile}
                     onCreateFile={handleCreateFile}
                     onRenameFile={handleRenameFile}
                     onDeleteFile={handleDeleteFile}
+                    onRenameFolder={handleRenameFolder}
+                    onDeleteFolder={handleDeleteFolder}
+                    onMoveExplorerItem={handleMoveExplorerItem}
                   />
                 )}
                 {layout.leftSidebar.view === 'briefing' && activeStage && (

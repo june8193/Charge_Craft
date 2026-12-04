@@ -112,17 +112,41 @@ export function addSourceToBuildConfig(
   };
 }
 
+export function renameSourcesInBuildConfig(
+  config: BuildConfiguration,
+  renames: readonly { oldPath: string; newPath: string }[],
+): BuildConfiguration {
+  if (renames.length === 0) return config;
+  const srcMap = new Map(renames.map((r) => [r.oldPath, r.newPath]));
+  const objMap = new Map(
+    renames.map((r) => [sourceToObjectPath(r.oldPath), sourceToObjectPath(r.newPath)]),
+  );
+  return {
+    ...config,
+    compileSources: config.compileSources.map((p) => srcMap.get(p) ?? p),
+    linkObjects: config.linkObjects.map((o) => objMap.get(o) ?? o),
+  };
+}
+
 export function renameSourceInBuildConfig(
   config: BuildConfiguration,
   oldPath: string,
   newPath: string,
 ): BuildConfiguration {
-  const oldObj = sourceToObjectPath(oldPath);
-  const newObj = sourceToObjectPath(newPath);
+  return renameSourcesInBuildConfig(config, [{ oldPath, newPath }]);
+}
+
+export function removeSourcesFromBuildConfig(
+  config: BuildConfiguration,
+  targetPaths: readonly string[],
+): BuildConfiguration {
+  if (targetPaths.length === 0) return config;
+  const srcSet = new Set(targetPaths);
+  const objSet = new Set(targetPaths.map(sourceToObjectPath));
   return {
     ...config,
-    compileSources: config.compileSources.map((p) => (p === oldPath ? newPath : p)),
-    linkObjects: config.linkObjects.map((o) => (o === oldObj ? newObj : o)),
+    compileSources: config.compileSources.filter((p) => !srcSet.has(p)),
+    linkObjects: config.linkObjects.filter((o) => !objSet.has(o)),
   };
 }
 
@@ -130,12 +154,7 @@ export function removeSourceFromBuildConfig(
   config: BuildConfiguration,
   targetPath: string,
 ): BuildConfiguration {
-  const targetObj = sourceToObjectPath(targetPath);
-  return {
-    ...config,
-    compileSources: config.compileSources.filter((p) => p !== targetPath),
-    linkObjects: config.linkObjects.filter((o) => o !== targetObj),
-  };
+  return removeSourcesFromBuildConfig(config, [targetPath]);
 }
 
 /**

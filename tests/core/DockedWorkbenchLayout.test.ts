@@ -6,6 +6,8 @@ import {
   createDefaultDockedWorkbenchLayout,
   moveEditorTabToPane,
   openEditorTab,
+  removeFilesFromDockedLayout,
+  renameFilesInDockedLayout,
   reorderEditorTab,
   selectBottomPanelTab,
   selectEditorTab,
@@ -268,5 +270,37 @@ describe('DockedWorkbenchLayout', () => {
     expect(layout.editor.secondaryPane).toBeNull();
     expect(layout.editor.activePane).toBe('primary');
     expect(layout.editor.primaryPane.tabs).toEqual([{ kind: 'file', path: 'include/gpio.h' }]);
+  });
+
+  it('atomically renames and removes multiple files across primary and secondary panes', () => {
+    const viewport = { width: 1440, height: 900 };
+    let layout = createDefaultDockedWorkbenchLayout(viewport);
+    layout = openEditorTab(layout, { kind: 'file', path: 'src/drivers/pwm.c' }, viewport, 'primary');
+    layout = openEditorTab(layout, { kind: 'file', path: 'src/drivers/adc.c' }, viewport, 'secondary');
+
+    layout = renameFilesInDockedLayout(
+      layout,
+      [
+        { oldPath: 'src/drivers/pwm.c', newPath: 'src/periph/pwm.c' },
+        { oldPath: 'src/drivers/adc.c', newPath: 'src/periph/adc.c' },
+      ],
+      viewport,
+    );
+    expect(layout.editor.primaryPane.tabs).toEqual([
+      { kind: 'file', path: 'src/main.c' },
+      { kind: 'file', path: 'src/periph/pwm.c' },
+    ]);
+    expect(layout.editor.secondaryPane?.tabs).toEqual([
+      { kind: 'file', path: 'src/periph/adc.c' },
+    ]);
+
+    layout = removeFilesFromDockedLayout(
+      layout,
+      ['src/periph/pwm.c', 'src/periph/adc.c'],
+      'src/main.c',
+      viewport,
+    );
+    expect(layout.editor.primaryPane.tabs).toEqual([{ kind: 'file', path: 'src/main.c' }]);
+    expect(layout.editor.secondaryPane).toBeNull();
   });
 });

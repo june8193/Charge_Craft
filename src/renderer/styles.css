@@ -3277,3 +3277,361 @@ body,
   color: var(--cc-muted);
   font-size: 12.5px;
 }
+
+/* --- VS Code Explorer Nested Tree --- */
+.cc-explorer-section {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.cc-explorer-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 24px;
+  padding: 0 6px;
+  background: var(--cc-panel);
+  border-bottom: 1px solid var(--cc-border-subtle);
+  user-select: none;
+}
+
+.cc-explorer-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--cc-text-strong);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cc-explorer-section-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-explorer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cc-explorer-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  color: var(--cc-muted);
+  cursor: pointer;
+}
+
+.cc-explorer-toolbar-btn:hover {
+  background: var(--cc-hover);
+  color: var(--cc-text-strong);
+}
+
+.cc-explorer-body {
+  padding: 4px 0;
+}
+
+.cc-explorer-tree {
+  display: flex;
+  flex-direction: column;
+}
+
+.cc-explorer-tree:focus {
+  outline: 1px solid rgba(56, 189, 248, 0.35);
+  outline-offset: -1px;
+}
+
+.cc-tree-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 22px;
+}
+
+.cc-tree-item:hover {
+  background: rgba(148, 163, 184, 0.1);
+}
+
+.cc-tree-item.is-active {
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.cc-tree-row-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 8px;
+  background: transparent;
+  border: none;
+  color: var(--cc-text);
+  font-family: var(--cc-font-ui);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cc-tree-folder-btn {
+  color: var(--cc-text-strong);
+  font-weight: 500;
+}
+
+.cc-tree-file-btn.is-active {
+  color: var(--cc-text-strong);
+}
+
+.cc-tree-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  flex: 0 0 12px;
+  font-size: 10px;
+  color: var(--cc-muted);
+}
+
+.cc-tree-chevron-spacer {
+  display: inline-block;
+  width: 12px;
+  flex: 0 0 12px;
+}
+
+.cc-tree-icon {
+  flex: 0 0 auto;
+}
+
+.cc-tree-icon-folder {
+  color: #eab308;
+}
+
+.cc-tree-icon-folder.is-open {
+  color: #facc15;
+}
+
+.cc-tree-icon-c-source {
+  color: #38bdf8;
+}
+
+.cc-tree-icon-header {
+  color: #c084fc;
+}
+
+.cc-tree-icon-makefile {
+  color: #fb923c;
+}
+
+.cc-tree-icon-generic {
+  color: var(--cc-muted);
+}
+
+.cc-tree-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-tree-indent-guides {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.cc-tree-indent-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(148, 163, 184, 0.22);
+}
+
+.cc-tree-locked-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 22px;
+  padding-right: 8px;
+  color: var(--cc-muted);
+  font-size: 12px;
+  opacity: 0.72;
+}
+
+.cc-tree-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 6px;
+}
+
+.cc-tree-icon-btn {
+  padding: 1px 4px;
+  font-size: 11px;
+  border: none;
+  background: transparent;
+  color: var(--cc-muted);
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.cc-tree-icon-btn:hover {
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--cc-text-strong);
+}
+
+.cc-tree-mini-btn {
+  padding: 2px 6px;
+  font-size: 11px;
+  border: 1px solid var(--cc-border);
+  border-radius: 4px;
+  background: var(--cc-btn-bg);
+  color: var(--cc-text-strong);
+  cursor: pointer;
+}
+
+.cc-tree-item.is-selected {
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.cc-tree-danger-btn {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(239, 68, 68, 0.22);
+  color: #fecaca;
+}
+
+.cc-tree-danger-btn:hover {
+  background: rgba(239, 68, 68, 0.35);
+}
+
+.cc-explorer-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 6, 23, 0.65);
+}
+
+.cc-explorer-modal {
+  width: min(360px, 90vw);
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid var(--cc-border);
+  background: var(--cc-panel);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+.cc-explorer-modal-title {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--cc-text-strong);
+}
+
+.cc-explorer-modal-message {
+  margin: 0 0 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--cc-text);
+}
+
+.cc-explorer-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.cc-tree-status-indicators {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.cc-tree-dirty-dot {
+  color: var(--cc-accent-border);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.cc-tree-item.is-diag-error .cc-tree-label {
+  color: #f87171;
+}
+
+.cc-tree-item.is-diag-warning .cc-tree-label {
+  color: #fbbf24;
+}
+
+.cc-tree-diag-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.cc-tree-diag-badge.is-error {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+}
+
+.cc-tree-diag-badge.is-warning {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+}
+
+.cc-tree-diag-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex: 0 0 6px;
+}
+
+.cc-tree-diag-dot.is-error {
+  background: #f87171;
+}
+
+.cc-tree-diag-dot.is-warning {
+  background: #fbbf24;
+}
+
+.cc-tree-folder-row.is-drop-target {
+  background: rgba(56, 189, 248, 0.16);
+  outline: 1px dashed var(--cc-accent-border);
+  outline-offset: -1px;
+}
+
+.cc-tree-item.is-dragging {
+  opacity: 0.55;
+}
