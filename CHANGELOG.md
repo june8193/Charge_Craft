@@ -5,6 +5,16 @@
 
 ---
 
+## [2.1.0] - 2026-12-05
+
+### Added
+- **Windows NSIS 설치파일 패키징 & GitHub Releases 퍼블리시**: 사용자 선택형 NSIS 마법사(`Charge-Craft-Setup-${version}.exe`, 설치 경로 선택·바탕화면/시작메뉴 바로가기·LLVM 사이드카 번들 포함) 및 GitHub Releases 퍼블리시 설정 추가 ([상세 스펙](.backlog/done/exe-installer-github-release/spec.md))
+- **GitHub Actions 자동 릴리즈 파이프라인**: `v*` 태그 푸시 시 `windows-latest`에서 LLVM 사이드카 캐시·설치, 타입체크, 전체 테스트(`unit` + `e2e`), Electron 빌드, `CHANGELOG.md` 릴리즈 노트 자동 추출(`scripts/extract-release-notes.mjs`) 및 `.exe`·`.blockmap`·`latest.yml` 자동 업로드 워크플로우 추가 ([상세 스펙](.backlog/done/exe-installer-github-release/spec.md))
+- **백그라운드 자동 업데이트 & 업데이트 UI**: `electron-updater` 기반 `AutoUpdateService` 상태 머신·IPC/Preload 계약, 앱 시작 시 무음 자동 확인 및 백그라운드 다운로드, 메인 `WorkbenchShell` 상단 슬림 `UpdateBanner`와 하단 `StatusBar` 우측 버전(`vX.Y.Z`) 클릭형 수동 확인 버튼, 재시작 설치 전 미저장 파일(`dirtyPaths`) 확인 및 보조 창 정리 기능 추가 ([상세 스펙](.backlog/done/exe-installer-github-release/spec.md))
+
+### Changed
+- **릴리즈 스킬 태그 푸시 및 UI 용어집 동기화**: `release-charge-craft` 스킬 Ship 단계에 `vX.Y.Z` annotated tag 생성·푸시 및 GitHub Actions 릴리즈 확인 절차를 연동하고, `docs/ui-glossary.md`에 업데이트 배너·상태바 버전 버튼 항목을 반영 ([상세 스펙](.backlog/done/exe-installer-github-release/spec.md))
+
 ## [2.0.0] - 2026-12-05
 
 ### Added
