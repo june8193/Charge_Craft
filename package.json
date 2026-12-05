@@ -15,6 +15,7 @@
     "electron:build": "tsc -p tsconfig.main.json && vite build",
     "electron:start": "npm run electron:build && electron .",
     "electron:dist": "npm run electron:build && electron-builder",
+    "electron:dist:dir": "npm run electron:build && electron-builder --dir",
     "toolchain:setup": "node scripts/setup-llvm-sidecar.mjs"
   },
   "dependencies": {
@@ -68,12 +69,27 @@
         ]
       }
     ],
+    "publish": {
+      "provider": "github",
+      "owner": "june8193",
+      "repo": "Charge_Craft",
+      "releaseType": "release"
+    },
     "win": {
       "target": [
-        "dir"
+        "nsis"
       ],
       "icon": "build/icon.ico",
       "signExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Charge Craft",
+      "artifactName": "Charge-Craft-Setup-${version}.${ext}"
     },
     "linux": {
       "target": [
