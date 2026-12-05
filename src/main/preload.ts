@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import {
   IPC_CHANNELS,
+  type AppUpdateStatus,
   type AuxiliaryClosedEvent,
   type AuxiliaryCommand,
   type AuxiliarySyncState,
@@ -63,6 +64,12 @@ const api: WorkspaceBridgeApi = {
     subscribeIpc<AuxiliaryClosedEvent>(IPC_CHANNELS.AUX_CLOSED_EVENT, listener),
   onAuxiliarySyncRequested: (listener) =>
     subscribeIpc<string>(IPC_CHANNELS.AUX_SYNC_REQUESTED_EVENT, listener),
+  getAppVersion: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_VERSION),
+  getUpdateStatus: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_GET_STATUS),
+  checkForUpdates: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_CHECK),
+  quitAndInstallUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_QUIT_AND_INSTALL),
+  onUpdateStatus: (listener) =>
+    subscribeIpc<AppUpdateStatus>(IPC_CHANNELS.UPDATE_STATUS_EVENT, listener),
 };
 
 contextBridge.exposeInMainWorld('chargeCraftApi', api);

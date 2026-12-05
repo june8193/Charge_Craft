@@ -1,5 +1,7 @@
 import { app, BrowserWindow, Menu, nativeImage } from 'electron';
+import { autoUpdater } from 'electron-updater';
 import { join } from 'node:path';
+import { AutoUpdateService } from './AutoUpdateService';
 import { AuxiliaryWindowManager } from './AuxiliaryWindowManager';
 import { IPC_CHANNELS, type AuxiliaryWindowTarget } from './ipcContract';
 import { LocalFsStorage } from './LocalFsStorage';
@@ -108,9 +110,25 @@ app.whenReady().then(() => {
     },
   });
 
+  const updateService = new AutoUpdateService({
+    updater: autoUpdater,
+    isPackaged: app.isPackaged,
+    currentVersion: app.getVersion(),
+    onStatusChange: (status) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_CHANNELS.UPDATE_STATUS_EVENT, status);
+      }
+    },
+    onBeforeQuitAndInstall: () => {
+      auxManager.closeAll();
+    },
+  });
+
   registerWorkspaceIpcHandlers(storage, {
     auxManager,
     getMainWindow: () => mainWindow,
+    updateService,
+    appVersion: app.getVersion(),
   });
 
   const openMain = () => {
@@ -122,6 +140,7 @@ app.whenReady().then(() => {
   };
 
   openMain();
+  void updateService.checkOnStartup();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
