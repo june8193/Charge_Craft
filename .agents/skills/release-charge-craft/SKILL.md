@@ -53,7 +53,7 @@ description: Charge Craft 프로젝트 릴리즈(버전 추천, CHANGELOG 작성
    ```
 
 ### 5단계: Verification
-아래 세 검증이 모두 0 failures로 통과할 때까지 실행합니다. 하나라도 실패하면 중단하고 실패 로그를 보고합니다:
+아래 세 검증이 모두 0 failures로 통과할 때까지 실행합니다. 하나라도 실패하면 중단하고 실패 로그를 보고합니다 (NSIS 인스톨러 패키징 및 업로드는 6단계 태그 푸시 후 GitHub Actions에 위임합니다):
 ```powershell
 npm run typecheck
 npm run test:all
@@ -66,8 +66,12 @@ npm run electron:build
    git add package.json package-lock.json CHANGELOG.md
    git commit -m "release: vX.Y.Z"
    ```
-2. 원격 저장소에 푸시합니다:
+2. 릴리즈 annotated tag를 생성합니다:
    ```powershell
-   git push origin master
+   git tag -a vX.Y.Z -m "release: vX.Y.Z"
    ```
-3. 배포 버전, 커밋 해시, 릴리즈 요약을 최종 안내합니다.
+3. `master` 브랜치와 릴리즈 태그를 원격 저장소에 동시에 푸시합니다:
+   ```powershell
+   git push origin master vX.Y.Z
+   ```
+4. 태그(`vX.Y.Z`) 푸시로 트리거된 GitHub Actions `Release` 워크플로우(`.github/workflows/release.yml`)의 빌드·검증 및 GitHub Releases 공개 업로드(`.exe`, `.blockmap`, `latest.yml`) 결과를 확인하도록 안내하고, 배포 버전, 커밋 해시, 태그, 릴리즈 요약을 최종 보고합니다.
