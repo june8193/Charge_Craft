@@ -27,7 +27,24 @@ export const IPC_CHANNELS = {
   AUX_SYNC_REQUESTED_EVENT: 'charge-craft:aux:sync-requested',
   AUX_STATE_SYNC: 'charge-craft:aux:state-sync',
   AUX_COMMAND: 'charge-craft:aux:command',
+  APP_GET_VERSION: 'charge-craft:app:get-version',
+  UPDATE_GET_STATUS: 'charge-craft:update:get-status',
+  UPDATE_CHECK: 'charge-craft:update:check',
+  UPDATE_QUIT_AND_INSTALL: 'charge-craft:update:quit-and-install',
+  UPDATE_STATUS_EVENT: 'charge-craft:update:status',
 } as const;
+
+export type AppUpdateSource = 'auto' | 'manual';
+
+export type AppUpdateStatus =
+  | { state: 'idle' }
+  | { state: 'checking'; source: AppUpdateSource }
+  | { state: 'available'; version: string; source: AppUpdateSource }
+  | { state: 'downloading'; version: string; percent: number; source: AppUpdateSource }
+  | { state: 'downloaded'; version: string; source: AppUpdateSource }
+  | { state: 'up-to-date'; currentVersion: string; source: AppUpdateSource }
+  | { state: 'unsupported'; reason: 'not-packaged'; source: AppUpdateSource }
+  | { state: 'error'; message: string; source: AppUpdateSource };
 
 export type AuxiliaryWindowTarget =
   | { kind: 'file'; path: string }
@@ -108,4 +125,9 @@ export interface WorkspaceBridgeApi {
   onAuxiliaryCommand?(listener: (command: AuxiliaryCommand) => void): () => void;
   onAuxiliaryClosed?(listener: (event: AuxiliaryClosedEvent) => void): () => void;
   onAuxiliarySyncRequested?(listener: (windowId: string) => void): () => void;
+  getAppVersion?(): Promise<string>;
+  getUpdateStatus?(): Promise<AppUpdateStatus>;
+  checkForUpdates?(): Promise<AppUpdateStatus>;
+  quitAndInstallUpdate?(): Promise<boolean>;
+  onUpdateStatus?(listener: (status: AppUpdateStatus) => void): () => void;
 }

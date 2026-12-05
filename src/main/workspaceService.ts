@@ -20,6 +20,7 @@ import {
   type AuxiliaryBrowserWindowLike,
 } from './AuxiliaryWindowManager';
 import type {
+  AppUpdateStatus,
   AuxiliaryClosedEvent,
   AuxiliaryCommand,
   AuxiliarySyncState,
@@ -68,6 +69,8 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
   const commandBus = createSubscribable<AuxiliaryCommand>();
   const closedBus = createSubscribable<AuxiliaryClosedEvent>();
   const syncRequestBus = createSubscribable<string>();
+  const updateStatusBus = createSubscribable<AppUpdateStatus>();
+  let updateStatus: AppUpdateStatus = { state: 'idle' };
 
   const auxManager = new AuxiliaryWindowManager({
     createWindow: () => {
@@ -115,6 +118,15 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
     onAuxiliaryCommand: (listener) => commandBus.subscribe(listener),
     onAuxiliaryClosed: (listener) => closedBus.subscribe(listener),
     onAuxiliarySyncRequested: (listener) => syncRequestBus.subscribe(listener),
+    getAppVersion: async () => '2.0.0',
+    getUpdateStatus: async () => updateStatus,
+    checkForUpdates: async () => {
+      updateStatus = { state: 'unsupported', reason: 'not-packaged', source: 'manual' };
+      updateStatusBus.emit(updateStatus);
+      return updateStatus;
+    },
+    quitAndInstallUpdate: async () => false,
+    onUpdateStatus: (listener) => updateStatusBus.subscribe(listener),
   };
 }
 
