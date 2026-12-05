@@ -5,6 +5,19 @@
 
 ---
 
+## [2.0.0] - 2026-12-05
+
+### Added
+- **VS Code 도킹 워크벤치 & Electron 보조 창(Pop-out)**: 좌측 액티비티 바·사이드바(`Explorer`, `Briefing`, `Docs & Help` TOC), 중앙 멀티탭 2패인 `PaneWorkspace`(탭 드래그 앤 드롭), 하단 통합/좌우 분할 패널(`Oscilloscope` + `Watch & MMIO`), 우측 100% `Testbed` 사이드바, 하단 상태바 및 에디터 탭·`Oscilloscope` Electron 보조 창(Pop-out) 실시간 동기화 추가 ([상세 스펙](.backlog/done/vscode-ui-layout/spec.md))
+- **VS Code 스타일 중첩 폴더 트리 Explorer**: 임의 깊이 중첩 폴더 트리, 인라인 파일·폴더 CRUD 및 하위 경로/`BuildConfig`/열린 탭 일괄 동기화, 커스텀 삭제 확인 모달, 우클릭 컨텍스트 메뉴, 키보드 탐색, 드래그 앤 드롭 이동, 미저장(`●`) 및 진단 에러/경고 버블업 배지 추가 ([상세 스펙](.backlog/done/vscode-explorer-tree/spec.md))
+- **Testbed 2D PCB 그래픽 보드 & GPIO 신호 흐름**: Stage 1-1 인라인 SVG PCB 보드(MCU·LED·Contactor Coil·AUX SW), HIGH 방향성 전류 흐름 및 `LOW→HIGH` 단발 펄스, `GPIO_DIR` Hi-Z 경고, `PAUSED`/`Snapshot Cursor`/배속/`HARDFAULT` 시뮬레이션 연동, 보드 `AUX SW` 클릭 및 핀/MMIO 툴팁 추가 ([상세 스펙](.backlog/done/testbed-graphics-mcu-led/spec.md))
+
+### Changed
+- **워크벤치 레이아웃 영속성 스키마 V2 전환**: `DockedWorkbenchLayout`(schemaVersion 2)로 전환하고 기존 V1 플로팅 레이아웃 세이브 파일 자동 마이그레이션 지원(코드·진행도·마일스톤 스냅샷 100% 보존), `docs/ui-glossary.md` 및 ADR-0008 최신화 ([상세 스펙](.backlog/done/vscode-ui-layout/spec.md))
+
+### Removed
+- **인앱 플로팅 창 레거시 시스템 제거**: `FloatingWindowFrame`, 3방향 드래그 스냅, 중앙 분할선, 하단 도구 런처 바 및 `Tear-off` 플로팅 보조 에디터 제거 ([상세 스펙](.backlog/done/vscode-ui-layout/spec.md))
+
 ## [1.2.0] - 2026-11-25
 
 ### Added
