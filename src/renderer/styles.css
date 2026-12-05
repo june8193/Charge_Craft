@@ -3191,6 +3191,155 @@ body,
   font-weight: 600;
 }
 
+.cc-status-item.is-update-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--cc-radius-sm);
+  color: var(--cc-muted);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 1px 6px;
+}
+
+.cc-status-item.is-update-btn:hover {
+  color: var(--cc-text-strong);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.cc-status-item.is-update-btn.has-update {
+  color: var(--cc-accent-text);
+}
+
+.cc-status-update-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--cc-accent);
+  color: var(--cc-accent-fg);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+}
+
+.cc-update-spinner {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  border-top-color: var(--cc-accent-text);
+  border-radius: 50%;
+  animation: cc-spin 0.8s linear infinite;
+}
+
+@keyframes cc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.cc-update-banner {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 4px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--cc-border);
+  background: #1b2230;
+  color: var(--cc-text);
+}
+
+.cc-update-banner.is-ready {
+  background: #17273b;
+  border-bottom-color: rgba(56, 189, 248, 0.35);
+}
+
+.cc-update-banner.is-success {
+  background: #14261f;
+  border-bottom-color: rgba(52, 211, 153, 0.3);
+}
+
+.cc-update-banner.is-error {
+  background: #2b181b;
+  border-bottom-color: rgba(248, 113, 113, 0.35);
+}
+
+.cc-update-banner.is-muted {
+  background: #1a1d24;
+}
+
+.cc-update-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.cc-update-banner-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cc-update-progress {
+  width: 140px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.cc-update-progress-fill {
+  height: 100%;
+  background: var(--cc-accent);
+  transition: width 0.2s ease;
+}
+
+.cc-update-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.cc-update-action-btn {
+  padding: 2px 8px;
+  border-radius: var(--cc-radius-sm);
+  border: 1px solid var(--cc-border);
+  background: var(--cc-btn-bg);
+  color: var(--cc-text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cc-update-action-btn.is-primary {
+  background: var(--cc-accent);
+  border-color: var(--cc-accent-border);
+  color: var(--cc-accent-fg);
+  font-weight: 600;
+}
+
+.cc-update-dismiss-btn {
+  background: transparent;
+  border: none;
+  color: var(--cc-muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.cc-update-dismiss-btn:hover {
+  color: var(--cc-text-strong);
+}
+
 /* ─── Electron Auxiliary Window (Pop-out) ─── */
 .cc-aux-window {
   display: flex;

@@ -87,6 +87,7 @@ import { getStageRank } from '../../core/starter/systemOverlay';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
 import {
   formatAuxiliaryResourceKey,
+  type AppUpdateStatus,
   type AuxiliarySyncState,
   type WorkspaceBridgeApi,
   type WorkspaceSavePayload,
@@ -118,6 +119,7 @@ import { BuildPipelineOverlay } from './BuildPipelineOverlay';
 import { StatusBar } from './StatusBar';
 import { TechTreeOverlay } from './TechTreeOverlay';
 import { TestbedStage } from './TestbedStage';
+import { UpdateBanner } from './UpdateBanner';
 import { useDatasheetNavigation } from './useDatasheetNavigation';
 
 export const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
@@ -207,6 +209,10 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [simSpeed, setSimSpeed] = useState(1);
   const [breakpoints, setBreakpoints] = useState<SourceBreakpoint[]>([]);
   const [dirtyPaths, setDirtyPaths] = useState<ReadonlySet<string>>(() => new Set());
+  const [appVersion, setAppVersion] = useState('');
+  const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus>({ state: 'idle' });
+  const [isUpdateBannerDismissed, setIsUpdateBannerDismissed] = useState(false);
+  const [isDirtyUpdateConfirmOpen, setIsDirtyUpdateConfirmOpen] = useState(false);
   const breakpointsRef = useRef<SourceBreakpoint[]>([]);
   breakpointsRef.current = breakpoints;
 
@@ -255,6 +261,46 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     },
     [bridge],
   );
+
+  useEffect(() => {
+    let active = true;
+    void bridge.getAppVersion?.().then((ver) => {
+      if (active && ver) {
+        setAppVersion(ver);
+      }
+    });
+    void bridge.getUpdateStatus?.().then((status) => {
+      if (active && status) {
+        setUpdateStatus(status);
+      }
+    });
+    const unsub = bridge.onUpdateStatus?.((nextStatus) => {
+      setUpdateStatus(nextStatus);
+      setIsUpdateBannerDismissed(false);
+    });
+    return () => {
+      active = false;
+      unsub?.();
+    };
+  }, [bridge]);
+
+  const handleCheckForUpdates = useCallback(() => {
+    setIsUpdateBannerDismissed(false);
+    void bridge.checkForUpdates?.();
+  }, [bridge]);
+
+  const handleRestartAndInstall = useCallback(() => {
+    if (dirtyPaths.size > 0) {
+      setIsDirtyUpdateConfirmOpen(true);
+      return;
+    }
+    void bridge.quitAndInstallUpdate?.();
+  }, [bridge, dirtyPaths]);
+
+  const handleConfirmDirtyRestartAndInstall = useCallback(() => {
+    setIsDirtyUpdateConfirmOpen(false);
+    void bridge.quitAndInstallUpdate?.();
+  }, [bridge]);
 
   const schedulePersist = useCallback(
     (payload: WorkspaceSavePayload) => {
@@ -1408,6 +1454,14 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           </div>
         </header>
 
+        <UpdateBanner
+          status={updateStatus}
+          dismissed={isUpdateBannerDismissed}
+          onRestartAndInstall={handleRestartAndInstall}
+          onRetry={handleCheckForUpdates}
+          onDismiss={() => setIsUpdateBannerDismissed(true)}
+        />
+
         {/* Main VS Code Docked Body */}
         <div className="cc-docked-body">
           {/* Far-Left Activity Bar */}
@@ -1701,6 +1755,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           diagnosticCount={diagnostics.length}
           memoryUsage={memoryUsage}
           onClickDiagnostics={() => openBottomTab('diag')}
+          appVersion={appVersion}
+          updateStatus={updateStatus}
+          onClickCheckUpdates={handleCheckForUpdates}
         />
 
         {/* [2. Build Pipeline] Glass Overlay */}
@@ -1777,6 +1834,47 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             }}
             onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
           />
+        )}
+
+        {isDirtyUpdateConfirmOpen && (
+          <div
+            className="cc-explorer-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="미저장 파일 확인"
+            data-testid="update-dirty-confirm-modal"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setIsDirtyUpdateConfirmOpen(false);
+              }
+            }}
+          >
+            <div className="cc-explorer-modal">
+              <h3 className="cc-explorer-modal-title">미저장 파일 확인</h3>
+              <p className="cc-explorer-modal-message">
+                저장되지 않은 파일 {dirtyPaths.size}개({Array.from(dirtyPaths).join(', ')})가 있습니다. 지금 재시작하여 업데이트를 설치하시겠습니까?
+              </p>
+              <div className="cc-explorer-modal-actions">
+                <button
+                  type="button"
+                  className="cc-tree-mini-btn"
+                  data-testid="update-dirty-cancel-btn"
+                  onClick={() => setIsDirtyUpdateConfirmOpen(false)}
+                  autoFocus
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  className="cc-tree-mini-btn cc-tree-danger-btn"
+                  data-testid="update-dirty-confirm-btn"
+                  onClick={handleConfirmDirtyRestartAndInstall}
+                >
+                  재시작하여 설치
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </InlineConceptProvider>

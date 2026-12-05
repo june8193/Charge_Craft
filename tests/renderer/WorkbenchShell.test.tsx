@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
+import { AuxiliaryWindowView } from '../../src/renderer/workbench/AuxiliaryWindowView';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
-import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
+import type { AppUpdateStatus, WorkspaceBridgeApi } from '../../src/main/ipcContract';
 
 if (typeof window.PointerEvent === 'undefined') {
   class PolyfillPointerEvent extends MouseEvent {
@@ -1025,5 +1026,135 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
       expect(screen.getByTestId('explorer-file-include/drivers/led.c')).toBeInTheDocument();
       expect(screen.getByTestId('explorer-file-include/drivers/nested/adc.c')).toBeInTheDocument();
     });
+  });
+
+  it('integrates StatusBar version trigger, auto/manual UpdateBanner visibility, and hides UpdateBanner in AuxiliaryWindowView', async () => {
+    const baseBridge = createInMemoryWorkspaceBridge();
+    let emitUpdateStatus: ((status: AppUpdateStatus) => void) | null = null;
+    const checkForUpdates = vi.fn(async () => ({
+      state: 'checking' as const,
+      source: 'manual' as const,
+    }));
+    const quitAndInstallUpdate = vi.fn(async () => true);
+
+    const bridge: WorkspaceBridgeApi = {
+      ...baseBridge,
+      getAppVersion: async () => '2.0.0',
+      getUpdateStatus: async () => ({ state: 'idle' }),
+      checkForUpdates,
+      quitAndInstallUpdate,
+      onUpdateStatus: (listener) => {
+        emitUpdateStatus = listener;
+        return () => {
+          emitUpdateStatus = null;
+        };
+      },
+    };
+
+    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+      expect(screen.getByTestId('status-bar-update-btn')).toHaveTextContent('v2.0.0');
+    });
+
+    // Auto checking / downloading must remain silent (no UpdateBanner)
+    act(() => {
+      emitUpdateStatus?.({ state: 'checking', source: 'auto' });
+    });
+    expect(screen.queryByTestId('update-banner')).not.toBeInTheDocument();
+
+    act(() => {
+      emitUpdateStatus?.({ state: 'downloading', version: '2.1.0', percent: 50, source: 'auto' });
+    });
+    expect(screen.queryByTestId('update-banner')).not.toBeInTheDocument();
+
+    // Clicking StatusBar version button triggers manual check and shows manual states
+    fireEvent.click(screen.getByTestId('status-bar-update-btn'));
+    expect(checkForUpdates).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      emitUpdateStatus?.({ state: 'up-to-date', currentVersion: '2.0.0', source: 'manual' });
+    });
+    expect(screen.getByTestId('update-banner')).toHaveTextContent('v2.0.0');
+
+    fireEvent.click(screen.getByTestId('update-banner-dismiss'));
+    expect(screen.queryByTestId('update-banner')).not.toBeInTheDocument();
+
+    // Auto downloaded shows UpdateBanner and StatusBar Update badge; clean workspace installs directly
+    act(() => {
+      emitUpdateStatus?.({ state: 'downloaded', version: '2.1.0', source: 'auto' });
+    });
+    expect(screen.getByTestId('update-banner')).toHaveTextContent('2.1.0');
+    expect(screen.getByTestId('status-bar-update-badge')).toHaveTextContent('Update');
+
+    fireEvent.click(screen.getByTestId('update-banner-install'));
+    expect(quitAndInstallUpdate).toHaveBeenCalledTimes(1);
+
+    unmount();
+
+    // AuxiliaryWindowView never renders UpdateBanner
+    render(
+      <AuxiliaryWindowView
+        bridge={bridge}
+        windowId="aux-1"
+        target={{ kind: 'file', path: 'src/main.c' }}
+      />,
+    );
+    expect(screen.getByTestId('auxiliary-window-view')).toBeInTheDocument();
+    expect(screen.queryByTestId('update-banner')).not.toBeInTheDocument();
+  });
+
+  it('requires user confirmation before quitAndInstall when dirtyPaths is non-empty', async () => {
+    const baseBridge = createInMemoryWorkspaceBridge();
+    let emitUpdateStatus: ((status: AppUpdateStatus) => void) | null = null;
+    const quitAndInstallUpdate = vi.fn(async () => true);
+
+    const bridge: WorkspaceBridgeApi = {
+      ...baseBridge,
+      getAppVersion: async () => '2.0.0',
+      getUpdateStatus: async () => ({ state: 'downloaded', version: '2.1.0', source: 'auto' }),
+      quitAndInstallUpdate,
+      onUpdateStatus: (listener) => {
+        emitUpdateStatus = listener;
+        return () => {
+          emitUpdateStatus = null;
+        };
+      },
+    };
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
+      expect(screen.getByTestId('update-banner')).toBeInTheDocument();
+    });
+
+    // Make src/main.c dirty via CodeMirror edit
+    const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
+    const view = EditorView.findFromDOM(cmContent as HTMLElement)!;
+    act(() => {
+      view.dispatch({
+        changes: { from: 0, insert: '// unsaved change\n' },
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-dirty-src/main.c')).toBeInTheDocument();
+    });
+
+    // Clicking install opens dirty confirmation modal instead of calling quitAndInstallUpdate immediately
+    fireEvent.click(screen.getByTestId('update-banner-install'));
+    expect(quitAndInstallUpdate).not.toHaveBeenCalled();
+    expect(screen.getByTestId('update-dirty-confirm-modal')).toBeInTheDocument();
+
+    // Cancelling keeps app open without installing
+    fireEvent.click(screen.getByTestId('update-dirty-cancel-btn'));
+    expect(screen.queryByTestId('update-dirty-confirm-modal')).not.toBeInTheDocument();
+    expect(quitAndInstallUpdate).not.toHaveBeenCalled();
+
+    // Confirming proceeds with quitAndInstallUpdate
+    fireEvent.click(screen.getByTestId('update-banner-install'));
+    fireEvent.click(screen.getByTestId('update-dirty-confirm-btn'));
+    expect(quitAndInstallUpdate).toHaveBeenCalledTimes(1);
+    expect(emitUpdateStatus).not.toBeNull();
   });
 });
