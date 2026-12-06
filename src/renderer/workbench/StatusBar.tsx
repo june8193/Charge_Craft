@@ -1,6 +1,7 @@
 import type { MemoryUsageSummary } from '../../core/build/ElfParser';
 import type { SimulationStatus } from '../../core/simulation/SimulationSession';
-import { formatVersionLabel } from './UpdateBanner';
+import type { AppUpdateStatus } from '../../main/ipcContract';
+import { formatUpdateProgressLabel } from './UpdateBanner';
 
 interface StatusBarProps {
   stageId: string;
@@ -8,7 +9,7 @@ interface StatusBarProps {
   diagnosticCount: number;
   memoryUsage: MemoryUsageSummary | null;
   onClickDiagnostics: () => void;
-  appVersion?: string;
+  updateStatus?: AppUpdateStatus;
 }
 
 export function formatMemoryUsageBadge(memoryUsage: MemoryUsageSummary): string {
@@ -21,7 +22,7 @@ export function StatusBar({
   diagnosticCount,
   memoryUsage,
   onClickDiagnostics,
-  appVersion,
+  updateStatus,
 }: StatusBarProps) {
   const diagLabel =
     diagnosticCount === 1 ? '1 error' : `${diagnosticCount} errors`;
@@ -30,7 +31,10 @@ export function StatusBar({
     ? formatMemoryUsageBadge(memoryUsage)
     : 'Flash -- · SRAM --';
 
-  const versionLabel = appVersion ? formatVersionLabel(appVersion) : 'v--';
+  const backgroundUpdateLabel =
+    updateStatus && updateStatus.state !== 'idle' && updateStatus.source === 'auto'
+      ? formatUpdateProgressLabel(updateStatus)
+      : null;
 
   return (
     <footer className="cc-status-bar" data-testid="workbench-status-bar">
@@ -55,9 +59,15 @@ export function StatusBar({
         <span className="cc-status-item is-memory" data-testid="status-bar-memory">
           {memoryLabel}
         </span>
-        <span className="cc-status-item is-version" data-testid="status-bar-version">
-          {versionLabel}
-        </span>
+        {backgroundUpdateLabel && (
+          <span
+            className="cc-status-item is-update-indicator"
+            data-testid="status-bar-update-indicator"
+          >
+            <span className="cc-update-spinner" aria-hidden="true" />
+            <span>{backgroundUpdateLabel}</span>
+          </span>
+        )}
       </div>
     </footer>
   );

@@ -122,7 +122,7 @@ import { StatusBar } from './StatusBar';
 import { TechTreeOverlay } from './TechTreeOverlay';
 import { TestbedStage } from './TestbedStage';
 import { TitleBar, type TitleBarMenu } from './TitleBar';
-import { UpdateBanner } from './UpdateBanner';
+import { formatUpdateProgressLabel, UpdateBanner } from './UpdateBanner';
 import { formatWindowTitle } from '../../main/windowChrome';
 import { useDatasheetNavigation } from './useDatasheetNavigation';
 import { SpotlightOverlay } from './SpotlightOverlay';
@@ -1462,6 +1462,17 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     );
   };
 
+  const helpUpdateMenu = useMemo((): { label: string; disabled: boolean } => {
+    const progressLabel = formatUpdateProgressLabel(updateStatus);
+    if (progressLabel) {
+      return { label: progressLabel, disabled: true };
+    }
+    if (updateStatus.state === 'downloaded') {
+      return { label: '업데이트 설치 준비됨 (배너 열기)', disabled: false };
+    }
+    return { label: '업데이트 확인…', disabled: false };
+  }, [updateStatus]);
+
   const titleBarMenus: TitleBarMenu[] = useMemo(
     () => [
       {
@@ -1498,6 +1509,13 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               }));
             },
           },
+          {
+            kind: 'item',
+            id: 'check-update',
+            label: helpUpdateMenu.label,
+            disabled: helpUpdateMenu.disabled,
+            onSelect: handleCheckForUpdates,
+          },
           { kind: 'separator', id: 'help-sep' },
           {
             kind: 'item',
@@ -1510,7 +1528,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         ],
       },
     ],
-    [bridge, updateLayout],
+    [bridge, handleCheckForUpdates, helpUpdateMenu.disabled, helpUpdateMenu.label, updateLayout],
   );
 
   if (!layout) {
@@ -1649,42 +1667,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
                 ◨ Right
               </button>
             </div>
-
-            <button
-              type="button"
-              className={`cc-hud-toggle-btn cc-hud-update-btn ${
-                updateStatus.state === 'downloaded' ? 'has-update' : ''
-              }`}
-              data-testid="hud-check-updates-btn"
-              disabled={updateStatus.state === 'checking'}
-              title={
-                updateStatus.state === 'downloaded'
-                  ? '다운로드된 업데이트 배너 열기'
-                  : '새 버전 업데이트 확인'
-              }
-              onClick={handleCheckForUpdates}
-            >
-              {updateStatus.state === 'checking' ? (
-                <>
-                  <span
-                    className="cc-update-spinner"
-                    data-testid="hud-update-spinner"
-                    aria-hidden="true"
-                  />
-                  <span>확인 중…</span>
-                </>
-              ) : (
-                <>
-                  <span aria-hidden="true">↻</span>
-                  <span>업데이트 확인</span>
-                </>
-              )}
-              {updateStatus.state === 'downloaded' && (
-                <span className="cc-hud-update-badge" data-testid="hud-update-badge">
-                  Update
-                </span>
-              )}
-            </button>
           </div>
         </header>
 
@@ -1990,7 +1972,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           diagnosticCount={diagnostics.length}
           memoryUsage={memoryUsage}
           onClickDiagnostics={() => openBottomTab('diag')}
-          appVersion={appVersion}
+          updateStatus={updateStatus}
         />
 
         {/* [2. Build Pipeline] Glass Overlay */}

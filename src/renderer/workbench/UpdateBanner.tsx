@@ -28,6 +28,25 @@ export function formatVersionLabel(version: string): string {
 }
 
 /**
+ * Returns a concise progress label for in-flight update states (`checking`,
+ * `available`, `downloading`), or `null` when no check or download is active.
+ */
+export function formatUpdateProgressLabel(status: AppUpdateStatus): string | null {
+  switch (status.state) {
+    case 'checking':
+      return '업데이트 확인 중…';
+    case 'available':
+      return '업데이트 다운로드 준비 중…';
+    case 'downloading': {
+      const clamped = Math.min(100, Math.max(0, Math.round(status.percent)));
+      return `업데이트 다운로드 중… (${clamped}%)`;
+    }
+    default:
+      return null;
+  }
+}
+
+/**
  * Slim top banner rendered directly below the Top HUD in the main WorkbenchShell.
  */
 export function UpdateBanner({

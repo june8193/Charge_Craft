@@ -1067,7 +1067,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     });
   });
 
-  it('integrates Top HUD update check button, auto/manual UpdateBanner visibility, and hides UpdateBanner in AuxiliaryWindowView', async () => {
+  it('integrates Help > 업데이트 확인… menu, StatusBar auto indicator, UpdateBanner, and removes Top HUD update button & StatusBar version', async () => {
     const baseBridge = createInMemoryWorkspaceBridge();
     let emitUpdateStatus: ((status: AppUpdateStatus) => void) | null = null;
     const checkForUpdates = vi.fn(async () => ({
@@ -1093,50 +1093,88 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
       expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
-      expect(screen.getByTestId('status-bar-version')).toHaveTextContent('v2.0.0');
+      expect(screen.getByTestId('titlebar-title')).toHaveTextContent('Charge Craft v2.0.0');
     });
 
-    const hudUpdateBtn = screen.getByTestId('hud-check-updates-btn');
-    expect(hudUpdateBtn).toHaveTextContent('업데이트 확인');
-    expect(hudUpdateBtn).not.toBeDisabled();
+    // Top HUD update button & StatusBar version label are removed
+    expect(screen.queryByTestId('hud-check-updates-btn')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('hud-update-badge')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('hud-update-spinner')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('status-bar-version')).not.toBeInTheDocument();
 
-    // Auto checking / downloading must remain silent (no UpdateBanner)
+    // Initial idle state: Help > 업데이트 확인… is enabled
+    fireEvent.click(screen.getByTestId('titlebar-menu-help'));
+    expect(screen.getByTestId('titlebar-menuitem-check-update')).toHaveTextContent('업데이트 확인…');
+    expect(screen.getByTestId('titlebar-menuitem-check-update')).not.toBeDisabled();
+
+    // Auto checking: UpdateBanner hidden, StatusBar indicator visible, Help menu item disabled
     act(() => {
       emitUpdateStatus?.({ state: 'checking', source: 'auto' });
     });
     expect(screen.queryByTestId('update-banner')).not.toBeInTheDocument();
-    expect(screen.getByTestId('hud-update-spinner')).toBeInTheDocument();
-    expect(hudUpdateBtn).toHaveTextContent('확인 중…');
-    expect(hudUpdateBtn).toBeDisabled();
+    expect(screen.getByTestId('status-bar-update-indicator')).toHaveTextContent('업데이트 확인 중…');
+    expect(screen.getByTestId('titlebar-menuitem-check-update')).toHaveTextContent('업데이트 확인 중…');
+    expect(screen.getByTestId('titlebar-menuitem-check-update')).toBeDisabled();
 
+    // Auto available: Help menu item & StatusBar indicator reflect preparing state
+    act(() => {
+      emitUpdateStatus?.({ state: 'available', version: '2.1.0', source: 'auto' });
+    });
+    expect(screen.queryByTestId('update-banner')).not.toBeInTheDocument();
+    expect(screen.getByTestId('status-bar-update-indicator')).toHaveTextContent('업데이트 다운로드 준비 중…');
+    expect(screen.getByTestId('titlebar-menuitem-check-update')).toHaveTextContent('업데이트 다운로드 준비 중…');
+    expect(screen.getByTestId('titlebar-menuitem-check-update')).toBeDisabled();
+
+    // Auto downloading: Help menu item & StatusBar indicator reflect progress percentage
     act(() => {
       emitUpdateStatus?.({ state: 'downloading', version: '2.1.0', percent: 50, source: 'auto' });
     });
     expect(screen.queryByTestId('update-banner')).not.toBeInTheDocument();
+    expect(screen.getByTestId('status-bar-update-indicator')).toHaveTextContent('업데이트 다운로드 중… (50%)');
+    expect(screen.getByTestId('titlebar-menuitem-check-update')).toHaveTextContent('업데이트 다운로드 중… (50%)');
+    expect(screen.getByTestId('titlebar-menuitem-check-update')).toBeDisabled();
 
-    // Clicking Top HUD update check button triggers manual check and shows manual states
-    fireEvent.click(hudUpdateBtn);
-    expect(checkForUpdates).toHaveBeenCalledTimes(1);
+    // Disabled menu item click must not trigger checkForUpdates
+    fireEvent.click(screen.getByTestId('titlebar-menuitem-check-update'));
+    expect(checkForUpdates).not.toHaveBeenCalled();
 
+    // Return to up-to-date (manual) -> StatusBar indicator hides, UpdateBanner opens, menu item re-enabled
     act(() => {
       emitUpdateStatus?.({ state: 'up-to-date', currentVersion: '2.0.0', source: 'manual' });
     });
+    expect(screen.queryByTestId('status-bar-update-indicator')).not.toBeInTheDocument();
     expect(screen.getByTestId('update-banner')).toHaveTextContent('v2.0.0');
+    expect(screen.getByTestId('titlebar-menuitem-check-update')).toHaveTextContent('업데이트 확인…');
+    expect(screen.getByTestId('titlebar-menuitem-check-update')).not.toBeDisabled();
 
     fireEvent.click(screen.getByTestId('update-banner-dismiss'));
     expect(screen.queryByTestId('update-banner')).not.toBeInTheDocument();
 
-    // Auto downloaded shows UpdateBanner and HUD Update badge; clicking HUD button reopens dismissed banner without re-checking
+    // Clicking Help > 업데이트 확인… triggers manual check and shows manual downloading progress in UpdateBanner
+    fireEvent.click(screen.getByTestId('titlebar-menuitem-check-update'));
+    expect(checkForUpdates).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      emitUpdateStatus?.({ state: 'downloading', version: '2.1.0', percent: 75, source: 'manual' });
+    });
+    expect(screen.getByTestId('update-banner')).toHaveTextContent('75%');
+    expect(screen.queryByTestId('status-bar-update-indicator')).not.toBeInTheDocument();
+
+    // Downloaded shows UpdateBanner; dismissing and clicking Help > 업데이트 설치 준비됨 (배너 열기) reopens banner without re-checking
     act(() => {
       emitUpdateStatus?.({ state: 'downloaded', version: '2.1.0', source: 'auto' });
     });
     expect(screen.getByTestId('update-banner')).toHaveTextContent('2.1.0');
-    expect(screen.getByTestId('hud-update-badge')).toHaveTextContent('Update');
 
     fireEvent.click(screen.getByTestId('update-banner-dismiss'));
     expect(screen.queryByTestId('update-banner')).not.toBeInTheDocument();
 
-    fireEvent.click(hudUpdateBtn);
+    fireEvent.click(screen.getByTestId('titlebar-menu-help'));
+    const reopenItem = screen.getByTestId('titlebar-menuitem-check-update');
+    expect(reopenItem).toHaveTextContent('업데이트 설치 준비됨 (배너 열기)');
+    expect(reopenItem).not.toBeDisabled();
+
+    fireEvent.click(reopenItem);
     expect(checkForUpdates).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('update-banner')).toHaveTextContent('2.1.0');
 

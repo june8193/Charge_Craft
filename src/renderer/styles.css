@@ -3106,28 +3106,6 @@ body,
   color: var(--cc-accent-fg);
 }
 
-.cc-hud-update-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-left: 8px;
-}
-
-.cc-hud-update-btn:hover:not(:disabled) {
-  color: var(--cc-text-strong);
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.cc-hud-update-btn:disabled {
-  opacity: 0.7;
-  cursor: default;
-}
-
-.cc-hud-update-btn.has-update {
-  color: var(--cc-accent-text);
-  border-color: var(--cc-accent-border);
-}
-
 .cc-docked-body {
   flex: 1 1 0;
   min-height: 0;
@@ -3568,21 +3546,12 @@ body,
   font-weight: 600;
 }
 
-.cc-status-item.is-version {
-  color: var(--cc-muted);
-  font-size: 11px;
-}
-
-.cc-hud-update-badge {
+.cc-status-item.is-update-indicator {
   display: inline-flex;
   align-items: center;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--cc-accent);
-  color: var(--cc-accent-fg);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 15px;
+  gap: 6px;
+  color: var(--cc-muted);
+  font-size: 11px;
 }
 
 .cc-update-spinner {
