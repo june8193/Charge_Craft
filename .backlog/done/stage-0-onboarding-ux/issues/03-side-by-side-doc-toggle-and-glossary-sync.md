@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-spotlight-scroll-tracking-and-clipping
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 

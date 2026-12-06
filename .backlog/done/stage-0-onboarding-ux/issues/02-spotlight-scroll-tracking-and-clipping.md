@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-briefing-default-and-welcome-7step-flow
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 
