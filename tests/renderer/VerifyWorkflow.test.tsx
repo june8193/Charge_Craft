@@ -789,6 +789,11 @@ bool gpio_read_aux(void) {
     fireEvent.doubleClick(screen.getByTestId('tech-node-2-1'));
 
     await waitFor(() => {
+      expect(screen.getByTestId('mission-briefing-panel').textContent).toContain('2-1');
+    });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
+
+    await waitFor(() => {
       expect(screen.getByTestId('explorer-file-src/prep_lab.c')).toBeInTheDocument();
     });
     expect(screen.getByTestId('explorer-file-include/hal/board_defs.h')).toBeInTheDocument();
@@ -816,6 +821,11 @@ bool gpio_read_aux(void) {
       expect(screen.getByTestId('tech-node-2-2')).not.toBeDisabled();
     });
     fireEvent.doubleClick(screen.getByTestId('tech-node-2-2'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mission-briefing-panel').textContent).toContain('2-2');
+    });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
 
     await waitFor(() => {
       expect(screen.getByTestId('explorer-file-src/hal_status.c')).toBeInTheDocument();

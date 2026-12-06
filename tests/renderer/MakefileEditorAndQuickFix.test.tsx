@@ -19,6 +19,11 @@ describe('Makefile Editor Tab Visualization & One-Click Quick Fix', () => {
 
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
 
+    await waitFor(() => {
+      expect(screen.getByTestId('activity-bar-explorer')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
+
     // Makefile should be injected non-destructively and visible in Explorer without 🔒 lock
     await waitFor(() => {
       expect(screen.getByTestId('explorer-file-Makefile')).toBeInTheDocument();

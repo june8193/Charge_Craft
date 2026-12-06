@@ -13,6 +13,7 @@ describe('Multi-file Explorer CRUD, 2-Pane Split Editor & Multi-file Build', () 
     await waitFor(() => {
       expect(screen.getByTestId('pane-workspace')).toBeInTheDocument();
     });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
 
     // Open New File form
     fireEvent.click(screen.getByTestId('explorer-new-file-btn'));
@@ -94,6 +95,7 @@ describe('Multi-file Explorer CRUD, 2-Pane Split Editor & Multi-file Build', () 
     await waitFor(() => {
       expect(screen.getByTestId('pane-workspace')).toBeInTheDocument();
     });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
 
     // Split into 2 panes
     fireEvent.click(screen.getByTestId('split-editor-btn'));
