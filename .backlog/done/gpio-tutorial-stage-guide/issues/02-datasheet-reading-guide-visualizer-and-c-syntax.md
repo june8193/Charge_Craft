@@ -7,7 +7,7 @@
 
 **Blocked by:** 01-stage-0-1-curriculum-verify-and-transition
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 

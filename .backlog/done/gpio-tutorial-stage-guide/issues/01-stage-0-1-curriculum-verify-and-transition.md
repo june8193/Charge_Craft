@@ -7,7 +7,7 @@ Chapter 0 단일 입문 스테이지 `0-1`("0-1. 첫 LED 켜기")을 신규 플�
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 

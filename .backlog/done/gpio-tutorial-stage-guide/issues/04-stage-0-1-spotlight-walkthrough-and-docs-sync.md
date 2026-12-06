@@ -7,7 +7,7 @@ Stage `0-1` 진입 시 나머지 화면을 어둡게 가리고 지금 클릭·�
 
 **Blocked by:** 01-stage-0-1-curriculum-verify-and-transition, 02-datasheet-reading-guide-visualizer-and-c-syntax, 03-testbed-control-groups-and-mini-guide
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 
