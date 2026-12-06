@@ -208,7 +208,7 @@ export function createDefaultDockedWorkbenchLayout(
     activeMode: 'lab',
     activeStageId: DEFAULT_STAGE_ID,
     leftSidebar: {
-      view: 'explorer',
+      view: 'briefing',
       isOpen: true,
       width: LEFT_SIDEBAR_DEFAULT_WIDTH,
     },

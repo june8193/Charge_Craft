@@ -22,8 +22,9 @@ describe('Auxiliary Window Pop-out & Real-Time Sync', () => {
     render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument());
 
-    // Open a second file from Explorer so we have 2 tabs
-    fireEvent.click(screen.getByTestId('explorer-file-include/hal_led.h'));
+    // Open Explorer and open a second file so we have 2 tabs
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
+    fireEvent.click(await screen.findByTestId('explorer-file-include/hal_led.h'));
     await waitFor(() => expect(screen.getByTestId('editor-tab-primary-1')).toBeInTheDocument());
 
     // 1. Pop out tab 1 via right-click context menu -> "새 창으로 분리"

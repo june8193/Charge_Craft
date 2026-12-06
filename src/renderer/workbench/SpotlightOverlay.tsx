@@ -9,6 +9,7 @@ import { getViewportSize } from './viewport';
 
 interface SpotlightOverlayProps {
   state: SpotlightWalkthroughState;
+  onStart: () => void;
   onPrev: () => void;
   onNext: () => void;
   onHide: () => void;
@@ -57,11 +58,12 @@ function rectsEqual(a: RectBox, b: RectBox): boolean {
 
 export function SpotlightOverlay({
   state,
+  onStart,
   onPrev,
   onNext,
   onHide,
 }: SpotlightOverlayProps) {
-  const step = SPOTLIGHT_STEPS[state.currentStepIndex];
+  const step = state.phase === 'steps' ? SPOTLIGHT_STEPS[state.currentStepIndex] : undefined;
   const [targetRect, setTargetRect] = useState<RectBox>(() =>
     measureTargetRect(step ? findTargetElement(step.targetSelectors) : null),
   );
@@ -85,7 +87,7 @@ export function SpotlightOverlay({
   }, [recalculate, state.currentStepIndex, state.isVisible]);
 
   useEffect(() => {
-    if (!step || !state.isVisible) {
+    if (state.phase !== 'steps' || !step || !state.isVisible) {
       return;
     }
     window.addEventListener('resize', recalculate);
@@ -111,7 +113,79 @@ export function SpotlightOverlay({
     };
   }, [recalculate, state.isVisible, step]);
 
-  if (!step || !state.isVisible) {
+  if (!state.isVisible || state.phase === 'completed') {
+    return null;
+  }
+
+  if (state.phase === 'welcome') {
+    return (
+      <div
+        className="cc-spotlight-overlay is-welcome"
+        data-testid="spotlight-overlay"
+        data-phase="welcome"
+      >
+        <div
+          className="cc-spotlight-dim cc-spotlight-welcome-backdrop"
+          data-testid="spotlight-backdrop"
+          aria-hidden="true"
+        />
+        <div
+          className="cc-spotlight-welcome-card"
+          data-testid="spotlight-welcome-card"
+          role="dialog"
+          aria-label="Stage 0-1 오리엔테이션"
+        >
+          <div className="cc-spotlight-tooltip-head">
+            <span className="cc-spotlight-step-badge">Stage 0-1 오리엔테이션</span>
+            <button
+              type="button"
+              className="cc-spotlight-hide-btn"
+              data-testid="spotlight-hide-btn"
+              onClick={onHide}
+            >
+              투어 숨기기
+            </button>
+          </div>
+
+          <h3 className="cc-spotlight-welcome-title">
+            Charge Craft 실습실에 오신 것을 환영합니다
+          </h3>
+          <p className="cc-spotlight-desc">
+            가상 MCU(RV32IM)용 C 펌웨어를 작성해 AC 완속 충전기(EVSE) 테스트베드를 제어하고 검증하는 실습실입니다.
+          </p>
+
+          <ul className="cc-spotlight-welcome-areas">
+            <li>
+              <strong>왼쪽 (Briefing / Explorer / Docs)</strong>: 미션 목표, 파일 탐색기, 기술 매뉴얼
+            </li>
+            <li>
+              <strong>중앙 (Code Editor)</strong>: C 펌웨어 코드 작성 및 데이터시트 열람
+            </li>
+            <li>
+              <strong>오른쪽 (Testbed)</strong>: 가상 MCU 실행(Sandbox Run), LED·파형 관찰, 자동 채점(Verify)
+            </li>
+          </ul>
+
+          <div className="cc-spotlight-welcome-goal">
+            <strong>첫 번째 목표</strong>: 오른쪽 Testbed의 <strong>STATUS LED (Pin 1)</strong>를 켜보세요.
+          </div>
+
+          <div className="cc-spotlight-actions">
+            <button
+              type="button"
+              className="cc-spotlight-btn is-primary"
+              data-testid="spotlight-start-btn"
+              onClick={onStart}
+            >
+              가이드 시작하기 →
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!step) {
     return null;
   }
 
@@ -123,6 +197,7 @@ export function SpotlightOverlay({
     <div
       className="cc-spotlight-overlay"
       data-testid="spotlight-overlay"
+      data-phase="steps"
       data-step-id={step.id}
       data-step-index={state.currentStepIndex}
     >
@@ -198,16 +273,14 @@ export function SpotlightOverlay({
         <p className="cc-spotlight-desc">{step.description}</p>
 
         <div className="cc-spotlight-actions">
-          {state.currentStepIndex > 0 && (
-            <button
-              type="button"
-              className="cc-spotlight-btn"
-              data-testid="spotlight-prev-btn"
-              onClick={onPrev}
-            >
-              ← 이전
-            </button>
-          )}
+          <button
+            type="button"
+            className="cc-spotlight-btn"
+            data-testid="spotlight-prev-btn"
+            onClick={onPrev}
+          >
+            ← 이전
+          </button>
           {step.requiresNextButton && (
             <button
               type="button"

@@ -130,6 +130,10 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
 
     await waitFor(() => {
+      expect(screen.getByTestId('mission-briefing-panel')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
+    await waitFor(() => {
       expect(screen.getByTestId('explorer-sidebar')).toBeInTheDocument();
     });
 
@@ -189,19 +193,24 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
       expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
     });
 
-    // Not rendered in Explorer view or right sidebar
-    expect(screen.queryByTestId('mission-briefing-panel')).not.toBeInTheDocument();
-
-    // Switch to Briefing view
-    fireEvent.click(screen.getByTestId('activity-bar-briefing'));
+    // Briefing is open by default in left sidebar, not in right sidebar
     const leftSidebar = screen.getByTestId('left-sidebar');
     const briefing = screen.getByTestId('mission-briefing-panel');
     expect(leftSidebar).toContainElement(briefing);
     expect(screen.getByTestId('right-sidebar')).not.toContainElement(briefing);
 
+    // Not rendered in Explorer view
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
+    expect(screen.queryByTestId('mission-briefing-panel')).not.toBeInTheDocument();
+
+    // Switch back to Briefing view
+    fireEvent.click(screen.getByTestId('activity-bar-briefing'));
+    const briefingReopened = screen.getByTestId('mission-briefing-panel');
+    expect(screen.getByTestId('left-sidebar')).toContainElement(briefingReopened);
+
     // Goal, constraints, checklist, copy stub, hints
-    expect(briefing).toHaveTextContent(/미션 목표/i);
-    expect(briefing).toHaveTextContent(/미션 체크리스트/i);
+    expect(briefingReopened).toHaveTextContent(/미션 목표/i);
+    expect(briefingReopened).toHaveTextContent(/미션 체크리스트/i);
     fireEvent.click(screen.getByTestId('copy-stub-btn'));
     await waitFor(() => {
       expect(writeText).toHaveBeenCalled();
@@ -209,7 +218,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
 
     // Toggle hint 1
     fireEvent.click(screen.getByRole('button', { name: /힌트 1단계/i }));
-    expect(briefing).toHaveTextContent(/접기/i);
+    expect(briefingReopened).toHaveTextContent(/접기/i);
 
     // Manual deep-link switches to Docs & Help
     fireEvent.click(screen.getByRole('button', { name: /해당 매뉴얼 열기/i }));
@@ -388,6 +397,10 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
 
     const { container } = render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
+    await waitFor(() => {
       expect(screen.getByTestId('explorer-file-include/hal/board_defs.h')).toBeInTheDocument();
     });
 
@@ -450,6 +463,10 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
   it('creates files under selected/default folder, creates session empty folders, and persists files added inside them', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     const { container, unmount } = render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
     await waitFor(() => {
       expect(screen.getByTestId('explorer-folder-src')).toBeInTheDocument();
     });
@@ -519,6 +536,10 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
 
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
+    await waitFor(() => {
       expect(screen.getByTestId('explorer-file-src/drivers/pwm.c')).toBeInTheDocument();
     });
 
@@ -580,8 +601,9 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     unmount();
     render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
-      expect(screen.getByTestId('explorer-file-src/main.c')).toBeInTheDocument();
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
     });
+    expect(screen.getByTestId('explorer-file-src/main.c')).toBeInTheDocument();
     expect(screen.queryByTestId('explorer-folder-src/periph')).not.toBeInTheDocument();
     const afterDelete = await bridge.loadWorkspace({ width: 1440, height: 900 });
     expect(afterDelete.buildConfig?.compileSources).toEqual(['src/main.c']);
@@ -605,6 +627,10 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     });
 
     render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
     await waitFor(() => {
       expect(screen.getByTestId('explorer-file-src/drivers/pwm.c')).toBeInTheDocument();
     });
@@ -681,6 +707,10 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     });
 
     render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
     await waitFor(() => {
       expect(screen.getByTestId('explorer-file-src/drivers/pwm.c')).toBeInTheDocument();
     });
@@ -771,6 +801,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     await waitFor(() => {
       expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
     });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
 
     expect(screen.queryByTestId('explorer-dirty-src/main.c')).not.toBeInTheDocument();
 
@@ -868,6 +899,10 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
 
     render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
+    await waitFor(() => {
       expect(screen.getByTestId('explorer-file-src/hal/pwm.c')).toBeInTheDocument();
     });
 
@@ -919,6 +954,10 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     });
 
     const { container, unmount } = render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
     await waitFor(() => {
       expect(screen.getByTestId('explorer-file-src/hal/led.c')).toBeInTheDocument();
     });
@@ -1141,19 +1180,18 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
       expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
       expect(screen.getByTestId('update-banner')).toBeInTheDocument();
     });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
 
     // Make src/main.c dirty via CodeMirror edit
     const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
     const view = EditorView.findFromDOM(cmContent as HTMLElement)!;
     act(() => {
       view.dispatch({
-        changes: { from: 0, insert: '// unsaved change\n' },
+        changes: { from: 0, to: view.state.doc.length, insert: '// unsaved change\n' },
       });
     });
 
-    await waitFor(() => {
-      expect(screen.getByTestId('explorer-dirty-src/main.c')).toBeInTheDocument();
-    });
+    expect(screen.getByTestId('explorer-dirty-src/main.c')).toBeInTheDocument();
 
     // Clicking install opens dirty confirmation modal instead of calling quitAndInstallUpdate immediately
     fireEvent.click(screen.getByTestId('update-banner-install'));

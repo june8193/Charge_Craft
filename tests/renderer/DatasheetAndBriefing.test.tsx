@@ -73,7 +73,6 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
       expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByTestId('activity-bar-briefing'));
     const briefingWin = await screen.findByTestId('mission-briefing-panel');
     expect(briefingWin).toBeInTheDocument();
 
@@ -282,7 +281,6 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     await waitFor(() => {
       expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByTestId('activity-bar-briefing'));
     const briefingWin = await screen.findByTestId('mission-briefing-panel');
 
     // Stage 1-1 briefing has inline concept triggers (e.g. GPIO / BSRR / MMIO)
@@ -534,7 +532,6 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
       expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByTestId('activity-bar-briefing'));
     const briefing = await screen.findByTestId('mission-briefing-panel');
 
     // Click GPIO datasheet shortcut -> opens Docs & Help to Virtual MCU Datasheet -> mcu-gpio

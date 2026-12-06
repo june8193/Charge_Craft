@@ -36,7 +36,7 @@ describe('DockedWorkbenchLayout', () => {
     expect(layout.activeStageId).toBe('0-1');
 
     expect(layout.leftSidebar).toEqual({
-      view: 'explorer',
+      view: 'briefing',
       isOpen: true,
       width: 260,
     });
@@ -124,20 +124,20 @@ describe('DockedWorkbenchLayout', () => {
     const viewport = { width: 1440, height: 900 };
     let layout = createDefaultDockedWorkbenchLayout(viewport);
 
-    // Clicking active 'explorer' collapses left sidebar
-    layout = toggleActivityBarView(layout, 'explorer', viewport);
+    // Clicking active 'briefing' collapses left sidebar
+    layout = toggleActivityBarView(layout, 'briefing', viewport);
     expect(layout.leftSidebar.isOpen).toBe(false);
-    expect(layout.leftSidebar.view).toBe('explorer');
+    expect(layout.leftSidebar.view).toBe('briefing');
 
-    // Clicking 'explorer' again re-opens it
-    layout = toggleActivityBarView(layout, 'explorer', viewport);
-    expect(layout.leftSidebar.isOpen).toBe(true);
-    expect(layout.leftSidebar.view).toBe('explorer');
-
-    // Clicking 'briefing' switches view and keeps it open
+    // Clicking 'briefing' again re-opens it
     layout = toggleActivityBarView(layout, 'briefing', viewport);
     expect(layout.leftSidebar.isOpen).toBe(true);
     expect(layout.leftSidebar.view).toBe('briefing');
+
+    // Clicking 'explorer' switches view and keeps it open
+    layout = toggleActivityBarView(layout, 'explorer', viewport);
+    expect(layout.leftSidebar.isOpen).toBe(true);
+    expect(layout.leftSidebar.view).toBe('explorer');
 
     // Clicking 'docs' while collapsed switches view and opens
     layout = toggleLeftSidebar(layout, viewport);

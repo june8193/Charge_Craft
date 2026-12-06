@@ -38,8 +38,9 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
     expect(within(primaryPane).getByTestId('editor-tab-primary-0')).toHaveTextContent('src/main.c');
     expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/main.c');
 
-    // Click include/hal_led.h in Explorer -> opens second tab and focuses it
-    fireEvent.click(screen.getByTestId('explorer-file-include/hal_led.h'));
+    // Open Explorer and click include/hal_led.h -> opens second tab and focuses it
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
+    fireEvent.click(await screen.findByTestId('explorer-file-include/hal_led.h'));
     await waitFor(() => {
       expect(within(primaryPane).getByTestId('editor-tab-primary-1')).toHaveTextContent('include/hal_led.h');
       expect(screen.getByTestId('active-editor-file')).toHaveTextContent('include/hal_led.h');
@@ -154,8 +155,9 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
       expect(screen.getByTestId('editor-pane-primary')).toBeInTheDocument();
     });
 
-    // Open include/hal_led.h and src/hal_led.c in primary pane
-    fireEvent.click(screen.getByTestId('explorer-file-include/hal_led.h'));
+    // Open Explorer and open include/hal_led.h and src/hal_led.c in primary pane
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
+    fireEvent.click(await screen.findByTestId('explorer-file-include/hal_led.h'));
     fireEvent.click(screen.getByTestId('explorer-file-src/hal_led.c'));
     await waitFor(() => {
       expect(screen.getByTestId('editor-tab-primary-2')).toHaveTextContent('src/hal_led.c');

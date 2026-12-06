@@ -132,6 +132,7 @@ import {
   hideSpotlightTour,
   hasStage01Pin1Code,
   resumeSpotlightTour,
+  startSpotlightSteps,
   type SpotlightWalkthroughState,
 } from './spotlightWalkthroughModel';
 
@@ -1239,10 +1240,40 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         ...prev,
         activeStageId: stageId,
         activeMode: 'lab',
+        leftSidebar: {
+          ...prev.leftSidebar,
+          view: 'briefing',
+          isOpen: true,
+        },
       }));
     },
     [buildConfig, playerFiles, registry, setManualSectionId, stageProgress, updateLayout],
   );
+
+  useEffect(() => {
+    if (
+      activeStageId !== SPOTLIGHT_STAGE_ID ||
+      !spotlightState.isVisible ||
+      spotlightState.phase !== 'steps'
+    ) {
+      return;
+    }
+    const stepId = SPOTLIGHT_STEPS[spotlightState.currentStepIndex]?.id;
+    if (
+      stepId === 'read-briefing' &&
+      layout &&
+      (!layout.leftSidebar.isOpen || layout.leftSidebar.view !== 'briefing')
+    ) {
+      updateLayout((prev) => ({
+        ...prev,
+        leftSidebar: {
+          ...prev.leftSidebar,
+          view: 'briefing',
+          isOpen: true,
+        },
+      }));
+    }
+  }, [activeStageId, layout, spotlightState, updateLayout]);
 
   const activeStage = registry.getStage(activeStageId) ?? registry.getStage(DEFAULT_STAGE_ID);
   const techTree = useMemo(
@@ -1444,6 +1475,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           <div className="cc-hud-right">
             {activeStageId === SPOTLIGHT_STAGE_ID &&
               (!spotlightState.isVisible ||
+                spotlightState.phase === 'completed' ||
                 spotlightState.currentStepIndex >= SPOTLIGHT_STEPS.length) && (
                 <button
                   type="button"
@@ -1981,15 +2013,23 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         {layout.activeMode === 'lab' &&
           activeStageId === SPOTLIGHT_STAGE_ID &&
           spotlightState.isVisible &&
+          spotlightState.phase !== 'completed' &&
           spotlightState.currentStepIndex < SPOTLIGHT_STEPS.length && (
             <SpotlightOverlay
               state={spotlightState}
+              onStart={() => setSpotlightState((prev) => startSpotlightSteps(prev))}
               onPrev={() => setSpotlightState((prev) => goToPreviousSpotlightStep(prev))}
               onNext={() => {
-                setSpotlightState((prev) => advanceSpotlightStep(prev, 'inspect-gpio-pin1'));
-                updateLayout((prev) =>
-                  openEditorTab(prev, { kind: 'file', path: 'src/main.c' }, getViewportSize()),
-                );
+                const currentStepId =
+                  spotlightState.phase === 'steps'
+                    ? SPOTLIGHT_STEPS[spotlightState.currentStepIndex]?.id
+                    : undefined;
+                setSpotlightState((prev) => advanceSpotlightStep(prev, currentStepId));
+                if (currentStepId === 'inspect-gpio-pin1') {
+                  updateLayout((prev) =>
+                    openEditorTab(prev, { kind: 'file', path: 'src/main.c' }, getViewportSize()),
+                  );
+                }
               }}
               onHide={() => setSpotlightState((prev) => hideSpotlightTour(prev))}
             />

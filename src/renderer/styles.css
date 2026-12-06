@@ -4391,3 +4391,51 @@ body,
   border-color: #38bdf8;
   color: #ffffff;
 }
+
+.cc-spotlight-overlay.is-welcome {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cc-spotlight-welcome-backdrop {
+  inset: 0;
+}
+
+.cc-spotlight-welcome-card {
+  position: relative;
+  z-index: 61;
+  width: min(520px, calc(100vw - 32px));
+  padding: 18px 20px;
+  border-radius: var(--cc-radius-md, 8px);
+  border: 1px solid #38bdf8;
+  background: #0f172a;
+  color: #e2e8f0;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.65);
+  pointer-events: auto;
+}
+
+.cc-spotlight-welcome-title {
+  margin: 4px 0 8px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.cc-spotlight-welcome-areas {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #cbd5e1;
+}
+
+.cc-spotlight-welcome-goal {
+  margin-bottom: 14px;
+  padding: 8px 10px;
+  border-radius: var(--cc-radius-sm);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(14, 165, 233, 0.12);
+  font-size: 12px;
+  color: #e0f2fe;
+}

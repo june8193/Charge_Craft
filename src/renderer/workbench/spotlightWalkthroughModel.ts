@@ -1,4 +1,8 @@
+export type SpotlightPhase = 'welcome' | 'steps' | 'completed';
+
 export type SpotlightStepId =
+  | 'inspect-target-led'
+  | 'read-briefing'
   | 'open-gpio-doc'
   | 'inspect-gpio-pin1'
   | 'write-pin1-code'
@@ -7,7 +11,8 @@ export type SpotlightStepId =
 
 export interface SpotlightWalkthroughState {
   stageId: string;
-  currentStepIndex: number; // 0..4, 5 = completed
+  phase: SpotlightPhase;
+  currentStepIndex: number; // 0..6 when phase === 'steps'
   isVisible: boolean; // 투어 숨기기 / 다시 켜기 토글
 }
 
@@ -23,10 +28,33 @@ export const SPOTLIGHT_STAGE_ID = '0-1';
 
 export const SPOTLIGHT_STEPS: readonly SpotlightStepMeta[] = [
   {
-    id: 'open-gpio-doc',
-    title: '1. GPIO 데이터시트 열기',
+    id: 'inspect-target-led',
+    title: '1. 목표 부품 STATUS LED 확인',
     description:
-      '왼쪽 미션 브리핑의 「GPIO 데이터시트 바로가기」 버튼을 눌러 Pin 1 레지스터 문서를 열어보세요.',
+      '오른쪽 Testbed의 STATUS LED (Pin 1)를 눈으로 확인하세요. 가상 MCU의 GPIO Pin 1을 제어해 이 LED를 켜는 것이 첫 번째 미션입니다.',
+    targetSelectors: [
+      '[data-testid="testbed-led-status"]',
+      '[data-testid="pcb-part-status-led"]',
+      '[data-testid="right-sidebar-edge-tab"]',
+    ],
+    requiresNextButton: true,
+  },
+  {
+    id: 'read-briefing',
+    title: '2. 미션 브리핑 전체 읽기',
+    description:
+      '왼쪽 Mission Briefing에서 목표와 제약 조건을 읽어보세요. 어떤 레지스터와 비트를 설정해야 하는지 확인하기 위해 GPIO 데이터시트를 열람해야 합니다.',
+    targetSelectors: [
+      '[data-testid="mission-briefing-panel"]',
+      '[data-testid="activity-bar-briefing"]',
+    ],
+    requiresNextButton: true,
+  },
+  {
+    id: 'open-gpio-doc',
+    title: '3. GPIO 데이터시트 바로가기 클릭',
+    description:
+      '미션 브리핑 하단의 「GPIO 데이터시트 바로가기」 버튼을 눌러 Pin 1 레지스터 문서를 열어보세요.',
     targetSelectors: [
       '[data-testid="briefing-gpio-doc-btn"]',
       '[data-testid="activity-bar-briefing"]',
@@ -34,7 +62,7 @@ export const SPOTLIGHT_STEPS: readonly SpotlightStepMeta[] = [
   },
   {
     id: 'inspect-gpio-pin1',
-    title: '2. 데이터시트 Pin 1 확인',
+    title: '4. 데이터시트 Pin 1 확인',
     description:
       'GPIO DIR · OUT 레지스터와 32-bit 시각 다이어그램에서 Pin 1 (STATUS LED, 1u << 1) 위치를 확인한 뒤 다음 단계로 이동하세요.',
     targetSelectors: [
@@ -46,14 +74,14 @@ export const SPOTLIGHT_STEPS: readonly SpotlightStepMeta[] = [
   },
   {
     id: 'write-pin1-code',
-    title: '3. 에디터 Pin 1 코드 2줄 작성',
+    title: '5. 에디터 Pin 1 코드 2줄 작성',
     description:
       'src/main.c의 tutorial_turn_on_status_led() 함수 안에 Pin 1 방향 설정(GPIO_DIR |= (1u << 1);)과 출력 ON(GPIO_OUT |= (1u << 1);) 2줄을 작성하세요.',
     targetSelectors: ['[data-testid="codemirror-editor"]'],
   },
   {
     id: 'run-sandbox',
-    title: '4. Sandbox Run으로 LED 점등 확인',
+    title: '6. Sandbox Run으로 LED 점등 확인',
     description:
       '오른쪽 Testbed의 「Sandbox Run」 버튼을 눌러 내 코드가 가상 MCU에서 실행되며 STATUS LED (Pin 1)가 켜지는지 확인하세요.',
     targetSelectors: [
@@ -63,7 +91,7 @@ export const SPOTLIGHT_STEPS: readonly SpotlightStepMeta[] = [
   },
   {
     id: 'submit-verify',
-    title: '5. Verify로 자동 채점 통과 및 Stage 1-1 해금',
+    title: '7. Verify로 자동 채점 통과 및 Stage 1-1 해금',
     description:
       '이제 Testbed의 「Verify」 버튼을 눌러 자동 채점을 통과하고 Stage 1-1을 해금하세요!',
     targetSelectors: [
@@ -80,12 +108,28 @@ export function createInitialSpotlightState(
   if (stageId !== SPOTLIGHT_STAGE_ID || isStageCleared) {
     return {
       stageId,
+      phase: 'completed',
       currentStepIndex: SPOTLIGHT_STEPS.length,
       isVisible: false,
     };
   }
   return {
     stageId,
+    phase: 'welcome',
+    currentStepIndex: 0,
+    isVisible: true,
+  };
+}
+
+export function startSpotlightSteps(
+  state: SpotlightWalkthroughState,
+): SpotlightWalkthroughState {
+  if (state.stageId !== SPOTLIGHT_STAGE_ID) {
+    return state;
+  }
+  return {
+    ...state,
+    phase: 'steps',
     currentStepIndex: 0,
     isVisible: true,
   };
@@ -98,7 +142,10 @@ export function advanceSpotlightStep(
   if (state.stageId !== SPOTLIGHT_STAGE_ID) {
     return state;
   }
-  if (state.currentStepIndex >= SPOTLIGHT_STEPS.length) {
+  if (state.phase === 'welcome') {
+    return expectedStepId ? state : startSpotlightSteps(state);
+  }
+  if (state.phase !== 'steps' || state.currentStepIndex >= SPOTLIGHT_STEPS.length) {
     return state;
   }
   const currentStep = SPOTLIGHT_STEPS[state.currentStepIndex];
@@ -106,10 +153,19 @@ export function advanceSpotlightStep(
     return state;
   }
   const nextIndex = state.currentStepIndex + 1;
+  if (nextIndex >= SPOTLIGHT_STEPS.length) {
+    return {
+      ...state,
+      phase: 'completed',
+      currentStepIndex: SPOTLIGHT_STEPS.length,
+      isVisible: false,
+    };
+  }
   return {
     ...state,
+    phase: 'steps',
     currentStepIndex: nextIndex,
-    isVisible: nextIndex < SPOTLIGHT_STEPS.length ? state.isVisible : false,
+    isVisible: state.isVisible,
   };
 }
 
@@ -119,11 +175,20 @@ export function goToPreviousSpotlightStep(
   if (state.stageId !== SPOTLIGHT_STAGE_ID) {
     return state;
   }
-  if (state.currentStepIndex <= 0) {
+  if (state.phase === 'welcome') {
     return state;
+  }
+  if (state.phase === 'steps' && state.currentStepIndex <= 0) {
+    return {
+      ...state,
+      phase: 'welcome',
+      currentStepIndex: 0,
+      isVisible: true,
+    };
   }
   return {
     ...state,
+    phase: 'steps',
     currentStepIndex: Math.min(state.currentStepIndex - 1, SPOTLIGHT_STEPS.length - 1),
     isVisible: true,
   };
@@ -137,6 +202,7 @@ export function completeSpotlightTour(
   }
   return {
     ...state,
+    phase: 'completed',
     currentStepIndex: SPOTLIGHT_STEPS.length,
     isVisible: false,
   };
@@ -157,10 +223,16 @@ export function resumeSpotlightTour(
   if (state.stageId !== SPOTLIGHT_STAGE_ID) {
     return state;
   }
+  if (state.phase === 'completed' || state.currentStepIndex >= SPOTLIGHT_STEPS.length) {
+    return {
+      stageId: SPOTLIGHT_STAGE_ID,
+      phase: 'welcome',
+      currentStepIndex: 0,
+      isVisible: true,
+    };
+  }
   return {
-    stageId: SPOTLIGHT_STAGE_ID,
-    currentStepIndex:
-      state.currentStepIndex >= SPOTLIGHT_STEPS.length ? 0 : state.currentStepIndex,
+    ...state,
     isVisible: true,
   };
 }

@@ -808,7 +808,7 @@ describe('WorkspacePersistence', () => {
     expect(migratedV1.layout.activeStageId).toBe('1-3');
     expect(migratedV1.layout.activeMode).toBe('build_pipeline');
     expect(migratedV1.layout.editor.primaryPane.tabs).toEqual([{ kind: 'file', path: 'src/uart.c' }]);
-    expect(migratedV1.layout.leftSidebar.view).toBe('explorer');
+    expect(migratedV1.layout.leftSidebar.view).toBe('briefing');
     expect(migratedV1.layout.rightSidebar.isOpen).toBe(true);
     expect(migratedV1.vfs.read('src/uart.c')?.content).toBe('void uart_init(void) {}\n');
     expect(migratedV1.stageProgress['1-2']?.status).toBe('cleared');

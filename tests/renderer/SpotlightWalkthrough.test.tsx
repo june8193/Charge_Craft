@@ -29,19 +29,24 @@ int main(void) {
 `;
 
 describe('Stage 0-1 Spotlight Walkthrough (WorkbenchShell)', () => {
-  it('activates Spotlight on Stage 0-1 entry with backdrop and cutout, and does not auto-show on Stage 1-1', async () => {
+  it('opens Briefing by default and shows welcome orientation card on Stage 0-1, and does not auto-show on Stage 1-1', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
 
     await waitFor(() => {
       expect(screen.getByTestId('spotlight-overlay')).toBeInTheDocument();
+      expect(screen.getByTestId('mission-briefing-panel')).toBeInTheDocument();
     });
 
     const overlay = screen.getByTestId('spotlight-overlay');
-    expect(overlay).toHaveAttribute('data-step-id', 'open-gpio-doc');
-    expect(screen.getByTestId('spotlight-backdrop')).toBeInTheDocument();
-    expect(screen.getByTestId('spotlight-cutout')).toBeInTheDocument();
-    expect(screen.getByTestId('spotlight-tooltip')).toHaveTextContent(/1\.\s*GPIO 데이터시트 열기/);
+    expect(overlay).toHaveAttribute('data-phase', 'welcome');
+    const welcomeCard = screen.getByTestId('spotlight-welcome-card');
+    expect(welcomeCard).toHaveTextContent(/STATUS LED/);
+    expect(welcomeCard).toHaveTextContent(/왼쪽/);
+    expect(welcomeCard).toHaveTextContent(/중앙/);
+    expect(welcomeCard).toHaveTextContent(/오른쪽/);
+    expect(screen.getByTestId('spotlight-start-btn')).toHaveTextContent(/가이드 시작하기/);
+    expect(screen.getByTestId('spotlight-hide-btn')).toHaveTextContent(/투어 숨기기/);
 
     unmount();
 
@@ -74,24 +79,53 @@ describe('Stage 0-1 Spotlight Walkthrough (WorkbenchShell)', () => {
     expect(screen.queryByTestId('spotlight-resume-btn')).not.toBeInTheDocument();
   });
 
-  it('auto-transitions through all 5 Stage 0-1 steps from GPIO doc open to Verify pass', async () => {
+  it('transitions through welcome -> 7 Stage 0-1 steps from STATUS LED inspection to Verify pass', async () => {
     const bridge = createInMemoryWorkspaceBridge(new NativeCompilerToolchain());
     render(<WorkbenchShell bridge={bridge} />);
 
+    // Welcome card -> Step 0: inspect-target-led
+    await waitFor(() => {
+      expect(screen.getByTestId('spotlight-welcome-card')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('spotlight-start-btn'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
+        'data-step-id',
+        'inspect-target-led',
+      );
+      expect(screen.getByTestId('spotlight-tooltip')).toHaveTextContent(/1\.\s*목표 부품 STATUS LED 확인/);
+    });
+
+    // Switch left sidebar away from briefing to verify Step 1 auto-opens Briefing
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('mission-briefing-panel')).not.toBeInTheDocument();
+    });
+
+    // Step 0 -> Step 1: read-briefing (auto-opens Briefing)
+    fireEvent.click(screen.getByTestId('spotlight-next-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
+        'data-step-id',
+        'read-briefing',
+      );
+      expect(screen.getByTestId('mission-briefing-panel')).toBeInTheDocument();
+      expect(screen.getByTestId('spotlight-tooltip')).toHaveTextContent(/2\.\s*미션 브리핑 전체 읽기/);
+    });
+
+    // Step 1 -> Step 2: open-gpio-doc
+    fireEvent.click(screen.getByTestId('spotlight-next-btn'));
     await waitFor(() => {
       expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
         'data-step-id',
         'open-gpio-doc',
       );
+      expect(screen.getByTestId('spotlight-tooltip')).toHaveTextContent(/3\.\s*GPIO 데이터시트 바로가기 클릭/);
     });
 
-    // Step 0 -> Step 1: open Briefing and click GPIO datasheet shortcut
-    fireEvent.click(screen.getByTestId('activity-bar-briefing'));
-    await waitFor(() => {
-      expect(screen.getByTestId('briefing-gpio-doc-btn')).toBeInTheDocument();
-    });
+    // Step 2 -> Step 3: click GPIO datasheet shortcut
     fireEvent.click(screen.getByTestId('briefing-gpio-doc-btn'));
-
     await waitFor(() => {
       expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
         'data-step-id',
@@ -100,7 +134,7 @@ describe('Stage 0-1 Spotlight Walkthrough (WorkbenchShell)', () => {
       expect(screen.getByTestId('gpio-bit-diagram-DIR')).toBeInTheDocument();
     });
 
-    // Step 1 -> Step 2: click Next button in spotlight bubble
+    // Step 3 -> Step 4: click Next button in spotlight bubble
     fireEvent.click(screen.getByTestId('spotlight-next-btn'));
     await waitFor(() => {
       expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
@@ -110,7 +144,7 @@ describe('Stage 0-1 Spotlight Walkthrough (WorkbenchShell)', () => {
       expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
     });
 
-    // Step 2 -> Step 3: write Pin 1 DIR + OUT code in src/main.c
+    // Step 4 -> Step 5: write Pin 1 DIR + OUT code in src/main.c
     const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
     const view = EditorView.findFromDOM(cmContent as HTMLElement)!;
     act(() => {
@@ -126,7 +160,7 @@ describe('Stage 0-1 Spotlight Walkthrough (WorkbenchShell)', () => {
       );
     });
 
-    // Step 3 -> Step 4: click Sandbox Run
+    // Step 5 -> Step 6: click Sandbox Run
     fireEvent.click(screen.getByTestId('sandbox-run-btn'));
     await waitFor(
       () => {
@@ -138,30 +172,41 @@ describe('Stage 0-1 Spotlight Walkthrough (WorkbenchShell)', () => {
       { timeout: 5000 },
     );
 
-    // Step 4 -> Completed: click Verify and pass
+    // Step 6 -> Completed: click Verify and pass
     fireEvent.click(screen.getByTestId('verify-btn'));
-    await waitFor(
-      () => {
-        expect(screen.queryByTestId('spotlight-overlay')).not.toBeInTheDocument();
-      },
-      { timeout: 5000 },
-    );
-  });
+      await waitFor(
+        () => {
+          expect(screen.queryByTestId('spotlight-overlay')).not.toBeInTheDocument();
+        },
+        { timeout: 5000 },
+      );
+    },
+    15000,
+  );
 
-  it('supports "← 이전", "투어 숨기기", and "🔦 스포트라이트 가이드 다시 켜기" resume controls', async () => {
+  it('supports "← 이전" (including Step 0 -> welcome), "투어 숨기기", and "🔦 스포트라이트 가이드 다시 켜기" resume controls', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     render(<WorkbenchShell bridge={bridge} />);
 
     await waitFor(() => {
-      expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
-        'data-step-id',
-        'open-gpio-doc',
-      );
+      expect(screen.getByTestId('spotlight-welcome-card')).toBeInTheDocument();
     });
-    expect(screen.queryByTestId('spotlight-prev-btn')).not.toBeInTheDocument();
 
-    // Advance to Step 1
-    fireEvent.click(screen.getByTestId('activity-bar-briefing'));
+    // Start steps -> Step 0 (inspect-target-led)
+    fireEvent.click(screen.getByTestId('spotlight-start-btn'));
+    expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
+      'data-step-id',
+      'inspect-target-led',
+    );
+
+    // "← 이전" from Step 0 returns to welcome card
+    fireEvent.click(screen.getByTestId('spotlight-prev-btn'));
+    expect(screen.getByTestId('spotlight-welcome-card')).toBeInTheDocument();
+
+    // Advance to Step 2 (open-gpio-doc) -> Step 3 (inspect-gpio-pin1)
+    fireEvent.click(screen.getByTestId('spotlight-start-btn'));
+    fireEvent.click(screen.getByTestId('spotlight-next-btn')); // -> read-briefing
+    fireEvent.click(screen.getByTestId('spotlight-next-btn')); // -> open-gpio-doc
     fireEvent.click(await screen.findByTestId('briefing-gpio-doc-btn'));
 
     await waitFor(() => {
@@ -171,21 +216,21 @@ describe('Stage 0-1 Spotlight Walkthrough (WorkbenchShell)', () => {
       );
     });
 
-    // Go back with "← 이전"
+    // Go back with "← 이전" to open-gpio-doc
     fireEvent.click(screen.getByTestId('spotlight-prev-btn'));
     expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
       'data-step-id',
       'open-gpio-doc',
     );
 
-    // Resize window should NOT bounce back to Step 1
+    // Resize window should NOT bounce back to inspect-gpio-pin1
     fireEvent(window, new Event('resize'));
     expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
       'data-step-id',
       'open-gpio-doc',
     );
 
-    // Clicking GPIO doc shortcut again advances to Step 1
+    // Clicking GPIO doc shortcut again advances to inspect-gpio-pin1
     fireEvent.click(screen.getByTestId('activity-bar-briefing'));
     fireEvent.click(await screen.findByTestId('briefing-gpio-doc-btn'));
     await waitFor(() => {
@@ -217,10 +262,7 @@ describe('Stage 0-1 Spotlight Walkthrough (WorkbenchShell)', () => {
     render(<WorkbenchShell bridge={bridge} />);
 
     await waitFor(() => {
-      expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
-        'data-step-id',
-        'open-gpio-doc',
-      );
+      expect(screen.getByTestId('spotlight-welcome-card')).toBeInTheDocument();
     });
 
     const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
@@ -232,11 +274,55 @@ describe('Stage 0-1 Spotlight Walkthrough (WorkbenchShell)', () => {
     });
 
     fireEvent.click(screen.getByTestId('verify-btn'));
-    await waitFor(
-      () => {
-        expect(screen.queryByTestId('spotlight-overlay')).not.toBeInTheDocument();
+      await waitFor(
+        () => {
+          expect(screen.queryByTestId('spotlight-overlay')).not.toBeInTheDocument();
+        },
+        { timeout: 5000 },
+      );
+    },
+    15000,
+  );
+
+  it('preserves saved leftSidebar view on restore, and auto-opens Briefing on stage switch', async () => {
+    const baseBridge = createInMemoryWorkspaceBridge();
+    const savedExplorerBridge: WorkspaceBridgeApi = {
+      ...baseBridge,
+      loadWorkspace: async (viewport) => {
+        const snap = await baseBridge.loadWorkspace(viewport);
+        return {
+          ...snap,
+          layout: {
+            ...createDefaultDockedWorkbenchLayout(viewport),
+            activeStageId: '1-1',
+            leftSidebar: {
+              view: 'explorer',
+              isOpen: true,
+              width: 260,
+            },
+          },
+          stageProgress: {
+            '0-1': { status: 'cleared', clearedAt: '2026-01-01T00:00:00.000Z' },
+          },
+        };
       },
-      { timeout: 5000 },
-    );
+    };
+
+    render(<WorkbenchShell bridge={savedExplorerBridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-sidebar')).toBeInTheDocument();
+    });
+
+    // Switch stage via Tech Tree -> should auto-open Briefing
+    fireEvent.click(screen.getByRole('button', { name: /3\. Tech Tree & Cert/ }));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-tree-overlay')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('tech-node-0-1'));
+    fireEvent.click(screen.getByTestId('tech-inspector-go-btn'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mission-briefing-panel')).toBeInTheDocument();
+    });
   });
 });
