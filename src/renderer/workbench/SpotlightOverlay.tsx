@@ -11,6 +11,8 @@ import { getViewportSize } from './viewport';
 
 interface SpotlightOverlayProps {
   state: SpotlightWalkthroughState;
+  isEditorSplit?: boolean;
+  onToggleEditorSplit?: () => void;
   onStart: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -142,6 +144,8 @@ function clippedEqual(a: ClippedSpotlightRect, b: ClippedSpotlightRect): boolean
 
 export function SpotlightOverlay({
   state,
+  isEditorSplit = false,
+  onToggleEditorSplit,
   onStart,
   onPrev,
   onNext,
@@ -192,7 +196,7 @@ export function SpotlightOverlay({
 
   useLayoutEffect(() => {
     recalculate();
-  }, [recalculate, state.currentStepIndex, state.isVisible]);
+  }, [recalculate, state.currentStepIndex, state.isVisible, isEditorSplit]);
 
   useEffect(() => {
     if (state.phase !== 'steps' || !step || !state.isVisible) {
@@ -431,6 +435,19 @@ export function SpotlightOverlay({
               }}
             >
               ↓ 하이라이트된 위치로 이동
+            </button>
+          </div>
+        )}
+
+        {step.supportsSplitToggle && onToggleEditorSplit && (
+          <div className="cc-spotlight-split-actions">
+            <button
+              type="button"
+              className="cc-spotlight-btn cc-spotlight-split-toggle-btn"
+              data-testid="spotlight-split-toggle-btn"
+              onClick={onToggleEditorSplit}
+            >
+              {isEditorSplit ? '◫ 단일 탭으로 합치기' : '◫ 코드와 나란히 보기'}
             </button>
           </div>
         )}

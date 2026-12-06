@@ -22,6 +22,7 @@ export interface SpotlightStepMeta {
   readonly description: string;
   readonly targetSelectors: readonly string[];
   readonly requiresNextButton?: boolean;
+  readonly supportsSplitToggle?: boolean;
 }
 
 export const SPOTLIGHT_STAGE_ID = '0-1';
@@ -71,6 +72,7 @@ export const SPOTLIGHT_STEPS: readonly SpotlightStepMeta[] = [
       '.cc-editor-doc-view',
     ],
     requiresNextButton: true,
+    supportsSplitToggle: true,
   },
   {
     id: 'write-pin1-code',
@@ -78,6 +80,7 @@ export const SPOTLIGHT_STEPS: readonly SpotlightStepMeta[] = [
     description:
       'src/main.c의 tutorial_turn_on_status_led() 함수 안에 Pin 1 방향 설정(GPIO_DIR |= (1u << 1);)과 출력 ON(GPIO_OUT |= (1u << 1);) 2줄을 작성하세요.',
     targetSelectors: ['[data-testid="codemirror-editor"]'],
+    supportsSplitToggle: true,
   },
   {
     id: 'run-sandbox',

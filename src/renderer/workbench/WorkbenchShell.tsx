@@ -46,7 +46,9 @@ import {
   closeEditorTab,
   createDefaultDockedWorkbenchLayout,
   getActiveFilePathFromDockedLayout,
+  mergeEditorPanesSelectingTab,
   openEditorTab,
+  openSideBySideEditorTabs,
   removeFileFromDockedLayout,
   removeFilesFromDockedLayout,
   renameFileInDockedLayout,
@@ -1275,6 +1277,26 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     }
   }, [activeStageId, layout, spotlightState, updateLayout]);
 
+  const handleToggleSpotlightEditorSplit = useCallback(() => {
+    const currentStepId =
+      spotlightState.phase === 'steps'
+        ? SPOTLIGHT_STEPS[spotlightState.currentStepIndex]?.id
+        : undefined;
+    if (currentStepId !== 'inspect-gpio-pin1' && currentStepId !== 'write-pin1-code') {
+      return;
+    }
+    const mainTab = { kind: 'file', path: 'src/main.c' } as const;
+    const gpioDocTab = { kind: 'doc', tab: 'datasheet', sectionId: 'mcu-gpio' } as const;
+    updateLayout((prev) => {
+      if (prev.editor.secondaryPane !== null) {
+        const targetTab = currentStepId === 'inspect-gpio-pin1' ? gpioDocTab : mainTab;
+        return mergeEditorPanesSelectingTab(prev, targetTab, getViewportSize());
+      }
+      const targetPane = currentStepId === 'inspect-gpio-pin1' ? 'secondary' : 'primary';
+      return openSideBySideEditorTabs(prev, mainTab, gpioDocTab, getViewportSize(), targetPane);
+    });
+  }, [spotlightState.currentStepIndex, spotlightState.phase, updateLayout]);
+
   const activeStage = registry.getStage(activeStageId) ?? registry.getStage(DEFAULT_STAGE_ID);
   const techTree = useMemo(
     () => registry.getTechTree(stageProgress, activeStageId),
@@ -2017,6 +2039,8 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           spotlightState.currentStepIndex < SPOTLIGHT_STEPS.length && (
             <SpotlightOverlay
               state={spotlightState}
+              isEditorSplit={layout.editor.secondaryPane !== null}
+              onToggleEditorSplit={handleToggleSpotlightEditorSplit}
               onStart={() => setSpotlightState((prev) => startSpotlightSteps(prev))}
               onPrev={() => setSpotlightState((prev) => goToPreviousSpotlightStep(prev))}
               onNext={() => {
@@ -2027,7 +2051,12 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
                 setSpotlightState((prev) => advanceSpotlightStep(prev, currentStepId));
                 if (currentStepId === 'inspect-gpio-pin1') {
                   updateLayout((prev) =>
-                    openEditorTab(prev, { kind: 'file', path: 'src/main.c' }, getViewportSize()),
+                    openEditorTab(
+                      prev,
+                      { kind: 'file', path: 'src/main.c' },
+                      getViewportSize(),
+                      'primary',
+                    ),
                   );
                 }
               }}

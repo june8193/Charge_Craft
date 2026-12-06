@@ -4,8 +4,10 @@ import {
   closeEditorTab,
   collapseSecondaryEditorPane,
   createDefaultDockedWorkbenchLayout,
+  mergeEditorPanesSelectingTab,
   moveEditorTabToPane,
   openEditorTab,
+  openSideBySideEditorTabs,
   removeFilesFromDockedLayout,
   renameFilesInDockedLayout,
   reorderEditorTab,
@@ -302,5 +304,39 @@ describe('DockedWorkbenchLayout', () => {
     );
     expect(layout.editor.primaryPane.tabs).toEqual([{ kind: 'file', path: 'src/main.c' }]);
     expect(layout.editor.secondaryPane).toBeNull();
+  });
+
+  it('opens code and datasheet tabs side-by-side without duplicates and merges back to the selected tab', () => {
+    const viewport = { width: 1440, height: 900 };
+    const mainTab = { kind: 'file', path: 'src/main.c' } as const;
+    const gpioDocTab = { kind: 'doc', tab: 'datasheet', sectionId: 'mcu-gpio' } as const;
+
+    // Start with mcu-gpio open in primary pane alongside main.c
+    let layout = createDefaultDockedWorkbenchLayout(viewport);
+    layout = openEditorTab(layout, gpioDocTab, viewport);
+    expect(layout.editor.primaryPane.tabs).toEqual([mainTab, gpioDocTab]);
+    expect(layout.editor.primaryPane.activeTabIndex).toBe(1);
+
+    // Split side-by-side: primary = main.c, secondary = mcu-gpio, activePane = secondary
+    layout = openSideBySideEditorTabs(layout, mainTab, gpioDocTab, viewport, 'secondary');
+    expect(layout.editor.primaryPane.tabs).toEqual([mainTab]);
+    expect(layout.editor.primaryPane.activeTabIndex).toBe(0);
+    expect(layout.editor.secondaryPane?.tabs).toEqual([gpioDocTab]);
+    expect(layout.editor.secondaryPane?.activeTabIndex).toBe(0);
+    expect(layout.editor.activePane).toBe('secondary');
+
+    // Merge back while keeping mcu-gpio active (Step 4 behavior)
+    const mergedForDoc = mergeEditorPanesSelectingTab(layout, gpioDocTab, viewport);
+    expect(mergedForDoc.editor.secondaryPane).toBeNull();
+    expect(mergedForDoc.editor.activePane).toBe('primary');
+    expect(mergedForDoc.editor.primaryPane.tabs).toEqual([mainTab, gpioDocTab]);
+    expect(mergedForDoc.editor.primaryPane.activeTabIndex).toBe(1);
+
+    // Merge back while keeping src/main.c active (Step 5 behavior)
+    const mergedForCode = mergeEditorPanesSelectingTab(layout, mainTab, viewport);
+    expect(mergedForCode.editor.secondaryPane).toBeNull();
+    expect(mergedForCode.editor.activePane).toBe('primary');
+    expect(mergedForCode.editor.primaryPane.tabs).toEqual([mainTab, gpioDocTab]);
+    expect(mergedForCode.editor.primaryPane.activeTabIndex).toBe(0);
   });
 });

@@ -4380,18 +4380,21 @@ body,
   gap: 8px;
 }
 
-.cc-spotlight-out-of-bounds-actions {
+.cc-spotlight-out-of-bounds-actions,
+.cc-spotlight-split-actions {
   margin-bottom: 10px;
 }
 
-.cc-spotlight-scroll-back-btn {
+.cc-spotlight-scroll-back-btn,
+.cc-spotlight-split-toggle-btn {
   width: 100%;
   border-color: rgba(56, 189, 248, 0.55);
   background: rgba(14, 165, 233, 0.16);
   color: #bae6fd;
 }
 
-.cc-spotlight-scroll-back-btn:hover {
+.cc-spotlight-scroll-back-btn:hover,
+.cc-spotlight-split-toggle-btn:hover {
   background: rgba(14, 165, 233, 0.28);
   color: #ffffff;
 }

@@ -733,6 +733,55 @@ export function collapseSecondaryEditorPane(
   );
 }
 
+function removeMatchingTabFromPane(pane: EditorPaneState, tab: EditorTabKind): EditorPaneState {
+  const index = pane.tabs.findIndex((t) => isSameEditorTab(t, tab));
+  return index === -1 ? pane : removeTabFromPane(pane, index);
+}
+
+/**
+ * Splits the editor into primary and secondary panes with `primaryTab` active on
+ * the left and `secondaryTab` active on the right, avoiding duplicate tabs across panes.
+ */
+export function openSideBySideEditorTabs(
+  layout: DockedWorkbenchLayout,
+  primaryTab: EditorTabKind,
+  secondaryTab: EditorTabKind,
+  viewport: ViewportSize,
+  activePane: EditorPaneId = 'primary',
+): DockedWorkbenchLayout {
+  const primaryCleaned = removeMatchingTabFromPane(layout.editor.primaryPane, secondaryTab);
+  const nextPrimary = upsertTabInPane(primaryCleaned, primaryTab);
+  const baseSecondary = layout.editor.secondaryPane
+    ? removeMatchingTabFromPane(layout.editor.secondaryPane, primaryTab)
+    : { tabs: [], activeTabIndex: -1 };
+  const nextSecondary = upsertTabInPane(baseSecondary, secondaryTab);
+
+  return clampDockedWorkbenchLayout(
+    {
+      ...layout,
+      editor: {
+        ...layout.editor,
+        primaryPane: nextPrimary,
+        secondaryPane: nextSecondary,
+        activePane,
+      },
+    },
+    viewport,
+  );
+}
+
+/**
+ * Collapses the secondary pane into the primary pane and activates `activeTab`.
+ */
+export function mergeEditorPanesSelectingTab(
+  layout: DockedWorkbenchLayout,
+  activeTab: EditorTabKind,
+  viewport: ViewportSize,
+): DockedWorkbenchLayout {
+  const collapsed = collapseSecondaryEditorPane(layout, viewport);
+  return openEditorTab(collapsed, activeTab, viewport, 'primary');
+}
+
 export function setEditorSplitRatio(
   layout: DockedWorkbenchLayout,
   splitRatio: number,

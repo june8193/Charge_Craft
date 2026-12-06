@@ -484,4 +484,87 @@ describe('Stage 0-1 Spotlight Walkthrough (WorkbenchShell)', () => {
       'out-of-bounds',
     );
   });
+
+  it('toggles side-by-side 2-pane split in Step 4 & Step 5 and preserves datasheet pane across Step 4 -> Step 5', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('spotlight-welcome-card')).toBeInTheDocument();
+    });
+
+    // Step 0 -> Step 1 -> Step 2 (no split toggle button on earlier steps)
+    fireEvent.click(screen.getByTestId('spotlight-start-btn'));
+    expect(screen.queryByTestId('spotlight-split-toggle-btn')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('spotlight-next-btn')); // read-briefing
+    fireEvent.click(screen.getByTestId('spotlight-next-btn')); // open-gpio-doc
+    expect(screen.queryByTestId('spotlight-split-toggle-btn')).not.toBeInTheDocument();
+
+    // Open GPIO datasheet -> Step 4 (inspect-gpio-pin1)
+    fireEvent.click(await screen.findByTestId('briefing-gpio-doc-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
+        'data-step-id',
+        'inspect-gpio-pin1',
+      );
+    });
+
+    // Initially single-pane: button shows "◫ 코드와 나란히 보기"
+    expect(screen.queryByTestId('editor-pane-secondary')).not.toBeInTheDocument();
+    expect(screen.getByTestId('spotlight-split-toggle-btn')).toHaveTextContent('◫ 코드와 나란히 보기');
+
+    // Click to split: primary = src/main.c, secondary = mcu-gpio datasheet
+    fireEvent.click(screen.getByTestId('spotlight-split-toggle-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('editor-pane-primary')).toHaveTextContent('src/main.c');
+    expect(screen.getByTestId('editor-doc-view-secondary')).toBeInTheDocument();
+    expect(screen.getByTestId('gpio-bit-diagram-DIR')).toBeInTheDocument();
+    expect(screen.getByTestId('spotlight-split-toggle-btn')).toHaveTextContent('◫ 단일 탭으로 합치기');
+
+    // Click merge in Step 4 -> collapses to single pane keeping mcu-gpio datasheet active
+    fireEvent.click(screen.getByTestId('spotlight-split-toggle-btn'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('editor-pane-secondary')).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId('editor-doc-view-primary')).toBeInTheDocument();
+    expect(screen.getByTestId('gpio-bit-diagram-DIR')).toBeInTheDocument();
+    expect(screen.getByTestId('spotlight-split-toggle-btn')).toHaveTextContent('◫ 코드와 나란히 보기');
+
+    // Split again in Step 4, then advance to Step 5 (write-pin1-code) -> secondary datasheet stays open, primary main.c is active
+    fireEvent.click(screen.getByTestId('spotlight-split-toggle-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('spotlight-next-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
+        'data-step-id',
+        'write-pin1-code',
+      );
+    });
+    expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
+    expect(screen.getByTestId('editor-doc-view-secondary')).toBeInTheDocument();
+    expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
+    expect(screen.getByTestId('editor-pane-primary')).toHaveClass('is-active-pane');
+    expect(screen.getByTestId('spotlight-split-toggle-btn')).toHaveTextContent('◫ 단일 탭으로 합치기');
+
+    // Click merge in Step 5 -> collapses to single pane keeping src/main.c active
+    fireEvent.click(screen.getByTestId('spotlight-split-toggle-btn'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('editor-pane-secondary')).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
+    expect(screen.getByTestId('spotlight-split-toggle-btn')).toHaveTextContent('◫ 코드와 나란히 보기');
+
+    // Click split in Step 5 -> re-opens secondary mcu-gpio while keeping primary active on src/main.c
+    fireEvent.click(screen.getByTestId('spotlight-split-toggle-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('editor-pane-primary')).toHaveClass('is-active-pane');
+    expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
+    expect(screen.getByTestId('editor-doc-view-secondary')).toBeInTheDocument();
+  });
 });
