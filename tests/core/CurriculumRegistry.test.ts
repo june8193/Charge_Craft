@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
+import {
+  CurriculumRegistry,
+  DEFAULT_STAGE_ID,
+} from '../../src/core/curriculum/CurriculumRegistry';
+import { computeVerticalTechTreeLayout } from '../../src/core/curriculum/techTreeLayout';
 
 describe('CurriculumRegistry', () => {
   const registry = new CurriculumRegistry();
@@ -29,31 +33,85 @@ describe('CurriculumRegistry', () => {
     expect(hints[2].body).not.toContain('void gpio_init_outputs(void)');
   });
 
-  it('provides 5-chapter diamond tech tree with 1-1 active and subsequent nodes locked', () => {
+  it('provides stage 0-1 tutorial starter, briefing, checklist, and 3-tier penalty-free hints as DEFAULT_STAGE_ID', () => {
+    expect(DEFAULT_STAGE_ID).toBe('0-1');
+
+    const stage = registry.getStage('0-1');
+    expect(stage).toBeDefined();
+    expect(stage!.chapterId).toBe('ch0');
+    expect(stage!.title).toBe('0-1. 첫 LED 켜기');
+    expect(stage!.starterFiles['src/main.c']).toContain('GPIO_DIR');
+    expect(stage!.starterFiles['src/main.c']).toContain('GPIO_OUT');
+    expect(stage!.starterFiles['src/main.c']).toContain('tutorial_turn_on_status_led');
+    expect(stage!.briefing.summary.length).toBeGreaterThan(20);
+    expect(stage!.checklist.length).toBeGreaterThanOrEqual(2);
+
+    const hints = registry.getHints('0-1');
+    expect(hints).toHaveLength(3);
+    expect(hints.every((h) => h.penalty === 0)).toBe(true);
+    expect(hints[0].manualSectionId).toBe('mcu-gpio');
+    expect(hints[2].body).not.toContain('void tutorial_turn_on_status_led(void)');
+  });
+
+  it('provides 6-chapter tech tree with 0-1 active at top, 1-1 requiring 0-1, and legacy 1-1+ backward compatibility', () => {
     const initialTree = registry.getTechTree({});
-    expect(initialTree.chapters).toHaveLength(5);
+    expect(initialTree.chapters).toHaveLength(6);
 
-    const ch1 = initialTree.chapters[0];
+    const ch0 = initialTree.chapters[0];
+    expect(ch0.id).toBe('ch0');
+    expect(ch0.nodes).toHaveLength(1);
+    expect(ch0.nodes[0].id).toBe('0-1');
+    expect(ch0.nodes[0].status).toBe('active');
+
+    const ch1 = initialTree.chapters[1];
     expect(ch1.nodes[0].id).toBe('1-1');
-    expect(ch1.nodes[0].status).toBe('active');
+    expect(ch1.nodes[0].requires).toEqual(['0-1']);
+    expect(ch1.nodes[0].status).toBe('locked');
     expect(ch1.nodes.slice(1).every((n) => n.status === 'locked')).toBe(true);
-    expect(initialTree.chapters.slice(1).every((c) => c.nodes.every((n) => n.status === 'locked'))).toBe(true);
+    expect(initialTree.chapters.slice(2).every((c) => c.nodes.every((n) => n.status === 'locked'))).toBe(true);
 
-    const clearedTree = registry.getTechTree({
+    const layout = computeVerticalTechTreeLayout(initialTree);
+    expect(layout.chapterBands[0]?.shortLabel).toBe('CH 0');
+    const node01 = layout.nodes.find((n) => n.node.id === '0-1');
+    const node11 = layout.nodes.find((n) => n.node.id === '1-1');
+    expect(node01?.row).toBe(0);
+    expect(node11?.row).toBe(1);
+
+    const cleared01Tree = registry.getTechTree({
+      '0-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
+    });
+    expect(cleared01Tree.chapters[0].nodes[0].status).toBe('cleared');
+    expect(cleared01Tree.chapters[1].nodes[0].id).toBe('1-1');
+    expect(cleared01Tree.chapters[1].nodes[0].status).toBe('active');
+
+    // Legacy backward compatibility: existing 1-1+ progress or activeStageId >= 1-1 does not lock 1-1
+    const legacyClearedTree = registry.getTechTree({
       '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
     });
-    expect(clearedTree.chapters[0].nodes[0].status).toBe('cleared');
-    expect(clearedTree.chapters[0].nodes[1].id).toBe('1-2');
-    expect(clearedTree.chapters[0].nodes[1].status).toBe('active');
-    expect(clearedTree.chapters[0].nodes[2].status).toBe('locked');
+    expect(legacyClearedTree.chapters[1].nodes[0].status).toBe('cleared');
+    expect(legacyClearedTree.chapters[1].nodes[1].id).toBe('1-2');
+    expect(legacyClearedTree.chapters[1].nodes[1].status).toBe('active');
+
+    const legacyActiveTree = registry.getTechTree({}, '1-1');
+    expect(legacyActiveTree.chapters[1].nodes[0].status).toBe('active');
+
+    const clearedTree = registry.getTechTree({
+      '0-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
+      '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
+    });
+    expect(clearedTree.chapters[1].nodes[0].status).toBe('cleared');
+    expect(clearedTree.chapters[1].nodes[1].id).toBe('1-2');
+    expect(clearedTree.chapters[1].nodes[1].status).toBe('active');
+    expect(clearedTree.chapters[1].nodes[2].status).toBe('locked');
 
     const cleared12Tree = registry.getTechTree({
+      '0-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
       '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
       '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
     });
-    expect(cleared12Tree.chapters[0].nodes[1].status).toBe('cleared');
-    expect(cleared12Tree.chapters[0].nodes[2].id).toBe('1-3');
-    expect(cleared12Tree.chapters[0].nodes[2].status).toBe('active');
+    expect(cleared12Tree.chapters[1].nodes[1].status).toBe('cleared');
+    expect(cleared12Tree.chapters[1].nodes[2].id).toBe('1-3');
+    expect(cleared12Tree.chapters[1].nodes[2].status).toBe('active');
   });
 
   it('provides stage 1-2 definition with gpio_read_aux function stub, checklist, and 3-tier penalty-free hints', () => {
@@ -190,7 +248,7 @@ describe('CurriculumRegistry', () => {
       '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
       '1-3': { status: 'cleared', clearedAt: '2026-11-23T00:02:00Z' },
     });
-    const node14 = tree.chapters[0].nodes.find((n) => n.id === '1-4');
+    const node14 = tree.chapters[1].nodes.find((n) => n.id === '1-4');
     expect(node14).toBeDefined();
     expect(node14!.status).toBe('active');
   });
@@ -210,9 +268,9 @@ describe('CurriculumRegistry', () => {
       '1-4': { status: 'cleared', clearedAt: '2026-11-23T00:03:00Z' },
     });
 
-    const node11 = tree.chapters[0].nodes.find((n) => n.id === '1-1');
-    const node12 = tree.chapters[0].nodes.find((n) => n.id === '1-2');
-    const nodeCert = tree.chapters[0].nodes.find((n) => n.id === 'ch1-cert');
+    const node11 = tree.chapters[1].nodes.find((n) => n.id === '1-1');
+    const node12 = tree.chapters[1].nodes.find((n) => n.id === '1-2');
+    const nodeCert = tree.chapters[1].nodes.find((n) => n.id === 'ch1-cert');
 
     expect(node11?.status).toBe('needs_reverify');
     expect(node12?.status).toBe('cleared');
@@ -230,7 +288,7 @@ describe('CurriculumRegistry', () => {
     };
 
     const tree21 = registry.getTechTree(ch1Done);
-    const ch2Nodes = tree21.chapters[1].nodes;
+    const ch2Nodes = tree21.chapters[2].nodes;
     expect(ch2Nodes.map((n) => n.id)).toEqual(['2-1', '2-2', 'b1', '2-3', '2-4', 'ch2-cert']);
     expect(ch2Nodes.find((n) => n.id === '2-1')?.status).toBe('active');
     expect(ch2Nodes.find((n) => n.id === '2-2')?.status).toBe('locked');
@@ -240,16 +298,16 @@ describe('CurriculumRegistry', () => {
       ...ch1Done,
       '2-1': { status: 'cleared' },
     });
-    expect(tree22.chapters[1].nodes.find((n) => n.id === '2-2')?.status).toBe('active');
+    expect(tree22.chapters[2].nodes.find((n) => n.id === '2-2')?.status).toBe('active');
 
     const treeB1 = registry.getTechTree({
       ...ch1Done,
       '2-1': { status: 'cleared' },
       '2-2': { status: 'cleared' },
     });
-    expect(treeB1.chapters[1].nodes.find((n) => n.id === 'b1')?.status).toBe('active');
-    expect(treeB1.chapters[1].nodes.find((n) => n.id === 'b1')?.requires).toEqual(['2-2']);
-    expect(treeB1.chapters[1].nodes.find((n) => n.id === 'ch2-cert')?.requires).toEqual(['2-4']);
+    expect(treeB1.chapters[2].nodes.find((n) => n.id === 'b1')?.status).toBe('active');
+    expect(treeB1.chapters[2].nodes.find((n) => n.id === 'b1')?.requires).toEqual(['2-2']);
+    expect(treeB1.chapters[2].nodes.find((n) => n.id === 'ch2-cert')?.requires).toEqual(['2-4']);
   });
 
   it('unlocks Ch 2 C & Build Guide sections (header guards, split compile/link T/U/t, -O2 & volatile) progressively', () => {
@@ -326,8 +384,8 @@ describe('CurriculumRegistry', () => {
       'ch2-cert': { status: 'cleared' },
     });
 
-    const nodeCh2Cert = treeAfterCert2.chapters[1].nodes.find((n) => n.id === 'ch2-cert');
-    const node31 = treeAfterCert2.chapters[2].nodes.find((n) => n.id === '3-1');
+    const nodeCh2Cert = treeAfterCert2.chapters[2].nodes.find((n) => n.id === 'ch2-cert');
+    const node31 = treeAfterCert2.chapters[3].nodes.find((n) => n.id === '3-1');
     expect(nodeCh2Cert?.status).toBe('cleared');
     expect(nodeCh2Cert?.isCert).toBe(true);
     expect(node31?.requires).toEqual(['ch2-cert']);

@@ -81,6 +81,7 @@ export interface TechTreeSnapshot {
 
 const ACTIVE_PLAYABLE_STAGES = new Set<StageId>([
   DEFAULT_STAGE_ID,
+  '1-1',
   '1-2',
   '1-3',
   '1-4',
@@ -104,11 +105,29 @@ const ACTIVE_PLAYABLE_STAGES = new Set<StageId>([
   'ch5-cert',
 ]);
 
+function hasLegacyCh1OrHigherProgress(
+  stageProgress: Record<string, StageProgressEntry>,
+  activeStageId?: string,
+): boolean {
+  if (activeStageId && getStageRank(activeStageId) >= getStageRank('1-1')) {
+    return true;
+  }
+  return Object.entries(stageProgress).some(
+    ([id, entry]) =>
+      getStageRank(id) >= getStageRank('1-1') &&
+      (entry.status === 'cleared' || entry.status === 'needs_reverify'),
+  );
+}
+
 function isRequirementSatisfied(
   requires: readonly string[],
   stageProgress: Record<string, StageProgressEntry>,
+  legacyCh1Unlocked: boolean,
 ): boolean {
   return requires.every((reqId) => {
+    if (reqId === '0-1' && legacyCh1Unlocked) {
+      return true;
+    }
     const status = stageProgress[reqId]?.status;
     return status === 'cleared' || status === 'needs_reverify';
   });
@@ -227,7 +246,11 @@ export class CurriculumRegistry {
     return STAGE_DEFINITIONS[normalizeStageId(stageId)]?.hints ?? [];
   }
 
-  getTechTree(stageProgress: Record<string, StageProgressEntry>): TechTreeSnapshot {
+  getTechTree(
+    stageProgress: Record<string, StageProgressEntry>,
+    activeStageId?: string,
+  ): TechTreeSnapshot {
+    const legacyCh1Unlocked = hasLegacyCh1OrHigherProgress(stageProgress, activeStageId);
     return {
       chapters: TECH_TREE_CHAPTERS.map((chapter) => ({
         id: chapter.id,
@@ -237,7 +260,7 @@ export class CurriculumRegistry {
           let status: TechTreeNodeStatus = 'locked';
           if (
             ACTIVE_PLAYABLE_STAGES.has(node.id) &&
-            isRequirementSatisfied(node.requires, stageProgress)
+            isRequirementSatisfied(node.requires, stageProgress, legacyCh1Unlocked)
           ) {
             const entryStatus = stageProgress[node.id]?.status;
             if (entryStatus === 'cleared') {
@@ -269,9 +292,10 @@ export class CurriculumRegistry {
    */
   withUnlockedDefaults(
     stageProgress: Record<string, StageProgressEntry>,
+    activeStageId?: string,
   ): Record<string, StageProgressEntry> {
     const next: Record<string, StageProgressEntry> = { ...stageProgress };
-    const tree = this.getTechTree(next);
+    const tree = this.getTechTree(next, activeStageId);
     for (const chapter of tree.chapters) {
       for (const node of chapter.nodes) {
         if (node.status === 'active' && !next[node.id]) {

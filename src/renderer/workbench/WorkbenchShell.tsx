@@ -1172,7 +1172,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       if (!nextStage) {
         return;
       }
-      const injected = applyStageStarterFiles(playerFiles, buildConfig, nextStage.starterFiles);
+      const injected = applyStageStarterFiles(playerFiles, buildConfig, nextStage.starterFiles, {
+        replaceStage0TutorialMain: stageId === '1-1',
+      });
       const ensured = ensureStage4Makefile(injected.playerFiles, stageId, injected.buildConfig);
       if (injected.addedPaths.length > 0 || ensured.added) {
         setPlayerFiles(ensured.playerFiles);
@@ -1190,8 +1192,8 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   const activeStage = registry.getStage(activeStageId) ?? registry.getStage(DEFAULT_STAGE_ID);
   const techTree = useMemo(
-    () => registry.getTechTree(stageProgress),
-    [registry, stageProgress],
+    () => registry.getTechTree(stageProgress, activeStageId),
+    [activeStageId, registry, stageProgress],
   );
   const buildPipelineUnlocked = useMemo(
     () => isBuildStage3Unlocked(activeStageId, stageProgress),

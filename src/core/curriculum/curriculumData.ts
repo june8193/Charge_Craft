@@ -1,4 +1,5 @@
 import {
+  STAGE_0_1_STARTER_MAIN_C,
   STAGE_1_1_STARTER_MAIN_C,
   STAGE_2_1_STARTER_FILES,
   STAGE_2_2_STARTER_FILES,
@@ -106,7 +107,7 @@ export interface TechTreeChapterDefinition {
   nodes: readonly TechTreeNodeDefinition[];
 }
 
-export const DEFAULT_STAGE_ID = '1-1' as const;
+export const DEFAULT_STAGE_ID = '0-1' as const;
 export type StageId = typeof DEFAULT_STAGE_ID | (string & {});
 
 export function normalizeStageId(stageId: string): string {
@@ -1149,6 +1150,61 @@ int main(void) {
 ];
 
 export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
+  '0-1': {
+    id: '0-1',
+    chapterId: 'ch0',
+    title: '0-1. 첫 LED 켜기',
+    starterFiles: {
+      'src/main.c': STAGE_0_1_STARTER_MAIN_C,
+    },
+    defaultManualSectionId: 'mcu-gpio',
+    functionStub: [
+      'void tutorial_turn_on_status_led(void) {',
+      '  // TODO 1: GPIO_DIR Pin 1 (STATUS_LED) 출력 설정',
+      '  // TODO 2: GPIO_OUT Pin 1 (STATUS_LED) ON 설정',
+      '}',
+    ].join('\n'),
+    briefing: {
+      context:
+        'Charge Craft의 첫 번째 입문 미션입니다. Virtual MCU 데이터시트에서 GPIO 레지스터와 Pin 1(STATUS_LED) 비트 위치를 확인한 뒤, 두 줄의 C 비트 연산으로 녹색 LED를 켜보세요.',
+      summary:
+        'src/main.c의 tutorial_turn_on_status_led() 함수 안에 GPIO_DIR과 GPIO_OUT의 Pin 1 비트를 켜는 2줄을 작성하세요. 기존 인접 비트를 덮어쓰지 않도록 비트 OR(|=) 연산을 사용해야 합니다.',
+      constraints: [
+        '미리 정의된 GPIO_DIR, GPIO_OUT 매크로와 tutorial_turn_on_status_led() 시그니처 유지',
+        '인접 비트를 보존하는 비트 OR(|=) 또는 시프트(1u << 1) 사용',
+        'Sandbox Run으로 Testbed 녹색 LED 점등을 확인한 뒤 Verify로 통과',
+      ],
+    },
+    checklist: [
+      { id: 'dir', label: 'GPIO_DIR Pin 1 비트를 출력(1)으로 설정 (인접 비트 보존)' },
+      { id: 'out', label: 'GPIO_OUT Pin 1(STATUS_LED) 비트를 ON(1)으로 설정 (인접 비트 보존)' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 관련 매뉴얼 섹션',
+        penalty: 0,
+        manualSectionId: 'mcu-gpio',
+        body: 'Datasheet → Virtual MCU Datasheet 탭의 "3. GPIO — 범용 입출력 (0x4000_1000)" 섹션에서 DIR(+0x00)과 OUT(+0x04)의 Bit 1(STATUS_LED)을 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 레지스터 · 비트 원리',
+        penalty: 0,
+        manualSectionId: 'c-bitwise',
+        body: 'Pin 1에 해당하는 비트 마스크는 `(1u << 1)` (16진수 `0x2u`)입니다. 다른 핀 비트를 지우지 않으려면 대입(`=`) 대신 비트 OR 대입(`|=`)을 사용하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 의사코드 스케치',
+        penalty: 0,
+        body: [
+          '1) GPIO_DIR에 Pin 1 비트 마스크를 OR 연산(|=)으로 세트',
+          '2) GPIO_OUT에 Pin 1 비트 마스크를 OR 연산(|=)으로 세트',
+        ].join('\n'),
+      },
+    ],
+  },
   '1-1': {
     id: '1-1',
     chapterId: 'ch1',
@@ -2360,11 +2416,19 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
   {
+    id: 'ch0',
+    title: 'Chapter 0. 튜토리얼',
+    subtitle: '데이터시트 읽기, 첫 LED 점등 및 Testbed 검증 입문',
+    nodes: [
+      { id: '0-1', title: '0-1. 첫 LED 켜기', chapterId: 'ch0', unlockMilestone: '시작 스테이지', requires: [] },
+    ],
+  },
+  {
     id: 'ch1',
     title: 'Chapter 1. 레지스터 제어 & 비트 연산',
     subtitle: '원시 MMIO 포인터에서 사용자 정의 gpio.h HAL까지',
     nodes: [
-      { id: '1-1', title: '1-1. 비트와 LED', chapterId: 'ch1', unlockMilestone: '시작 스테이지', requires: [] },
+      { id: '1-1', title: '1-1. 🔒 비트와 LED', chapterId: 'ch1', unlockMilestone: '0-1 클리어 시 해금', requires: ['0-1'] },
       { id: '1-2', title: '1-2. 🔒 접점 읽기', chapterId: 'ch1', unlockMilestone: '1-1 클리어 시 해금', requires: ['1-1'] },
       { id: '1-3', title: '1-3. 🔒 시리얼 모니터 개통', chapterId: 'ch1', unlockMilestone: '1-2 클리어 시 해금', requires: ['1-2'] },
       { id: '1-4', title: '1-4. 🔒 아날로그 세계', chapterId: 'ch1', unlockMilestone: '1-3 클리어 시 해금', requires: ['1-3'] },

@@ -43,7 +43,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     // Status Bar
     const statusBar = screen.getByTestId('workbench-status-bar');
     expect(statusBar).toBeInTheDocument();
-    expect(statusBar).toHaveTextContent(/Stage 1-1/i);
+    expect(statusBar).toHaveTextContent(/Stage 0-1/i);
     expect(statusBar).toHaveTextContent(/IDLE/i);
     expect(statusBar).toHaveTextContent(/0 errors/i);
     expect(statusBar).toHaveTextContent(/Flash --/i);
@@ -96,7 +96,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
 
     const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
     expect(cmContent).not.toBeNull();
-    expect(cmContent!.textContent).toContain('gpio_init_outputs');
+    expect(cmContent!.textContent).toContain('tutorial_turn_on_status_led');
 
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
     const initialSeq = initial.playerFiles.find((f) => f.path === 'src/main.c')?.mtimeSeq ?? 0;
@@ -227,7 +227,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     const rightSidebar = screen.getByTestId('right-sidebar');
     const testbed = screen.getByTestId('testbed-stage');
     expect(rightSidebar).toContainElement(testbed);
-    expect(testbed).toHaveTextContent(/TESTBED \/\/ STAGE 1-1/i);
+    expect(testbed).toHaveTextContent(/TESTBED \/\/ STAGE 0-1/i);
     expect(screen.getByTestId('sandbox-run-btn')).toBeInTheDocument();
     expect(screen.getByTestId('testbed-led-status')).toBeInTheDocument();
     expect(screen.getByTestId('testbed-aux-toggle')).toBeInTheDocument();
@@ -1156,5 +1156,71 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     fireEvent.click(screen.getByTestId('update-dirty-confirm-btn'));
     expect(quitAndInstallUpdate).toHaveBeenCalledTimes(1);
     expect(emitUpdateStatus).not.toBeNull();
+  });
+
+  it('transitions 0-1 tutorial src/main.c to 1-1 4-function starter on first 1-1 entry without overwriting existing 1-1+ code', async () => {
+    const baseBridge = createInMemoryWorkspaceBridge();
+    const initial = await baseBridge.loadWorkspace({ width: 1440, height: 900 });
+    expect(initial.layout.activeStageId).toBe('0-1');
+    expect(initial.playerFiles.find((f) => f.path === 'src/main.c')?.content).toContain(
+      'tutorial_turn_on_status_led',
+    );
+
+    // Mark 0-1 as cleared so 1-1 is unlocked in Tech Tree
+    await baseBridge.saveWorkspace({
+      playerFiles: initial.playerFiles,
+      layout: initial.layout,
+      stageProgress: {
+        '0-1': { status: 'cleared', clearedAt: '2026-12-06T00:00:00Z' },
+      },
+      milestoneSnapshots: initial.milestoneSnapshots,
+      buildConfig: initial.buildConfig,
+    });
+
+    render(<WorkbenchShell bridge={baseBridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
+    });
+
+    // Open Tech Tree and navigate to 1-1
+    fireEvent.click(screen.getByRole('button', { name: '[3. Tech Tree & Cert]' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-node-1-1')).toBeInTheDocument();
+    });
+    fireEvent.doubleClick(screen.getByTestId('tech-node-1-1'));
+
+    await waitFor(() => {
+      const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
+      expect(cmContent?.textContent).toContain('gpio_init_outputs');
+      expect(cmContent?.textContent).toContain('gpio_set_status_led');
+      expect(cmContent?.textContent).not.toContain('tutorial_turn_on_status_led');
+    });
+
+    // Edit 1-1 code and switch back to 0-1 then 1-1: must NOT overwrite player's 1-1 code
+    const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
+    const view = EditorView.findFromDOM(cmContent as HTMLElement)!;
+    act(() => {
+      view.dispatch({
+        changes: { from: 0, insert: '// player-1-1-custom-marker\n' },
+      });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '[3. Tech Tree & Cert]' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-node-0-1')).toBeInTheDocument();
+    });
+    fireEvent.doubleClick(screen.getByTestId('tech-node-0-1'));
+
+    fireEvent.click(screen.getByRole('button', { name: '[3. Tech Tree & Cert]' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-node-1-1')).toBeInTheDocument();
+    });
+    fireEvent.doubleClick(screen.getByTestId('tech-node-1-1'));
+
+    await waitFor(() => {
+      const updatedText = screen.getByTestId('codemirror-editor').querySelector('.cm-content')?.textContent ?? '';
+      expect(updatedText).toContain('player-1-1-custom-marker');
+      expect(updatedText).toContain('gpio_init_outputs');
+    });
   });
 });

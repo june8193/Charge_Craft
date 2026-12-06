@@ -1,3 +1,23 @@
+export const STAGE_0_1_STARTER_MAIN_C = `#include <stdint.h>
+#include <stdbool.h>
+
+// Virtual MCU GPIO MMIO 레지스터 (Datasheet: 0x4000_1000)
+#define GPIO_DIR (*(volatile uint32_t *)0x40001000u)
+#define GPIO_OUT (*(volatile uint32_t *)0x40001004u)
+
+void tutorial_turn_on_status_led(void) {
+  // TODO 1: GPIO_DIR의 Pin 1 (STATUS_LED)을 출력(1)으로 설정하세요 (기존 비트 유지)
+  // TODO 2: GPIO_OUT의 Pin 1 (STATUS_LED)을 ON(1)으로 설정하세요 (기존 비트 유지)
+}
+
+int main(void) {
+  tutorial_turn_on_status_led();
+  while (1) {
+  }
+  return 0;
+}
+`;
+
 export const STAGE_1_1_STARTER_MAIN_C = `#include <stdint.h>
 #include <stdbool.h>
 
@@ -33,7 +53,7 @@ int main(void) {
 `;
 
 export const STARTER_FILES: Record<string, string> = {
-  'src/main.c': STAGE_1_1_STARTER_MAIN_C,
+  'src/main.c': STAGE_0_1_STARTER_MAIN_C,
 };
 
 export const STAGE_2_1_STARTER_FILES: Record<string, string> = {

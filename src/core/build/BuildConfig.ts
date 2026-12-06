@@ -165,8 +165,20 @@ export function getNextMtimeSeq(files: readonly { mtimeSeq: number }[]): number 
 }
 
 /**
+ * Returns true if the given src/main.c content is still Stage 0-1 tutorial code
+ * (before Stage 1-1's 4-function GPIO skeleton has been introduced).
+ */
+export function isStage0TutorialMainC(content: string): boolean {
+  return (
+    content.includes('tutorial_turn_on_status_led') &&
+    !content.includes('gpio_init_outputs')
+  );
+}
+
+/**
  * Non-destructively injects stage starter files that do not yet exist in playerFiles,
- * and registers any newly added .c files into buildConfig without overwriting existing files.
+ * and registers any newly added .c files into buildConfig without overwriting existing files
+ * (except replacing Stage 0-1 tutorial src/main.c when transitioning to Stage 1-1).
  */
 export function applyStageStarterFiles<
   TFile extends { path: string; content: string; mtimeSeq: number },
@@ -174,18 +186,28 @@ export function applyStageStarterFiles<
   playerFiles: readonly TFile[],
   buildConfig: BuildConfiguration,
   starterFiles: Record<string, string>,
+  options?: { replaceStage0TutorialMain?: boolean },
 ): { playerFiles: TFile[]; buildConfig: BuildConfiguration; addedPaths: string[] } {
-  const existingPaths = new Set(playerFiles.map((f) => f.path));
+  const indexByPath = new Map(playerFiles.map((f, idx) => [f.path, idx]));
   let nextSeq = getNextMtimeSeq(playerFiles);
   const nextFiles = [...playerFiles];
   let nextBuildConfig = buildConfig;
   const addedPaths: string[] = [];
 
   for (const [path, content] of Object.entries(starterFiles)) {
-    if (existingPaths.has(path)) {
+    const existingIdx = indexByPath.get(path);
+    if (existingIdx !== undefined) {
+      if (
+        options?.replaceStage0TutorialMain &&
+        path === 'src/main.c' &&
+        isStage0TutorialMainC(nextFiles[existingIdx].content)
+      ) {
+        nextFiles[existingIdx] = { path, content, mtimeSeq: nextSeq++ } as TFile;
+        addedPaths.push(path);
+      }
       continue;
     }
-    existingPaths.add(path);
+    indexByPath.set(path, nextFiles.length);
     nextFiles.push({ path, content, mtimeSeq: nextSeq++ } as TFile);
     nextBuildConfig = addSourceToBuildConfig(nextBuildConfig, path);
     addedPaths.push(path);

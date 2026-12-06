@@ -50,6 +50,21 @@ interface ScenarioMeta {
   manualSectionId: string;
 }
 
+const STAGE_0_1_SCENARIOS: readonly ScenarioMeta[] = [
+  {
+    id: 1,
+    name: 'Pin 1 DIR 출력 설정 및 인접 비트 보존',
+    summary: 'tutorial_turn_on_status_led()는 GPIO_DIR의 Pin 1 비트를 1로 설정하면서 기존 인접 비트를 보존해야 합니다.',
+    manualSectionId: 'mcu-gpio',
+  },
+  {
+    id: 2,
+    name: 'Pin 1 STATUS_LED ON',
+    summary: 'tutorial_turn_on_status_led()는 GPIO_OUT의 Pin 1(STATUS_LED) 비트를 1로 설정하면서 인접 비트를 보존해야 합니다.',
+    manualSectionId: 'mcu-gpio',
+  },
+];
+
 const STAGE_1_1_SCENARIOS: readonly ScenarioMeta[] = [
   {
     id: 1,
@@ -378,6 +393,7 @@ const STAGE_2_5_SCENARIOS: readonly ScenarioMeta[] = [
 ];
 
 const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
+  '0-1': STAGE_0_1_SCENARIOS,
   '1-1': STAGE_1_1_SCENARIOS,
   '1-2': STAGE_1_2_SCENARIOS,
   '1-3': STAGE_1_3_SCENARIOS,

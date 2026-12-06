@@ -77,8 +77,8 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     const briefingWin = await screen.findByTestId('mission-briefing-panel');
     expect(briefingWin).toBeInTheDocument();
 
-    expect(briefingWin).toHaveTextContent('1-1. 비트와 LED');
-    expect(briefingWin).toHaveTextContent(/gpio_init_outputs\(\)/i);
+    expect(briefingWin).toHaveTextContent('0-1. 첫 LED 켜기');
+    expect(briefingWin).toHaveTextContent(/tutorial_turn_on_status_led\(\)/i);
     expect(briefingWin).not.toHaveTextContent('무패널티 3단계 힌트');
     expect(screen.getByText('힌트')).toBeInTheDocument();
 
@@ -107,7 +107,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     const hint2Btn = screen.getByRole('button', { name: /힌트 2단계/i });
     fireEvent.click(hint2Btn);
     expect(screen.queryByTestId('hint-card-1')).not.toBeInTheDocument();
-    expect(screen.getByTestId('hint-card-2').textContent).toMatch(/DIR|BSRR/);
+    expect(screen.getByTestId('hint-card-2').textContent).toMatch(/Pin 1|비트/);
 
     // Clicking hint card header collapses it
     fireEvent.click(screen.getByTestId('hint-card-header-2'));
@@ -126,6 +126,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     fireEvent.click(screen.getByRole('button', { name: /3\. Tech Tree & Cert/i }));
     const techTree = await screen.findByTestId('tech-tree-overlay');
     expect(techTree).toBeInTheDocument();
+    expect(screen.getByText(/Chapter 0\./i)).toBeInTheDocument();
     expect(screen.getByText(/Chapter 1\./i)).toBeInTheDocument();
     expect(screen.getByText(/Chapter 5\./i)).toBeInTheDocument();
     expect(screen.getByText(/Final EVSE Cert/i)).toBeInTheDocument();

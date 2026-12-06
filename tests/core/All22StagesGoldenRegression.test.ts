@@ -188,6 +188,30 @@ function buildGoldenFixtureForStage(
   registry: CurriculumRegistry,
 ): GoldenStageFixture {
   switch (stageId) {
+    case '0-1':
+      return {
+        playerFiles: [
+          {
+            path: 'src/main.c',
+            content: [
+              '#include <stdbool.h>',
+              '#include <stdint.h>',
+              '#define GPIO_DIR (*(volatile uint32_t *)0x40001000u)',
+              '#define GPIO_OUT (*(volatile uint32_t *)0x40001004u)',
+              'void tutorial_turn_on_status_led(void) {',
+              '  GPIO_DIR |= (1u << 1);',
+              '  GPIO_OUT |= (1u << 1);',
+              '}',
+              'int main(void) {',
+              '  tutorial_turn_on_status_led();',
+              '  while (1) {}',
+              '  return 0;',
+              '}',
+            ].join('\n'),
+            mtimeSeq: 1,
+          },
+        ],
+      };
     case '1-1':
     case '1-2':
       return {
@@ -382,7 +406,8 @@ describe('All 22 Stages Deterministic Golden Firmware E2E Regression Suite', () 
     const registry = new CurriculumRegistry();
     const playableStages = registry.getPlayableStageIds();
 
-    expect(playableStages).toHaveLength(22);
+    expect(playableStages).toHaveLength(23);
+    expect(playableStages).toContain('0-1');
     expect(playableStages).toContain('b1');
     expect(playableStages).toContain('b2');
     expect(playableStages).toContain('ch5-cert');
