@@ -7,9 +7,12 @@ import {
   selectEditorTab,
   setActiveEditorPane,
   setEditorSplitRatio,
+  splitEditorPane,
+  splitEditorPaneByDrop,
   type DockedWorkbenchLayout,
   type EditorPaneId,
   type EditorPaneState,
+  type EditorSplitDirection,
   type EditorTabKind,
 } from '../../core/persistence/DockedWorkbenchLayout';
 import type { CurriculumRegistry } from '../../core/curriculum/CurriculumRegistry';
@@ -20,6 +23,24 @@ import { ConceptDetailView, SectionDetailView } from './FloatingDatasheet';
 import { getViewportSize } from './viewport';
 
 const DEFAULT_EDITOR_SPLIT_RATIO = 0.5;
+const SPLIT_EDGE_THRESHOLD = 0.28;
+
+function computeSplitDropEdge(clientX: number, rect: DOMRect): EditorSplitDirection | null {
+  if (rect.width <= 0) {
+    return null;
+  }
+  const relX = (clientX - rect.left) / rect.width;
+  if (relX < 0 || relX > 1) {
+    return null;
+  }
+  if (relX <= SPLIT_EDGE_THRESHOLD) {
+    return 'left';
+  }
+  if (relX >= 1 - SPLIT_EDGE_THRESHOLD) {
+    return 'right';
+  }
+  return null;
+}
 
 export interface PaneWorkspaceProps {
   editorLayout: DockedWorkbenchLayout['editor'];
@@ -95,6 +116,8 @@ export function PaneWorkspace({
   const draggedTabRef = useRef<{ paneId: EditorPaneId; index: number } | null>(null);
   const droppedInPaneRef = useRef(false);
   const [dragOverPane, setDragOverPane] = useState<EditorPaneId | null>(null);
+  const [splitDropPreview, setSplitDropPreview] = useState<EditorSplitDirection | null>(null);
+  const [bodyDropTargetPane, setBodyDropTargetPane] = useState<EditorPaneId | null>(null);
   const [tabContextMenu, setTabContextMenu] = useState<{
     paneId: EditorPaneId;
     index: number;
@@ -181,6 +204,13 @@ export function PaneWorkspace({
     return draggedTabRef.current;
   };
 
+  const clearDragState = () => {
+    draggedTabRef.current = null;
+    setDragOverPane(null);
+    setSplitDropPreview(null);
+    setBodyDropTargetPane(null);
+  };
+
   const handleTabDrop = (
     e: DragEvent<HTMLElement>,
     targetPane: EditorPaneId,
@@ -190,8 +220,7 @@ export function PaneWorkspace({
     e.stopPropagation();
     droppedInPaneRef.current = true;
     const source = resolveDragSource(e);
-    draggedTabRef.current = null;
-    setDragOverPane(null);
+    clearDragState();
     if (!source) {
       return;
     }
@@ -299,9 +328,8 @@ export function PaneWorkspace({
                     onDragEnd={(e) => {
                       const dragged = draggedTabRef.current;
                       const droppedInside = droppedInPaneRef.current;
-                      draggedTabRef.current = null;
                       droppedInPaneRef.current = false;
-                      setDragOverPane(null);
+                      clearDragState();
                       const isOutsideViewport =
                         e.clientX < 0 ||
                         e.clientY < 0 ||
@@ -409,7 +437,71 @@ export function PaneWorkspace({
           </div>
         )}
 
-        <div className="cc-editor-body">
+        <div
+          className={`cc-editor-body ${bodyDropTargetPane === paneId ? 'is-body-drop-target' : ''}`}
+          data-testid={`editor-body-${paneId}`}
+          onDragOver={(e) => {
+            const isTabDrag =
+              draggedTabRef.current !== null ||
+              Boolean(e.dataTransfer?.types?.includes('application/x-cc-tab'));
+            if (!isTabDrag) {
+              return;
+            }
+            if (hasSecondaryPane) {
+              if (draggedTabRef.current && draggedTabRef.current.paneId === paneId) {
+                return;
+              }
+              e.preventDefault();
+              if (bodyDropTargetPane !== paneId) {
+                setBodyDropTargetPane(paneId);
+              }
+              return;
+            }
+            e.preventDefault();
+            const nextEdge = computeSplitDropEdge(e.clientX, e.currentTarget.getBoundingClientRect());
+            if (nextEdge !== splitDropPreview) {
+              setSplitDropPreview(nextEdge);
+            }
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setSplitDropPreview(null);
+              if (bodyDropTargetPane === paneId) {
+                setBodyDropTargetPane(null);
+              }
+            }
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            droppedInPaneRef.current = true;
+            const source = resolveDragSource(e);
+            if (hasSecondaryPane) {
+              clearDragState();
+              if (!source || source.paneId === paneId) {
+                return;
+              }
+              onUpdateLayout((prev) =>
+                moveEditorTabToPane(prev, source.paneId, source.index, paneId, undefined, getViewportSize()),
+              );
+              return;
+            }
+            const edge = computeSplitDropEdge(e.clientX, e.currentTarget.getBoundingClientRect());
+            clearDragState();
+            if (source && edge) {
+              onUpdateLayout((prev) =>
+                splitEditorPaneByDrop(prev, source.paneId, source.index, edge, getViewportSize()),
+              );
+            }
+          }}
+        >
+          {!hasSecondaryPane && splitDropPreview && (
+            <div
+              className={`cc-editor-split-preview is-${splitDropPreview}`}
+              data-testid={`editor-split-preview-${splitDropPreview}`}
+              aria-hidden="true"
+            />
+          )}
           {activeFilePath ? (
             <CodeMirrorEditor
               value={activeFile?.content ?? ''}
@@ -487,24 +579,43 @@ export function PaneWorkspace({
           {renderPane('secondary', editorLayout.secondaryPane)}
         </>
       )}
-      {tabContextMenu && onPopOutTab && (
+      {tabContextMenu && (
         <div
           className="cc-tab-context-menu"
           data-testid="tab-context-menu"
           style={{ left: tabContextMenu.x, top: tabContextMenu.y }}
           role="menu"
         >
+          {onPopOutTab && (
+            <button
+              type="button"
+              role="menuitem"
+              className="cc-tab-context-item"
+              data-testid="tab-context-popout"
+              onClick={() => {
+                onPopOutTab(tabContextMenu.paneId, tabContextMenu.index);
+                setTabContextMenu(null);
+              }}
+            >
+              ↗ 새 창으로 분리
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"
             className="cc-tab-context-item"
-            data-testid="tab-context-popout"
+            data-testid="tab-context-split-right"
             onClick={() => {
-              onPopOutTab(tabContextMenu.paneId, tabContextMenu.index);
+              const { paneId, index } = tabContextMenu;
+              onUpdateLayout((prev) =>
+                paneId === 'primary'
+                  ? splitEditorPane(prev, getViewportSize(), index)
+                  : selectEditorTab(prev, 'secondary', index, getViewportSize()),
+              );
               setTabContextMenu(null);
             }}
           >
-            ↗ 새 창으로 분리
+            ◫ 오른쪽으로 분할
           </button>
         </div>
       )}

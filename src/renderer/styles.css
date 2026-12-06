@@ -3225,11 +3225,37 @@ body,
 }
 
 .cc-editor-body {
+  position: relative;
   flex: 1 1 0;
   min-height: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+
+.cc-editor-body.is-body-drop-target {
+  outline: 2px dashed rgba(88, 166, 255, 0.7);
+  outline-offset: -2px;
+  background: rgba(88, 166, 255, 0.06);
+}
+
+.cc-editor-split-preview {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  pointer-events: none;
+  background: rgba(88, 166, 255, 0.16);
+  border: 2px dashed rgba(88, 166, 255, 0.7);
+  z-index: 20;
+}
+
+.cc-editor-split-preview.is-left {
+  left: 0;
+}
+
+.cc-editor-split-preview.is-right {
+  right: 0;
 }
 
 .cc-tab-active-file {

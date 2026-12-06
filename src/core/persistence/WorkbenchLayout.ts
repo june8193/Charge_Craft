@@ -33,6 +33,7 @@ export {
   setLeftSidebarWidth,
   setRightSidebarWidth,
   splitEditorPane,
+  splitEditorPaneByDrop,
   toggleActivityBarView,
   toggleBottomPanel,
   toggleBottomPanelMaximize,
@@ -45,6 +46,7 @@ export {
   type EditorDocTab,
   type EditorPaneId,
   type EditorPaneState,
+  type EditorSplitDirection,
   type EditorTabKind,
   type LeftSidebarView,
 } from './DockedWorkbenchLayout';

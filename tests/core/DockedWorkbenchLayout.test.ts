@@ -20,6 +20,7 @@ import {
   setLeftSidebarWidth,
   setRightSidebarWidth,
   splitEditorPane,
+  splitEditorPaneByDrop,
   toggleActivityBarView,
   toggleBottomPanel,
   toggleBottomPanelMaximize,
@@ -338,5 +339,46 @@ describe('DockedWorkbenchLayout', () => {
     expect(mergedForCode.editor.activePane).toBe('primary');
     expect(mergedForCode.editor.primaryPane.tabs).toEqual([mainTab, gpioDocTab]);
     expect(mergedForCode.editor.primaryPane.activeTabIndex).toBe(0);
+  });
+
+  it('splits single pane by drop direction for multi-tab and single-tab layouts', () => {
+    const viewport = { width: 1440, height: 900 };
+    const mainTab = { kind: 'file', path: 'src/main.c' } as const;
+    const gpioTab = { kind: 'file', path: 'include/gpio.h' } as const;
+    const uartTab = { kind: 'file', path: 'src/uart.c' } as const;
+
+    // Single-tab duplicate split: right drop activates secondary
+    const singleTabLayout = createDefaultDockedWorkbenchLayout(viewport);
+    const singleRight = splitEditorPaneByDrop(singleTabLayout, 'primary', 0, 'right', viewport);
+    expect(singleRight.editor.primaryPane.tabs).toEqual([mainTab]);
+    expect(singleRight.editor.secondaryPane?.tabs).toEqual([mainTab]);
+    expect(singleRight.editor.activePane).toBe('secondary');
+
+    // Single-tab duplicate split: left drop activates primary
+    const singleLeft = splitEditorPaneByDrop(singleTabLayout, 'primary', 0, 'left', viewport);
+    expect(singleLeft.editor.primaryPane.tabs).toEqual([mainTab]);
+    expect(singleLeft.editor.secondaryPane?.tabs).toEqual([mainTab]);
+    expect(singleLeft.editor.activePane).toBe('primary');
+
+    // Multi-tab split: right drop moves dragged tab to secondary, remaining stay in primary
+    let multiTabLayout = openEditorTab(singleTabLayout, gpioTab, viewport);
+    multiTabLayout = openEditorTab(multiTabLayout, uartTab, viewport);
+    const multiRight = splitEditorPaneByDrop(multiTabLayout, 'primary', 1, 'right', viewport);
+    expect(multiRight.editor.primaryPane.tabs).toEqual([mainTab, uartTab]);
+    expect(multiRight.editor.secondaryPane?.tabs).toEqual([gpioTab]);
+    expect(multiRight.editor.activePane).toBe('secondary');
+
+    // Multi-tab split: left drop isolates dragged tab in primary and moves remaining tabs to secondary
+    const multiLeft = splitEditorPaneByDrop(multiTabLayout, 'primary', 1, 'left', viewport);
+    expect(multiLeft.editor.primaryPane.tabs).toEqual([gpioTab]);
+    expect(multiLeft.editor.primaryPane.activeTabIndex).toBe(0);
+    expect(multiLeft.editor.secondaryPane?.tabs).toEqual([mainTab, uartTab]);
+    expect(multiLeft.editor.activePane).toBe('primary');
+
+    // Already 2-pane: preserves 2-pane collapse/promotion invariants
+    const promoted = splitEditorPaneByDrop(multiRight, 'secondary', 0, 'left', viewport);
+    expect(promoted.editor.primaryPane.tabs).toEqual([mainTab, uartTab, gpioTab]);
+    expect(promoted.editor.secondaryPane).toBeNull();
+    expect(promoted.editor.activePane).toBe('primary');
   });
 });
