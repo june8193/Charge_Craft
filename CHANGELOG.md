@@ -5,6 +5,16 @@
 
 ---
 
+## [2.3.0] - 2026-12-06
+
+### Added
+- **Stage `0-1` 중앙 웰컴 오리엔테이션 카드 & 7단계 맥락 중심 스포트라이트 온보딩**: 미클리어 Stage `0-1` 최초 진입 시 실습실 소개·3영역 안내·`STATUS LED` 목표를 담은 웰컴 카드(`welcome`)를 먼저 표시하고, `목표 부품 확인 → 브리핑 읽기 → GPIO 데이터시트 바로가기 → Pin 1 확인 → 코드 2줄 작성 → Sandbox Run → Verify`의 7단계 워크스루 및 이전/숨기기/상단 HUD 재개 흐름 추가 ([상세 스펙](.backlog/done/stage-0-onboarding-ux/spec.md))
+- **스포트라이트 중첩 스크롤 실시간 추적 · 가시 영역 클리핑 · 위치 복귀 도우미**: 내부 스크롤 컨테이너(`MissionBriefingPanel`, `SectionDetailView` 등) 스크롤 시 트랜지션 지연 없이 컷아웃과 말풍선을 실시간 추적하고, 컨테이너 경계 클리핑·영역 이탈 시 `[↓ 하이라이트된 위치로 이동]` 복귀 버튼 및 단계 진입 시 자동 스크롤 추가 ([상세 스펙](.backlog/done/stage-0-onboarding-ux/spec.md))
+- **스포트라이트 `[◫ 코드와 나란히 보기]` 2패인 분할 토글**: Step 4(`Pin 1` 확인)와 Step 5(코드 2줄 작성) 말풍선에서 좌측 `main.c` + 우측 `mcu-gpio` 2패인 분할 및 단일 탭 합치기를 즉시 전환할 수 있는 토글(`openSideBySideEditorTabs`, `mergeEditorPanesSelectingTab`) 추가 ([상세 스펙](.backlog/done/stage-0-onboarding-ux/spec.md))
+
+### Changed
+- **왼쪽 사이드바 `Briefing` 기본 오픈 및 UI 용어 사전 동기화**: 신규 기본 도킹 레이아웃 생성 및 스테이지 선택 전환 시 왼쪽 사이드바가 `Briefing` 뷰로 자동 열리도록 개선(저장된 워크스페이스 재오픈 시 기존 상태 유지)하고, Stage `0-1` 온보딩·스크롤 추적·2패인 분할 토글 변경 사항을 `docs/ui-glossary.md`에 반영 ([상세 스펙](.backlog/done/stage-0-onboarding-ux/spec.md))
+
 ## [2.2.0] - 2026-12-06
 
 ### Added
