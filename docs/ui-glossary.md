@@ -87,14 +87,14 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **도킹 문서 & 도움말 (FloatingDatasheet)** | `DOCS & HELP` | `src/renderer/workbench/FloatingDatasheet.tsx` | 왼쪽 사이드바 `Docs & Help` 뷰에 도킹된 4탭 전환·통합 검색·목차(TOC) 패널. 항목 클릭 시 중앙 `PaneWorkspace`에 전용 문서 탭을 열어 코드와 나란히 열람함 |
 | **매뉴얼 툴바** | `Virtual MCU Datasheet`, `IEC 61851-1 & Testbed Spec`, `C & Build Guide`, `Concepts & Help`, 통합 검색 입력창 | `FloatingDatasheet.tsx` (`.cc-ds-toolbar`) | 4개 매뉴얼·개념 탭 전환 및 4탭 통합 키워드·레지스터 검색 필터 |
 | **매뉴얼 목차 사이드바 (TOC)** | `현재 스테이지 핵심` / `전체` 필터(`Concepts & Help` 탭), 섹션·용어 목록 (잠금 항목 포함) | `FloatingDatasheet.tsx` (`.cc-ds-toc`) | 현재 탭 또는 4탭 통합 검색 결과의 섹션·용어 목차 리스트 |
-| **매뉴얼 본문 뷰 (SectionDetailView)** | 설명, 코드 예제, 메모리 맵, 레지스터 카드 (`Live: 0x...`) | `FloatingDatasheet.tsx`, `PaneWorkspace.tsx` (`.cc-editor-doc-view`) | 중앙 에디터 문서 탭에 렌더링되는 기술 문서 본문 및 실시간 MMIO 레지스터/비트필드 값 표시 뷰 |
+| **매뉴얼 본문 뷰 (SectionDetailView)** | 설명, 코드 예제, 메모리 맵, `📖 데이터시트 읽는 법`, 레지스터 카드 (`Live: 0x...`), 32-bit 시각 다이어그램 (`DIR`/`OUT`) | `FloatingDatasheet.tsx`, `PaneWorkspace.tsx` (`.cc-editor-doc-view`) | 중앙 에디터 문서 탭에 렌더링되는 기술 문서 본문, 접이식 데이터시트 읽는 법 4항목 가이드, 컬럼 헤더 툴팁, GPIO `DIR`/`OUT` 인터랙티브 32비트 비트 다이어그램 및 실시간 MMIO 레지스터 값 표시 뷰 |
 | **개념 상세 카드 (ConceptDetailView)** | `한 줄 요약`, `쉬운 비유`, `Charge Craft에서는?`, `간단 예시`, `관련 기술 문서 열기` | `FloatingDatasheet.tsx`, `PaneWorkspace.tsx` (`.cc-concept-card`) | 중앙 에디터 문서 탭에 렌더링되는 `Concepts & Help` 5-섹션 용어 설명 카드 및 관련 기술 문서 딥링크 |
 
 ### 미션 브리핑 (`MissionBriefingPanel` — 왼쪽 사이드바 `Briefing` 뷰 단독 배치)
 
 | 대표 용어 | 화면 라벨 | 코드 파일 · 컴포넌트 | 역할 · 설명 |
 | --- | --- | --- | --- |
-| **미션 브리핑 (MissionBriefingPanel)** | `BRIEFING — {title}`, `ACTIVE`/`CLEARED`, `이 스테이지 핵심 용어 보기` | `src/renderer/workbench/MissionBriefingPanel.tsx` | 왼쪽 사이드바 `Briefing` 뷰에 단독 배치되어 현재 스테이지 목표·제약 조건·체크리스트·힌트·스테이지 핵심 용어 바로가기를 표시하는 패널 |
+| **미션 브리핑 (MissionBriefingPanel)** | `BRIEFING — {title}`, `ACTIVE`/`CLEARED`, `GPIO 데이터시트 바로가기`, `이 스테이지 필수 C 문법 가이드`, `이 스테이지 핵심 용어 보기` | `src/renderer/workbench/MissionBriefingPanel.tsx` | 왼쪽 사이드바 `Briefing` 뷰에 단독 배치되어 현재 스테이지 목표·제약 조건·체크리스트·힌트·GPIO 데이터시트/필수 C 문법/핵심 용어 바로가기를 표시하는 패널 |
 | **미션 목표 · 제약 조건** | `미션 목표`, `제약 조건` | `MissionBriefingPanel.tsx` (`.cc-briefing-goal-box`, `.cc-briefing-constraints`) | 스테이지 배경 설명, 핵심 목표 강조 박스 및 구현 제약 조건 목록 |
 | **미션 체크리스트 · 함수 스텁 복사** | `미션 체크리스트`, `함수 스텁 복사` / `✓ 스텁 복사됨!` | `MissionBriefingPanel.tsx` | 스테이지 달성 항목 카드 목록과 함수 시그니처 스텁 클립보드 복사 버튼 |
 | **힌트 (개별 토글)** | `힌트`, `힌트 1단계`~`3단계`, `접기 ▴`, `모두 접기`, `해당 매뉴얼 열기` | `MissionBriefingPanel.tsx` (`.cc-hint-actions`) | 단계별 힌트 카드를 독립적으로 열고 재클릭으로 접는 컨트롤 및 관련 데이터시트 섹션 바로가기 버튼 |

@@ -243,6 +243,20 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
       '1-1 스테이지에서는 mcu.h 없이 0x4000_1000 베이스 주소와 오프셋을 volatile uint32_t * 포인터로 직접 참조합니다.',
       '출력 핀을 제어할 때는 다른 핀의 비트를 덮어쓰지 않도록 RMW(|=, &= ~) 또는 원자적 BSRR 레지스터를 사용해야 합니다.',
     ],
+    codeExamples: [
+      {
+        label: '포인터 기반 GPIO 기본 C 코드 예제 (Pin 1 STATUS_LED)',
+        code: `#define GPIO_DIR (*(volatile uint32_t *)0x40001000)
+#define GPIO_OUT (*(volatile uint32_t *)0x40001004)
+
+// 1) Pin 1 방향을 출력(1)으로 설정 (다른 비트 보존)
+GPIO_DIR |= (1u << 1);
+
+// 2) Pin 1 출력 ON(1) / OFF(0)
+GPIO_OUT |= (1u << 1);
+GPIO_OUT &= ~(1u << 1);`,
+      },
+    ],
     registers: [
       {
         name: 'DIR',
@@ -931,6 +945,50 @@ int main(void) {
   },
 
   // --- Tab 3: C & Build Guide ---
+  {
+    id: 'c-basics',
+    tabId: 'c-guide',
+    title: '0. 임베디드 C 기초 문법 (포인터 · 16진수 · 비트 연산)',
+    unlocked: true,
+    summary: 'Stage 0-1/1-1에서 바로 사용하는 포인터 역참조(volatile uint32_t *), 16진수 표기, 시프트(1u << n), 비트 마스킹(|=, &= ~) 핵심 문법입니다.',
+    keywords: [
+      'c-basics',
+      'volatile',
+      'uint32_t',
+      'pointer',
+      '포인터',
+      '역참조',
+      '16진수',
+      'hex',
+      '0x',
+      'shift',
+      '시프트',
+      '1u << n',
+      '비트 마스킹',
+      '|=',
+      '&= ~',
+      '0-1',
+      '1-1',
+    ],
+    paragraphs: [
+      '포인터 역참조 `*(volatile uint32_t *)주소`: 정수 메모리 주소를 32비트 하드웨어 레지스터 포인터로 캐스팅한 뒤 `*`로 값을 읽거나 씁니다. `volatile`은 컴파일러 최적화를 방지합니다.',
+      '16진수 표기 (`_` 제거 규칙): 데이터시트의 `0x4000_1000`에서 밑줄(`_`)은 자리수 구분용입니다. C 코드(C11 기준)에 적을 때는 반드시 `_`를 제거한 `0x40001000` 형태로 작성하세요.',
+      '비트 시프트 `(1u << n)`: 부호 없는 정수 `1u`를 왼쪽으로 `n`칸 밀어 `Bit n` 위치만 `1`인 마스크를 만듭니다. 예: `(1u << 1)`은 `0x00000002`입니다.',
+      '비트 마스킹 `|=` 및 `&= ~`: `reg |= (1u << n);`은 `Bit n`만 `1`로 켜고 나머지 비트를 보존합니다. `reg &= ~(1u << n);`은 `Bit n`만 `0`으로 끄고 나머지 비트를 보존합니다.',
+    ],
+    codeExamples: [
+      {
+        label: 'Stage 0-1 / 1-1 필수 C 문법 4종 요약',
+        code: `// 1) 포인터 역참조 + 16진수 주소 ('_' 제거)
+*(volatile uint32_t *)0x40001000 |= (1u << 1);   // DIR Pin 1 출력 설정
+
+// 2) 시프트 + 비트 마스킹 (켜기: |=, 끄기: &= ~)
+#define GPIO_OUT (*(volatile uint32_t *)0x40001004)
+GPIO_OUT |= (1u << 1);   // Bit 1만 ON (인접 비트 보존)
+GPIO_OUT &= ~(1u << 1);  // Bit 1만 OFF (인접 비트 보존)`,
+      },
+    ],
+  },
   {
     id: 'c-bitwise',
     tabId: 'c-guide',

@@ -594,4 +594,31 @@ describe('CurriculumRegistry', () => {
       { type: 'text', text: '를 사용하며 volatile을 다시 쓰지 않습니다.' },
     ]);
   });
+
+  it('provides pointer-based C examples in mcu-gpio and unlocked C basics syntax guide from stage 0-1/1-1 with unified search', () => {
+    const gpioSec = registry.getManualSection('mcu-gpio', '0-1');
+    expect(gpioSec?.unlocked).toBe(true);
+    expect(gpioSec?.codeExamples?.length).toBeGreaterThanOrEqual(1);
+    const gpioCode = gpioSec?.codeExamples?.map((e) => e.code).join('\n') ?? '';
+    expect(gpioCode).toContain('volatile uint32_t *');
+    expect(gpioCode).toContain('0x40001000');
+
+    const cGuideSections01 = registry.getManualSectionsByTab('c-guide', '0-1');
+    const cBasics01 = cGuideSections01.find((s) => s.id === 'c-basics');
+    expect(cBasics01).toBeDefined();
+    expect(cBasics01?.unlocked).toBe(true);
+
+    const cBasics11 = registry.getManualSection('c-basics', '1-1');
+    expect(cBasics11?.unlocked).toBe(true);
+    const cBasicsText = [cBasics11?.summary, ...(cBasics11?.paragraphs ?? []), ...(cBasics11?.codeExamples?.map((e) => e.code) ?? [])].join('\n');
+    expect(cBasicsText).toContain('volatile uint32_t *');
+    expect(cBasicsText).toContain('1u <<');
+    expect(cBasicsText).toContain('|=');
+    expect(cBasicsText).toContain('&= ~');
+
+    const searchHits = registry.searchManualAndConcepts('1u << n', '0-1');
+    expect(searchHits.sections.some((s) => s.id === 'c-basics')).toBe(true);
+    const hexHits = registry.searchManualSections('16진수', '0-1');
+    expect(hexHits.some((s) => s.id === 'c-basics')).toBe(true);
+  });
 });

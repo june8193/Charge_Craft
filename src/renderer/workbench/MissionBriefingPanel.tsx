@@ -197,6 +197,22 @@ export function MissionBriefingPanel({
         </div>
 
         <div className="cc-briefing-footer">
+          <div className="cc-briefing-shortcuts">
+            <button
+              type="button"
+              className="cc-briefing-shortcut-btn"
+              onClick={() => onOpenManualSection('mcu-gpio')}
+            >
+              GPIO 데이터시트 바로가기
+            </button>
+            <button
+              type="button"
+              className="cc-briefing-shortcut-btn"
+              onClick={() => onOpenManualSection('c-basics')}
+            >
+              이 스테이지 필수 C 문법 가이드
+            </button>
+          </div>
           <button
             type="button"
             className="cc-briefing-concepts-btn"
