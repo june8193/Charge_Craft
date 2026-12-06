@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `AutoUpdateService.quitAndInstall()`이 `updater.quitAndInstall(false, true)`(`isSilent = false`, `isForceRunAfter = true`)를 호출한다.
 - [ ] `checking` / `available` / `downloading` 상태에서 `checkForUpdates('manual')`가 호출되면 기존 진행을 유지한 채 `source`를 `'manual'`로 승격하고 최신 상태 이벤트를 발행한다.

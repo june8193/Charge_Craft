@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 메인 창과 보조 창 옵션에 `titleBarStyle: 'hidden'`, Windows `titleBarOverlay`(`height: 32`, 다크 테마 색상), macOS `trafficLightPosition`이 적용되고 기존 단축키/줌/전체화면 정책이 유지된다.
 - [ ] `APP_QUIT`(앱 종료) 및 `APP_SHOW_VERSION`(앱·Electron·Chromium·Node 버전 정보 다이얼로그) IPC 채널·핸들러·preload 브리지가 추가된다.

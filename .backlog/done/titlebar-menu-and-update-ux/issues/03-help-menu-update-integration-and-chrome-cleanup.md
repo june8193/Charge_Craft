@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-custom-titlebar-chrome-and-app-ipc, 02-auto-update-service-non-silent-install-and-promotion
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `Help > 업데이트 확인…` 메뉴 항목이 업데이트 상태에 따라 `checking`(`업데이트 확인 중…`, 비활성), `available`(`업데이트 다운로드 준비 중…`, 비활성), `downloading`(`업데이트 다운로드 중… (N%)`, 비활성), `downloaded`(`업데이트 설치 준비됨 (배너 열기)`, 활성), 그 외(`업데이트 확인…`, 활성)로 동적 표시된다.
 - [ ] `Help > 업데이트 확인…` 클릭 시 `UpdateBanner`가 즉시 열려 확인·다운로드 진행률(`N%`)을 표시하고, `downloaded` 상태에서 배너가 닫혀 있을 때 클릭하면 배너가 다시 열린다.
