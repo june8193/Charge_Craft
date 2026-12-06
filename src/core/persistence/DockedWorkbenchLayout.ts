@@ -1,3 +1,4 @@
+import { DEFAULT_STAGE_ID } from '../curriculum/curriculumData';
 import type { ViewportSize, WorkbenchMode } from './WorkbenchLayout';
 
 export type LeftSidebarView = 'explorer' | 'briefing' | 'docs';
@@ -176,7 +177,7 @@ export function clampDockedWorkbenchLayout(
   return {
     ...layout,
     schemaVersion: 2,
-    activeStageId: layout.activeStageId ?? '1-1',
+    activeStageId: layout.activeStageId ?? DEFAULT_STAGE_ID,
     leftSidebar: {
       ...layout.leftSidebar,
       width: clampLeftSidebarWidth(layout.leftSidebar.width, viewport),
@@ -205,7 +206,7 @@ export function createDefaultDockedWorkbenchLayout(
   const defaultLayout: DockedWorkbenchLayout = {
     schemaVersion: 2,
     activeMode: 'lab',
-    activeStageId: '1-1',
+    activeStageId: DEFAULT_STAGE_ID,
     leftSidebar: {
       view: 'explorer',
       isOpen: true,

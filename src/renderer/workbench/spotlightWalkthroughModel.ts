@@ -1,0 +1,243 @@
+export type SpotlightStepId =
+  | 'open-gpio-doc'
+  | 'inspect-gpio-pin1'
+  | 'write-pin1-code'
+  | 'run-sandbox'
+  | 'submit-verify';
+
+export interface SpotlightWalkthroughState {
+  stageId: string;
+  currentStepIndex: number; // 0..4, 5 = completed
+  isVisible: boolean; // 투어 숨기기 / 다시 켜기 토글
+}
+
+export interface SpotlightStepMeta {
+  readonly id: SpotlightStepId;
+  readonly title: string;
+  readonly description: string;
+  readonly targetSelectors: readonly string[];
+  readonly requiresNextButton?: boolean;
+}
+
+export const SPOTLIGHT_STAGE_ID = '0-1';
+
+export const SPOTLIGHT_STEPS: readonly SpotlightStepMeta[] = [
+  {
+    id: 'open-gpio-doc',
+    title: '1. GPIO 데이터시트 열기',
+    description:
+      '왼쪽 미션 브리핑의 「GPIO 데이터시트 바로가기」 버튼을 눌러 Pin 1 레지스터 문서를 열어보세요.',
+    targetSelectors: [
+      '[data-testid="briefing-gpio-doc-btn"]',
+      '[data-testid="activity-bar-briefing"]',
+    ],
+  },
+  {
+    id: 'inspect-gpio-pin1',
+    title: '2. 데이터시트 Pin 1 확인',
+    description:
+      'GPIO DIR · OUT 레지스터와 32-bit 시각 다이어그램에서 Pin 1 (STATUS LED, 1u << 1) 위치를 확인한 뒤 다음 단계로 이동하세요.',
+    targetSelectors: [
+      '[data-testid="gpio-bit-diagram-DIR"]',
+      '[data-testid="editor-doc-view-primary"]',
+      '.cc-editor-doc-view',
+    ],
+    requiresNextButton: true,
+  },
+  {
+    id: 'write-pin1-code',
+    title: '3. 에디터 Pin 1 코드 2줄 작성',
+    description:
+      'src/main.c의 tutorial_turn_on_status_led() 함수 안에 Pin 1 방향 설정(GPIO_DIR |= (1u << 1);)과 출력 ON(GPIO_OUT |= (1u << 1);) 2줄을 작성하세요.',
+    targetSelectors: ['[data-testid="codemirror-editor"]'],
+  },
+  {
+    id: 'run-sandbox',
+    title: '4. Sandbox Run으로 LED 점등 확인',
+    description:
+      '오른쪽 Testbed의 「Sandbox Run」 버튼을 눌러 내 코드가 가상 MCU에서 실행되며 STATUS LED (Pin 1)가 켜지는지 확인하세요.',
+    targetSelectors: [
+      '[data-testid="sandbox-run-btn"]',
+      '[data-testid="right-sidebar-edge-tab"]',
+    ],
+  },
+  {
+    id: 'submit-verify',
+    title: '5. Verify로 자동 채점 통과 및 Stage 1-1 해금',
+    description:
+      '이제 Testbed의 「Verify」 버튼을 눌러 자동 채점을 통과하고 Stage 1-1을 해금하세요!',
+    targetSelectors: [
+      '[data-testid="verify-btn"]',
+      '[data-testid="right-sidebar-edge-tab"]',
+    ],
+  },
+];
+
+export function createInitialSpotlightState(
+  stageId: string,
+  isStageCleared = false,
+): SpotlightWalkthroughState {
+  if (stageId !== SPOTLIGHT_STAGE_ID || isStageCleared) {
+    return {
+      stageId,
+      currentStepIndex: SPOTLIGHT_STEPS.length,
+      isVisible: false,
+    };
+  }
+  return {
+    stageId,
+    currentStepIndex: 0,
+    isVisible: true,
+  };
+}
+
+export function advanceSpotlightStep(
+  state: SpotlightWalkthroughState,
+  expectedStepId?: SpotlightStepId,
+): SpotlightWalkthroughState {
+  if (state.stageId !== SPOTLIGHT_STAGE_ID) {
+    return state;
+  }
+  if (state.currentStepIndex >= SPOTLIGHT_STEPS.length) {
+    return state;
+  }
+  const currentStep = SPOTLIGHT_STEPS[state.currentStepIndex];
+  if (expectedStepId && currentStep.id !== expectedStepId) {
+    return state;
+  }
+  const nextIndex = state.currentStepIndex + 1;
+  return {
+    ...state,
+    currentStepIndex: nextIndex,
+    isVisible: nextIndex < SPOTLIGHT_STEPS.length ? state.isVisible : false,
+  };
+}
+
+export function goToPreviousSpotlightStep(
+  state: SpotlightWalkthroughState,
+): SpotlightWalkthroughState {
+  if (state.stageId !== SPOTLIGHT_STAGE_ID) {
+    return state;
+  }
+  if (state.currentStepIndex <= 0) {
+    return state;
+  }
+  return {
+    ...state,
+    currentStepIndex: Math.min(state.currentStepIndex - 1, SPOTLIGHT_STEPS.length - 1),
+    isVisible: true,
+  };
+}
+
+export function completeSpotlightTour(
+  state: SpotlightWalkthroughState,
+): SpotlightWalkthroughState {
+  if (state.stageId !== SPOTLIGHT_STAGE_ID) {
+    return state;
+  }
+  return {
+    ...state,
+    currentStepIndex: SPOTLIGHT_STEPS.length,
+    isVisible: false,
+  };
+}
+
+export function hideSpotlightTour(
+  state: SpotlightWalkthroughState,
+): SpotlightWalkthroughState {
+  return {
+    ...state,
+    isVisible: false,
+  };
+}
+
+export function resumeSpotlightTour(
+  state: SpotlightWalkthroughState,
+): SpotlightWalkthroughState {
+  if (state.stageId !== SPOTLIGHT_STAGE_ID) {
+    return state;
+  }
+  return {
+    stageId: SPOTLIGHT_STAGE_ID,
+    currentStepIndex:
+      state.currentStepIndex >= SPOTLIGHT_STEPS.length ? 0 : state.currentStepIndex,
+    isVisible: true,
+  };
+}
+
+/**
+ * Checks whether src/main.c in Stage 0-1 has been edited beyond the starter stub
+ * to include both GPIO_DIR and GPIO_OUT statements inside tutorial_turn_on_status_led.
+ */
+export function hasStage01Pin1Code(mainCContent: string): boolean {
+  const fnIndex = mainCContent.indexOf('tutorial_turn_on_status_led');
+  if (fnIndex < 0) {
+    return false;
+  }
+  const bodySlice = mainCContent.slice(fnIndex);
+  const withoutComments = bodySlice
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*$/gm, '');
+  const hasDirWrite = /\bGPIO_DIR\b\s*(?:\|=|&=|\^=|=)/.test(withoutComments);
+  const hasOutWrite = /\bGPIO_OUT\b\s*(?:\|=|&=|\^=|=)/.test(withoutComments);
+  return hasDirWrite && hasOutWrite;
+}
+
+export interface RectBox {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+export interface TooltipPosition {
+  top: number;
+  left: number;
+  placement: 'top' | 'bottom' | 'left' | 'right';
+}
+
+export function clampTooltipPosition(
+  targetRect: RectBox,
+  tooltipSize: { width: number; height: number },
+  viewportSize: { width: number; height: number },
+  gap = 12,
+  margin = 12,
+): TooltipPosition {
+  const vw = Math.max(320, viewportSize.width);
+  const vh = Math.max(240, viewportSize.height);
+  const tw = Math.min(tooltipSize.width, vw - margin * 2);
+  const th = Math.min(tooltipSize.height, vh - margin * 2);
+
+  const spaceBelow = vh - (targetRect.top + targetRect.height) - margin;
+  const spaceAbove = targetRect.top - margin;
+  const spaceRight = vw - (targetRect.left + targetRect.width) - margin;
+  const spaceLeft = targetRect.left - margin;
+
+  let placement: TooltipPosition['placement'] = 'bottom';
+  let top = targetRect.top + targetRect.height + gap;
+  let left = targetRect.left;
+
+  if (spaceBelow < th + gap) {
+    if (spaceAbove >= th + gap) {
+      placement = 'top';
+      top = targetRect.top - th - gap;
+    } else if (spaceRight >= tw + gap) {
+      placement = 'right';
+      top = targetRect.top;
+      left = targetRect.left + targetRect.width + gap;
+    } else if (spaceLeft >= tw + gap) {
+      placement = 'left';
+      top = targetRect.top;
+      left = targetRect.left - tw - gap;
+    }
+  }
+
+  const clampedLeft = Math.max(margin, Math.min(left, vw - tw - margin));
+  const clampedTop = Math.max(margin, Math.min(top, vh - th - margin));
+
+  return {
+    top: clampedTop,
+    left: clampedLeft,
+    placement,
+  };
+}

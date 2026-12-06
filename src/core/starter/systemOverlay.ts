@@ -341,6 +341,44 @@ __verify_set_pp_mv:
 `,
 );
 
+const VERIFY_CONTRACT_0_1_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_0_1_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_0_1_H
+
+void tutorial_turn_on_status_led(void);
+
+#endif
+`;
+
+const VERIFY_HARNESS_0_1_C = `#include <stdint.h>
+#include "verify_contract_0_1.h"
+
+#define GPIO_DIR (*(volatile uint32_t *)0x40001000u)
+#define GPIO_OUT (*(volatile uint32_t *)0x40001004u)
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+
+static void assert_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  if (actual != expected) {
+    __verify_report(1u, scenario_id, expected, actual);
+  }
+}
+
+int verify_main(void) {
+  GPIO_DIR = 0x0000A5F0u;
+  GPIO_OUT = 0x00005A08u;
+  tutorial_turn_on_status_led();
+
+  /* Scenario 1: Pin 1 DIR output setup while preserving adjacent bits */
+  assert_eq(1u, 0x0000A5F2u, GPIO_DIR);
+
+  /* Scenario 2: Pin 1 STATUS_LED ON while preserving adjacent bits */
+  assert_eq(2u, 0x00005A0Au, GPIO_OUT);
+
+  __verify_report(0u, 2u, 0u, 0u);
+  return 0;
+}
+`;
+
 const VERIFY_CONTRACT_1_1_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_1_1_H
 #define _CHARGECRAFT_VERIFY_CONTRACT_1_1_H
 
@@ -1447,6 +1485,8 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/include/limits.h': LIMITS_H,
   'system/crt0.s': CRT0_S,
   'system/crt0_verify.s': CRT0_VERIFY_S,
+  'system/verify_contract_0_1.h': VERIFY_CONTRACT_0_1_H,
+  'system/verify_harness_0_1.c': VERIFY_HARNESS_0_1_C,
   'system/verify_contract_1_1.h': VERIFY_CONTRACT_1_1_H,
   'system/verify_harness_1_1.c': VERIFY_HARNESS_1_1_C,
   'system/verify_contract_1_2.h': VERIFY_CONTRACT_1_2_H,
@@ -1480,6 +1520,7 @@ export const CH2_OVERLAY_FILES: Record<string, string> = {
 };
 
 const STAGE_PROGRESS_RANK: Record<string, number> = {
+  '0-1': 0,
   '1-1': 1,
   '1-2': 2,
   '1-3': 3,

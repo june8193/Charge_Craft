@@ -12,7 +12,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 +---------------------------------------------------------------------------------------------------+
 | 상단 HUD 바 (Top HUD)                                                                              |
 | 좌: [1. Lab & Code]  [2. Build Pipeline]  [3. Tech Tree & Cert]                                   |
-| 우: [Ch N Certified]  [회귀 경고 / Ch N 회귀: 통과]  [◧ Left] [⬓ Bottom] [◨ Right]  [↻ 업데이트 확인] |
+| 우: [🔦 스포트라이트 가이드 다시 켜기(0-1 숨김 시)] [Ch N Certified] [회귀] [◧ Left] [⬓ Bottom] [◨ Right] [↻ 업데이트 확인] |
 +---------------------------------------------------------------------------------------------------+
 | [조건부] 업데이트 배너 (UpdateBanner): 상태/진행률 바, [지금 재시작하여 설치] [나중에] [다시 시도] [×] |
 +---------------------------------------------------------------------------------------------------+
@@ -27,9 +27,10 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | 하단 상태바 (Status Bar): [Stage 1-1] [MCU: IDLE] [0 errors]   [Flash -- · SRAM --]         [vX.Y.Z] |
 +---------------------------------------------------------------------------------------------------+
 
-[모드 전환 시 풀스크린 오버레이]
+[모드 전환 시 풀스크린 오버레이 · 조건부 가이드]
 - [2. Build Pipeline] 선택 → 빌드 파이프라인 오버레이 (BuildPipelineOverlay)
 - [3. Tech Tree & Cert] 선택 → 테크 트리 오버레이 (TechTreeOverlay)
+- Stage 0-1 활성 시 → 5단계 스포트라이트 워크스루 (SpotlightOverlay: 딤 백드롭 + 컷아웃 + 말풍선)
 ```
 
 ---
@@ -49,14 +50,15 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **업데이트 배너 (UpdateBanner)** | `지금 재시작하여 설치`, `나중에`, `다시 시도`, `×`, 진행률 바, `미저장 파일 확인` 모달 (`취소`/`재시작하여 설치`) | `src/renderer/workbench/UpdateBanner.tsx`, `WorkbenchShell.tsx` (`.cc-update-banner`) | 메인 `WorkbenchShell` 상단 HUD 바로 아래에 렌더링되는 슬림 업데이트 배너. 자동 확인(`source: 'auto'`)은 `downloaded` 상태에서만 표시하고, 수동 확인(`source: 'manual'`)은 `idle` 외 전 상태(`checking`·`available`·`downloading` 진행률 바·`downloaded`·`up-to-date`·`error`·`unsupported`)를 표시함. `AuxiliaryWindowView`에는 렌더링하지 않음 |
 | **챕터 인증 배지** | `Ch 1~4 Certified`, `Final EVSE Certified` | `WorkbenchShell.tsx` (`.cc-hud-badge.is-cert`) | 챕터 인증(`ch1-cert` ~ `ch5-cert`) 통과 시 상단 HUD 우측에 표시되는 인증 배지 |
 | **회귀 상태 배지** | `회귀 경고: ...` / `Ch N 회귀: 통과` | `WorkbenchShell.tsx` (`.cc-hud-badge`) | 누적 스테이지 회귀 발생 여부 표시 및 클릭 시 테크 트리 오버레이로 이동 |
+| **스포트라이트 워크스루 (SpotlightOverlay)** | `Stage 0-1 가이드 · N / 5`, `← 이전`, `다음 →`, `투어 숨기기`, `🔦 스포트라이트 가이드 다시 켜기` | `src/renderer/workbench/SpotlightOverlay.tsx`, `spotlightWalkthroughModel.ts` (`.cc-spotlight-overlay`) | Stage `0-1` 진입 시 대상 UI 요소만 밝은 컷아웃으로 강조하고 나머지 영역을 딤 처리하며 5단계(`GPIO 데이터시트 열기` → `Pin 1 확인` → `Pin 1 코드 2줄 작성` → `Sandbox Run` → `Verify`)를 안내하는 인터랙티브 투어 오버레이. 숨김 시 상단 HUD 우측 `🔦 스포트라이트 가이드 다시 켜기` 버튼으로 재개 가능 (`1-1` 이상에서는 자동 표시되지 않음) |
 
 ### 테스트베드 영역 (`TestbedStage` — 오른쪽 사이드바 100%)
 
 | 대표 용어 | 화면 라벨 | 코드 파일 · 컴포넌트 | 역할 · 설명 |
 | --- | --- | --- | --- |
-| **테스트베드 스테이지 (TestbedStage)** | `TESTBED // STAGE {id}`, `›` | `src/renderer/workbench/TestbedStage.tsx` (`.cc-testbed-stage`) | 오른쪽 사이드바 100%를 차지하는 시뮬레이션 무대 컨테이너 및 헤더 접기(`›`) 컨트롤 |
-| **테스트베드 헤더 / 클럭 표시부** | `TESTBED // STAGE {id}`, `IDLE`/`RUNNING`/`PAUSED`, `10 MHz · ... ms (... cyc)` | `TestbedStage.tsx` (`.cc-testbed-header`) | 현재 스테이지, 가상 MCU 실행 상태, 경과 시간(ms) 및 누적 사이클 표시 |
-| **샌드박스 실행 컨트롤 바** | `Sandbox Run`, `Pause`, `Reset`, `Verify`, `Speed` (`1x`~) | `TestbedStage.tsx` (`.cc-sandbox-controls`) | 가상 MCU 자유 실행·일시정지·초기화, 스테이지 검증(`Verify`), 배속 조절 컨트롤 |
+| **테스트베드 스테이지 (TestbedStage)** | `TESTBED // STAGE {id}`, `? 사용법`, `›` | `src/renderer/workbench/TestbedStage.tsx` (`.cc-testbed-stage`) | 오른쪽 사이드바 100%를 차지하는 시뮬레이션 무대 컨테이너, 헤더 사용법 토글(`? 사용법`), 접기(`›`) 컨트롤 |
+| **테스트베드 헤더 / 클럭 표시부 · 미니 가이드** | `TESTBED // STAGE {id}`, `? 사용법`, `IDLE`/`RUNNING`/`PAUSED`, `10 MHz · ... ms (... cyc)`, `Testbed 2단계 사용 흐름` | `TestbedStage.tsx` (`.cc-testbed-header`, `.cc-testbed-usage-guide`) | 현재 스테이지, 가상 MCU 실행 상태, 경과 시간(ms), 누적 사이클 표시 및 `? 사용법` 클릭 시 펼치기/접기되는 2단계(`Sandbox Run` → `Verify`) 미니 가이드 |
+| **테스트베드 실행 · 채점 컨트롤 바** | `실험실 실행 (Sandbox)` (`Sandbox Run`, `Pause`, `Reset`, `Speed` `1x`~), `미션 채점 · 제출 (Verify)` (`Verify`) | `TestbedStage.tsx` (`.cc-sandbox-controls`, `.cc-testbed-control-group`) | 자유 실행·관찰 그룹(`Sandbox`)과 자동 채점·제출 그룹(`Verify`)으로 분리된 컨트롤 바 및 버튼별 역할 설명 호버 툴팁(`title`) |
 | **테스트베드 PCB 그래픽 보드 (TestbedPcbBoard)** | `RV32IM MCU`, `FAULT`, `STATUS LED`, `FAULT LED`, `COIL (OPEN/CLOSED)`, `AUX ON/OFF`, `Hi-Z!`, `EXPANSION SLOT` | `TestbedPcbBoard.tsx`, `testbedBoardModel.ts` (`.cc-pcb-board-wrap`) | Stage 1-1 기준 Virtual MCU와 4개 부품(`P0`/`P1`/`P2`/`P8`) 구리 트레이스 신호 흐름(단발 펄스·연속 흐름·`GPIO_DIR` Hi-Z 경고), `PAUSED`/스냅샷 커서 일시정지, 배속(`0.1x~5x`) 클램핑 속도 스케일링, `HARDFAULT` 붉은 경고/`FAULT` 배지, `AUX SW` 직접 클릭 토글 및 부품 호버 핀/MMIO 툴팁(`.cc-pcb-tooltip`) 제공 |
 | **하드웨어 LED · 입출력 카드** | `STATUS LED (Pin 1)`, `FAULT LED (Pin 2)`, `CONTACTOR COIL (Pin 0)`, `AUX INPUT (Pin 8)` | `TestbedStage.tsx` (`.cc-testbed-leds`) | GPIO 출력 상태 시각화 카드 및 `AUX INPUT` 수동 `ON/OFF` 토글 버튼 |
 | **아날로그 전압 프리셋 패널** | `CP VOLTAGE (CH0)`, `PP VOLTAGE (CH1)` | `TestbedStage.tsx` (`VoltagePresetGroup`) | ADC0 채널별 전압 프리셋 버튼 및 현재 mV 수치 표시 (스테이지 `1-4` 이후 표시) |
@@ -87,14 +89,14 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **도킹 문서 & 도움말 (FloatingDatasheet)** | `DOCS & HELP` | `src/renderer/workbench/FloatingDatasheet.tsx` | 왼쪽 사이드바 `Docs & Help` 뷰에 도킹된 4탭 전환·통합 검색·목차(TOC) 패널. 항목 클릭 시 중앙 `PaneWorkspace`에 전용 문서 탭을 열어 코드와 나란히 열람함 |
 | **매뉴얼 툴바** | `Virtual MCU Datasheet`, `IEC 61851-1 & Testbed Spec`, `C & Build Guide`, `Concepts & Help`, 통합 검색 입력창 | `FloatingDatasheet.tsx` (`.cc-ds-toolbar`) | 4개 매뉴얼·개념 탭 전환 및 4탭 통합 키워드·레지스터 검색 필터 |
 | **매뉴얼 목차 사이드바 (TOC)** | `현재 스테이지 핵심` / `전체` 필터(`Concepts & Help` 탭), 섹션·용어 목록 (잠금 항목 포함) | `FloatingDatasheet.tsx` (`.cc-ds-toc`) | 현재 탭 또는 4탭 통합 검색 결과의 섹션·용어 목차 리스트 |
-| **매뉴얼 본문 뷰 (SectionDetailView)** | 설명, 코드 예제, 메모리 맵, 레지스터 카드 (`Live: 0x...`) | `FloatingDatasheet.tsx`, `PaneWorkspace.tsx` (`.cc-editor-doc-view`) | 중앙 에디터 문서 탭에 렌더링되는 기술 문서 본문 및 실시간 MMIO 레지스터/비트필드 값 표시 뷰 |
+| **매뉴얼 본문 뷰 (SectionDetailView)** | 설명, 코드 예제, 메모리 맵, `📖 데이터시트 읽는 법`, 레지스터 카드 (`Live: 0x...`), 32-bit 시각 다이어그램 (`DIR`/`OUT`) | `FloatingDatasheet.tsx`, `PaneWorkspace.tsx` (`.cc-editor-doc-view`) | 중앙 에디터 문서 탭에 렌더링되는 기술 문서 본문, 접이식 데이터시트 읽는 법 4항목 가이드, 컬럼 헤더 툴팁, GPIO `DIR`/`OUT` 인터랙티브 32비트 비트 다이어그램 및 실시간 MMIO 레지스터 값 표시 뷰 |
 | **개념 상세 카드 (ConceptDetailView)** | `한 줄 요약`, `쉬운 비유`, `Charge Craft에서는?`, `간단 예시`, `관련 기술 문서 열기` | `FloatingDatasheet.tsx`, `PaneWorkspace.tsx` (`.cc-concept-card`) | 중앙 에디터 문서 탭에 렌더링되는 `Concepts & Help` 5-섹션 용어 설명 카드 및 관련 기술 문서 딥링크 |
 
 ### 미션 브리핑 (`MissionBriefingPanel` — 왼쪽 사이드바 `Briefing` 뷰 단독 배치)
 
 | 대표 용어 | 화면 라벨 | 코드 파일 · 컴포넌트 | 역할 · 설명 |
 | --- | --- | --- | --- |
-| **미션 브리핑 (MissionBriefingPanel)** | `BRIEFING — {title}`, `ACTIVE`/`CLEARED`, `이 스테이지 핵심 용어 보기` | `src/renderer/workbench/MissionBriefingPanel.tsx` | 왼쪽 사이드바 `Briefing` 뷰에 단독 배치되어 현재 스테이지 목표·제약 조건·체크리스트·힌트·스테이지 핵심 용어 바로가기를 표시하는 패널 |
+| **미션 브리핑 (MissionBriefingPanel)** | `BRIEFING — {title}`, `ACTIVE`/`CLEARED`, `GPIO 데이터시트 바로가기`, `이 스테이지 필수 C 문법 가이드`, `이 스테이지 핵심 용어 보기` | `src/renderer/workbench/MissionBriefingPanel.tsx` | 왼쪽 사이드바 `Briefing` 뷰에 단독 배치되어 현재 스테이지 목표·제약 조건·체크리스트·힌트·GPIO 데이터시트/필수 C 문법/핵심 용어 바로가기를 표시하는 패널 |
 | **미션 목표 · 제약 조건** | `미션 목표`, `제약 조건` | `MissionBriefingPanel.tsx` (`.cc-briefing-goal-box`, `.cc-briefing-constraints`) | 스테이지 배경 설명, 핵심 목표 강조 박스 및 구현 제약 조건 목록 |
 | **미션 체크리스트 · 함수 스텁 복사** | `미션 체크리스트`, `함수 스텁 복사` / `✓ 스텁 복사됨!` | `MissionBriefingPanel.tsx` | 스테이지 달성 항목 카드 목록과 함수 시그니처 스텁 클립보드 복사 버튼 |
 | **힌트 (개별 토글)** | `힌트`, `힌트 1단계`~`3단계`, `접기 ▴`, `모두 접기`, `해당 매뉴얼 열기` | `MissionBriefingPanel.tsx` (`.cc-hint-actions`) | 단계별 힌트 카드를 독립적으로 열고 재클릭으로 접는 컨트롤 및 관련 데이터시트 섹션 바로가기 버튼 |
@@ -139,3 +141,4 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **테스트베드 PCB 신호 흐름 · Hi-Z 경고 (Signal Flow & Hi-Z Warning)** | 출력(`P0`/`P1`/`P2`) 및 입력(`P8`) 트레이스에 `driven` 시 방향성 연속 흐름(`MCU → 부품` / `AUX SW → MCU`)과 `LOW → HIGH` 단발 이동 펄스를 재생하고, `GPIO_DIR=0`·`GPIO_OUT=1`일 때 `Hi-Z!` 경고 배지 표시 및 LED/코일 구동을 차단함. `PAUSED`/스냅샷 커서에서는 연속 흐름을 일시정지(스텝 전환 시 단발 펄스만 재생)하며, 배속(`0.1x~5x`)에 따라 주기를 완만히 클램핑(`350ms~1400ms`)하고 `HARDFAULT` 시 MCU에 붉은 경고/`FAULT` 배지를 표시함 | `testbedBoardModel.ts`, `buildTestbedBoardViewModel`, `PinSignalState`, `McuVisualState` |
 | **테스트베드 PCB 보드 직접 조작 · 호버 툴팁 (Board Direct AUX Toggle & Tooltip)** | 보드 위 `AUX SW (Pin 8)`(`pcb-part-aux-sw`) 클릭 또는 `Enter`/`Space` 키로 `AUX INPUT`을 직접 토글해 펌웨어 `GPIO_IN[8]` 및 `CONTACTOR COIL`과 록스텝 연동하며, MCU·4개 부품 호버/포커스 시 핀 번호와 MMIO 레지스터 비트 툴팁(`pcb-tooltip`)을 표시함 | `TestbedPcbBoard.tsx`, `onToggleAux`, `pcb-part-aux-sw`, `pcb-tooltip` |
 | **자동·수동 업데이트 배너 및 미저장 확인 가드 (App Update UI & Dirty Guard)** | 상단 HUD 우측 `↻ 업데이트 확인` 버튼 클릭 시 수동 업데이트 확인을 트리거하고, `checking` 중 스피너(`확인 중…`) 및 `downloaded` 시 `Update` 배지를 표시함(배너가 닫힌 상태에서 클릭 시 배너를 다시 엶). `UpdateBanner`는 자동 확인 시 `downloaded`에만 노출되며, `지금 재시작하여 설치` 클릭 시 `dirtyPaths`가 비어 있지 않으면 `미저장 파일 확인` 모달(`취소`/`재시작하여 설치`)로 사용자 확인을 거친 뒤 설치를 진행함 | `UpdateBanner.tsx`, `StatusBar.tsx`, `WorkbenchShell.tsx`, `shouldShowUpdateBanner`, `dirtyPaths` |
+| **Stage 0-1 스포트라이트 워크스루 (Spotlight Walkthrough)** | Stage `0-1` 활성(미클리어) 시 5단계(`open-gpio-doc` → `inspect-gpio-pin1` → `write-pin1-code` → `run-sandbox` → `submit-verify`)를 대상 요소 클릭·완료 상태에 따라 자동 전이하며, `← 이전`, `다음 →`, `투어 숨기기` 및 상단 HUD `🔦 스포트라이트 가이드 다시 켜기` 토글과 창 크기 변경(`resize`) 시 컷아웃·말풍선 좌표 재계산 및 경계 클램핑을 수행함 (`1-1` 이상에서는 자동 표시되지 않음) | `SpotlightOverlay.tsx`, `spotlightWalkthroughModel.ts`, `WorkbenchShell.tsx`, `spotlightState` |

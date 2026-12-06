@@ -109,6 +109,7 @@ describe('Stage 1-1 Verify & Clear Loop Integration', () => {
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
     await bridge.saveWorkspace({
       ...initial,
+      layout: { ...initial.layout, activeStageId: '1-1' },
       playerFiles: [{ path: 'src/main.c', content: GOLDEN_1_1_FIRMWARE, mtimeSeq: 2 }],
     });
 
@@ -186,6 +187,7 @@ describe('Stage 1-2 Switching, Stub Copy & Verify Loop Integration', () => {
     const seedCode = `${customComment}\n${FAILING_1_2_FIRMWARE}`;
     await bridge.saveWorkspace({
       ...initial,
+      layout: { ...initial.layout, activeStageId: '1-1' },
       playerFiles: [{ path: 'src/main.c', content: seedCode, mtimeSeq: 2 }],
       stageProgress: {
         '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },

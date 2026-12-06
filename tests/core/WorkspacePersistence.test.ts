@@ -357,7 +357,7 @@ describe('WorkspacePersistence', () => {
 
     const registry = new CurriculumRegistry();
     const tree = registry.getTechTree(loaded.stageProgress);
-    const ch1Nodes = tree.chapters[0]!.nodes;
+    const ch1Nodes = tree.chapters[1]!.nodes;
     expect(ch1Nodes.find((n) => n.id === '1-1')?.status).toBe('needs_reverify');
     expect(ch1Nodes.find((n) => n.id === '1-2')?.status).toBe('cleared');
     expect(ch1Nodes.find((n) => n.id === '1-3')?.status).toBe('active');

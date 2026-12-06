@@ -13,6 +13,82 @@ import {
 } from '../../core/simulation/MmioBitfields';
 import { InlineConceptText } from './InlineConceptText';
 
+const GPIO_INTERACTIVE_BITS = [
+  { bit: 2, label: 'Bit 2 FAULT' },
+  { bit: 1, label: 'Bit 1 STATUS' },
+  { bit: 0, label: 'Bit 0 COIL' },
+] as const;
+
+function formatUnderscoreHex32(value: number): string {
+  const hex = (value >>> 0).toString(16).toUpperCase().padStart(8, '0');
+  return `0x${hex.slice(0, 4)}_${hex.slice(4)}`;
+}
+
+function buildGpioBitSnippet(regAddress: string, bitMask: number): string {
+  const cAddress = regAddress.replace(/_/g, '');
+  const activeBits = GPIO_INTERACTIVE_BITS
+    .filter(({ bit }) => (bitMask & (1 << bit)) !== 0)
+    .map(({ bit }) => `(1u << ${bit})`);
+
+  if (activeBits.length === 0) {
+    return `*(volatile uint32_t *)${cAddress} &= ~((1u << 2) | (1u << 1) | (1u << 0));`;
+  }
+  return `*(volatile uint32_t *)${cAddress} |= ${activeBits.join(' | ')};`;
+}
+
+function Gpio32BitDiagram({
+  regName,
+  regAddress,
+}: {
+  regName: 'DIR' | 'OUT';
+  regAddress: string;
+}) {
+  const [bitMask, setBitMask] = useState(0);
+
+  const toggleBit = (bit: number) => {
+    setBitMask((prev) => prev ^ (1 << bit));
+  };
+
+  return (
+    <div
+      className="cc-ds-bit-diagram"
+      data-testid={`gpio-bit-diagram-${regName}`}
+    >
+      <div className="cc-ds-bit-diagram-title">
+        32-bit 시각 다이어그램 ({regName}) — Bit 0~2를 클릭해 0/1을 토글하세요
+      </div>
+      <div className="cc-ds-bit-bar" role="group" aria-label={`${regName} 32-bit diagram`}>
+        <span className="cc-ds-bit-seg is-static is-wide">31:9 RESERVED</span>
+        <span className="cc-ds-bit-seg is-static">8 AUX</span>
+        <span className="cc-ds-bit-seg is-static">7:3 예비</span>
+        {GPIO_INTERACTIVE_BITS.map(({ bit, label }) => {
+          const isSet = (bitMask & (1 << bit)) !== 0;
+          return (
+            <button
+              key={bit}
+              type="button"
+              aria-pressed={isSet}
+              className={`cc-ds-bit-seg is-clickable ${isSet ? 'is-set' : ''}`}
+              onClick={() => toggleBit(bit)}
+            >
+              <span>{label}</span>
+              <span className="cc-ds-bit-val">{isSet ? '1' : '0'}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="cc-ds-bit-output">
+        <span className="cc-mono cc-ds-bit-hex" data-testid={`gpio-bit-diagram-${regName}-hex`}>
+          {formatUnderscoreHex32(bitMask)}
+        </span>
+        <code className="cc-ds-bit-code" data-testid={`gpio-bit-diagram-${regName}-code`}>
+          {buildGpioBitSnippet(regAddress, bitMask)}
+        </code>
+      </div>
+    </div>
+  );
+}
+
 interface FloatingDatasheetProps {
   registry: CurriculumRegistry;
   activeStageId?: string;
@@ -33,6 +109,8 @@ export function SectionDetailView({
   section: ManualSection;
   liveRegisters?: Record<string, number>;
 }) {
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
+
   if (!section.unlocked) {
     return (
       <div className="cc-ds-locked-panel">
@@ -91,6 +169,45 @@ export function SectionDetailView({
         </div>
       )}
 
+      {section.registers && section.registers.length > 0 && (
+        <section className="cc-ds-reading-guide">
+          <button
+            type="button"
+            className="cc-ds-reading-guide-toggle"
+            aria-expanded={isGuideOpen}
+            onClick={() => setIsGuideOpen((prev) => !prev)}
+          >
+            <span>📖 데이터시트 읽는 법</span>
+            <span aria-hidden="true">{isGuideOpen ? '▴' : '▾'}</span>
+          </button>
+          {isGuideOpen && (
+            <ul
+              className="cc-ds-reading-guide-body"
+              data-testid="datasheet-reading-guide-body"
+            >
+              <li>
+                <strong>주소 + 오프셋 (`_` 제거 규칙):</strong> 베이스 주소에 오프셋을 더한 것이
+                실제 메모리 주소입니다. C 코드 작성 시 가독성용 <code>_</code>를 제거해{' '}
+                <code>0x40001000</code>처럼 씁니다.
+              </li>
+              <li>
+                <strong>Access (접근 권한):</strong> <code>RW</code>(읽기/쓰기),{' '}
+                <code>R</code>(읽기 전용), <code>W</code>(쓰기 전용),{' '}
+                <code>R/W1C</code>(읽기 가능, <code>1</code>을 쓰면 클리어).
+              </li>
+              <li>
+                <strong>Reset (초기값):</strong> MCU 리셋 직후 레지스터와 각 비트가 가지는 기본값입니다.
+              </li>
+              <li>
+                <strong>Bits 31..0 (비트 번호):</strong> 32비트 중 왼쪽이 MSB(<code>31</code>),
+                오른쪽이 LSB(<code>0</code>)이며, C에서는 <code>(1u &lt;&lt; n)</code>으로 해당 비트를
+                지정합니다.
+              </li>
+            </ul>
+          )}
+        </section>
+      )}
+
       {section.registers?.map((reg) => {
         const liveVal = liveRegisters?.[reg.address];
         const hasLive = liveVal !== undefined;
@@ -111,12 +228,18 @@ export function SectionDetailView({
             <table className="cc-ds-table">
               <thead>
                 <tr>
-                  <th>Bits (31..0)</th>
-                  <th>Field</th>
-                  <th>Access</th>
-                  <th>Reset</th>
-                  {hasLive && <th>Live</th>}
-                  <th>Description</th>
+                  <th title="비트 위치 (31=MSB ~ 0=LSB). C에서는 (1u << n)으로 해당 비트를 지정합니다.">
+                    Bits (31..0)
+                  </th>
+                  <th title="레지스터 내 비트필드 이름">Field</th>
+                  <th title="접근 권한: RW(읽기/쓰기), R(읽기 전용), W(쓰기 전용), R/W1C(1을 써서 클리어)">
+                    Access
+                  </th>
+                  <th title="MCU 리셋 직후 해당 비트의 기본값">Reset</th>
+                  {hasLive && (
+                    <th title="현재 시뮬레이션 실행 중 추출된 실시간 비트 값">Live</th>
+                  )}
+                  <th title="비트필드 기능 및 제어 설명">Description</th>
                 </tr>
               </thead>
               <tbody>
@@ -140,6 +263,9 @@ export function SectionDetailView({
                 })}
               </tbody>
             </table>
+            {section.id === 'mcu-gpio' && (reg.name === 'DIR' || reg.name === 'OUT') && (
+              <Gpio32BitDiagram regName={reg.name} regAddress={reg.address} />
+            )}
           </section>
         );
       })}

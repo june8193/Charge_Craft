@@ -1,4 +1,5 @@
 import {
+  STAGE_0_1_STARTER_MAIN_C,
   STAGE_1_1_STARTER_MAIN_C,
   STAGE_2_1_STARTER_FILES,
   STAGE_2_2_STARTER_FILES,
@@ -106,7 +107,7 @@ export interface TechTreeChapterDefinition {
   nodes: readonly TechTreeNodeDefinition[];
 }
 
-export const DEFAULT_STAGE_ID = '1-1' as const;
+export const DEFAULT_STAGE_ID = '0-1' as const;
 export type StageId = typeof DEFAULT_STAGE_ID | (string & {});
 
 export function normalizeStageId(stageId: string): string {
@@ -241,6 +242,20 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
     paragraphs: [
       '1-1 스테이지에서는 mcu.h 없이 0x4000_1000 베이스 주소와 오프셋을 volatile uint32_t * 포인터로 직접 참조합니다.',
       '출력 핀을 제어할 때는 다른 핀의 비트를 덮어쓰지 않도록 RMW(|=, &= ~) 또는 원자적 BSRR 레지스터를 사용해야 합니다.',
+    ],
+    codeExamples: [
+      {
+        label: '포인터 기반 GPIO 기본 C 코드 예제 (Pin 1 STATUS_LED)',
+        code: `#define GPIO_DIR (*(volatile uint32_t *)0x40001000)
+#define GPIO_OUT (*(volatile uint32_t *)0x40001004)
+
+// 1) Pin 1 방향을 출력(1)으로 설정 (다른 비트 보존)
+GPIO_DIR |= (1u << 1);
+
+// 2) Pin 1 출력 ON(1) / OFF(0)
+GPIO_OUT |= (1u << 1);
+GPIO_OUT &= ~(1u << 1);`,
+      },
     ],
     registers: [
       {
@@ -931,6 +946,50 @@ int main(void) {
 
   // --- Tab 3: C & Build Guide ---
   {
+    id: 'c-basics',
+    tabId: 'c-guide',
+    title: '0. 임베디드 C 기초 문법 (포인터 · 16진수 · 비트 연산)',
+    unlocked: true,
+    summary: 'Stage 0-1/1-1에서 바로 사용하는 포인터 역참조(volatile uint32_t *), 16진수 표기, 시프트(1u << n), 비트 마스킹(|=, &= ~) 핵심 문법입니다.',
+    keywords: [
+      'c-basics',
+      'volatile',
+      'uint32_t',
+      'pointer',
+      '포인터',
+      '역참조',
+      '16진수',
+      'hex',
+      '0x',
+      'shift',
+      '시프트',
+      '1u << n',
+      '비트 마스킹',
+      '|=',
+      '&= ~',
+      '0-1',
+      '1-1',
+    ],
+    paragraphs: [
+      '포인터 역참조 `*(volatile uint32_t *)주소`: 정수 메모리 주소를 32비트 하드웨어 레지스터 포인터로 캐스팅한 뒤 `*`로 값을 읽거나 씁니다. `volatile`은 컴파일러 최적화를 방지합니다.',
+      '16진수 표기 (`_` 제거 규칙): 데이터시트의 `0x4000_1000`에서 밑줄(`_`)은 자리수 구분용입니다. C 코드(C11 기준)에 적을 때는 반드시 `_`를 제거한 `0x40001000` 형태로 작성하세요.',
+      '비트 시프트 `(1u << n)`: 부호 없는 정수 `1u`를 왼쪽으로 `n`칸 밀어 `Bit n` 위치만 `1`인 마스크를 만듭니다. 예: `(1u << 1)`은 `0x00000002`입니다.',
+      '비트 마스킹 `|=` 및 `&= ~`: `reg |= (1u << n);`은 `Bit n`만 `1`로 켜고 나머지 비트를 보존합니다. `reg &= ~(1u << n);`은 `Bit n`만 `0`으로 끄고 나머지 비트를 보존합니다.',
+    ],
+    codeExamples: [
+      {
+        label: 'Stage 0-1 / 1-1 필수 C 문법 4종 요약',
+        code: `// 1) 포인터 역참조 + 16진수 주소 ('_' 제거)
+*(volatile uint32_t *)0x40001000 |= (1u << 1);   // DIR Pin 1 출력 설정
+
+// 2) 시프트 + 비트 마스킹 (켜기: |=, 끄기: &= ~)
+#define GPIO_OUT (*(volatile uint32_t *)0x40001004)
+GPIO_OUT |= (1u << 1);   // Bit 1만 ON (인접 비트 보존)
+GPIO_OUT &= ~(1u << 1);  // Bit 1만 OFF (인접 비트 보존)`,
+      },
+    ],
+  },
+  {
     id: 'c-bitwise',
     tabId: 'c-guide',
     title: '1. 원시 MMIO 포인터 & C 비트 연산 가이드',
@@ -1149,6 +1208,61 @@ int main(void) {
 ];
 
 export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
+  '0-1': {
+    id: '0-1',
+    chapterId: 'ch0',
+    title: '0-1. 첫 LED 켜기',
+    starterFiles: {
+      'src/main.c': STAGE_0_1_STARTER_MAIN_C,
+    },
+    defaultManualSectionId: 'mcu-gpio',
+    functionStub: [
+      'void tutorial_turn_on_status_led(void) {',
+      '  // TODO 1: GPIO_DIR Pin 1 (STATUS_LED) 출력 설정',
+      '  // TODO 2: GPIO_OUT Pin 1 (STATUS_LED) ON 설정',
+      '}',
+    ].join('\n'),
+    briefing: {
+      context:
+        'Charge Craft의 첫 번째 입문 미션입니다. Virtual MCU 데이터시트에서 GPIO 레지스터와 Pin 1(STATUS_LED) 비트 위치를 확인한 뒤, 두 줄의 C 비트 연산으로 녹색 LED를 켜보세요.',
+      summary:
+        'src/main.c의 tutorial_turn_on_status_led() 함수 안에 GPIO_DIR과 GPIO_OUT의 Pin 1 비트를 켜는 2줄을 작성하세요. 기존 인접 비트를 덮어쓰지 않도록 비트 OR(|=) 연산을 사용해야 합니다.',
+      constraints: [
+        '미리 정의된 GPIO_DIR, GPIO_OUT 매크로와 tutorial_turn_on_status_led() 시그니처 유지',
+        '인접 비트를 보존하는 비트 OR(|=) 또는 시프트(1u << 1) 사용',
+        'Sandbox Run으로 Testbed 녹색 LED 점등을 확인한 뒤 Verify로 통과',
+      ],
+    },
+    checklist: [
+      { id: 'dir', label: 'GPIO_DIR Pin 1 비트를 출력(1)으로 설정 (인접 비트 보존)' },
+      { id: 'out', label: 'GPIO_OUT Pin 1(STATUS_LED) 비트를 ON(1)으로 설정 (인접 비트 보존)' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 관련 매뉴얼 섹션',
+        penalty: 0,
+        manualSectionId: 'mcu-gpio',
+        body: 'Datasheet → Virtual MCU Datasheet 탭의 "3. GPIO — 범용 입출력 (0x4000_1000)" 섹션에서 DIR(+0x00)과 OUT(+0x04)의 Bit 1(STATUS_LED)을 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 레지스터 · 비트 원리',
+        penalty: 0,
+        manualSectionId: 'c-bitwise',
+        body: 'Pin 1에 해당하는 비트 마스크는 `(1u << 1)` (16진수 `0x2u`)입니다. 다른 핀 비트를 지우지 않으려면 대입(`=`) 대신 비트 OR 대입(`|=`)을 사용하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 의사코드 스케치',
+        penalty: 0,
+        body: [
+          '1) GPIO_DIR에 Pin 1 비트 마스크를 OR 연산(|=)으로 세트',
+          '2) GPIO_OUT에 Pin 1 비트 마스크를 OR 연산(|=)으로 세트',
+        ].join('\n'),
+      },
+    ],
+  },
   '1-1': {
     id: '1-1',
     chapterId: 'ch1',
@@ -2360,11 +2474,19 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
   {
+    id: 'ch0',
+    title: 'Chapter 0. 튜토리얼',
+    subtitle: '데이터시트 읽기, 첫 LED 점등 및 Testbed 검증 입문',
+    nodes: [
+      { id: '0-1', title: '0-1. 첫 LED 켜기', chapterId: 'ch0', unlockMilestone: '시작 스테이지', requires: [] },
+    ],
+  },
+  {
     id: 'ch1',
     title: 'Chapter 1. 레지스터 제어 & 비트 연산',
     subtitle: '원시 MMIO 포인터에서 사용자 정의 gpio.h HAL까지',
     nodes: [
-      { id: '1-1', title: '1-1. 비트와 LED', chapterId: 'ch1', unlockMilestone: '시작 스테이지', requires: [] },
+      { id: '1-1', title: '1-1. 🔒 비트와 LED', chapterId: 'ch1', unlockMilestone: '0-1 클리어 시 해금', requires: ['0-1'] },
       { id: '1-2', title: '1-2. 🔒 접점 읽기', chapterId: 'ch1', unlockMilestone: '1-1 클리어 시 해금', requires: ['1-1'] },
       { id: '1-3', title: '1-3. 🔒 시리얼 모니터 개통', chapterId: 'ch1', unlockMilestone: '1-2 클리어 시 해금', requires: ['1-2'] },
       { id: '1-4', title: '1-4. 🔒 아날로그 세계', chapterId: 'ch1', unlockMilestone: '1-3 클리어 시 해금', requires: ['1-3'] },

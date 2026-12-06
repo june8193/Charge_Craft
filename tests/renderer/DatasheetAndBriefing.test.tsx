@@ -77,8 +77,8 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     const briefingWin = await screen.findByTestId('mission-briefing-panel');
     expect(briefingWin).toBeInTheDocument();
 
-    expect(briefingWin).toHaveTextContent('1-1. 비트와 LED');
-    expect(briefingWin).toHaveTextContent(/gpio_init_outputs\(\)/i);
+    expect(briefingWin).toHaveTextContent('0-1. 첫 LED 켜기');
+    expect(briefingWin).toHaveTextContent(/tutorial_turn_on_status_led\(\)/i);
     expect(briefingWin).not.toHaveTextContent('무패널티 3단계 힌트');
     expect(screen.getByText('힌트')).toBeInTheDocument();
 
@@ -107,7 +107,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     const hint2Btn = screen.getByRole('button', { name: /힌트 2단계/i });
     fireEvent.click(hint2Btn);
     expect(screen.queryByTestId('hint-card-1')).not.toBeInTheDocument();
-    expect(screen.getByTestId('hint-card-2').textContent).toMatch(/DIR|BSRR/);
+    expect(screen.getByTestId('hint-card-2').textContent).toMatch(/Pin 1|비트/);
 
     // Clicking hint card header collapses it
     fireEvent.click(screen.getByTestId('hint-card-header-2'));
@@ -126,6 +126,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     fireEvent.click(screen.getByRole('button', { name: /3\. Tech Tree & Cert/i }));
     const techTree = await screen.findByTestId('tech-tree-overlay');
     expect(techTree).toBeInTheDocument();
+    expect(screen.getByText(/Chapter 0\./i)).toBeInTheDocument();
     expect(screen.getByText(/Chapter 1\./i)).toBeInTheDocument();
     expect(screen.getByText(/Chapter 5\./i)).toBeInTheDocument();
     expect(screen.getByText(/Final EVSE Cert/i)).toBeInTheDocument();
@@ -419,5 +420,135 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     fireEvent.click(screen.getByTestId('editor-tab-primary-0'));
     expect(await screen.findByTestId('codemirror-editor')).toBeInTheDocument();
     expect(screen.getByTestId('editor-doc-view-secondary')).toHaveTextContent(/0x4000_100C/);
+  });
+
+  it('renders collapsible 4-item datasheet reading guide and register table header tooltips on register sections', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('activity-bar-docs'));
+    const docsPane = await screen.findByTestId('docs-sidebar-pane');
+
+    // Non-register section (Memory Map) should not render the datasheet reading guide
+    fireEvent.click(within(docsPane).getByRole('button', { name: /1\. 메모리 맵/i }));
+    const memMapView = await screen.findByTestId('editor-doc-view-primary');
+    expect(within(memMapView).queryByRole('button', { name: /데이터시트 읽는 법/i })).not.toBeInTheDocument();
+
+    // Register section (GPIO) renders collapsible guide & table header tooltips
+    fireEvent.click(within(docsPane).getByRole('button', { name: /3\. GPIO/i }));
+    const gpioView = await screen.findByTestId('editor-doc-view-primary');
+
+    const guideToggle = within(gpioView).getByRole('button', { name: /데이터시트 읽는 법/i });
+    expect(guideToggle).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(guideToggle);
+    expect(guideToggle).toHaveAttribute('aria-expanded', 'true');
+    const guideBody = within(gpioView).getByTestId('datasheet-reading-guide-body');
+    expect(guideBody).toHaveTextContent(/주소.*오프셋|오프셋/);
+    expect(guideBody).toHaveTextContent(/_/);
+    expect(guideBody).toHaveTextContent(/Access/);
+    expect(guideBody).toHaveTextContent(/Reset/);
+    expect(guideBody).toHaveTextContent(/Bits 31\.\.0/);
+
+    // Collapse back
+    fireEvent.click(guideToggle);
+    expect(guideToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(gpioView).queryByTestId('datasheet-reading-guide-body')).not.toBeInTheDocument();
+
+    // Register table headers have descriptive title tooltips
+    const bitsHeader = within(gpioView).getAllByRole('columnheader', { name: 'Bits (31..0)' })[0];
+    const accessHeader = within(gpioView).getAllByRole('columnheader', { name: 'Access' })[0];
+    const resetHeader = within(gpioView).getAllByRole('columnheader', { name: 'Reset' })[0];
+    expect(bitsHeader.getAttribute('title')).toBeTruthy();
+    expect(accessHeader.getAttribute('title')).toBeTruthy();
+    expect(resetHeader.getAttribute('title')).toBeTruthy();
+  });
+
+  it('renders interactive 32-bit GPIO bit diagram under DIR and OUT that toggles bits and updates hex + C snippet', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('activity-bar-docs'));
+    const docsPane = await screen.findByTestId('docs-sidebar-pane');
+    fireEvent.click(within(docsPane).getByRole('button', { name: /3\. GPIO/i }));
+
+    const gpioView = await screen.findByTestId('editor-doc-view-primary');
+
+    const dirDiagram = within(gpioView).getByTestId('gpio-bit-diagram-DIR');
+    const outDiagram = within(gpioView).getByTestId('gpio-bit-diagram-OUT');
+    expect(within(gpioView).queryByTestId('gpio-bit-diagram-IN')).not.toBeInTheDocument();
+    expect(within(gpioView).queryByTestId('gpio-bit-diagram-BSRR')).not.toBeInTheDocument();
+
+    // Static segments + clickable Pin 2, 1, 0 segments
+    expect(dirDiagram).toHaveTextContent('31:9 RESERVED');
+    expect(dirDiagram).toHaveTextContent('8 AUX');
+    expect(dirDiagram).toHaveTextContent('7:3 예비');
+    expect(within(dirDiagram).getByTestId('gpio-bit-diagram-DIR-hex')).toHaveTextContent('0x0000_0000');
+
+    // Click Bit 1 STATUS on DIR -> 0x0000_0002 & C snippet updates
+    const dirBit1 = within(dirDiagram).getByRole('button', { name: /Bit 1 STATUS/i });
+    const dirBit0 = within(dirDiagram).getByRole('button', { name: /Bit 0 COIL/i });
+    expect(dirBit1).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(dirBit1);
+    expect(dirBit1).toHaveAttribute('aria-pressed', 'true');
+    expect(within(dirDiagram).getByTestId('gpio-bit-diagram-DIR-hex')).toHaveTextContent('0x0000_0002');
+    expect(within(dirDiagram).getByTestId('gpio-bit-diagram-DIR-code')).toHaveTextContent(
+      '*(volatile uint32_t *)0x40001000 |= (1u << 1);',
+    );
+
+    // Click Bit 0 COIL as well -> 0x0000_0003
+    fireEvent.click(dirBit0);
+    expect(within(dirDiagram).getByTestId('gpio-bit-diagram-DIR-hex')).toHaveTextContent('0x0000_0003');
+    expect(within(dirDiagram).getByTestId('gpio-bit-diagram-DIR-code')).toHaveTextContent(
+      '(1u << 1) | (1u << 0)',
+    );
+
+    // Toggle Bit 1 back off -> 0x0000_0001
+    fireEvent.click(dirBit1);
+    expect(dirBit1).toHaveAttribute('aria-pressed', 'false');
+    expect(within(dirDiagram).getByTestId('gpio-bit-diagram-DIR-hex')).toHaveTextContent('0x0000_0001');
+
+    // OUT diagram updates independently with 0x40001004
+    const outBit1 = within(outDiagram).getByRole('button', { name: /Bit 1 STATUS/i });
+    fireEvent.click(outBit1);
+    expect(within(outDiagram).getByTestId('gpio-bit-diagram-OUT-hex')).toHaveTextContent('0x0000_0002');
+    expect(within(outDiagram).getByTestId('gpio-bit-diagram-OUT-code')).toHaveTextContent(
+      '*(volatile uint32_t *)0x40001004 |= (1u << 1);',
+    );
+  });
+
+  it('opens GPIO datasheet and stage essential C syntax guide directly from MissionBriefingPanel shortcuts', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('activity-bar-briefing'));
+    const briefing = await screen.findByTestId('mission-briefing-panel');
+
+    // Click GPIO datasheet shortcut -> opens Docs & Help to Virtual MCU Datasheet -> mcu-gpio
+    fireEvent.click(within(briefing).getByRole('button', { name: /GPIO 데이터시트 바로가기/i }));
+    expect(await screen.findByTestId('docs-sidebar-pane')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Virtual MCU Datasheet' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByTestId('editor-doc-view-primary')).toHaveTextContent(/3\. GPIO — 범용 입출력/);
+
+    // Switch back to Briefing and click essential C syntax guide shortcut -> opens C & Build Guide -> c-basics
+    fireEvent.click(screen.getByTestId('activity-bar-briefing'));
+    const briefingAgain = await screen.findByTestId('mission-briefing-panel');
+    fireEvent.click(within(briefingAgain).getByRole('button', { name: /필수 C 문법 가이드/i }));
+    expect(await screen.findByTestId('docs-sidebar-pane')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'C & Build Guide' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByTestId('editor-doc-view-primary')).toHaveTextContent(/0\. 임베디드 C 기초 문법/);
   });
 });

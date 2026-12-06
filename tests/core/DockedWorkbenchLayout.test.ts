@@ -33,7 +33,7 @@ describe('DockedWorkbenchLayout', () => {
 
     expect(layout.schemaVersion).toBe(2);
     expect(layout.activeMode).toBe('lab');
-    expect(layout.activeStageId).toBe('1-1');
+    expect(layout.activeStageId).toBe('0-1');
 
     expect(layout.leftSidebar).toEqual({
       view: 'explorer',

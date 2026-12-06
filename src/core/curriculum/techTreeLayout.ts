@@ -57,33 +57,35 @@ export const TECH_TREE_GEOMETRY = {
 } as const;
 
 const KNOWN_NODE_SLOTS: Record<string, { row: number; lane: number }> = {
+  // Chapter 0
+  '0-1': { row: 0, lane: 1 },
   // Chapter 1
-  '1-1': { row: 0, lane: 1 },
-  '1-2': { row: 1, lane: 1 },
-  '1-3': { row: 2, lane: 1 },
-  '1-4': { row: 3, lane: 1 },
-  'ch1-cert': { row: 4, lane: 1 },
+  '1-1': { row: 1, lane: 1 },
+  '1-2': { row: 2, lane: 1 },
+  '1-3': { row: 3, lane: 1 },
+  '1-4': { row: 4, lane: 1 },
+  'ch1-cert': { row: 5, lane: 1 },
   // Chapter 2
-  '2-1': { row: 5, lane: 1 },
-  '2-2': { row: 6, lane: 1 },
-  '2-3': { row: 7, lane: 1 },
-  b1: { row: 7, lane: 2 },
-  '2-4': { row: 8, lane: 1 },
-  'ch2-cert': { row: 9, lane: 1 },
+  '2-1': { row: 6, lane: 1 },
+  '2-2': { row: 7, lane: 1 },
+  '2-3': { row: 8, lane: 1 },
+  b1: { row: 8, lane: 2 },
+  '2-4': { row: 9, lane: 1 },
+  'ch2-cert': { row: 10, lane: 1 },
   // Chapter 3
-  '3-1': { row: 10, lane: 1 },
-  '3-2': { row: 11, lane: 0 },
-  '3-3': { row: 11, lane: 1 },
-  b2: { row: 11, lane: 2 },
-  'ch3-cert': { row: 12, lane: 1 },
+  '3-1': { row: 11, lane: 1 },
+  '3-2': { row: 12, lane: 0 },
+  '3-3': { row: 12, lane: 1 },
+  b2: { row: 12, lane: 2 },
+  'ch3-cert': { row: 13, lane: 1 },
   // Chapter 4
-  '4-1': { row: 13, lane: 0 },
-  '4-2': { row: 13, lane: 1 },
-  '4-3': { row: 13, lane: 2 },
-  'ch4-cert': { row: 14, lane: 1 },
+  '4-1': { row: 14, lane: 0 },
+  '4-2': { row: 14, lane: 1 },
+  '4-3': { row: 14, lane: 2 },
+  'ch4-cert': { row: 15, lane: 1 },
   // Chapter 5
-  '5-1': { row: 15, lane: 1 },
-  'ch5-cert': { row: 16, lane: 1 },
+  '5-1': { row: 16, lane: 1 },
+  'ch5-cert': { row: 17, lane: 1 },
 };
 
 export function isBonusStageId(stageId: string): boolean {
@@ -173,9 +175,12 @@ export function computeVerticalTechTreeLayout(tree: TechTreeSnapshot): TechTreeG
       const maxY = Math.max(...chNodes.map((n) => n.y + n.h));
       const clearedCount = chNodes.filter((n) => n.node.status === 'cleared').length;
 
+      const shortLabel = chapter.id.startsWith('ch')
+        ? `CH ${chapter.id.slice(2)}`
+        : `CH ${chIdx + 1}`;
       chapterBands.push({
         id: chapter.id,
-        shortLabel: `CH ${chIdx + 1}`,
+        shortLabel,
         title: chapter.title,
         subtitle: chapter.subtitle,
         x: padX,

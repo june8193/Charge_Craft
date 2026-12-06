@@ -79,6 +79,76 @@ int main(void) {
 }
 `;
 
+const GOLDEN_0_1_MAIN_C = `#include <stdint.h>
+#include <stdbool.h>
+
+#define GPIO_DIR (*(volatile uint32_t *)0x40001000u)
+#define GPIO_OUT (*(volatile uint32_t *)0x40001004u)
+
+void tutorial_turn_on_status_led(void) {
+  GPIO_DIR |= (1u << 1);
+  GPIO_OUT |= (1u << 1);
+}
+
+int main(void) {
+  tutorial_turn_on_status_led();
+  while (1) {
+  }
+  return 0;
+}
+`;
+
+describe('VerificationRunner (Stage 0-1 E2E)', () => {
+  const toolchain = new NativeCompilerToolchain();
+  const engine = new BuildEngine(toolchain);
+
+  async function runStage01Verify(mainC: string, maxCycles = 200_000) {
+    const vfs = new WorkspaceVfs({
+      overlayFiles: SYSTEM_OVERLAY_FILES,
+      playerFiles: [{ path: 'src/main.c', content: mainC, mtimeSeq: 1 }],
+    });
+    const buildResult = await engine.buildVerify(vfs, '0-1');
+    if (!buildResult.ok) {
+      throw new Error(`Verify build failed (${buildResult.failedStage}): ${buildResult.rawLog}`);
+    }
+    const session = new SimulationSession();
+    const runner = new VerificationRunner();
+    return runner.runStage(session, buildResult.elf, '0-1', { maxCycles });
+  }
+
+  it('passes both 0-1 scenarios for golden Pin 1 DIR + STATUS_LED firmware', async () => {
+    const result = await runStage01Verify(GOLDEN_0_1_MAIN_C);
+    expect(result.passed).toBe(true);
+    expect(result.haltReason).toBe('ebreak_pass');
+    expect(result.failureDiagnostic).toBeNull();
+    expect(result.scenarios).toHaveLength(2);
+    expect(result.scenarios.every((s) => s.status === 'passed')).toBe(true);
+  });
+
+  it('fails at scenario 1 when GPIO_DIR overwrites adjacent bits or omits Pin 1', async () => {
+    const clobberDir = GOLDEN_0_1_MAIN_C.replace(
+      'GPIO_DIR |= (1u << 1);',
+      'GPIO_DIR = (1u << 1);',
+    );
+    const result = await runStage01Verify(clobberDir);
+    expect(result.passed).toBe(false);
+    expect(result.haltReason).toBe('ebreak_fail');
+    expect(result.failedScenarioId).toBe(1);
+    expect(result.scenarios[0]?.status).toBe('failed');
+    expect(result.scenarios[1]?.status).toBe('pending');
+  });
+
+  it('fails at scenario 2 when GPIO_OUT omits Pin 1 or clobbers adjacent bits', async () => {
+    const missingOut = GOLDEN_0_1_MAIN_C.replace('GPIO_OUT |= (1u << 1);', '');
+    const result = await runStage01Verify(missingOut);
+    expect(result.passed).toBe(false);
+    expect(result.haltReason).toBe('ebreak_fail');
+    expect(result.failedScenarioId).toBe(2);
+    expect(result.scenarios[0]?.status).toBe('passed');
+    expect(result.scenarios[1]?.status).toBe('failed');
+  });
+});
+
 describe('VerificationRunner (Stage 1-1 E2E)', () => {
   const toolchain = new NativeCompilerToolchain();
   const engine = new BuildEngine(toolchain);
