@@ -262,6 +262,86 @@ export interface RectBox {
   height: number;
 }
 
+export type ClippedTargetVisibility = 'visible' | 'clipped' | 'out-of-bounds';
+
+export interface ClippedSpotlightRect {
+  visibility: ClippedTargetVisibility;
+  cutoutRect: RectBox | null;
+  anchorRect: RectBox;
+}
+
+export function computeClippedSpotlightRect(
+  targetRect: RectBox,
+  containerRect: RectBox | null,
+  padding = 6,
+  minVisibleSize = 12,
+): ClippedSpotlightRect {
+  const paddedRect: RectBox = {
+    top: Math.max(0, targetRect.top - padding),
+    left: Math.max(0, targetRect.left - padding),
+    width: Math.max(24, targetRect.width + padding * 2),
+    height: Math.max(24, targetRect.height + padding * 2),
+  };
+
+  if (!containerRect || containerRect.width <= 0 || containerRect.height <= 0) {
+    return {
+      visibility: 'visible',
+      cutoutRect: paddedRect,
+      anchorRect: paddedRect,
+    };
+  }
+
+  const containerRight = containerRect.left + containerRect.width;
+  const containerBottom = containerRect.top + containerRect.height;
+  const targetRight = targetRect.left + targetRect.width;
+  const targetBottom = targetRect.top + targetRect.height;
+
+  const interLeft = Math.max(targetRect.left, containerRect.left);
+  const interTop = Math.max(targetRect.top, containerRect.top);
+  const interRight = Math.min(targetRight, containerRight);
+  const interBottom = Math.min(targetBottom, containerBottom);
+  const interWidth = interRight - interLeft;
+  const interHeight = interBottom - interTop;
+
+  const minW = Math.min(minVisibleSize, Math.max(1, targetRect.width));
+  const minH = Math.min(minVisibleSize, Math.max(1, targetRect.height));
+
+  if (interWidth < minW || interHeight < minH) {
+    return {
+      visibility: 'out-of-bounds',
+      cutoutRect: null,
+      anchorRect: containerRect,
+    };
+  }
+
+  const paddedRight = paddedRect.left + paddedRect.width;
+  const paddedBottom = paddedRect.top + paddedRect.height;
+
+  const clippedLeft = Math.max(paddedRect.left, containerRect.left, 0);
+  const clippedTop = Math.max(paddedRect.top, containerRect.top, 0);
+  const clippedRight = Math.min(paddedRight, containerRight);
+  const clippedBottom = Math.min(paddedBottom, containerBottom);
+
+  const cutoutRect: RectBox = {
+    top: clippedTop,
+    left: clippedLeft,
+    width: Math.max(0, clippedRight - clippedLeft),
+    height: Math.max(0, clippedBottom - clippedTop),
+  };
+
+  const isTargetFullyInside =
+    targetRect.left >= containerRect.left &&
+    targetRect.top >= containerRect.top &&
+    targetRight <= containerRight &&
+    targetBottom <= containerBottom;
+
+  return {
+    visibility: isTargetFullyInside ? 'visible' : 'clipped',
+    cutoutRect,
+    anchorRect: cutoutRect,
+  };
+}
+
 export interface TooltipPosition {
   top: number;
   left: number;

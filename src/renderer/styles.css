@@ -4311,6 +4311,11 @@ body,
   transition: top 0.15s ease, left 0.15s ease, width 0.15s ease, height 0.15s ease;
 }
 
+.cc-spotlight-overlay.is-scrolling .cc-spotlight-cutout,
+.cc-spotlight-overlay.is-scrolling .cc-spotlight-tooltip {
+  transition: none;
+}
+
 .cc-spotlight-tooltip {
   position: fixed;
   width: 340px;
@@ -4373,6 +4378,22 @@ body,
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.cc-spotlight-out-of-bounds-actions {
+  margin-bottom: 10px;
+}
+
+.cc-spotlight-scroll-back-btn {
+  width: 100%;
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(14, 165, 233, 0.16);
+  color: #bae6fd;
+}
+
+.cc-spotlight-scroll-back-btn:hover {
+  background: rgba(14, 165, 233, 0.28);
+  color: #ffffff;
 }
 
 .cc-spotlight-btn {

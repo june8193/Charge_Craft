@@ -3,6 +3,7 @@ import {
   SPOTLIGHT_STEPS,
   advanceSpotlightStep,
   completeSpotlightTour,
+  computeClippedSpotlightRect,
   createInitialSpotlightState,
   goToPreviousSpotlightStep,
   hideSpotlightTour,
@@ -137,6 +138,66 @@ describe('spotlightWalkthroughModel', () => {
       phase: 'welcome',
       currentStepIndex: 0,
       isVisible: true,
+    });
+  });
+
+  it('computes visible, clipped, and out-of-bounds spotlight rects against a scroll container', () => {
+    const container = { top: 80, left: 48, width: 260, height: 300 }; // bottom: 380, right: 308
+
+    // 1. Fully visible inside container
+    const visibleTarget = { top: 150, left: 70, width: 200, height: 36 };
+    const visibleRes = computeClippedSpotlightRect(visibleTarget, container, 6);
+    expect(visibleRes).toEqual({
+      visibility: 'visible',
+      cutoutRect: { top: 144, left: 64, width: 212, height: 48 },
+      anchorRect: { top: 144, left: 64, width: 212, height: 48 },
+    });
+
+    // 2. Partially clipped at bottom edge of container (target 360..396 vs container bottom 380)
+    const bottomClippedTarget = { top: 360, left: 70, width: 200, height: 36 };
+    const bottomClippedRes = computeClippedSpotlightRect(bottomClippedTarget, container, 6);
+    expect(bottomClippedRes.visibility).toBe('clipped');
+    expect(bottomClippedRes.cutoutRect).toEqual({
+      top: 354,
+      left: 64,
+      width: 212,
+      height: 26, // 380 - 354 = 26 (clamped to container bottom)
+    });
+    expect(bottomClippedRes.anchorRect).toEqual(bottomClippedRes.cutoutRect);
+
+    // 3. Partially clipped at top edge of container (target 64..100 vs container top 80)
+    const topClippedTarget = { top: 64, left: 70, width: 200, height: 36 };
+    const topClippedRes = computeClippedSpotlightRect(topClippedTarget, container, 6);
+    expect(topClippedRes.visibility).toBe('clipped');
+    expect(topClippedRes.cutoutRect).toEqual({
+      top: 80,
+      left: 64,
+      width: 212,
+      height: 26, // (100 + 6) - 80 = 26 (clamped to container top)
+    });
+
+    // 4. Completely out-of-bounds below container
+    const belowTarget = { top: 410, left: 70, width: 200, height: 36 };
+    const belowRes = computeClippedSpotlightRect(belowTarget, container, 6);
+    expect(belowRes).toEqual({
+      visibility: 'out-of-bounds',
+      cutoutRect: null,
+      anchorRect: container,
+    });
+
+    // 5. Barely overlapping below minimum visibility threshold (< 12px) -> out-of-bounds
+    const sliverTarget = { top: 372, left: 70, width: 200, height: 36 }; // 8px inside
+    const sliverRes = computeClippedSpotlightRect(sliverTarget, container, 6, 12);
+    expect(sliverRes.visibility).toBe('out-of-bounds');
+    expect(sliverRes.cutoutRect).toBeNull();
+    expect(sliverRes.anchorRect).toEqual(container);
+
+    // 6. Null container falls back to padded visible rect
+    const noContainerRes = computeClippedSpotlightRect(visibleTarget, null, 6);
+    expect(noContainerRes).toEqual({
+      visibility: 'visible',
+      cutoutRect: { top: 144, left: 64, width: 212, height: 48 },
+      anchorRect: { top: 144, left: 64, width: 212, height: 48 },
     });
   });
 });

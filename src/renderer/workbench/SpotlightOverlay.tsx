@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   SPOTLIGHT_STEPS,
   clampTooltipPosition,
+  computeClippedSpotlightRect,
+  type ClippedSpotlightRect,
   type RectBox,
   type SpotlightWalkthroughState,
 } from './spotlightWalkthroughModel';
@@ -17,6 +19,15 @@ interface SpotlightOverlayProps {
 
 const DEFAULT_TOOLTIP_SIZE = { width: 340, height: 180 };
 const CUTOUT_PADDING = 6;
+const SCROLL_IDLE_MS = 120;
+const SCROLL_CONTAINER_CLASSES = [
+  'cc-briefing-body',
+  'cc-editor-doc-view',
+  'cc-testbed-stage',
+  'cm-scroller',
+  'cc-ds-toc',
+  'cc-explorer-tree',
+] as const;
 
 function findTargetElement(selectors: readonly string[]): HTMLElement | null {
   for (const selector of selectors) {
@@ -28,31 +39,104 @@ function findTargetElement(selectors: readonly string[]): HTMLElement | null {
   return null;
 }
 
-function measureTargetRect(el: HTMLElement | null): RectBox {
+function isScrollableAncestor(node: HTMLElement): boolean {
+  if (SCROLL_CONTAINER_CLASSES.some((cls) => node.classList.contains(cls))) {
+    return true;
+  }
+  if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+    const style = window.getComputedStyle(node);
+    if (
+      /(auto|scroll|overlay)/.test(style.overflowY) ||
+      /(auto|scroll|overlay)/.test(style.overflowX)
+    ) {
+      return true;
+    }
+  }
+  if (
+    (node.clientHeight > 0 && node.scrollHeight > node.clientHeight + 1) ||
+    (node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 1)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function findScrollContainerRect(el: HTMLElement | null): RectBox | null {
+  if (!el) return null;
+  let intersected: RectBox | null = null;
+  let cursor = el.parentElement;
+
+  while (cursor && cursor !== document.body && cursor !== document.documentElement) {
+    if (isScrollableAncestor(cursor)) {
+      const rect = cursor.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        if (!intersected) {
+          intersected = {
+            top: rect.top,
+            left: rect.left,
+            width: rect.width,
+            height: rect.height,
+          };
+        } else {
+          const left = Math.max(intersected.left, rect.left);
+          const top = Math.max(intersected.top, rect.top);
+          const right = Math.min(intersected.left + intersected.width, rect.left + rect.width);
+          const bottom = Math.min(intersected.top + intersected.height, rect.top + rect.height);
+          intersected = {
+            top,
+            left,
+            width: Math.max(0, right - left),
+            height: Math.max(0, bottom - top),
+          };
+        }
+      }
+    }
+    cursor = cursor.parentElement;
+  }
+
+  return intersected;
+}
+
+function measureClippedTarget(el: HTMLElement | null): ClippedSpotlightRect {
   if (!el) {
     const { width: vw, height: vh } = getViewportSize();
-    return {
+    const fallback: RectBox = {
       top: Math.max(40, Math.round(vh / 2 - 40)),
       left: Math.max(40, Math.round(vw / 2 - 120)),
       width: 240,
       height: 80,
     };
+    return {
+      visibility: 'visible',
+      cutoutRect: fallback,
+      anchorRect: fallback,
+    };
   }
   const rect = el.getBoundingClientRect();
-  return {
-    top: Math.max(0, rect.top - CUTOUT_PADDING),
-    left: Math.max(0, rect.left - CUTOUT_PADDING),
-    width: Math.max(24, rect.width + CUTOUT_PADDING * 2),
-    height: Math.max(24, rect.height + CUTOUT_PADDING * 2),
-  };
+  const containerRect = findScrollContainerRect(el);
+  return computeClippedSpotlightRect(
+    { top: rect.top, left: rect.left, width: rect.width, height: rect.height },
+    containerRect,
+    CUTOUT_PADDING,
+  );
 }
 
-function rectsEqual(a: RectBox, b: RectBox): boolean {
+function rectsEqual(a: RectBox | null, b: RectBox | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
   return (
     a.top === b.top &&
     a.left === b.left &&
     a.width === b.width &&
     a.height === b.height
+  );
+}
+
+function clippedEqual(a: ClippedSpotlightRect, b: ClippedSpotlightRect): boolean {
+  return (
+    a.visibility === b.visibility &&
+    rectsEqual(a.cutoutRect, b.cutoutRect) &&
+    rectsEqual(a.anchorRect, b.anchorRect)
   );
 }
 
@@ -64,16 +148,19 @@ export function SpotlightOverlay({
   onHide,
 }: SpotlightOverlayProps) {
   const step = state.phase === 'steps' ? SPOTLIGHT_STEPS[state.currentStepIndex] : undefined;
-  const [targetRect, setTargetRect] = useState<RectBox>(() =>
-    measureTargetRect(step ? findTargetElement(step.targetSelectors) : null),
+  const [clipped, setClipped] = useState<ClippedSpotlightRect>(() =>
+    measureClippedTarget(step ? findTargetElement(step.targetSelectors) : null),
   );
   const [viewport, setViewport] = useState(getViewportSize);
+  const [isScrolling, setIsScrolling] = useState(false);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoScrolledStepKeyRef = useRef<string | null>(null);
 
   const recalculate = useCallback(() => {
     if (!step) return;
     const el = findTargetElement(step.targetSelectors);
-    const nextRect = measureTargetRect(el);
-    setTargetRect((prev) => (rectsEqual(prev, nextRect) ? prev : nextRect));
+    const nextClipped = measureClippedTarget(el);
+    setClipped((prev) => (clippedEqual(prev, nextClipped) ? prev : nextClipped));
     const nextViewport = getViewportSize();
     setViewport((prev) =>
       prev.width === nextViewport.width && prev.height === nextViewport.height
@@ -82,18 +169,59 @@ export function SpotlightOverlay({
     );
   }, [step]);
 
+  const tryAutoScrollForStep = useCallback(() => {
+    if (!step || !state.isVisible || state.phase !== 'steps') {
+      autoScrolledStepKeyRef.current = null;
+      return;
+    }
+    const stepKey = `${state.phase}:${state.currentStepIndex}:${state.isVisible}`;
+    if (autoScrolledStepKeyRef.current === stepKey) {
+      return;
+    }
+    const el = findTargetElement(step.targetSelectors);
+    if (!el) {
+      return;
+    }
+    autoScrolledStepKeyRef.current = stepKey;
+    const currentClipped = measureClippedTarget(el);
+    if (currentClipped.visibility !== 'visible' && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      recalculate();
+    }
+  }, [recalculate, state.currentStepIndex, state.isVisible, state.phase, step]);
+
   useLayoutEffect(() => {
     recalculate();
   }, [recalculate, state.currentStepIndex, state.isVisible]);
 
   useEffect(() => {
     if (state.phase !== 'steps' || !step || !state.isVisible) {
+      autoScrolledStepKeyRef.current = null;
       return;
     }
+
+    const handleScroll = () => {
+      setIsScrolling(true);
+      if (scrollTimerRef.current !== null) {
+        clearTimeout(scrollTimerRef.current);
+      }
+      scrollTimerRef.current = setTimeout(() => {
+        setIsScrolling(false);
+        scrollTimerRef.current = null;
+      }, SCROLL_IDLE_MS);
+      recalculate();
+    };
+
     window.addEventListener('resize', recalculate);
+    document.addEventListener('scroll', handleScroll, { capture: true, passive: true });
+    tryAutoScrollForStep();
+
     const observer =
       typeof MutationObserver !== 'undefined'
-        ? new MutationObserver(recalculate)
+        ? new MutationObserver(() => {
+            recalculate();
+            tryAutoScrollForStep();
+          })
         : null;
     observer?.observe(document.body, { childList: true, subtree: true });
 
@@ -108,10 +236,16 @@ export function SpotlightOverlay({
 
     return () => {
       window.removeEventListener('resize', recalculate);
+      document.removeEventListener('scroll', handleScroll, { capture: true });
+      if (scrollTimerRef.current !== null) {
+        clearTimeout(scrollTimerRef.current);
+        scrollTimerRef.current = null;
+      }
+      setIsScrolling(false);
       observer?.disconnect();
       resizeObserver?.disconnect();
     };
-  }, [recalculate, state.isVisible, step]);
+  }, [recalculate, state.isVisible, state.phase, step, tryAutoScrollForStep]);
 
   if (!state.isVisible || state.phase === 'completed') {
     return null;
@@ -189,60 +323,70 @@ export function SpotlightOverlay({
     return null;
   }
 
-  const tooltipPos = clampTooltipPosition(targetRect, DEFAULT_TOOLTIP_SIZE, viewport);
-  const rightEdge = targetRect.left + targetRect.width;
-  const bottomEdge = targetRect.top + targetRect.height;
+  const tooltipPos = clampTooltipPosition(clipped.anchorRect, DEFAULT_TOOLTIP_SIZE, viewport);
+  const cutoutRect = clipped.cutoutRect;
+  const rightEdge = cutoutRect ? cutoutRect.left + cutoutRect.width : 0;
+  const bottomEdge = cutoutRect ? cutoutRect.top + cutoutRect.height : 0;
 
   return (
     <div
-      className="cc-spotlight-overlay"
+      className={`cc-spotlight-overlay${isScrolling ? ' is-scrolling' : ''}`}
       data-testid="spotlight-overlay"
       data-phase="steps"
       data-step-id={step.id}
       data-step-index={state.currentStepIndex}
+      data-target-visibility={clipped.visibility}
     >
       {/* Non-blocking 4-quadrant dim backdrop around the bright cutout */}
       <div className="cc-spotlight-backdrop" data-testid="spotlight-backdrop" aria-hidden="true">
-        <div
-          className="cc-spotlight-dim"
-          style={{ top: 0, left: 0, right: 0, height: `${targetRect.top}px` }}
-        />
-        <div
-          className="cc-spotlight-dim"
-          style={{
-            top: `${targetRect.top}px`,
-            left: 0,
-            width: `${targetRect.left}px`,
-            height: `${targetRect.height}px`,
-          }}
-        />
-        <div
-          className="cc-spotlight-dim"
-          style={{
-            top: `${targetRect.top}px`,
-            left: `${rightEdge}px`,
-            right: 0,
-            height: `${targetRect.height}px`,
-          }}
-        />
-        <div
-          className="cc-spotlight-dim"
-          style={{ top: `${bottomEdge}px`, left: 0, right: 0, bottom: 0 }}
-        />
+        {cutoutRect ? (
+          <>
+            <div
+              className="cc-spotlight-dim"
+              style={{ top: 0, left: 0, right: 0, height: `${cutoutRect.top}px` }}
+            />
+            <div
+              className="cc-spotlight-dim"
+              style={{
+                top: `${cutoutRect.top}px`,
+                left: 0,
+                width: `${cutoutRect.left}px`,
+                height: `${cutoutRect.height}px`,
+              }}
+            />
+            <div
+              className="cc-spotlight-dim"
+              style={{
+                top: `${cutoutRect.top}px`,
+                left: `${rightEdge}px`,
+                right: 0,
+                height: `${cutoutRect.height}px`,
+              }}
+            />
+            <div
+              className="cc-spotlight-dim"
+              style={{ top: `${bottomEdge}px`, left: 0, right: 0, bottom: 0 }}
+            />
+          </>
+        ) : (
+          <div className="cc-spotlight-dim" style={{ inset: 0 }} />
+        )}
       </div>
 
       {/* Bright highlight cutout ring */}
-      <div
-        className="cc-spotlight-cutout"
-        data-testid="spotlight-cutout"
-        aria-hidden="true"
-        style={{
-          top: `${targetRect.top}px`,
-          left: `${targetRect.left}px`,
-          width: `${targetRect.width}px`,
-          height: `${targetRect.height}px`,
-        }}
-      />
+      {cutoutRect && (
+        <div
+          className="cc-spotlight-cutout"
+          data-testid="spotlight-cutout"
+          aria-hidden="true"
+          style={{
+            top: `${cutoutRect.top}px`,
+            left: `${cutoutRect.left}px`,
+            width: `${cutoutRect.width}px`,
+            height: `${cutoutRect.height}px`,
+          }}
+        />
+      )}
 
       {/* Interactive walkthrough tooltip bubble */}
       <div
@@ -271,6 +415,25 @@ export function SpotlightOverlay({
 
         <h4 className="cc-spotlight-title">{step.title}</h4>
         <p className="cc-spotlight-desc">{step.description}</p>
+
+        {clipped.visibility === 'out-of-bounds' && (
+          <div className="cc-spotlight-out-of-bounds-actions">
+            <button
+              type="button"
+              className="cc-spotlight-btn cc-spotlight-scroll-back-btn"
+              data-testid="spotlight-scroll-to-target-btn"
+              onClick={() => {
+                const el = findTargetElement(step.targetSelectors);
+                if (el && typeof el.scrollIntoView === 'function') {
+                  el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+                recalculate();
+              }}
+            >
+              ↓ 하이라이트된 위치로 이동
+            </button>
+          </div>
+        )}
 
         <div className="cc-spotlight-actions">
           <button

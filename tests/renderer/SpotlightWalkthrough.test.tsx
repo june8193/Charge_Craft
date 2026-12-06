@@ -28,6 +28,26 @@ int main(void) {
 }
 `;
 
+function stubBriefingScrollRects(initialBtnTop: number) {
+  const briefingPanel = screen.getByTestId('mission-briefing-panel');
+  const briefingBody = briefingPanel.querySelector('.cc-briefing-body') as HTMLElement;
+  const targetBtn = screen.getByTestId('briefing-gpio-doc-btn');
+
+  let btnTop = initialBtnTop;
+  briefingBody.getBoundingClientRect = () =>
+    ({ top: 80, left: 48, width: 260, height: 300, right: 308, bottom: 380, x: 48, y: 80, toJSON: () => ({}) }) as DOMRect;
+  targetBtn.getBoundingClientRect = () =>
+    ({ top: btnTop, left: 68, width: 200, height: 36, right: 268, bottom: btnTop + 36, x: 68, y: btnTop, toJSON: () => ({}) }) as DOMRect;
+
+  return {
+    briefingBody,
+    targetBtn,
+    setBtnTop(nextTop: number) {
+      btnTop = nextTop;
+    },
+  };
+}
+
 describe('Stage 0-1 Spotlight Walkthrough (WorkbenchShell)', () => {
   it('opens Briefing by default and shows welcome orientation card on Stage 0-1, and does not auto-show on Stage 1-1', async () => {
     const bridge = createInMemoryWorkspaceBridge();
@@ -324,5 +344,144 @@ describe('Stage 0-1 Spotlight Walkthrough (WorkbenchShell)', () => {
     await waitFor(() => {
       expect(screen.getByTestId('mission-briefing-panel')).toBeInTheDocument();
     });
+  });
+
+  it('tracks nested scroll in real time without transition lag and clips cutout to container bounds', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('spotlight-welcome-card')).toBeInTheDocument();
+    });
+
+    // Advance to Step 2 (open-gpio-doc) targeting briefing-gpio-doc-btn inside mission-briefing-panel
+    fireEvent.click(screen.getByTestId('spotlight-start-btn'));
+    fireEvent.click(screen.getByTestId('spotlight-next-btn'));
+    fireEvent.click(screen.getByTestId('spotlight-next-btn'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
+        'data-step-id',
+        'open-gpio-doc',
+      );
+    });
+
+    const { briefingBody, setBtnTop } = stubBriefingScrollRects(160);
+
+    // Trigger resize to pick up stubbed initial rects
+    fireEvent(window, new Event('resize'));
+    expect(screen.getByTestId('spotlight-cutout')).toHaveStyle({ top: '154px', height: '48px' });
+
+    // Scroll so target is partially clipped at bottom edge (360..396 vs container bottom 380)
+    setBtnTop(360);
+    fireEvent.scroll(briefingBody);
+
+    const overlay = screen.getByTestId('spotlight-overlay');
+    expect(overlay).toHaveClass('is-scrolling');
+    expect(overlay).toHaveAttribute('data-target-visibility', 'clipped');
+    expect(screen.getByTestId('spotlight-cutout')).toHaveStyle({
+      top: '354px',
+      height: '26px',
+    });
+  });
+
+  it('hides cutout and shows [↓ 하이라이트된 위치로 이동] when out-of-bounds, and restores cutout on click', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('spotlight-welcome-card')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('spotlight-start-btn'));
+    fireEvent.click(screen.getByTestId('spotlight-next-btn'));
+    fireEvent.click(screen.getByTestId('spotlight-next-btn'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
+        'data-step-id',
+        'open-gpio-doc',
+      );
+    });
+
+    const { briefingBody, targetBtn, setBtnTop } = stubBriefingScrollRects(160);
+
+    const scrollIntoViewCalls: Array<ScrollIntoViewOptions | boolean | undefined> = [];
+    targetBtn.scrollIntoView = (arg?: ScrollIntoViewOptions | boolean) => {
+      scrollIntoViewCalls.push(arg);
+      setBtnTop(220);
+      fireEvent.scroll(briefingBody);
+    };
+
+    // Scroll so target is completely outside the container (below 380)
+    setBtnTop(440);
+    fireEvent.scroll(briefingBody);
+
+    expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
+      'data-target-visibility',
+      'out-of-bounds',
+    );
+    expect(screen.queryByTestId('spotlight-cutout')).not.toBeInTheDocument();
+    const scrollBackBtn = screen.getByTestId('spotlight-scroll-to-target-btn');
+    expect(scrollBackBtn).toHaveTextContent('↓ 하이라이트된 위치로 이동');
+
+    // Click scroll-back button -> scrolls target into view and restores cutout
+    fireEvent.click(scrollBackBtn);
+    expect(scrollIntoViewCalls).toEqual([{ behavior: 'smooth', block: 'nearest' }]);
+    expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
+      'data-target-visibility',
+      'visible',
+    );
+    expect(screen.getByTestId('spotlight-cutout')).toBeInTheDocument();
+    expect(screen.queryByTestId('spotlight-scroll-to-target-btn')).not.toBeInTheDocument();
+  });
+
+  it('auto-scrolls off-screen target into view on step transition without fighting subsequent user scroll', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('spotlight-welcome-card')).toBeInTheDocument();
+    });
+
+    // Advance to Step 1 (read-briefing)
+    fireEvent.click(screen.getByTestId('spotlight-start-btn'));
+    fireEvent.click(screen.getByTestId('spotlight-next-btn'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
+        'data-step-id',
+        'read-briefing',
+      );
+    });
+
+    const { briefingBody, targetBtn: gpioBtn, setBtnTop } = stubBriefingScrollRects(440);
+
+    const autoScrollCalls: Array<ScrollIntoViewOptions | boolean | undefined> = [];
+    gpioBtn.scrollIntoView = (arg?: ScrollIntoViewOptions | boolean) => {
+      autoScrollCalls.push(arg);
+      setBtnTop(320);
+      fireEvent.scroll(briefingBody);
+    };
+
+    // Transition to Step 2 (open-gpio-doc) -> should auto-scroll gpioBtn into view
+    fireEvent.click(screen.getByTestId('spotlight-next-btn'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
+        'data-step-id',
+        'open-gpio-doc',
+      );
+      expect(autoScrollCalls).toEqual([{ behavior: 'smooth', block: 'nearest' }]);
+    });
+
+    // Subsequent user scroll away should NOT trigger another auto-scroll
+    setBtnTop(460);
+    fireEvent.scroll(briefingBody);
+    expect(autoScrollCalls).toHaveLength(1);
+    expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
+      'data-target-visibility',
+      'out-of-bounds',
+    );
   });
 });
