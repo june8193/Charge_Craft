@@ -119,6 +119,8 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
     onAuxiliaryClosed: (listener) => closedBus.subscribe(listener),
     onAuxiliarySyncRequested: (listener) => syncRequestBus.subscribe(listener),
     getAppVersion: async () => '2.0.0',
+    quitApp: async () => {},
+    showAppVersion: async () => {},
     getUpdateStatus: async () => updateStatus,
     checkForUpdates: async () => {
       updateStatus = { state: 'unsupported', reason: 'not-packaged', source: 'manual' };

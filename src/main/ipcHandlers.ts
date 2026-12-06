@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import type { BuildConfiguration } from '../core/build/BuildConfig';
 import type { StorageBackend, ViewportSize } from '../core/persistence/WorkspacePersistence';
 import type { PlayerFileRecord } from '../core/vfs/WorkspaceVfs';
@@ -19,12 +19,21 @@ export interface IpcMainLike {
   on(channel: string, listener: (event: unknown, ...args: any[]) => void): void;
 }
 
+export interface AppVersionDialogInfo {
+  appVersion: string;
+  electronVersion: string;
+  chromeVersion: string;
+  nodeVersion: string;
+}
+
 export interface WorkspaceIpcOptions {
   auxManager?: AuxiliaryWindowManager;
   getMainWindow?: () => AuxiliaryBrowserWindowLike | null;
   updateService?: AutoUpdateService;
   appVersion?: string;
   ipcMain?: IpcMainLike;
+  quitApp?: () => void;
+  showVersionDialog?: (info: AppVersionDialogInfo) => Promise<void> | void;
 }
 
 export function registerWorkspaceIpcHandlers(
@@ -98,6 +107,40 @@ export function registerWorkspaceIpcHandlers(
 
   ipc.handle(IPC_CHANNELS.APP_GET_VERSION, () => {
     return options.updateService?.getCurrentVersion() ?? options.appVersion ?? '';
+  });
+
+  ipc.handle(IPC_CHANNELS.APP_QUIT, () => {
+    const quit = options.quitApp ?? (() => app.quit());
+    quit();
+  });
+
+  ipc.handle(IPC_CHANNELS.APP_SHOW_VERSION, async () => {
+    const info: AppVersionDialogInfo = {
+      appVersion: options.updateService?.getCurrentVersion() ?? options.appVersion ?? '',
+      electronVersion: process.versions.electron ?? '',
+      chromeVersion: process.versions.chrome ?? '',
+      nodeVersion: process.versions.node ?? '',
+    };
+    if (options.showVersionDialog) {
+      await options.showVersionDialog(info);
+      return;
+    }
+    const dialogOptions = {
+      type: 'info' as const,
+      title: 'Charge Craft 버전 정보',
+      message: info.appVersion ? `Charge Craft v${info.appVersion}` : 'Charge Craft',
+      detail: [
+        `Electron: ${info.electronVersion}`,
+        `Chromium: ${info.chromeVersion}`,
+        `Node.js: ${info.nodeVersion}`,
+      ].join('\n'),
+    };
+    const mainWin = options.getMainWindow?.();
+    if (mainWin && !mainWin.isDestroyed() && mainWin instanceof BrowserWindow) {
+      await dialog.showMessageBox(mainWin, dialogOptions);
+    } else {
+      await dialog.showMessageBox(dialogOptions);
+    }
   });
 
   ipc.handle(IPC_CHANNELS.UPDATE_GET_STATUS, () => {

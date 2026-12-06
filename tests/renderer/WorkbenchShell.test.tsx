@@ -1337,4 +1337,32 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByTestId('testbed-usage-guide')).not.toBeInTheDocument();
   });
+
+  it('renders custom TitleBar with File/Help menus wired to quitApp, Docs & Help, and showAppVersion', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const quitSpy = vi.spyOn(bridge, 'quitApp');
+    const showVersionSpy = vi.spyOn(bridge, 'showAppVersion');
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('titlebar-title')).toHaveTextContent('Charge Craft v2.0.0');
+    });
+
+    // Help > Docs & Help switches left sidebar to docs view
+    fireEvent.click(screen.getByTestId('titlebar-menu-help'));
+    fireEvent.click(screen.getByTestId('titlebar-menuitem-docs'));
+    await waitFor(() => {
+      expect(screen.getByTestId('activity-bar-docs')).toHaveClass('is-active');
+    });
+
+    // Help > 버전 정보 calls bridge.showAppVersion()
+    fireEvent.click(screen.getByTestId('titlebar-menu-help'));
+    fireEvent.click(screen.getByTestId('titlebar-menuitem-version'));
+    expect(showVersionSpy).toHaveBeenCalledTimes(1);
+
+    // File > 종료 calls bridge.quitApp()
+    fireEvent.click(screen.getByTestId('titlebar-menu-file'));
+    fireEvent.click(screen.getByTestId('titlebar-menuitem-quit'));
+    expect(quitSpy).toHaveBeenCalledTimes(1);
+  });
 });

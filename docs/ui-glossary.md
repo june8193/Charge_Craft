@@ -10,6 +10,8 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 
 ```text
 +---------------------------------------------------------------------------------------------------+
+| 커스텀 타이틀바 (TitleBar, 32px): [File] [Help]       Charge Craft vX.Y.Z            [─] [□] [×]  |
++---------------------------------------------------------------------------------------------------+
 | 상단 HUD 바 (Top HUD)                                                                              |
 | 좌: [1. Lab & Code]  [2. Build Pipeline]  [3. Tech Tree & Cert]                                   |
 | 우: [🔦 스포트라이트 가이드 다시 켜기(0-1 숨김 시)] [Ch N Certified] [회귀] [◧ Left] [⬓ Bottom] [◨ Right] [↻ 업데이트 확인] |
@@ -42,6 +44,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | 대표 용어 | 화면 라벨 | 코드 파일 · 컴포넌트 | 역할 · 설명 |
 | --- | --- | --- | --- |
 | **워크벤치 루트 (WorkbenchShell)** | — | `src/renderer/workbench/WorkbenchShell.tsx` | VS Code 도킹 레이아웃, 좌·우 사이드바·하단 패널·상태바, 빌드·시뮬레이션·모드 전환을 총괄하는 최상위 컨테이너 |
+| **커스텀 타이틀바 (TitleBar)** | `File` (`종료`), `Help` (`Docs & Help`, `버전 정보`), `Charge Craft vX.Y.Z` | `src/renderer/workbench/TitleBar.tsx`, `WorkbenchShell.tsx`, `AuxiliaryWindowView.tsx` (`.cc-titlebar`) | 메인 창과 보조 창 최상단의 32px 드래그 가능 커스텀 창 크롬. 메인 창에서는 좌측 `File`/`Help` 드롭다운 메뉴와 중앙 앱 타이틀·버전을 표시하고, 보조 창에서는 메뉴 없이 `Charge Craft vX.Y.Z — {대상}`을 표시함 |
 | **상단 HUD 바 (Top HUD)** | `[1. Lab & Code]`, `[2. Build Pipeline]`, `[3. Tech Tree & Cert]`, `◧ Left`, `⬓ Bottom`, `◨ Right`, `↻ 업데이트 확인` / `확인 중…` (`Update`) | `WorkbenchShell.tsx` (`.cc-top-hud`, `.cc-hud-update-btn`) | 좌측 모드 전환 네비게이션과 우측 인증/회귀 배지·좌/하/우 패널 토글 버튼·수동 업데이트 확인 버튼을 담는 상단 헤더 바 |
 | **좌측 액티비티 바 (Activity Bar)** | `Explorer`, `Briefing`, `Docs & Help` | `WorkbenchShell.tsx` (`.cc-activity-bar`) | 왼쪽 사이드바 뷰 전환 및 활성 아이콘 재클릭 시 왼쪽 사이드바 접기/펼치기 |
 | **왼쪽 사이드바 (Left Sidebar)** | `EXPLORER`, `BRIEFING`, `DOCS & HELP` | `ExplorerSidebar.tsx`, `MissionBriefingPanel.tsx`, `FloatingDatasheet.tsx` | `Explorer`(VFS 파일 트리), `Briefing`(미션 브리핑 단독 배치, 신규 진입·스테이지 전환 시 기본 오픈), `Docs & Help` 뷰를 담는 리사이즈·접기 가능 사이드바 |

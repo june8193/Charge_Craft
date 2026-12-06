@@ -121,7 +121,9 @@ import { BuildPipelineOverlay } from './BuildPipelineOverlay';
 import { StatusBar } from './StatusBar';
 import { TechTreeOverlay } from './TechTreeOverlay';
 import { TestbedStage } from './TestbedStage';
+import { TitleBar, type TitleBarMenu } from './TitleBar';
 import { UpdateBanner } from './UpdateBanner';
+import { formatWindowTitle } from '../../main/windowChrome';
 import { useDatasheetNavigation } from './useDatasheetNavigation';
 import { SpotlightOverlay } from './SpotlightOverlay';
 import {
@@ -1438,6 +1440,57 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     );
   };
 
+  const titleBarMenus: TitleBarMenu[] = useMemo(
+    () => [
+      {
+        id: 'file',
+        label: 'File',
+        items: [
+          {
+            kind: 'item',
+            id: 'quit',
+            label: '종료',
+            onSelect: () => {
+              void bridge.quitApp?.();
+            },
+          },
+        ],
+      },
+      {
+        id: 'help',
+        label: 'Help',
+        items: [
+          {
+            kind: 'item',
+            id: 'docs',
+            label: 'Docs & Help',
+            onSelect: () => {
+              updateLayout((prev) => ({
+                ...prev,
+                activeMode: 'lab',
+                leftSidebar: {
+                  ...prev.leftSidebar,
+                  isOpen: true,
+                  view: 'docs',
+                },
+              }));
+            },
+          },
+          { kind: 'separator', id: 'help-sep' },
+          {
+            kind: 'item',
+            id: 'version',
+            label: '버전 정보',
+            onSelect: () => {
+              void bridge.showAppVersion?.();
+            },
+          },
+        ],
+      },
+    ],
+    [bridge, updateLayout],
+  );
+
   if (!layout) {
     return (
       <div className="cc-workbench-root cc-docked-shell" data-testid="workbench-loading" />
@@ -1452,6 +1505,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       onOpenManualSection={handleOpenManualSection}
     >
       <div className="cc-workbench-root cc-docked-shell" data-testid="docked-workbench-shell">
+        <TitleBar title={formatWindowTitle(appVersion)} menus={titleBarMenus} />
         {/* Top HUD */}
         <header className="cc-top-hud">
           <nav className="cc-hud-modes" aria-label="Workbench Modes">

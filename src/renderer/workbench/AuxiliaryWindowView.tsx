@@ -9,6 +9,8 @@ import type {
 import { CodeMirrorEditor } from './CodeMirrorEditor';
 import { ConceptDetailView, SectionDetailView } from './FloatingDatasheet';
 import { OscilloscopePanel } from './OscilloscopePanel';
+import { TitleBar } from './TitleBar';
+import { formatWindowTitle } from '../../main/windowChrome';
 
 export interface AuxiliaryWindowViewProps {
   bridge: WorkspaceBridgeApi;
@@ -23,13 +25,21 @@ export function AuxiliaryWindowView({
 }: AuxiliaryWindowViewProps) {
   const registry = useMemo(() => new CurriculumRegistry(), []);
   const [syncState, setSyncState] = useState<AuxiliarySyncState | null>(null);
+  const [appVersion, setAppVersion] = useState('');
 
   useEffect(() => {
+    let active = true;
+    void bridge.getAppVersion?.().then((ver) => {
+      if (active && ver) {
+        setAppVersion(ver);
+      }
+    });
     const unsub = bridge.onAuxiliaryStateSync?.((nextState) => {
       setSyncState(nextState);
     });
     bridge.requestAuxiliarySync?.(windowId);
     return () => {
+      active = false;
       unsub?.();
     };
   }, [bridge, windowId]);
@@ -96,6 +106,7 @@ export function AuxiliaryWindowView({
 
   return (
     <div className="cc-aux-window" data-testid="auxiliary-window-view">
+      <TitleBar title={`${formatWindowTitle(appVersion)} — ${title}`} />
       <header className="cc-aux-header">
         <div className="cc-aux-title-group">
           <span className="cc-aux-title" data-testid="aux-editor-title">

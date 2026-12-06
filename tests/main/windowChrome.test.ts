@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   applyApplicationMenuPolicy,
   attachWindowShortcuts,
+  buildWindowChromeOptions,
   classifyWindowShortcut,
   computeNextZoomLevel,
   configureWindowChrome,
@@ -293,5 +294,31 @@ describe('attachWindowShortcuts and configureWindowChrome', () => {
     expect(win.on).toHaveBeenCalledWith('page-title-updated', expect.any(Function));
     const result = win.dispatchPageTitleUpdated();
     expect(result.preventDefault).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('buildWindowChromeOptions', () => {
+  it('returns hidden titlebar and 32px dark titleBarOverlay on win32', () => {
+    expect(buildWindowChromeOptions('win32')).toEqual({
+      titleBarStyle: 'hidden',
+      titleBarOverlay: {
+        color: '#141417',
+        symbolColor: '#d4d4d8',
+        height: 32,
+      },
+    });
+  });
+
+  it('returns hidden titlebar and trafficLightPosition on darwin', () => {
+    const opts = buildWindowChromeOptions('darwin');
+    expect(opts.titleBarStyle).toBe('hidden');
+    expect(opts.trafficLightPosition).toEqual({ x: 12, y: 9 });
+    expect(opts.titleBarOverlay).toBeUndefined();
+  });
+
+  it('returns hidden titlebar without overlay or trafficLightPosition on linux', () => {
+    expect(buildWindowChromeOptions('linux')).toEqual({
+      titleBarStyle: 'hidden',
+    });
   });
 });

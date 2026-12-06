@@ -27,6 +27,8 @@ const IPC_CHANNELS: typeof IpcChannelsContract = {
   AUX_STATE_SYNC: 'charge-craft:aux:state-sync',
   AUX_COMMAND: 'charge-craft:aux:command',
   APP_GET_VERSION: 'charge-craft:app:get-version',
+  APP_QUIT: 'charge-craft:app:quit',
+  APP_SHOW_VERSION: 'charge-craft:app:show-version',
   UPDATE_GET_STATUS: 'charge-craft:update:get-status',
   UPDATE_CHECK: 'charge-craft:update:check',
   UPDATE_QUIT_AND_INSTALL: 'charge-craft:update:quit-and-install',
@@ -85,6 +87,8 @@ const api: WorkspaceBridgeApi = {
   onAuxiliarySyncRequested: (listener) =>
     subscribeIpc<string>(IPC_CHANNELS.AUX_SYNC_REQUESTED_EVENT, listener),
   getAppVersion: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_VERSION),
+  quitApp: () => ipcRenderer.invoke(IPC_CHANNELS.APP_QUIT),
+  showAppVersion: () => ipcRenderer.invoke(IPC_CHANNELS.APP_SHOW_VERSION),
   getUpdateStatus: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_GET_STATUS),
   checkForUpdates: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_CHECK),
   quitAndInstallUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_QUIT_AND_INSTALL),

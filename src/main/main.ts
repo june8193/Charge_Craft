@@ -6,7 +6,12 @@ import { AuxiliaryWindowManager } from './AuxiliaryWindowManager';
 import { IPC_CHANNELS, type AuxiliaryWindowTarget } from './ipcContract';
 import { LocalFsStorage } from './LocalFsStorage';
 import { registerWorkspaceIpcHandlers } from './ipcHandlers';
-import { applyApplicationMenuPolicy, configureWindowChrome, formatWindowTitle } from './windowChrome';
+import {
+  applyApplicationMenuPolicy,
+  buildWindowChromeOptions,
+  configureWindowChrome,
+  formatWindowTitle,
+} from './windowChrome';
 
 function resolveAppIcon() {
   const distIcon = nativeImage.createFromPath(join(__dirname, '../../dist/icon.png'));
@@ -57,6 +62,7 @@ function createAuxiliaryBrowserWindow(
     backgroundColor: '#0b0f17',
     icon: resolveAppIcon(),
     title: formatAuxiliaryTitle(target),
+    ...buildWindowChromeOptions(),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -82,6 +88,7 @@ function createMainWindow(): BrowserWindow {
     backgroundColor: '#0b0f17',
     icon: resolveAppIcon(),
     title: formatWindowTitle(app.getVersion()),
+    ...buildWindowChromeOptions(),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,

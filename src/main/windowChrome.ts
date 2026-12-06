@@ -1,7 +1,21 @@
 export const APP_DISPLAY_NAME = 'Charge Craft';
+export const TITLEBAR_HEIGHT = 32;
 export const ZOOM_LEVEL_STEP = 0.5;
 export const MIN_ZOOM_LEVEL = -3;
 export const MAX_ZOOM_LEVEL = 3;
+
+export interface WindowChromeOptions {
+  titleBarStyle: 'hidden';
+  titleBarOverlay?: {
+    color: string;
+    symbolColor: string;
+    height: number;
+  };
+  trafficLightPosition?: {
+    x: number;
+    y: number;
+  };
+}
 
 export interface WindowShortcutInput {
   type: string;
@@ -178,4 +192,29 @@ export function configureWindowChrome(
     event.preventDefault();
   });
   attachWindowShortcuts(win, platform);
+}
+
+/** Builds BrowserWindow chrome options for custom 32px hidden titlebar across platforms. */
+export function buildWindowChromeOptions(
+  platform: NodeJS.Platform = process.platform,
+): WindowChromeOptions {
+  if (platform === 'win32') {
+    return {
+      titleBarStyle: 'hidden',
+      titleBarOverlay: {
+        color: '#141417',
+        symbolColor: '#d4d4d8',
+        height: TITLEBAR_HEIGHT,
+      },
+    };
+  }
+  if (platform === 'darwin') {
+    return {
+      titleBarStyle: 'hidden',
+      trafficLightPosition: { x: 12, y: 9 },
+    };
+  }
+  return {
+    titleBarStyle: 'hidden',
+  };
 }

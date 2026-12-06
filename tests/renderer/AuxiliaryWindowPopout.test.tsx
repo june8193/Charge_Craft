@@ -147,6 +147,11 @@ describe('Auxiliary Window Pop-out & Real-Time Sync', () => {
 
     // Edit code in auxiliary window -> syncs to main WorkbenchShell (dirty dot appears)
     const auxScope = screen.getByTestId('auxiliary-window-view');
+    await waitFor(() => {
+      const auxTitleBar = auxScope.querySelector('[data-testid="titlebar-title"]');
+      expect(auxTitleBar).toHaveTextContent('Charge Craft v2.0.0 — src/main.c');
+    });
+    expect(auxScope.querySelector('[role="menubar"]')).toBeNull();
     const textbox = auxScope.querySelector('[role="textbox"]') ?? auxScope.querySelector('.cm-content');
     expect(textbox).not.toBeNull();
 

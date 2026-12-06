@@ -28,6 +28,8 @@ export const IPC_CHANNELS = {
   AUX_STATE_SYNC: 'charge-craft:aux:state-sync',
   AUX_COMMAND: 'charge-craft:aux:command',
   APP_GET_VERSION: 'charge-craft:app:get-version',
+  APP_QUIT: 'charge-craft:app:quit',
+  APP_SHOW_VERSION: 'charge-craft:app:show-version',
   UPDATE_GET_STATUS: 'charge-craft:update:get-status',
   UPDATE_CHECK: 'charge-craft:update:check',
   UPDATE_QUIT_AND_INSTALL: 'charge-craft:update:quit-and-install',
@@ -126,6 +128,8 @@ export interface WorkspaceBridgeApi {
   onAuxiliaryClosed?(listener: (event: AuxiliaryClosedEvent) => void): () => void;
   onAuxiliarySyncRequested?(listener: (windowId: string) => void): () => void;
   getAppVersion?(): Promise<string>;
+  quitApp?(): Promise<void>;
+  showAppVersion?(): Promise<void>;
   getUpdateStatus?(): Promise<AppUpdateStatus>;
   checkForUpdates?(): Promise<AppUpdateStatus>;
   quitAndInstallUpdate?(): Promise<boolean>;
