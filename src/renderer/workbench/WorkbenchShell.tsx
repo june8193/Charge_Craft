@@ -231,6 +231,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus>({ state: 'idle' });
   const [isUpdateBannerDismissed, setIsUpdateBannerDismissed] = useState(false);
   const [isDirtyUpdateConfirmOpen, setIsDirtyUpdateConfirmOpen] = useState(false);
+  const [isInstallingUpdate, setIsInstallingUpdate] = useState(false);
   const [spotlightState, setSpotlightState] = useState<SpotlightWalkthroughState>(() =>
     createInitialSpotlightState(DEFAULT_STAGE_ID, true),
   );
@@ -298,6 +299,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     const unsub = bridge.onUpdateStatus?.((nextStatus) => {
       setUpdateStatus(nextStatus);
       setIsUpdateBannerDismissed(false);
+      if (nextStatus.state !== 'downloaded') {
+        setIsInstallingUpdate(false);
+      }
     });
     return () => {
       active = false;
@@ -313,18 +317,36 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     void bridge.checkForUpdates?.();
   }, [bridge, updateStatus.state]);
 
+  const triggerQuitAndInstall = useCallback(async () => {
+    if (isInstallingUpdate) {
+      return;
+    }
+    setIsInstallingUpdate(true);
+    try {
+      const accepted = await bridge.quitAndInstallUpdate?.();
+      if (!accepted) {
+        setIsInstallingUpdate(false);
+      }
+    } catch {
+      setIsInstallingUpdate(false);
+    }
+  }, [bridge, isInstallingUpdate]);
+
   const handleRestartAndInstall = useCallback(() => {
+    if (isInstallingUpdate) {
+      return;
+    }
     if (dirtyPaths.size > 0) {
       setIsDirtyUpdateConfirmOpen(true);
       return;
     }
-    void bridge.quitAndInstallUpdate?.();
-  }, [bridge, dirtyPaths]);
+    void triggerQuitAndInstall();
+  }, [dirtyPaths, isInstallingUpdate, triggerQuitAndInstall]);
 
   const handleConfirmDirtyRestartAndInstall = useCallback(() => {
     setIsDirtyUpdateConfirmOpen(false);
-    void bridge.quitAndInstallUpdate?.();
-  }, [bridge]);
+    void triggerQuitAndInstall();
+  }, [triggerQuitAndInstall]);
 
   const schedulePersist = useCallback(
     (payload: WorkspaceSavePayload) => {
@@ -1669,6 +1691,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         <UpdateBanner
           status={updateStatus}
           dismissed={isUpdateBannerDismissed}
+          isInstalling={isInstallingUpdate}
           onRestartAndInstall={handleRestartAndInstall}
           onRetry={handleCheckForUpdates}
           onDismiss={() => setIsUpdateBannerDismissed(true)}

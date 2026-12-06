@@ -1198,16 +1198,65 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     expect(quitAndInstallUpdate).not.toHaveBeenCalled();
     expect(screen.getByTestId('update-dirty-confirm-modal')).toBeInTheDocument();
 
-    // Cancelling keeps app open without installing
+    // Cancelling keeps app open without installing and allows clicking install again
     fireEvent.click(screen.getByTestId('update-dirty-cancel-btn'));
     expect(screen.queryByTestId('update-dirty-confirm-modal')).not.toBeInTheDocument();
     expect(quitAndInstallUpdate).not.toHaveBeenCalled();
+    expect(screen.getByTestId('update-banner-install')).toBeEnabled();
+    expect(screen.getByTestId('update-banner-install')).toHaveTextContent('지금 재시작하여 설치');
 
     // Confirming proceeds with quitAndInstallUpdate
     fireEvent.click(screen.getByTestId('update-banner-install'));
     fireEvent.click(screen.getByTestId('update-dirty-confirm-btn'));
     expect(quitAndInstallUpdate).toHaveBeenCalledTimes(1);
     expect(emitUpdateStatus).not.toBeNull();
+  });
+
+  it('shows installing state while quitAndInstallUpdate is pending and recovers when rejected', async () => {
+    const baseBridge = createInMemoryWorkspaceBridge();
+    let resolveInstall: ((accepted: boolean) => void) | null = null;
+    const quitAndInstallUpdate = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveInstall = resolve;
+        }),
+    );
+
+    const bridge: WorkspaceBridgeApi = {
+      ...baseBridge,
+      getAppVersion: async () => '2.0.0',
+      getUpdateStatus: async () => ({ state: 'downloaded', version: '2.1.0', source: 'manual' }),
+      quitAndInstallUpdate,
+    };
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('update-banner-install')).toBeInTheDocument();
+    });
+
+    const installBtn = screen.getByTestId('update-banner-install');
+    const laterBtn = screen.getByTestId('update-banner-later');
+
+    fireEvent.click(installBtn);
+    expect(quitAndInstallUpdate).toHaveBeenCalledTimes(1);
+    expect(installBtn).toHaveTextContent('설치 준비 중…');
+    expect(installBtn).toBeDisabled();
+    expect(laterBtn).toBeDisabled();
+
+    // Duplicate click while installing is ignored
+    fireEvent.click(installBtn);
+    expect(quitAndInstallUpdate).toHaveBeenCalledTimes(1);
+
+    // Rejecting installation restores clickable state
+    await act(async () => {
+      resolveInstall?.(false);
+    });
+    expect(installBtn).toHaveTextContent('지금 재시작하여 설치');
+    expect(installBtn).toBeEnabled();
+    expect(laterBtn).toBeEnabled();
+
+    fireEvent.click(installBtn);
+    expect(quitAndInstallUpdate).toHaveBeenCalledTimes(2);
   });
 
   it('transitions 0-1 tutorial src/main.c to 1-1 4-function starter on first 1-1 entry without overwriting existing 1-1+ code', async () => {

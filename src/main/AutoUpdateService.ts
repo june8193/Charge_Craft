@@ -83,7 +83,15 @@ export class AutoUpdateService {
       return this.status;
     }
 
-    if (this.status.state === 'checking' || this.status.state === 'downloading') {
+    if (
+      this.status.state === 'checking' ||
+      this.status.state === 'available' ||
+      this.status.state === 'downloading'
+    ) {
+      if (source === 'manual' && this.status.source !== 'manual') {
+        this.activeSource = 'manual';
+        this.setStatus({ ...this.status, source: 'manual' });
+      }
       return this.status;
     }
 
@@ -118,7 +126,7 @@ export class AutoUpdateService {
     }
 
     this.onBeforeQuitAndInstall?.();
-    this.updater.quitAndInstall(true, true);
+    this.updater.quitAndInstall(false, true);
     return true;
   }
 

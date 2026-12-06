@@ -3,6 +3,7 @@ import type { AppUpdateStatus } from '../../main/ipcContract';
 export interface UpdateBannerProps {
   status: AppUpdateStatus;
   dismissed?: boolean;
+  isInstalling?: boolean;
   onRestartAndInstall: () => void;
   onRetry: () => void;
   onDismiss: () => void;
@@ -32,6 +33,7 @@ export function formatVersionLabel(version: string): string {
 export function UpdateBanner({
   status,
   dismissed = false,
+  isInstalling = false,
   onRestartAndInstall,
   onRetry,
   onDismiss,
@@ -109,14 +111,16 @@ export function UpdateBanner({
               type="button"
               className="cc-update-action-btn is-primary"
               data-testid="update-banner-install"
+              disabled={isInstalling}
               onClick={onRestartAndInstall}
             >
-              지금 재시작하여 설치
+              {isInstalling ? '설치 준비 중…' : '지금 재시작하여 설치'}
             </button>
             <button
               type="button"
               className="cc-update-action-btn"
               data-testid="update-banner-later"
+              disabled={isInstalling}
               onClick={onDismiss}
             >
               나중에

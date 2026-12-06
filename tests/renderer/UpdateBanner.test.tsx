@@ -8,6 +8,7 @@ function renderBanner(
   status: AppUpdateStatus,
   overrides: {
     dismissed?: boolean;
+    isInstalling?: boolean;
     onRestartAndInstall?: () => void;
     onRetry?: () => void;
     onDismiss?: () => void;
@@ -21,6 +22,7 @@ function renderBanner(
     <UpdateBanner
       status={status}
       dismissed={overrides.dismissed}
+      isInstalling={overrides.isInstalling}
       onRestartAndInstall={onRestartAndInstall}
       onRetry={onRetry}
       onDismiss={onDismiss}
@@ -138,5 +140,24 @@ describe('UpdateBanner', () => {
       />,
     );
     expect(screen.getByTestId('update-banner')).toHaveTextContent(/개발 환경/);
+  });
+
+  it('shows preparing label and disables install and later buttons while isInstalling is true', () => {
+    const { onRestartAndInstall, onDismiss } = renderBanner(
+      { state: 'downloaded', version: '2.1.0', source: 'manual' },
+      { isInstalling: true },
+    );
+
+    const installBtn = screen.getByTestId('update-banner-install');
+    const laterBtn = screen.getByTestId('update-banner-later');
+
+    expect(installBtn).toHaveTextContent('설치 준비 중…');
+    expect(installBtn).toBeDisabled();
+    expect(laterBtn).toBeDisabled();
+
+    fireEvent.click(installBtn);
+    fireEvent.click(laterBtn);
+    expect(onRestartAndInstall).not.toHaveBeenCalled();
+    expect(onDismiss).not.toHaveBeenCalled();
   });
 });

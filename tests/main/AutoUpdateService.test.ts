@@ -133,6 +133,55 @@ describe('AutoUpdateService', () => {
     expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
   });
 
+  it('promotes auto source to manual without restarting when checkForUpdates(manual) is called during checking, available, or downloading', async () => {
+    for (const targetState of ['checking', 'available', 'downloading'] as const) {
+      const { updater, emit } = createFakeUpdater();
+      const statuses: AppUpdateStatus[] = [];
+      let resolveCheck: (() => void) | undefined;
+      updater.checkForUpdates = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveCheck = resolve;
+          }),
+      );
+
+      const service = new AutoUpdateService({
+        updater,
+        isPackaged: true,
+        currentVersion: '2.0.0',
+        onStatusChange: (status) => statuses.push(status),
+      });
+
+      const startupPromise = service.checkForUpdates('auto');
+
+      if (targetState === 'available' || targetState === 'downloading') {
+        resolveCheck?.();
+        await startupPromise;
+        emit('update-available', { version: '2.1.0' });
+      }
+      if (targetState === 'downloading') {
+        emit('download-progress', { percent: 37 });
+      }
+
+      const promoted = await service.checkForUpdates('manual');
+      expect(promoted).toMatchObject({ state: targetState, source: 'manual' });
+      expect(statuses[statuses.length - 1]).toEqual(promoted);
+      expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+
+      if (targetState === 'checking') {
+        resolveCheck?.();
+        await startupPromise;
+      }
+
+      emit('update-downloaded', { version: '2.1.0' });
+      expect(service.getStatus()).toEqual({
+        state: 'downloaded',
+        version: '2.1.0',
+        source: 'manual',
+      });
+    }
+  });
+
   it('transitions through available, clamped downloading, downloaded, up-to-date, and error states', async () => {
     const { updater, emit } = createFakeUpdater();
     const statuses: AppUpdateStatus[] = [];
@@ -230,7 +279,7 @@ describe('AutoUpdateService', () => {
     const result = await service.quitAndInstall();
     expect(result).toBe(true);
     expect(callOrder).toEqual(['prepare', 'closeAux', 'quitAndInstall']);
-    expect(updater.quitAndInstall).toHaveBeenCalledWith(true, true);
+    expect(updater.quitAndInstall).toHaveBeenCalledWith(false, true);
   });
 
   it('aborts quitAndInstall and preserves downloaded state when prepareQuitAndInstall rejects', async () => {
