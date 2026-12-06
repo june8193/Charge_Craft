@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
+import { splitEditorPane } from '../../src/core/persistence/DockedWorkbenchLayout';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 
@@ -85,6 +86,7 @@ describe('Multi-file Explorer CRUD, 2-Pane Split Editor & Multi-file Build', () 
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
     await bridge.saveWorkspace({
       ...initial,
+      layout: splitEditorPane(initial.layout, { width: 1440, height: 900 }),
       playerFiles: [
         ...initial.playerFiles,
         { path: 'include/hal_led.h', content: '#pragma once\nvoid led_on(void);\n', mtimeSeq: 2 },
@@ -94,14 +96,9 @@ describe('Multi-file Explorer CRUD, 2-Pane Split Editor & Multi-file Build', () 
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
       expect(screen.getByTestId('pane-workspace')).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
-
-    // Split into 2 panes
-    fireEvent.click(screen.getByTestId('split-editor-btn'));
-    await waitFor(() => {
       expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
     });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
 
     // Focus secondary pane and open include/hal_led.h in it
     fireEvent.click(screen.getByTestId('editor-pane-secondary'));
@@ -128,7 +125,7 @@ describe('Multi-file Explorer CRUD, 2-Pane Split Editor & Multi-file Build', () 
     });
   });
 
-  it('builds multi-file workspace (src/main.c + src/hal_led.c + include/hal_led.h) via Build button', async () => {
+  it('builds multi-file workspace (src/main.c + src/hal_led.c + include/hal_led.h) via Sandbox Run auto-build', async () => {
     const bridge = createInMemoryWorkspaceBridge(new NativeCompilerToolchain());
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
     await bridge.saveWorkspace({
@@ -162,12 +159,12 @@ describe('Multi-file Explorer CRUD, 2-Pane Split Editor & Multi-file Build', () 
 
     render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
-      expect(screen.getByTestId('build-button')).toBeInTheDocument();
+      expect(screen.getByTestId('sandbox-run-btn')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByTestId('build-button'));
+    fireEvent.click(screen.getByTestId('sandbox-run-btn'));
     await waitFor(() => {
-      expect(screen.getByTestId('build-memory-usage')).toBeInTheDocument();
+      expect(screen.getByTestId('status-bar-memory')).toHaveTextContent(/Flash \d/);
     });
   });
 });

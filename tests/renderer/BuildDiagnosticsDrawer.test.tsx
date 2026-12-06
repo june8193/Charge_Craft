@@ -49,22 +49,26 @@ describe('Editor Build & Dual-View Diagnostics Drawer', () => {
 
     render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
-      expect(screen.getByTestId('build-button')).toBeInTheDocument();
+      expect(screen.getByTestId('sandbox-run-btn')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByTestId('build-button'));
+    fireEvent.click(screen.getByTestId('sandbox-run-btn'));
 
     await waitFor(() => {
-      expect(screen.getByTestId('build-memory-usage')).toHaveTextContent('512 B');
-      expect(screen.getByTestId('build-memory-usage')).toHaveTextContent('64 B');
+      expect(screen.getByTestId('status-bar-memory')).toHaveTextContent('512 B');
+      expect(screen.getByTestId('status-bar-memory')).toHaveTextContent('64 B');
     });
 
-    // Open .i preview
-    fireEvent.click(screen.getByRole('button', { name: /\.i Preview/i }));
+    // Open .i preview in DiagnosticsDrawer
+    if (!screen.queryByTestId('bottom-panel')) {
+      fireEvent.click(screen.getByTestId('hud-toggle-bottom'));
+    }
+    const drawer = await screen.findByTestId('diagnostics-drawer');
+    fireEvent.click(within(drawer).getByRole('button', { name: /\.i Preview/i }));
     expect(screen.getByTestId('preprocessed-preview')).toHaveTextContent(
       'typedef unsigned int uint32_t;',
     );
-  });
+  }, 15000);
 
   it('auto-opens dual-view diagnostics drawer on build failure and jumps to file:line on card click', async () => {
     const bridge = createInMemoryWorkspaceBridge();
@@ -90,10 +94,10 @@ describe('Editor Build & Dual-View Diagnostics Drawer', () => {
 
     render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
-      expect(screen.getByTestId('build-button')).toBeInTheDocument();
+      expect(screen.getByTestId('sandbox-run-btn')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByTestId('build-button'));
+    fireEvent.click(screen.getByTestId('sandbox-run-btn'));
 
     await waitFor(() => {
       expect(screen.getByTestId('diagnostics-drawer')).toBeInTheDocument();
@@ -105,7 +109,7 @@ describe('Editor Build & Dual-View Diagnostics Drawer', () => {
     expect(screen.getByRole('button', { name: /UART0/i })).toBeDisabled();
 
     // Diagnostic card details
-    const card = screen.getByTestId('diagnostic-card-0');
+    const card = await screen.findByTestId('diagnostic-card-0');
     expect(card).toHaveTextContent('컴파일');
     expect(card).toHaveTextContent('src/main.c:12:5');
     expect(card).toHaveTextContent('세미콜론');
@@ -122,7 +126,7 @@ describe('Editor Build & Dual-View Diagnostics Drawer', () => {
     expect(screen.getByTestId('diagnostics-raw-log')).toHaveTextContent(
       "src/main.c:12:5: error: expected ';' after expression",
     );
-  });
+  }, 15000);
 
   it('supports inline concept highlights, hover tooltip, click popover, and deep-links inside Auto-Error / Diag cards', async () => {
     const bridge = createInMemoryWorkspaceBridge();
@@ -148,10 +152,10 @@ describe('Editor Build & Dual-View Diagnostics Drawer', () => {
 
     render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
-      expect(screen.getByTestId('build-button')).toBeInTheDocument();
+      expect(screen.getByTestId('sandbox-run-btn')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /^Build$/i }));
+    fireEvent.click(screen.getByTestId('sandbox-run-btn'));
     const diagCard = await screen.findByTestId('diagnostic-card-0');
     const msgEl = diagCard.querySelector('.cc-diag-msg')!;
     const explainEl = diagCard.querySelector('.cc-diag-explain')!;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { debugPathsMatch, type MemoryUsageSummary } from '../../core/build/ElfParser';
+import { debugPathsMatch } from '../../core/build/ElfParser';
 import {
   closeEditorTab,
   moveEditorTabToPane,
@@ -7,7 +7,6 @@ import {
   selectEditorTab,
   setActiveEditorPane,
   setEditorSplitRatio,
-  splitEditorPane,
   type DockedWorkbenchLayout,
   type EditorPaneId,
   type EditorPaneState,
@@ -18,7 +17,6 @@ import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
 import type { SimulationSnapshot, SimulationStatus } from '../../core/simulation/SimulationSession';
 import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
 import { ConceptDetailView, SectionDetailView } from './FloatingDatasheet';
-import { formatMemoryUsageBadge } from './StatusBar';
 import { getViewportSize } from './viewport';
 
 const DEFAULT_EDITOR_SPLIT_RATIO = 0.5;
@@ -30,9 +28,6 @@ export interface PaneWorkspaceProps {
   registry?: CurriculumRegistry;
   activeStageId?: string;
   liveRegisters?: Record<string, number>;
-  memoryUsage: MemoryUsageSummary | null;
-  isBuilding: boolean;
-  hasPreprocessedSource: boolean;
   simStatus: SimulationStatus;
   displayedSnapshot: SimulationSnapshot;
   isSnapshotCursorActive: boolean;
@@ -44,8 +39,6 @@ export interface PaneWorkspaceProps {
   ) => void;
   onCodeChange: (filePath: string, nextCode: string) => void;
   onToggleBreakpoint: (filePath: string, line: number) => void;
-  onBuild: () => void;
-  onOpenPreprocessed: () => void;
   onDebugContinue: () => void;
   onDebugStepOver: () => void;
   onDebugStepInto: () => void;
@@ -82,9 +75,6 @@ export function PaneWorkspace({
   registry,
   activeStageId,
   liveRegisters,
-  memoryUsage,
-  isBuilding,
-  hasPreprocessedSource,
   simStatus,
   displayedSnapshot,
   isSnapshotCursorActive,
@@ -93,8 +83,6 @@ export function PaneWorkspace({
   onUpdateLayout,
   onCodeChange,
   onToggleBreakpoint,
-  onBuild,
-  onOpenPreprocessed,
   onDebugContinue,
   onDebugStepOver,
   onDebugStepInto,
@@ -372,67 +360,6 @@ export function PaneWorkspace({
               );
             })}
           </div>
-
-          {paneId === 'primary' && (
-            <div className="cc-tab-actions">
-              {memoryUsage && (
-                <span className="cc-memory-badge" data-testid="build-memory-usage">
-                  {formatMemoryUsageBadge(memoryUsage)}
-                </span>
-              )}
-              {onPopOutTab && (
-                <button
-                  type="button"
-                  className="cc-action-btn"
-                  data-testid="popout-active-tab-btn"
-                  title="활성 탭 새 창으로 분리"
-                  disabled={pane.tabs.length === 0}
-                  onClick={() => {
-                    const active = editorLayout.activePane;
-                    const targetPane =
-                      active === 'secondary' && editorLayout.secondaryPane
-                        ? editorLayout.secondaryPane
-                        : editorLayout.primaryPane;
-                    if (targetPane.activeTabIndex >= 0) {
-                      onPopOutTab(active, targetPane.activeTabIndex);
-                    }
-                  }}
-                >
-                  ↗ 새 창으로 분리
-                </button>
-              )}
-              <button
-                type="button"
-                className="cc-action-btn"
-                data-testid="split-editor-btn"
-                title="Split Editor Right"
-                disabled={pane.tabs.length === 0}
-                onClick={() =>
-                  onUpdateLayout((prev) => splitEditorPane(prev, getViewportSize()))
-                }
-              >
-                Split
-              </button>
-              <button
-                type="button"
-                className="cc-action-btn"
-                data-testid="preprocessed-preview-btn"
-                disabled={!hasPreprocessedSource}
-                onClick={onOpenPreprocessed}
-              >
-                .i Preview
-              </button>
-              <button
-                type="button"
-                className="cc-action-btn is-build"
-                data-testid="build-button"
-                disabled={isBuilding}
-                onClick={onBuild}
-              >
-                {isBuilding ? 'Building…' : 'Build'}
-              </button>
-            </div>
-          )}
         </div>
 
         {isActivePane && (simStatus === 'paused' || isSnapshotCursorActive) && (

@@ -296,7 +296,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     expect(screen.getByTestId('right-sidebar')).toBeInTheDocument();
 
     // Build with default NOOP toolchain -> opens bottom panel Diag & updates Status Bar
-    fireEvent.click(screen.getByTestId('build-button'));
+    fireEvent.click(screen.getByTestId('sandbox-run-btn'));
     await waitFor(() => {
       expect(screen.getByTestId('bottom-panel')).toBeInTheDocument();
     });
@@ -906,7 +906,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
       expect(screen.getByTestId('explorer-file-src/hal/pwm.c')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByTestId('build-button'));
+    fireEvent.click(screen.getByTestId('sandbox-run-btn'));
 
     await waitFor(() => {
       expect(screen.getByTestId('explorer-diag-badge-src/hal/pwm.c')).toHaveTextContent('1');

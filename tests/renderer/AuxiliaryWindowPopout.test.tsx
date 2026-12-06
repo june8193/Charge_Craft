@@ -7,7 +7,7 @@ import { AuxiliaryWindowView } from '../../src/renderer/workbench/AuxiliaryWindo
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 
 describe('Auxiliary Window Pop-out & Real-Time Sync', () => {
-  it('pops out editor tabs via context menu, action button, and drag-out, and restores on close', async () => {
+  it('pops out editor tabs via context menu and drag-out, and restores on close', async () => {
     const bridge = createInMemoryWorkspaceBridge() as Required<WorkspaceBridgeApi>;
     const initial = await bridge.loadWorkspace({ width: 1280, height: 800 });
     await bridge.saveWorkspace({
@@ -48,17 +48,7 @@ describe('Auxiliary Window Pop-out & Real-Time Sync', () => {
       expect(screen.getByTestId('editor-tab-primary-1')).toHaveTextContent('include/hal_led.h');
     });
 
-    // 2. Pop out active tab via action button ("새 창으로 분리")
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('popout-active-tab-btn'));
-    });
-    expect(openSpy).toHaveBeenCalledTimes(2);
-    const secondResult = await openSpy.mock.results[1].value;
-    await act(async () => {
-      await bridge.closeAuxiliaryWindow!(secondResult.windowId);
-    });
-
-    // 3. Pop out tab via drag-out beyond window boundary
+    // 2. Pop out tab via drag-out beyond window boundary
     const tabBtn = await screen.findByTestId('editor-tab-primary-1');
     fireEvent.dragStart(tabBtn);
     await act(async () => {
@@ -69,7 +59,7 @@ describe('Auxiliary Window Pop-out & Real-Time Sync', () => {
       });
       tabBtn.dispatchEvent(dragEndEvent);
     });
-    expect(openSpy).toHaveBeenCalledTimes(3);
+    expect(openSpy).toHaveBeenCalledTimes(2);
     await waitFor(() => {
       expect(screen.queryByTestId('editor-tab-primary-1')).not.toBeInTheDocument();
     });

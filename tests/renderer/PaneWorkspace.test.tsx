@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { splitEditorPane, type DockedWorkbenchLayout } from '../../src/core/persistence/DockedWorkbenchLayout';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import { PaneWorkspace } from '../../src/renderer/workbench/PaneWorkspace';
 import { INITIAL_SIM_SNAPSHOT, WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
@@ -16,7 +17,58 @@ if (typeof window.PointerEvent === 'undefined') {
   window.PointerEvent = PolyfillPointerEvent as unknown as typeof PointerEvent;
 }
 
+function createSplitPrimaryLayout(baseLayout: DockedWorkbenchLayout): DockedWorkbenchLayout {
+  const split = splitEditorPane(baseLayout, { width: 1440, height: 900 });
+  return {
+    ...split,
+    editor: {
+      ...split.editor,
+      activePane: 'primary',
+    },
+  };
+}
+
 describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
+  it('renders only tabs and close buttons in the tab bar without right-side action buttons or memory badge', () => {
+    render(
+      <PaneWorkspace
+        editorLayout={{
+          primaryPane: { tabs: [{ kind: 'file', path: 'src/main.c' }], activeTabIndex: 0 },
+          secondaryPane: null,
+          activePane: 'primary',
+          splitRatio: 0.5,
+        }}
+        playerFiles={[{ path: 'src/main.c', content: 'int main(void) { return 0; }\n', mtimeSeq: 1 }]}
+        dirtyPaths={new Set()}
+        simStatus="idle"
+        displayedSnapshot={INITIAL_SIM_SNAPSHOT}
+        isSnapshotCursorActive={false}
+        breakpoints={[]}
+        jumpToLocation={null}
+        onUpdateLayout={vi.fn()}
+        onCodeChange={vi.fn()}
+        onToggleBreakpoint={vi.fn()}
+        onDebugContinue={vi.fn()}
+        onDebugStepOver={vi.fn()}
+        onDebugStepInto={vi.fn()}
+        onDebugStepInstruction={vi.fn()}
+        onOpenManualSection={vi.fn()}
+        onPopOutTab={vi.fn()}
+      />,
+    );
+
+    const tabBar = screen.getByTestId('editor-tab-bar-primary');
+    expect(within(tabBar).getByTestId('editor-tab-primary-0')).toHaveTextContent('src/main.c');
+    expect(within(tabBar).getByTestId('close-tab-primary-0')).toBeInTheDocument();
+
+    expect(tabBar.querySelector('.cc-tab-actions')).toBeNull();
+    expect(screen.queryByTestId('popout-active-tab-btn')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('split-editor-btn')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('preprocessed-preview-btn')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('build-button')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('build-memory-usage')).not.toBeInTheDocument();
+  });
+
   it('opens tabs from Explorer, switches tabs, tracks dirty state, closes tabs, and persists across remount', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
@@ -78,6 +130,7 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
     await bridge.saveWorkspace({
       ...initial,
+      layout: createSplitPrimaryLayout(initial.layout),
       playerFiles: [
         ...initial.playerFiles,
         { path: 'include/hal_led.h', content: '#pragma once\nvoid led_on(void);\n', mtimeSeq: 2 },
@@ -87,11 +140,6 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
       expect(screen.getByTestId('editor-pane-primary')).toBeInTheDocument();
-    });
-
-    // Split active tab into secondary pane
-    fireEvent.click(screen.getByTestId('split-editor-btn'));
-    await waitFor(() => {
       expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
       expect(screen.getByTestId('editor-split-sash')).toBeInTheDocument();
     });
@@ -143,6 +191,7 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
     await bridge.saveWorkspace({
       ...initial,
+      layout: createSplitPrimaryLayout(initial.layout),
       playerFiles: [
         ...initial.playerFiles,
         { path: 'include/hal_led.h', content: '#pragma once\nvoid led_on(void);\n', mtimeSeq: 2 },
@@ -153,6 +202,7 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
       expect(screen.getByTestId('editor-pane-primary')).toBeInTheDocument();
+      expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
     });
 
     // Open Explorer and open include/hal_led.h and src/hal_led.c in primary pane
@@ -175,12 +225,6 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
       expect(screen.getByTestId('editor-tab-primary-2')).toHaveTextContent('include/hal_led.h');
     });
 
-    // Split active tab (src/hal_led.c) into secondary pane
-    fireEvent.click(screen.getByTestId('split-editor-btn'));
-    await waitFor(() => {
-      expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
-    });
-
     // Drag include/hal_led.h (primary-2) onto secondary tab bar -> moves across panes
     const movingTab = screen.getByTestId('editor-tab-primary-2');
     fireEvent.dragStart(movingTab);
@@ -199,7 +243,7 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
     await waitFor(() => {
       expect(screen.getByTestId('editor-tab-primary-0')).toHaveTextContent('src/hal_led.c');
       expect(screen.getByTestId('editor-tab-primary-1')).toHaveTextContent('src/main.c');
-      expect(screen.getByTestId('editor-tab-secondary-0')).toHaveTextContent('src/hal_led.c');
+      expect(screen.getByTestId('editor-tab-secondary-0')).toHaveTextContent('src/main.c');
       expect(screen.getByTestId('editor-tab-secondary-1')).toHaveTextContent('include/hal_led.h');
     });
   });
@@ -224,9 +268,6 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
           { path: 'include/hal_led.h', content: '#pragma once\nvoid led_on(void);\n', mtimeSeq: 1 },
         ]}
         dirtyPaths={new Set(['src/main.c'])}
-        memoryUsage={null}
-        isBuilding={false}
-        hasPreprocessedSource={false}
         simStatus="paused"
         displayedSnapshot={{
           ...INITIAL_SIM_SNAPSHOT,
@@ -240,8 +281,6 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
         onUpdateLayout={vi.fn()}
         onCodeChange={vi.fn()}
         onToggleBreakpoint={onToggleBreakpoint}
-        onBuild={vi.fn()}
-        onOpenPreprocessed={vi.fn()}
         onDebugContinue={onDebugContinue}
         onDebugStepOver={onDebugStepOver}
         onDebugStepInto={onDebugStepInto}

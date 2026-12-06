@@ -263,18 +263,6 @@ body,
   padding: 0 8px;
 }
 
-.cc-tab-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.cc-memory-badge {
-  font-size: 11px;
-  color: var(--cc-muted);
-  font-family: var(--cc-font-mono);
-}
-
 .cc-build-btn {
   background: var(--cc-accent);
   border: 1px solid var(--cc-accent-border);

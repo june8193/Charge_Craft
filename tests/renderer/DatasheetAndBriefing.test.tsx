@@ -157,7 +157,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
       expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /^Build$/i }));
+    fireEvent.click(screen.getByTestId('sandbox-run-btn'));
     const manualLink = await screen.findByTestId('diagnostic-manual-link-0');
     fireEvent.click(manualLink);
 
@@ -383,7 +383,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
       expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /^Build$/i }));
+    fireEvent.click(screen.getByTestId('sandbox-run-btn'));
     const diagCard = await screen.findByTestId('diagnostic-card-0');
     const mmioTerm = diagCard.querySelector<HTMLButtonElement>('[data-concept-id="concept-mmio"]');
     expect(mmioTerm).not.toBeNull();
@@ -395,29 +395,31 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
 
   it('renders doc tab side-by-side with C code in split pane and shows live MMIO register values', async () => {
     const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1280, height: 800 });
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: {
+        ...initial.layout,
+        editor: {
+          ...initial.layout.editor,
+          primaryPane: {
+            tabs: [{ kind: 'file', path: 'src/main.c' }],
+            activeTabIndex: 0,
+          },
+          secondaryPane: {
+            tabs: [{ kind: 'doc', tab: 'datasheet', sectionId: 'mcu-gpio' }],
+            activeTabIndex: 0,
+          },
+          activePane: 'primary',
+        },
+      },
+    });
     render(<WorkbenchShell bridge={bridge} />);
 
-    await waitFor(() => {
-      expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
-    });
-
-    // Open Docs & Help and click 3. GPIO to open it as a doc tab in primary pane
-    fireEvent.click(screen.getByTestId('activity-bar-docs'));
-    const docsPane = await screen.findByTestId('docs-sidebar-pane');
-    fireEvent.click(within(docsPane).getByRole('button', { name: /3\. GPIO/i }));
-
-    expect(await screen.findByTestId('editor-doc-view-primary')).toHaveTextContent(/0x4000_100C/);
-    expect(screen.getByTestId('ds-live-DIR')).toHaveTextContent(/Live: 0x00000000/);
-
-    // Split editor right -> primary has src/main.c and doc tab, secondary gets the active doc tab
-    fireEvent.click(screen.getByTestId('split-editor-btn'));
+    expect(await screen.findByTestId('codemirror-editor')).toBeInTheDocument();
     expect(await screen.findByTestId('editor-pane-secondary')).toBeInTheDocument();
     expect(screen.getByTestId('editor-doc-view-secondary')).toHaveTextContent(/0x4000_100C/);
-
-    // Select src/main.c in primary pane -> C code and GPIO manual are visible side-by-side
-    fireEvent.click(screen.getByTestId('editor-tab-primary-0'));
-    expect(await screen.findByTestId('codemirror-editor')).toBeInTheDocument();
-    expect(screen.getByTestId('editor-doc-view-secondary')).toHaveTextContent(/0x4000_100C/);
+    expect(screen.getByTestId('ds-live-DIR')).toHaveTextContent(/Live: 0x00000000/);
   });
 
   it('renders collapsible 4-item datasheet reading guide and register table header tooltips on register sections', async () => {
