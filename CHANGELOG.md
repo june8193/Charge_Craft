@@ -5,6 +5,20 @@
 
 ---
 
+## [2.2.0] - 2026-12-06
+
+### Added
+- **Stage `0-1` 입문 튜토리얼 & 5단계 스포트라이트 워크스루**: Chapter 0 단일 스테이지 `0-1`("첫 LED 켜기")과 전용 자동 채점 시나리오 2종을 신설하고, `0-1` 통과 시 `1-1` 해금 및 최초 `1-1` 진입 시 4개 함수 뼈대 스타터 자동 전환(기존 `1-1+` 워크스페이스 하위 호환 유지)과 5단계 인터랙티브 스포트라이트 오버레이(`SpotlightOverlay`, `← 이전`/`다음 →`/`투어 숨기기`/상단 HUD 재개 토글) 추가 ([상세 스펙](.backlog/done/gpio-tutorial-stage-guide/spec.md))
+- **데이터시트 읽는 법 · GPIO 32비트 비트 다이어그램 · 필수 C 문법 가이드**: `Docs & Reference Manual` 본문 상단 접이식 「데이터시트 읽는 법」 4항목 가이드 및 레지스터 테이블 컬럼 헤더 툴팁, GPIO `DIR`/`OUT` 클릭형 32비트 시각 다이어그램(실시간 16진수·C 코드 갱신), `C & Build Guide` 필수 C 문법 입문 섹션 및 `MissionBriefingPanel` GPIO/C 문법 바로가기 버튼 추가 ([상세 스펙](.backlog/done/gpio-tutorial-stage-guide/spec.md))
+- **Testbed 컨트롤 그룹 분리 및 `? 사용법` 미니 가이드**: `Testbed` 컨트롤 바를 `실험실 실행 (Sandbox)`과 `미션 채점 · 제출 (Verify)` 두 그룹으로 분리하고 버튼별 역할 설명 호버 툴팁과 헤더 접이식 `? 사용법` 2단계 안내 가이드 추가 ([상세 스펙](.backlog/done/gpio-tutorial-stage-guide/spec.md))
+- **자동 업데이트 원클릭 설치 & 상단 HUD 업데이트 버튼**: 원클릭 업데이트 설치를 활성화하고 상단 HUD 우측에 수동 업데이트 확인 버튼(`↻ 업데이트 확인` / `확인 중…` / `Update`) 추가
+
+### Changed
+- **수동 업데이트 트리거 위치 및 UI 용어집 동기화**: 수동 업데이트 확인 버튼을 하단 `StatusBar` 버전 영역에서 상단 HUD 우측으로 이동하고, 신규 튜토리얼·스포트라이트·Testbed·데이터시트·업데이트 UI 변경 사항을 `docs/ui-glossary.md`에 반영 ([상세 스펙](.backlog/done/gpio-tutorial-stage-guide/spec.md))
+
+### Fixed
+- **Electron 샌드박스 프리로드 수정**: `src/main/preload.ts`의 샌드박스 환경 프리로드 동작 오류 수정
+
 ## [2.1.0] - 2026-12-05
 
 ### Added
