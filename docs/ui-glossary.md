@@ -12,7 +12,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 +---------------------------------------------------------------------------------------------------+
 | 상단 HUD 바 (Top HUD)                                                                              |
 | 좌: [1. Lab & Code]  [2. Build Pipeline]  [3. Tech Tree & Cert]                                   |
-| 우: [Ch N Certified]  [회귀 경고 / Ch N 회귀: 통과]  [◧ Left] [⬓ Bottom] [◨ Right]                 |
+| 우: [Ch N Certified]  [회귀 경고 / Ch N 회귀: 통과]  [◧ Left] [⬓ Bottom] [◨ Right]  [↻ 업데이트 확인] |
 +---------------------------------------------------------------------------------------------------+
 | [조건부] 업데이트 배너 (UpdateBanner): 상태/진행률 바, [지금 재시작하여 설치] [나중에] [다시 시도] [×] |
 +---------------------------------------------------------------------------------------------------+
@@ -24,7 +24,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 |         |                            | 하단 패널 (리사이즈/최대화/분할)| * 접힘 시 우측 끝 세로 Edge 탭 |
 |         |                            | (Scope/Diag/Raw/.i/Watch/UART)|   [Testbed]로 축소             |
 +---------------------------------------------------------------------------------------------------+
-| 하단 상태바 (Status Bar): [Stage 1-1] [MCU: IDLE] [0 errors]   [Flash -- · SRAM --] [vX.Y.Z (Update)]|
+| 하단 상태바 (Status Bar): [Stage 1-1] [MCU: IDLE] [0 errors]   [Flash -- · SRAM --]         [vX.Y.Z] |
 +---------------------------------------------------------------------------------------------------+
 
 [모드 전환 시 풀스크린 오버레이]
@@ -41,11 +41,11 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | 대표 용어 | 화면 라벨 | 코드 파일 · 컴포넌트 | 역할 · 설명 |
 | --- | --- | --- | --- |
 | **워크벤치 루트 (WorkbenchShell)** | — | `src/renderer/workbench/WorkbenchShell.tsx` | VS Code 도킹 레이아웃, 좌·우 사이드바·하단 패널·상태바, 빌드·시뮬레이션·모드 전환을 총괄하는 최상위 컨테이너 |
-| **상단 HUD 바 (Top HUD)** | `[1. Lab & Code]`, `[2. Build Pipeline]`, `[3. Tech Tree & Cert]`, `◧ Left`, `⬓ Bottom`, `◨ Right` | `WorkbenchShell.tsx` (`.cc-top-hud`) | 좌측 모드 전환 네비게이션과 우측 인증/회귀 배지·좌/하/우 패널 토글 버튼을 담는 상단 헤더 바 |
+| **상단 HUD 바 (Top HUD)** | `[1. Lab & Code]`, `[2. Build Pipeline]`, `[3. Tech Tree & Cert]`, `◧ Left`, `⬓ Bottom`, `◨ Right`, `↻ 업데이트 확인` / `확인 중…` (`Update`) | `WorkbenchShell.tsx` (`.cc-top-hud`, `.cc-hud-update-btn`) | 좌측 모드 전환 네비게이션과 우측 인증/회귀 배지·좌/하/우 패널 토글 버튼·수동 업데이트 확인 버튼을 담는 상단 헤더 바 |
 | **좌측 액티비티 바 (Activity Bar)** | `Explorer`, `Briefing`, `Docs & Help` | `WorkbenchShell.tsx` (`.cc-activity-bar`) | 왼쪽 사이드바 뷰 전환 및 활성 아이콘 재클릭 시 왼쪽 사이드바 접기/펼치기 |
 | **왼쪽 사이드바 (Left Sidebar)** | `EXPLORER`, `BRIEFING`, `DOCS & HELP` | `ExplorerSidebar.tsx`, `MissionBriefingPanel.tsx`, `FloatingDatasheet.tsx` | `Explorer`(VFS 파일 트리), `Briefing`(미션 브리핑 단독 배치), `Docs & Help` 뷰를 담는 리사이즈·접기 가능 사이드바 |
 | **오른쪽 사이드바 · Edge 탭 (Right Sidebar / Edge Tab)** | `TESTBED // STAGE {id}`, `›`, `Testbed` | `WorkbenchShell.tsx` (`.cc-right-sidebar`, `.cc-right-edge-tab`), `TestbedStage.tsx` | `Testbed` 전용 100% 오른쪽 사이드바. 리사이즈 가능하며 접힘 시 우측 끝 세로 `Testbed` edge 탭으로 축소됨 |
-| **하단 상태바 (Status Bar)** | `Stage {id}`, `MCU: ...`, `N errors`, `Flash ... · SRAM ...`, `vX.Y.Z`, `Update` | `src/renderer/workbench/StatusBar.tsx` | 현재 스테이지, 가상 MCU 상태, 진단 카운트(클릭 시 Diag 열기), Flash/SRAM 사용량, 우측 끝 현재 버전(`vX.Y.Z`) 클릭형 수동 업데이트 확인 버튼(`checking` 스피너, `downloaded` `Update` 배지 포함) 상시 표시 |
+| **하단 상태바 (Status Bar)** | `Stage {id}`, `MCU: ...`, `N errors`, `Flash ... · SRAM ...`, `vX.Y.Z` | `src/renderer/workbench/StatusBar.tsx` | 현재 스테이지, 가상 MCU 상태, 진단 카운트(클릭 시 Diag 열기), Flash/SRAM 사용량, 우측 끝 현재 버전(`vX.Y.Z`)을 상시 표시 |
 | **업데이트 배너 (UpdateBanner)** | `지금 재시작하여 설치`, `나중에`, `다시 시도`, `×`, 진행률 바, `미저장 파일 확인` 모달 (`취소`/`재시작하여 설치`) | `src/renderer/workbench/UpdateBanner.tsx`, `WorkbenchShell.tsx` (`.cc-update-banner`) | 메인 `WorkbenchShell` 상단 HUD 바로 아래에 렌더링되는 슬림 업데이트 배너. 자동 확인(`source: 'auto'`)은 `downloaded` 상태에서만 표시하고, 수동 확인(`source: 'manual'`)은 `idle` 외 전 상태(`checking`·`available`·`downloading` 진행률 바·`downloaded`·`up-to-date`·`error`·`unsupported`)를 표시함. `AuxiliaryWindowView`에는 렌더링하지 않음 |
 | **챕터 인증 배지** | `Ch 1~4 Certified`, `Final EVSE Certified` | `WorkbenchShell.tsx` (`.cc-hud-badge.is-cert`) | 챕터 인증(`ch1-cert` ~ `ch5-cert`) 통과 시 상단 HUD 우측에 표시되는 인증 배지 |
 | **회귀 상태 배지** | `회귀 경고: ...` / `Ch N 회귀: 통과` | `WorkbenchShell.tsx` (`.cc-hud-badge`) | 누적 스테이지 회귀 발생 여부 표시 및 클릭 시 테크 트리 오버레이로 이동 |
@@ -138,4 +138,4 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **탐색기 드래그 앤 드롭 파일·폴더 이동 (Explorer Drag & Drop Move)** | 비보호 파일 및 사용자 생성 하위 폴더를 `src/`·`include/` 및 하위 폴더로 드래그 앤 드롭 이동(유효 대상 폴더 `is-drop-target` 하이라이트)하며, `BuildConfig`·열린 에디터 탭·세션 빈 폴더·접힘 상태를 일괄 동기화함. 보호 대상(`src`, `include`, `src/main.c`, `Makefile`) 드래그와 루트·자기 자신·자기 하위 폴더 드롭 및 이름 충돌은 차단하고 인라인 에러(`.cc-tree-error`)를 표시함 | `ExplorerSidebar.tsx`, `explorerTreeModel.ts`, `WorkbenchShell.tsx`, `planExplorerMove`, `isValidExplorerDropTarget` |
 | **테스트베드 PCB 신호 흐름 · Hi-Z 경고 (Signal Flow & Hi-Z Warning)** | 출력(`P0`/`P1`/`P2`) 및 입력(`P8`) 트레이스에 `driven` 시 방향성 연속 흐름(`MCU → 부품` / `AUX SW → MCU`)과 `LOW → HIGH` 단발 이동 펄스를 재생하고, `GPIO_DIR=0`·`GPIO_OUT=1`일 때 `Hi-Z!` 경고 배지 표시 및 LED/코일 구동을 차단함. `PAUSED`/스냅샷 커서에서는 연속 흐름을 일시정지(스텝 전환 시 단발 펄스만 재생)하며, 배속(`0.1x~5x`)에 따라 주기를 완만히 클램핑(`350ms~1400ms`)하고 `HARDFAULT` 시 MCU에 붉은 경고/`FAULT` 배지를 표시함 | `testbedBoardModel.ts`, `buildTestbedBoardViewModel`, `PinSignalState`, `McuVisualState` |
 | **테스트베드 PCB 보드 직접 조작 · 호버 툴팁 (Board Direct AUX Toggle & Tooltip)** | 보드 위 `AUX SW (Pin 8)`(`pcb-part-aux-sw`) 클릭 또는 `Enter`/`Space` 키로 `AUX INPUT`을 직접 토글해 펌웨어 `GPIO_IN[8]` 및 `CONTACTOR COIL`과 록스텝 연동하며, MCU·4개 부품 호버/포커스 시 핀 번호와 MMIO 레지스터 비트 툴팁(`pcb-tooltip`)을 표시함 | `TestbedPcbBoard.tsx`, `onToggleAux`, `pcb-part-aux-sw`, `pcb-tooltip` |
-| **자동·수동 업데이트 배너 및 미저장 확인 가드 (App Update UI & Dirty Guard)** | `StatusBar` 우측 버전(`vX.Y.Z`) 버튼 클릭 시 수동 업데이트 확인을 트리거하고, `checking` 중 스피너 및 `downloaded` 시 `Update` 배지를 표시함. `UpdateBanner`는 자동 확인 시 `downloaded`에만 노출되며, `지금 재시작하여 설치` 클릭 시 `dirtyPaths`가 비어 있지 않으면 `미저장 파일 확인` 모달(`취소`/`재시작하여 설치`)로 사용자 확인을 거친 뒤 설치를 진행함 | `UpdateBanner.tsx`, `StatusBar.tsx`, `WorkbenchShell.tsx`, `shouldShowUpdateBanner`, `dirtyPaths` |
+| **자동·수동 업데이트 배너 및 미저장 확인 가드 (App Update UI & Dirty Guard)** | 상단 HUD 우측 `↻ 업데이트 확인` 버튼 클릭 시 수동 업데이트 확인을 트리거하고, `checking` 중 스피너(`확인 중…`) 및 `downloaded` 시 `Update` 배지를 표시함(배너가 닫힌 상태에서 클릭 시 배너를 다시 엶). `UpdateBanner`는 자동 확인 시 `downloaded`에만 노출되며, `지금 재시작하여 설치` 클릭 시 `dirtyPaths`가 비어 있지 않으면 `미저장 파일 확인` 모달(`취소`/`재시작하여 설치`)로 사용자 확인을 거친 뒤 설치를 진행함 | `UpdateBanner.tsx`, `StatusBar.tsx`, `WorkbenchShell.tsx`, `shouldShowUpdateBanner`, `dirtyPaths` |

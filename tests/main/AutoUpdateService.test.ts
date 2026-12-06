@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AutoUpdateService,
@@ -228,6 +230,7 @@ describe('AutoUpdateService', () => {
     const result = await service.quitAndInstall();
     expect(result).toBe(true);
     expect(callOrder).toEqual(['prepare', 'closeAux', 'quitAndInstall']);
+    expect(updater.quitAndInstall).toHaveBeenCalledWith(true, true);
   });
 
   it('aborts quitAndInstall and preserves downloaded state when prepareQuitAndInstall rejects', async () => {
@@ -274,5 +277,16 @@ describe('AutoUpdateService', () => {
     expect(prepareQuitAndInstall).not.toHaveBeenCalled();
     expect(onBeforeQuitAndInstall).not.toHaveBeenCalled();
     expect(updater.quitAndInstall).not.toHaveBeenCalled();
+  });
+});
+
+describe('NSIS one-click installer config', () => {
+  it('configures package.json for one-click per-user NSIS installation without directory change', () => {
+    const pkgPath = resolve(__dirname, '../../package.json');
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+
+    expect(pkg.build?.nsis?.oneClick).toBe(true);
+    expect(pkg.build?.nsis?.perMachine).toBe(false);
+    expect(pkg.build?.nsis?.allowToChangeInstallationDirectory).toBeUndefined();
   });
 });

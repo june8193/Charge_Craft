@@ -1,17 +1,37 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import {
-  IPC_CHANNELS,
-  type AppUpdateStatus,
-  type AuxiliaryClosedEvent,
-  type AuxiliaryCommand,
-  type AuxiliarySyncState,
-  type AuxiliaryWindowTarget,
-  type WorkspaceBridgeApi,
-  type WorkspaceSavePayload,
+import type {
+  AppUpdateStatus,
+  AuxiliaryClosedEvent,
+  AuxiliaryCommand,
+  AuxiliarySyncState,
+  AuxiliaryWindowTarget,
+  IPC_CHANNELS as IpcChannelsContract,
+  WorkspaceBridgeApi,
+  WorkspaceSavePayload,
 } from './ipcContract';
 import type { BuildConfiguration } from '../core/build/BuildConfig';
 import type { ViewportSize } from '../core/persistence/WorkspacePersistence';
 import type { PlayerFileRecord } from '../core/vfs/WorkspaceVfs';
+
+// Electron sandbox preload scripts cannot require() local relative modules at runtime.
+const IPC_CHANNELS: typeof IpcChannelsContract = {
+  WORKSPACE_LOAD: 'charge-craft:workspace:load',
+  WORKSPACE_SAVE: 'charge-craft:workspace:save',
+  BUILD_RUN: 'charge-craft:build:run',
+  BUILD_VERIFY: 'charge-craft:build:verify',
+  AUX_OPEN: 'charge-craft:aux:open',
+  AUX_CLOSE: 'charge-craft:aux:close',
+  AUX_CLOSED_EVENT: 'charge-craft:aux:closed',
+  AUX_REQUEST_SYNC: 'charge-craft:aux:request-sync',
+  AUX_SYNC_REQUESTED_EVENT: 'charge-craft:aux:sync-requested',
+  AUX_STATE_SYNC: 'charge-craft:aux:state-sync',
+  AUX_COMMAND: 'charge-craft:aux:command',
+  APP_GET_VERSION: 'charge-craft:app:get-version',
+  UPDATE_GET_STATUS: 'charge-craft:update:get-status',
+  UPDATE_CHECK: 'charge-craft:update:check',
+  UPDATE_QUIT_AND_INSTALL: 'charge-craft:update:quit-and-install',
+  UPDATE_STATUS_EVENT: 'charge-craft:update:status',
+};
 
 function subscribeIpc<T>(channel: string, listener: (payload: T) => void): () => void {
   const wrapped = (_event: IpcRendererEvent, payload: T) => {

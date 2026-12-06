@@ -286,8 +286,11 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   const handleCheckForUpdates = useCallback(() => {
     setIsUpdateBannerDismissed(false);
+    if (updateStatus.state === 'downloaded') {
+      return;
+    }
     void bridge.checkForUpdates?.();
-  }, [bridge]);
+  }, [bridge, updateStatus.state]);
 
   const handleRestartAndInstall = useCallback(() => {
     if (dirtyPaths.size > 0) {
@@ -1451,6 +1454,42 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
                 ◨ Right
               </button>
             </div>
+
+            <button
+              type="button"
+              className={`cc-hud-toggle-btn cc-hud-update-btn ${
+                updateStatus.state === 'downloaded' ? 'has-update' : ''
+              }`}
+              data-testid="hud-check-updates-btn"
+              disabled={updateStatus.state === 'checking'}
+              title={
+                updateStatus.state === 'downloaded'
+                  ? '다운로드된 업데이트 배너 열기'
+                  : '새 버전 업데이트 확인'
+              }
+              onClick={handleCheckForUpdates}
+            >
+              {updateStatus.state === 'checking' ? (
+                <>
+                  <span
+                    className="cc-update-spinner"
+                    data-testid="hud-update-spinner"
+                    aria-hidden="true"
+                  />
+                  <span>확인 중…</span>
+                </>
+              ) : (
+                <>
+                  <span aria-hidden="true">↻</span>
+                  <span>업데이트 확인</span>
+                </>
+              )}
+              {updateStatus.state === 'downloaded' && (
+                <span className="cc-hud-update-badge" data-testid="hud-update-badge">
+                  Update
+                </span>
+              )}
+            </button>
           </div>
         </header>
 
@@ -1756,8 +1795,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           memoryUsage={memoryUsage}
           onClickDiagnostics={() => openBottomTab('diag')}
           appVersion={appVersion}
-          updateStatus={updateStatus}
-          onClickCheckUpdates={handleCheckForUpdates}
         />
 
         {/* [2. Build Pipeline] Glass Overlay */}

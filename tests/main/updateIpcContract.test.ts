@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { InMemoryStorage } from '../../src/core/persistence/WorkspacePersistence';
 import { AutoUpdateService, type AppUpdaterLike } from '../../src/main/AutoUpdateService';
@@ -150,5 +152,15 @@ describe('Auto-Update IPC Contract', () => {
     }
     expect(received).toHaveLength(1);
     vi.doUnmock('electron');
+  });
+
+  it('keeps preload.ts free of runtime relative imports so Electron sandbox can load it', () => {
+    const preloadSource = readFileSync(resolve(__dirname, '../../src/main/preload.ts'), 'utf8');
+    const runtimeRelativeImports = Array.from(
+      preloadSource.matchAll(/^\s*import\s+(?!type\b)[^;]*?\bfrom\s+(['"]\..*?\1)/gm),
+      (m) => m[0],
+    );
+
+    expect(runtimeRelativeImports).toEqual([]);
   });
 });

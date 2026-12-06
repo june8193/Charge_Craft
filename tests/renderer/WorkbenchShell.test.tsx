@@ -1028,7 +1028,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     });
   });
 
-  it('integrates StatusBar version trigger, auto/manual UpdateBanner visibility, and hides UpdateBanner in AuxiliaryWindowView', async () => {
+  it('integrates Top HUD update check button, auto/manual UpdateBanner visibility, and hides UpdateBanner in AuxiliaryWindowView', async () => {
     const baseBridge = createInMemoryWorkspaceBridge();
     let emitUpdateStatus: ((status: AppUpdateStatus) => void) | null = null;
     const checkForUpdates = vi.fn(async () => ({
@@ -1054,22 +1054,29 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
       expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
-      expect(screen.getByTestId('status-bar-update-btn')).toHaveTextContent('v2.0.0');
+      expect(screen.getByTestId('status-bar-version')).toHaveTextContent('v2.0.0');
     });
+
+    const hudUpdateBtn = screen.getByTestId('hud-check-updates-btn');
+    expect(hudUpdateBtn).toHaveTextContent('업데이트 확인');
+    expect(hudUpdateBtn).not.toBeDisabled();
 
     // Auto checking / downloading must remain silent (no UpdateBanner)
     act(() => {
       emitUpdateStatus?.({ state: 'checking', source: 'auto' });
     });
     expect(screen.queryByTestId('update-banner')).not.toBeInTheDocument();
+    expect(screen.getByTestId('hud-update-spinner')).toBeInTheDocument();
+    expect(hudUpdateBtn).toHaveTextContent('확인 중…');
+    expect(hudUpdateBtn).toBeDisabled();
 
     act(() => {
       emitUpdateStatus?.({ state: 'downloading', version: '2.1.0', percent: 50, source: 'auto' });
     });
     expect(screen.queryByTestId('update-banner')).not.toBeInTheDocument();
 
-    // Clicking StatusBar version button triggers manual check and shows manual states
-    fireEvent.click(screen.getByTestId('status-bar-update-btn'));
+    // Clicking Top HUD update check button triggers manual check and shows manual states
+    fireEvent.click(hudUpdateBtn);
     expect(checkForUpdates).toHaveBeenCalledTimes(1);
 
     act(() => {
@@ -1080,12 +1087,19 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     fireEvent.click(screen.getByTestId('update-banner-dismiss'));
     expect(screen.queryByTestId('update-banner')).not.toBeInTheDocument();
 
-    // Auto downloaded shows UpdateBanner and StatusBar Update badge; clean workspace installs directly
+    // Auto downloaded shows UpdateBanner and HUD Update badge; clicking HUD button reopens dismissed banner without re-checking
     act(() => {
       emitUpdateStatus?.({ state: 'downloaded', version: '2.1.0', source: 'auto' });
     });
     expect(screen.getByTestId('update-banner')).toHaveTextContent('2.1.0');
-    expect(screen.getByTestId('status-bar-update-badge')).toHaveTextContent('Update');
+    expect(screen.getByTestId('hud-update-badge')).toHaveTextContent('Update');
+
+    fireEvent.click(screen.getByTestId('update-banner-dismiss'));
+    expect(screen.queryByTestId('update-banner')).not.toBeInTheDocument();
+
+    fireEvent.click(hudUpdateBtn);
+    expect(checkForUpdates).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('update-banner')).toHaveTextContent('2.1.0');
 
     fireEvent.click(screen.getByTestId('update-banner-install'));
     expect(quitAndInstallUpdate).toHaveBeenCalledTimes(1);

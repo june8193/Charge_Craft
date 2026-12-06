@@ -118,7 +118,7 @@ export class AutoUpdateService {
     }
 
     this.onBeforeQuitAndInstall?.();
-    this.updater.quitAndInstall();
+    this.updater.quitAndInstall(true, true);
     return true;
   }
 
