@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Annotation, Compartment, EditorState, RangeSet, StateEffect, StateField } from '@codemirror/state';
+import {
+  Annotation,
+  Compartment,
+  EditorSelection,
+  EditorState,
+  RangeSet,
+  StateEffect,
+  StateField,
+} from '@codemirror/state';
 import {
   Decoration,
   EditorView,
@@ -10,7 +18,10 @@ import {
   type DecorationSet,
 } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
+import { acceptCompletion } from '@codemirror/autocomplete';
+import { indentLess, indentMore } from '@codemirror/commands';
 import { cpp } from '@codemirror/lang-cpp';
+import { indentUnit } from '@codemirror/language';
 import { oneDark } from '@codemirror/theme-one-dark';
 import {
   findManualSymbolAtOffset,
@@ -101,25 +112,94 @@ const modeCompartment = new Compartment();
 const readOnlyCompartment = new Compartment();
 const externalSyncAnnotation = Annotation.define<boolean>();
 
-function buildReadOnlyExtension(readOnly: boolean) {
+const C_INDENT_SIZE = 2;
+const C_INDENT_UNIT = '  ';
+const MAKEFILE_TAB_SIZE = 4;
+
+export function buildReadOnlyExtension(readOnly: boolean) {
   return [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)];
 }
 
-function buildModeExtension(isMakefile: boolean) {
+function isMultiLineSelection(state: EditorState): boolean {
+  return state.selection.ranges.some(
+    (range) =>
+      !range.empty &&
+      state.doc.lineAt(range.from).number !== state.doc.lineAt(range.to).number,
+  );
+}
+
+function computeSpaceTabInsert(lineTextBeforeCursor: string, tabSize: number): string {
+  let col = 0;
+  for (const ch of lineTextBeforeCursor) {
+    if (ch === '\t') {
+      col += tabSize - (col % tabSize);
+    } else {
+      col += 1;
+    }
+  }
+  const spaces = tabSize - (col % tabSize);
+  return ' '.repeat(spaces);
+}
+
+function buildTabIndentKeymap(isMakefile: boolean) {
+  return keymap.of([
+    {
+      key: 'Tab',
+      run(view) {
+        if (view.state.readOnly) {
+          return false;
+        }
+        if (acceptCompletion(view)) {
+          return true;
+        }
+        if (isMultiLineSelection(view.state)) {
+          indentMore(view);
+          return true;
+        }
+        if (isMakefile) {
+          view.dispatch(view.state.replaceSelection('\t'));
+          return true;
+        }
+        const tr = view.state.changeByRange((range) => {
+          const line = view.state.doc.lineAt(range.from);
+          const beforeCursor = line.text.slice(0, range.from - line.from);
+          const insert = computeSpaceTabInsert(beforeCursor, C_INDENT_SIZE);
+          return {
+            changes: { from: range.from, to: range.to, insert },
+            range: EditorSelection.cursor(range.from + insert.length),
+          };
+        });
+        view.dispatch(tr);
+        return true;
+      },
+    },
+    {
+      key: 'Shift-Tab',
+      run(view) {
+        if (view.state.readOnly) {
+          return false;
+        }
+        indentLess(view);
+        return true;
+      },
+    },
+  ]);
+}
+
+export function buildModeExtension(isMakefile: boolean) {
   if (!isMakefile) {
-    return [cpp()];
+    return [
+      cpp(),
+      indentUnit.of(C_INDENT_UNIT),
+      EditorState.tabSize.of(C_INDENT_SIZE),
+      buildTabIndentKeymap(false),
+    ];
   }
   return [
     highlightWhitespace(),
-    keymap.of([
-      {
-        key: 'Tab',
-        run(view) {
-          view.dispatch(view.state.replaceSelection('\t'));
-          return true;
-        },
-      },
-    ]),
+    indentUnit.of('\t'),
+    EditorState.tabSize.of(MAKEFILE_TAB_SIZE),
+    buildTabIndentKeymap(true),
   ];
 }
 
