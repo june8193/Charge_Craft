@@ -5,6 +5,20 @@
 
 ---
 
+## [2.4.0] - 2026-12-06
+
+### Added
+- **커스텀 32px 타이틀바 & `File`/`Help` 애플리케이션 메뉴바**: 메인 창과 보조 창에 다크 테마 32px 커스텀 타이틀바(`TitleBar`, `titleBarStyle: 'hidden'` + OS 창 제어 오버레이)를 적용하고, 메인 창 좌측 `File`(`종료`)·`Help`(`Docs & Help`, `업데이트 확인…`, `버전 정보`) 드롭다운 메뉴 및 앱 IPC(`APP_QUIT`, `APP_SHOW_VERSION`) 추가 ([상세 스펙](.backlog/done/titlebar-menu-and-update-ux/spec.md))
+- **자동 업데이트 UX 개선 및 진행 피드백 일원화**: `Help > 업데이트 확인…` 메뉴와 업데이트 상태 머신을 연동해 백그라운드 진행 중 메뉴 비활성화·진행률 라벨 및 하단 `StatusBar` 자동 진행 인디케이터를 제공하고, 수동 확인 시 `source: 'manual'` 승격·`UpdateBanner` `isInstalling` 중복 클릭 방지·Windows NSIS 설치 진행 창 노출(`quitAndInstall(false, true)`) 적용 ([상세 스펙](.backlog/done/titlebar-menu-and-update-ux/spec.md))
+- **에디터 탭 드래그 앤 드롭 2패인 분할 및 드래그 아웃 분리 피드백**: 단일 패인 에디터 본문 좌·우 가장자리 드래그 프리뷰 및 방향성 2패인 분할(단일 탭 복제 분할·다중 탭 이동 분할), 2패인 본문 드롭 이동, 탭 우클릭 `◫ 오른쪽으로 분할` 메뉴, 창 밖·상단 HUD·창 경계 드래그 시 `↗ 놓으면 새 창으로 분리` 안내 배지 및 최대화 창 경계 드롭 분리 추가 ([상세 스펙](.backlog/done/editor-tab-dnd-and-bar-cleanup/spec.md))
+- **`Docs & Help` Markdown 클립보드 복사 버튼**: `Docs & Reference Manual` 탭에서 현재 문서를 Markdown 형식으로 변환해 클립보드에 복사할 수 있는 버튼 추가
+
+### Changed
+- **에디터 상단 바·HUD·상태바 크롬 정리 및 UI 용어 사전 동기화**: 에디터 상단 바 우측 중복 액션(`↗ 새 창으로 분리`, `Split`, `Build`, `.i Preview`, `Flash/SRAM` 배지)과 상단 HUD 업데이트 버튼·하단 상태바 버전 표시를 제거해 작업 공간을 정리하고, 모든 UI 변경 사항을 `docs/ui-glossary.md`에 반영 ([타이틀바 스펙](.backlog/done/titlebar-menu-and-update-ux/spec.md), [에디터 탭 스펙](.backlog/done/editor-tab-dnd-and-bar-cleanup/spec.md))
+
+### Fixed
+- **코드 에디터 `Tab` / `Shift+Tab` 들여쓰기 동작 수정**: `CodeMirrorEditor`에서 C/H 및 `Makefile` 모드에 맞는 `Tab` / `Shift+Tab` 들여쓰기·내어쓰기 처리 추가
+
 ## [2.3.0] - 2026-12-06
 
 ### Added
