@@ -4260,3 +4260,129 @@ body,
   color: var(--cc-text-muted);
   font-family: var(--cc-font-mono);
 }
+
+/* Stage 0-1 Spotlight Walkthrough */
+.cc-hud-spotlight-resume-btn {
+  padding: 3px 10px;
+  border-radius: var(--cc-radius-sm);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  background: rgba(14, 165, 233, 0.16);
+  color: #bae6fd;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cc-hud-spotlight-resume-btn:hover {
+  background: rgba(14, 165, 233, 0.28);
+  color: #ffffff;
+}
+
+.cc-spotlight-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.cc-spotlight-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cc-spotlight-dim {
+  position: fixed;
+  background: rgba(4, 8, 16, 0.72);
+  pointer-events: none;
+}
+
+.cc-spotlight-cutout {
+  position: fixed;
+  border-radius: 6px;
+  border: 2px solid #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.28), 0 0 18px rgba(56, 189, 248, 0.35);
+  pointer-events: none;
+  transition: top 0.15s ease, left 0.15s ease, width 0.15s ease, height 0.15s ease;
+}
+
+.cc-spotlight-tooltip {
+  position: fixed;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  padding: 12px 14px;
+  border-radius: var(--cc-radius-md, 8px);
+  border: 1px solid #38bdf8;
+  background: #0f172a;
+  color: #e2e8f0;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+  z-index: 61;
+}
+
+.cc-spotlight-tooltip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.cc-spotlight-step-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: #38bdf8;
+}
+
+.cc-spotlight-hide-btn {
+  padding: 2px 8px;
+  border-radius: var(--cc-radius-sm);
+  border: 1px solid var(--cc-border);
+  background: transparent;
+  color: var(--cc-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cc-spotlight-hide-btn:hover {
+  color: #ffffff;
+  border-color: var(--cc-border-strong);
+}
+
+.cc-spotlight-title {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.cc-spotlight-desc {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+
+.cc-spotlight-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.cc-spotlight-btn {
+  padding: 5px 10px;
+  border-radius: var(--cc-radius-sm);
+  border: 1px solid var(--cc-border);
+  background: var(--cc-btn-bg);
+  color: var(--cc-text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cc-spotlight-btn.is-primary {
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #ffffff;
+}

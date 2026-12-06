@@ -121,6 +121,19 @@ import { TechTreeOverlay } from './TechTreeOverlay';
 import { TestbedStage } from './TestbedStage';
 import { UpdateBanner } from './UpdateBanner';
 import { useDatasheetNavigation } from './useDatasheetNavigation';
+import { SpotlightOverlay } from './SpotlightOverlay';
+import {
+  SPOTLIGHT_STAGE_ID,
+  SPOTLIGHT_STEPS,
+  advanceSpotlightStep,
+  completeSpotlightTour,
+  createInitialSpotlightState,
+  goToPreviousSpotlightStep,
+  hideSpotlightTour,
+  hasStage01Pin1Code,
+  resumeSpotlightTour,
+  type SpotlightWalkthroughState,
+} from './spotlightWalkthroughModel';
 
 export const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   status: 'idle',
@@ -213,6 +226,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus>({ state: 'idle' });
   const [isUpdateBannerDismissed, setIsUpdateBannerDismissed] = useState(false);
   const [isDirtyUpdateConfirmOpen, setIsDirtyUpdateConfirmOpen] = useState(false);
+  const [spotlightState, setSpotlightState] = useState<SpotlightWalkthroughState>(() =>
+    createInitialSpotlightState(DEFAULT_STAGE_ID, true),
+  );
   const breakpointsRef = useRef<SourceBreakpoint[]>([]);
   breakpointsRef.current = breakpoints;
 
@@ -493,6 +509,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
       if (result.passed) {
         commitProgress(nextProgress, nextSnapshots);
+        if (result.stageId === SPOTLIGHT_STAGE_ID) {
+          setSpotlightState((prev) => completeSpotlightTour(prev));
+        }
       }
 
       const runRecheckBuild = (prevStageId: string) =>
@@ -553,6 +572,9 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       setStageProgress(snapshot.stageProgress);
       setMilestoneSnapshots(snapshot.milestoneSnapshots ?? {});
       setBuildConfig(loadedBuildConfig);
+      const loadedStageId = snapshot.layout.activeStageId ?? DEFAULT_STAGE_ID;
+      const isStage01Cleared = snapshot.stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared';
+      setSpotlightState(createInitialSpotlightState(loadedStageId, isStage01Cleared));
       if (ensured.added) {
         void bridge.saveWorkspace({
           playerFiles: ensured.playerFiles,
@@ -611,6 +633,19 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     [layout, playerFiles],
   );
 
+  const handleOpenManualSection = useCallback(
+    (sectionIdOrAlias: string) => {
+      openManualSection(sectionIdOrAlias);
+      if (activeStageId === SPOTLIGHT_STAGE_ID) {
+        const resolved = registry.resolveManualSection(sectionIdOrAlias, activeStageId);
+        if ((resolved?.id ?? sectionIdOrAlias) === 'mcu-gpio') {
+          setSpotlightState((prev) => advanceSpotlightStep(prev, 'open-gpio-doc'));
+        }
+      }
+    },
+    [activeStageId, openManualSection, registry],
+  );
+
   const updateFileContent = useCallback(
     (targetPath: string, nextCode: string) => {
       if (!layout) {
@@ -643,8 +678,15 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         });
         return nextFiles;
       });
+      if (
+        activeStageId === SPOTLIGHT_STAGE_ID &&
+        targetPath === 'src/main.c' &&
+        hasStage01Pin1Code(nextCode)
+      ) {
+        setSpotlightState((prev) => advanceSpotlightStep(prev, 'write-pin1-code'));
+      }
     },
-    [buildConfig, layout, milestoneSnapshots, schedulePersist, stageProgress],
+    [activeStageId, buildConfig, layout, milestoneSnapshots, schedulePersist, stageProgress],
   );
 
   const commitWorkspaceMutation = useCallback(
@@ -921,7 +963,10 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       simClientRef.current?.reset();
     }
     simClientRef.current?.run();
-  }, [handleBuild, simSnapshot.status]);
+    if (activeStageId === SPOTLIGHT_STAGE_ID) {
+      setSpotlightState((prev) => advanceSpotlightStep(prev, 'run-sandbox'));
+    }
+  }, [activeStageId, handleBuild, simSnapshot.status]);
 
   const handleSandboxPause = useCallback(() => {
     simClientRef.current?.pause();
@@ -1181,13 +1226,19 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         setBuildConfig(injected.buildConfig);
       }
       setManualSectionId(nextStage.defaultManualSectionId ?? 'mcu-gpio');
+      setSpotlightState(
+        createInitialSpotlightState(
+          stageId,
+          stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared',
+        ),
+      );
       updateLayout((prev) => ({
         ...prev,
         activeStageId: stageId,
         activeMode: 'lab',
       }));
     },
-    [buildConfig, playerFiles, registry, setManualSectionId, updateLayout],
+    [buildConfig, playerFiles, registry, setManualSectionId, stageProgress, updateLayout],
   );
 
   const activeStage = registry.getStage(activeStageId) ?? registry.getStage(DEFAULT_STAGE_ID);
@@ -1342,7 +1393,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       registry={registry}
       activeStageId={activeStageId}
       onOpenConceptHelp={(conceptId) => openConceptHelp(conceptId)}
-      onOpenManualSection={openManualSection}
+      onOpenManualSection={handleOpenManualSection}
     >
       <div className="cc-workbench-root cc-docked-shell" data-testid="docked-workbench-shell">
         {/* Top HUD */}
@@ -1388,6 +1439,18 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
           </nav>
 
           <div className="cc-hud-right">
+            {activeStageId === SPOTLIGHT_STAGE_ID &&
+              (!spotlightState.isVisible ||
+                spotlightState.currentStepIndex >= SPOTLIGHT_STEPS.length) && (
+                <button
+                  type="button"
+                  className="cc-hud-spotlight-resume-btn"
+                  data-testid="spotlight-resume-btn"
+                  onClick={() => setSpotlightState((prev) => resumeSpotlightTour(prev))}
+                >
+                  🔦 스포트라이트 가이드 다시 켜기
+                </button>
+              )}
             {certifiedBadges.map((ch) => (
               <span key={ch.certId} className="cc-hud-badge is-cert" data-testid={ch.certTestId}>
                 {ch.certLabel}
@@ -1551,7 +1614,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
                     key={activeStage.id}
                     stage={activeStage}
                     isCleared={stageProgress[activeStageId]?.status === 'cleared'}
-                    onOpenManualSection={openManualSection}
+                    onOpenManualSection={handleOpenManualSection}
                     onOpenStageConcepts={() => openConceptHelp(undefined, 'stage')}
                   />
                 )}
@@ -1564,7 +1627,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
                     conceptFilter={conceptFilter}
                     activeConceptId={activeConceptId}
                     onSelectTab={selectManualTab}
-                    onSelectSection={openManualSection}
+                    onSelectSection={handleOpenManualSection}
                     onSelectConceptFilter={setConceptFilter}
                     onSelectConcept={(conceptId) => openConceptHelp(conceptId)}
                   />
@@ -1603,7 +1666,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               onDebugStepOver={handleDebugStepOver}
               onDebugStepInto={handleDebugStepInto}
               onDebugStepInstruction={handleDebugStepInstruction}
-              onOpenManualSection={openManualSection}
+              onOpenManualSection={handleOpenManualSection}
               onPopOutTab={handlePopOutTab}
             />
 
@@ -1689,7 +1752,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
                     }
                     onSelectDiagnostic={handleSelectDiagnostic}
                     onApplyQuickFix={handleApplyQuickFix}
-                    onOpenManualSection={openManualSection}
+                    onOpenManualSection={handleOpenManualSection}
                   />
                 </section>
               </>
@@ -1878,6 +1941,22 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             </div>
           </div>
         )}
+        {layout.activeMode === 'lab' &&
+          activeStageId === SPOTLIGHT_STAGE_ID &&
+          spotlightState.isVisible &&
+          spotlightState.currentStepIndex < SPOTLIGHT_STEPS.length && (
+            <SpotlightOverlay
+              state={spotlightState}
+              onPrev={() => setSpotlightState((prev) => goToPreviousSpotlightStep(prev))}
+              onNext={() => {
+                setSpotlightState((prev) => advanceSpotlightStep(prev, 'inspect-gpio-pin1'));
+                updateLayout((prev) =>
+                  openEditorTab(prev, { kind: 'file', path: 'src/main.c' }, getViewportSize()),
+                );
+              }}
+              onHide={() => setSpotlightState((prev) => hideSpotlightTour(prev))}
+            />
+          )}
       </div>
     </InlineConceptProvider>
   );

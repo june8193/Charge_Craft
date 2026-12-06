@@ -12,7 +12,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 +---------------------------------------------------------------------------------------------------+
 | 상단 HUD 바 (Top HUD)                                                                              |
 | 좌: [1. Lab & Code]  [2. Build Pipeline]  [3. Tech Tree & Cert]                                   |
-| 우: [Ch N Certified]  [회귀 경고 / Ch N 회귀: 통과]  [◧ Left] [⬓ Bottom] [◨ Right]                 |
+| 우: [🔦 스포트라이트 가이드 다시 켜기(0-1 숨김 시)] [Ch N Certified] [회귀] [◧ Left][⬓ Bottom][◨ Right]|
 +---------------------------------------------------------------------------------------------------+
 | [조건부] 업데이트 배너 (UpdateBanner): 상태/진행률 바, [지금 재시작하여 설치] [나중에] [다시 시도] [×] |
 +---------------------------------------------------------------------------------------------------+
@@ -27,9 +27,10 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | 하단 상태바 (Status Bar): [Stage 1-1] [MCU: IDLE] [0 errors]   [Flash -- · SRAM --] [vX.Y.Z (Update)]|
 +---------------------------------------------------------------------------------------------------+
 
-[모드 전환 시 풀스크린 오버레이]
+[모드 전환 시 풀스크린 오버레이 · 조건부 가이드]
 - [2. Build Pipeline] 선택 → 빌드 파이프라인 오버레이 (BuildPipelineOverlay)
 - [3. Tech Tree & Cert] 선택 → 테크 트리 오버레이 (TechTreeOverlay)
+- Stage 0-1 활성 시 → 5단계 스포트라이트 워크스루 (SpotlightOverlay: 딤 백드롭 + 컷아웃 + 말풍선)
 ```
 
 ---
@@ -49,6 +50,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **업데이트 배너 (UpdateBanner)** | `지금 재시작하여 설치`, `나중에`, `다시 시도`, `×`, 진행률 바, `미저장 파일 확인` 모달 (`취소`/`재시작하여 설치`) | `src/renderer/workbench/UpdateBanner.tsx`, `WorkbenchShell.tsx` (`.cc-update-banner`) | 메인 `WorkbenchShell` 상단 HUD 바로 아래에 렌더링되는 슬림 업데이트 배너. 자동 확인(`source: 'auto'`)은 `downloaded` 상태에서만 표시하고, 수동 확인(`source: 'manual'`)은 `idle` 외 전 상태(`checking`·`available`·`downloading` 진행률 바·`downloaded`·`up-to-date`·`error`·`unsupported`)를 표시함. `AuxiliaryWindowView`에는 렌더링하지 않음 |
 | **챕터 인증 배지** | `Ch 1~4 Certified`, `Final EVSE Certified` | `WorkbenchShell.tsx` (`.cc-hud-badge.is-cert`) | 챕터 인증(`ch1-cert` ~ `ch5-cert`) 통과 시 상단 HUD 우측에 표시되는 인증 배지 |
 | **회귀 상태 배지** | `회귀 경고: ...` / `Ch N 회귀: 통과` | `WorkbenchShell.tsx` (`.cc-hud-badge`) | 누적 스테이지 회귀 발생 여부 표시 및 클릭 시 테크 트리 오버레이로 이동 |
+| **스포트라이트 워크스루 (SpotlightOverlay)** | `Stage 0-1 가이드 · N / 5`, `← 이전`, `다음 →`, `투어 숨기기`, `🔦 스포트라이트 가이드 다시 켜기` | `src/renderer/workbench/SpotlightOverlay.tsx`, `spotlightWalkthroughModel.ts` (`.cc-spotlight-overlay`) | Stage `0-1` 진입 시 대상 UI 요소만 밝은 컷아웃으로 강조하고 나머지 영역을 딤 처리하며 5단계(`GPIO 데이터시트 열기` → `Pin 1 확인` → `Pin 1 코드 2줄 작성` → `Sandbox Run` → `Verify`)를 안내하는 인터랙티브 투어 오버레이. 숨김 시 상단 HUD 우측 `🔦 스포트라이트 가이드 다시 켜기` 버튼으로 재개 가능 (`1-1` 이상에서는 자동 표시되지 않음) |
 
 ### 테스트베드 영역 (`TestbedStage` — 오른쪽 사이드바 100%)
 
@@ -139,3 +141,4 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **테스트베드 PCB 신호 흐름 · Hi-Z 경고 (Signal Flow & Hi-Z Warning)** | 출력(`P0`/`P1`/`P2`) 및 입력(`P8`) 트레이스에 `driven` 시 방향성 연속 흐름(`MCU → 부품` / `AUX SW → MCU`)과 `LOW → HIGH` 단발 이동 펄스를 재생하고, `GPIO_DIR=0`·`GPIO_OUT=1`일 때 `Hi-Z!` 경고 배지 표시 및 LED/코일 구동을 차단함. `PAUSED`/스냅샷 커서에서는 연속 흐름을 일시정지(스텝 전환 시 단발 펄스만 재생)하며, 배속(`0.1x~5x`)에 따라 주기를 완만히 클램핑(`350ms~1400ms`)하고 `HARDFAULT` 시 MCU에 붉은 경고/`FAULT` 배지를 표시함 | `testbedBoardModel.ts`, `buildTestbedBoardViewModel`, `PinSignalState`, `McuVisualState` |
 | **테스트베드 PCB 보드 직접 조작 · 호버 툴팁 (Board Direct AUX Toggle & Tooltip)** | 보드 위 `AUX SW (Pin 8)`(`pcb-part-aux-sw`) 클릭 또는 `Enter`/`Space` 키로 `AUX INPUT`을 직접 토글해 펌웨어 `GPIO_IN[8]` 및 `CONTACTOR COIL`과 록스텝 연동하며, MCU·4개 부품 호버/포커스 시 핀 번호와 MMIO 레지스터 비트 툴팁(`pcb-tooltip`)을 표시함 | `TestbedPcbBoard.tsx`, `onToggleAux`, `pcb-part-aux-sw`, `pcb-tooltip` |
 | **자동·수동 업데이트 배너 및 미저장 확인 가드 (App Update UI & Dirty Guard)** | `StatusBar` 우측 버전(`vX.Y.Z`) 버튼 클릭 시 수동 업데이트 확인을 트리거하고, `checking` 중 스피너 및 `downloaded` 시 `Update` 배지를 표시함. `UpdateBanner`는 자동 확인 시 `downloaded`에만 노출되며, `지금 재시작하여 설치` 클릭 시 `dirtyPaths`가 비어 있지 않으면 `미저장 파일 확인` 모달(`취소`/`재시작하여 설치`)로 사용자 확인을 거친 뒤 설치를 진행함 | `UpdateBanner.tsx`, `StatusBar.tsx`, `WorkbenchShell.tsx`, `shouldShowUpdateBanner`, `dirtyPaths` |
+| **Stage 0-1 스포트라이트 워크스루 (Spotlight Walkthrough)** | Stage `0-1` 활성(미클리어) 시 5단계(`open-gpio-doc` → `inspect-gpio-pin1` → `write-pin1-code` → `run-sandbox` → `submit-verify`)를 대상 요소 클릭·완료 상태에 따라 자동 전이하며, `← 이전`, `다음 →`, `투어 숨기기` 및 상단 HUD `🔦 스포트라이트 가이드 다시 켜기` 토글과 창 크기 변경(`resize`) 시 컷아웃·말풍선 좌표 재계산 및 경계 클램핑을 수행함 (`1-1` 이상에서는 자동 표시되지 않음) | `SpotlightOverlay.tsx`, `spotlightWalkthroughModel.ts`, `WorkbenchShell.tsx`, `spotlightState` |

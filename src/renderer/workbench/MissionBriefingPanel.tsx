@@ -201,6 +201,7 @@ export function MissionBriefingPanel({
             <button
               type="button"
               className="cc-briefing-shortcut-btn"
+              data-testid="briefing-gpio-doc-btn"
               onClick={() => onOpenManualSection('mcu-gpio')}
             >
               GPIO 데이터시트 바로가기
@@ -208,6 +209,7 @@ export function MissionBriefingPanel({
             <button
               type="button"
               className="cc-briefing-shortcut-btn"
+              data-testid="briefing-c-basics-btn"
               onClick={() => onOpenManualSection('c-basics')}
             >
               이 스테이지 필수 C 문법 가이드
