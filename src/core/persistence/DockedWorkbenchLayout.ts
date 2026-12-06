@@ -15,6 +15,7 @@ export interface EditorPaneState {
 }
 
 export type EditorPaneId = 'primary' | 'secondary';
+export type EditorSplitDirection = 'left' | 'right';
 
 export interface DockedWorkbenchLayout {
   schemaVersion: 2;
@@ -701,6 +702,59 @@ export function splitEditorPane(
   );
   const tab = sourcePane.tabs[resolvedIndex]!;
   return openEditorTab(layout, tab, viewport, 'secondary');
+}
+
+export function splitEditorPaneByDrop(
+  layout: DockedWorkbenchLayout,
+  fromPane: EditorPaneId,
+  fromIndex: number,
+  direction: EditorSplitDirection,
+  viewport: ViewportSize,
+): DockedWorkbenchLayout {
+  const source = getPaneState(layout.editor, fromPane);
+  if (!source || fromIndex < 0 || fromIndex >= source.tabs.length) {
+    return layout;
+  }
+
+  if (layout.editor.secondaryPane !== null) {
+    const targetPane: EditorPaneId = direction === 'left' ? 'primary' : 'secondary';
+    if (fromPane === targetPane) {
+      return layout;
+    }
+    return moveEditorTabToPane(layout, fromPane, fromIndex, targetPane, undefined, viewport);
+  }
+
+  const draggedTab = source.tabs[fromIndex]!;
+  if (source.tabs.length === 1) {
+    const duplicatedPane: EditorPaneState = { tabs: [draggedTab], activeTabIndex: 0 };
+    return clampDockedWorkbenchLayout(
+      {
+        ...layout,
+        editor: {
+          ...layout.editor,
+          primaryPane: duplicatedPane,
+          secondaryPane: { ...duplicatedPane, tabs: [...duplicatedPane.tabs] },
+          activePane: direction === 'left' ? 'primary' : 'secondary',
+        },
+      },
+      viewport,
+    );
+  }
+
+  const remainingPane = removeTabFromPane(source, fromIndex);
+  const isolatedPane: EditorPaneState = { tabs: [draggedTab], activeTabIndex: 0 };
+  return clampDockedWorkbenchLayout(
+    {
+      ...layout,
+      editor: {
+        ...layout.editor,
+        primaryPane: direction === 'left' ? isolatedPane : remainingPane,
+        secondaryPane: direction === 'left' ? remainingPane : isolatedPane,
+        activePane: direction === 'left' ? 'primary' : 'secondary',
+      },
+    },
+    viewport,
+  );
 }
 
 export function collapseSecondaryEditorPane(

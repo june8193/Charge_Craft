@@ -1801,9 +1801,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               registry={registry}
               activeStageId={activeStageId}
               liveRegisters={liveRegisters}
-              memoryUsage={memoryUsage}
-              isBuilding={isBuilding}
-              hasPreprocessedSource={preprocessedSource !== null}
               simStatus={simSnapshot.status}
               displayedSnapshot={displayedSnapshot}
               isSnapshotCursorActive={cursorSnapshot !== null}
@@ -1812,8 +1809,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               onUpdateLayout={updateLayout}
               onCodeChange={updateFileContent}
               onToggleBreakpoint={handleToggleBreakpoint}
-              onBuild={() => void handleBuild()}
-              onOpenPreprocessed={() => openBottomTab('preprocessed')}
               onDebugContinue={handleDebugContinue}
               onDebugStepOver={handleDebugStepOver}
               onDebugStepInto={handleDebugStepInto}

@@ -69,8 +69,8 @@ describe('Makefile Editor Tab Visualization & One-Click Quick Fix', () => {
       expect(screen.getByTestId('explorer-file-Makefile')).toBeInTheDocument();
     });
 
-    // Trigger Build -> should fail with missing separator & show Quick Fix button
-    fireEvent.click(screen.getByTestId('build-button'));
+    // Trigger auto-build via Sandbox Run -> should fail with missing separator & show Quick Fix button
+    fireEvent.click(screen.getByTestId('sandbox-run-btn'));
 
     await waitFor(() => {
       expect(screen.getByTestId('diagnostic-quickfix-0')).toBeInTheDocument();
@@ -85,8 +85,8 @@ describe('Makefile Editor Tab Visualization & One-Click Quick Fix', () => {
       expect(editorText).toContain('$(LD) -T system/linker.ld');
     });
 
-    // Build again -> should succeed!
-    fireEvent.click(screen.getByTestId('build-button'));
+    // Run again -> auto-build should succeed!
+    fireEvent.click(screen.getByTestId('sandbox-run-btn'));
     await waitFor(() => {
       expect(screen.queryByTestId('diagnostic-card-0')).not.toBeInTheDocument();
     });

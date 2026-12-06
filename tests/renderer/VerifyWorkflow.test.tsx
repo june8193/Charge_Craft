@@ -401,7 +401,7 @@ describe('Stage 1-3 Serial Monitor Unlock, Persistence & Oscilloscope UART_TX', 
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
     });
 
-    // Start Sandbox Run, open drawer via .i Preview, and switch to unlocked UART0 tab
+    // Start Sandbox Run, open bottom drawer, and switch to unlocked UART0 tab
     fireEvent.click(screen.getByTestId('sandbox-run-btn'));
     await waitFor(
       () => {
@@ -410,7 +410,9 @@ describe('Stage 1-3 Serial Monitor Unlock, Persistence & Oscilloscope UART_TX', 
       { timeout: 5000 },
     );
 
-    fireEvent.click(screen.getByText('.i Preview'));
+    if (!screen.queryByTestId('bottom-panel')) {
+      fireEvent.click(screen.getByTestId('hud-toggle-bottom'));
+    }
     await waitFor(() => {
       expect(screen.getByTestId('drawer-tab-uart0')).toBeEnabled();
     });

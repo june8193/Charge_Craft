@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { splitEditorPane, type DockedWorkbenchLayout } from '../../src/core/persistence/DockedWorkbenchLayout';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import { PaneWorkspace } from '../../src/renderer/workbench/PaneWorkspace';
 import { INITIAL_SIM_SNAPSHOT, WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
@@ -16,7 +17,83 @@ if (typeof window.PointerEvent === 'undefined') {
   window.PointerEvent = PolyfillPointerEvent as unknown as typeof PointerEvent;
 }
 
+if (typeof window.DragEvent === 'undefined') {
+  class PolyfillDragEvent extends MouseEvent {
+    readonly dataTransfer: DataTransfer | null;
+    constructor(type: string, params: DragEventInit = {}) {
+      super(type, params);
+      this.dataTransfer = params.dataTransfer ?? null;
+    }
+  }
+  window.DragEvent = PolyfillDragEvent as unknown as typeof DragEvent;
+}
+
+function createSplitPrimaryLayout(baseLayout: DockedWorkbenchLayout): DockedWorkbenchLayout {
+  const split = splitEditorPane(baseLayout, { width: 1440, height: 900 });
+  return {
+    ...split,
+    editor: {
+      ...split.editor,
+      activePane: 'primary',
+    },
+  };
+}
+
+async function createBridgeWithHalLed(splitPrimary = false) {
+  const bridge = createInMemoryWorkspaceBridge();
+  const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+  await bridge.saveWorkspace({
+    ...initial,
+    layout: splitPrimary ? createSplitPrimaryLayout(initial.layout) : initial.layout,
+    playerFiles: [
+      ...initial.playerFiles,
+      { path: 'include/hal_led.h', content: '#pragma once\nvoid led_on(void);\n', mtimeSeq: 2 },
+    ],
+  });
+  return bridge;
+}
+
 describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
+  it('renders only tabs and close buttons in the tab bar without right-side action buttons or memory badge', () => {
+    render(
+      <PaneWorkspace
+        editorLayout={{
+          primaryPane: { tabs: [{ kind: 'file', path: 'src/main.c' }], activeTabIndex: 0 },
+          secondaryPane: null,
+          activePane: 'primary',
+          splitRatio: 0.5,
+        }}
+        playerFiles={[{ path: 'src/main.c', content: 'int main(void) { return 0; }\n', mtimeSeq: 1 }]}
+        dirtyPaths={new Set()}
+        simStatus="idle"
+        displayedSnapshot={INITIAL_SIM_SNAPSHOT}
+        isSnapshotCursorActive={false}
+        breakpoints={[]}
+        jumpToLocation={null}
+        onUpdateLayout={vi.fn()}
+        onCodeChange={vi.fn()}
+        onToggleBreakpoint={vi.fn()}
+        onDebugContinue={vi.fn()}
+        onDebugStepOver={vi.fn()}
+        onDebugStepInto={vi.fn()}
+        onDebugStepInstruction={vi.fn()}
+        onOpenManualSection={vi.fn()}
+        onPopOutTab={vi.fn()}
+      />,
+    );
+
+    const tabBar = screen.getByTestId('editor-tab-bar-primary');
+    expect(within(tabBar).getByTestId('editor-tab-primary-0')).toHaveTextContent('src/main.c');
+    expect(within(tabBar).getByTestId('close-tab-primary-0')).toBeInTheDocument();
+
+    expect(tabBar.querySelector('.cc-tab-actions')).toBeNull();
+    expect(screen.queryByTestId('popout-active-tab-btn')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('split-editor-btn')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('preprocessed-preview-btn')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('build-button')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('build-memory-usage')).not.toBeInTheDocument();
+  });
+
   it('opens tabs from Explorer, switches tabs, tracks dirty state, closes tabs, and persists across remount', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
@@ -78,6 +155,7 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
     await bridge.saveWorkspace({
       ...initial,
+      layout: createSplitPrimaryLayout(initial.layout),
       playerFiles: [
         ...initial.playerFiles,
         { path: 'include/hal_led.h', content: '#pragma once\nvoid led_on(void);\n', mtimeSeq: 2 },
@@ -87,11 +165,6 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
       expect(screen.getByTestId('editor-pane-primary')).toBeInTheDocument();
-    });
-
-    // Split active tab into secondary pane
-    fireEvent.click(screen.getByTestId('split-editor-btn'));
-    await waitFor(() => {
       expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
       expect(screen.getByTestId('editor-split-sash')).toBeInTheDocument();
     });
@@ -143,6 +216,7 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
     await bridge.saveWorkspace({
       ...initial,
+      layout: createSplitPrimaryLayout(initial.layout),
       playerFiles: [
         ...initial.playerFiles,
         { path: 'include/hal_led.h', content: '#pragma once\nvoid led_on(void);\n', mtimeSeq: 2 },
@@ -153,6 +227,7 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
       expect(screen.getByTestId('editor-pane-primary')).toBeInTheDocument();
+      expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
     });
 
     // Open Explorer and open include/hal_led.h and src/hal_led.c in primary pane
@@ -175,12 +250,6 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
       expect(screen.getByTestId('editor-tab-primary-2')).toHaveTextContent('include/hal_led.h');
     });
 
-    // Split active tab (src/hal_led.c) into secondary pane
-    fireEvent.click(screen.getByTestId('split-editor-btn'));
-    await waitFor(() => {
-      expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
-    });
-
     // Drag include/hal_led.h (primary-2) onto secondary tab bar -> moves across panes
     const movingTab = screen.getByTestId('editor-tab-primary-2');
     fireEvent.dragStart(movingTab);
@@ -199,7 +268,7 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
     await waitFor(() => {
       expect(screen.getByTestId('editor-tab-primary-0')).toHaveTextContent('src/hal_led.c');
       expect(screen.getByTestId('editor-tab-primary-1')).toHaveTextContent('src/main.c');
-      expect(screen.getByTestId('editor-tab-secondary-0')).toHaveTextContent('src/hal_led.c');
+      expect(screen.getByTestId('editor-tab-secondary-0')).toHaveTextContent('src/main.c');
       expect(screen.getByTestId('editor-tab-secondary-1')).toHaveTextContent('include/hal_led.h');
     });
   });
@@ -224,9 +293,6 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
           { path: 'include/hal_led.h', content: '#pragma once\nvoid led_on(void);\n', mtimeSeq: 1 },
         ]}
         dirtyPaths={new Set(['src/main.c'])}
-        memoryUsage={null}
-        isBuilding={false}
-        hasPreprocessedSource={false}
         simStatus="paused"
         displayedSnapshot={{
           ...INITIAL_SIM_SNAPSHOT,
@@ -240,8 +306,6 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
         onUpdateLayout={vi.fn()}
         onCodeChange={vi.fn()}
         onToggleBreakpoint={onToggleBreakpoint}
-        onBuild={vi.fn()}
-        onOpenPreprocessed={vi.fn()}
         onDebugContinue={onDebugContinue}
         onDebugStepOver={onDebugStepOver}
         onDebugStepInto={onDebugStepInto}
@@ -287,5 +351,218 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
     const gutterElements = primaryEditor.querySelectorAll('.cm-breakpoint-gutter .cm-gutterElement');
     fireEvent.mouseDown(gutterElements[1]!);
     expect(onToggleBreakpoint).toHaveBeenCalledWith('src/main.c', 1);
+  });
+
+  it('shows left/right split preview on single-pane edge drag and splits on drop for single and multi-tab', async () => {
+    const bridge = await createBridgeWithHalLed();
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-body-primary')).toBeInTheDocument();
+    });
+
+    const bodyEl = screen.getByTestId('editor-body-primary');
+    bodyEl.getBoundingClientRect = () =>
+      ({ left: 0, right: 1000, width: 1000, top: 0, bottom: 600, height: 600, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+
+    // Single-tab drag: left edge -> center -> right edge -> drop
+    const soleTab = screen.getByTestId('editor-tab-primary-0');
+    fireEvent.dragStart(soleTab);
+    fireEvent.dragOver(bodyEl, { clientX: 100 });
+    expect(screen.getByTestId('editor-split-preview-left')).toBeInTheDocument();
+
+    fireEvent.dragOver(bodyEl, { clientX: 500 });
+    expect(screen.queryByTestId('editor-split-preview-left')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('editor-split-preview-right')).not.toBeInTheDocument();
+
+    fireEvent.dragOver(bodyEl, { clientX: 850 });
+    expect(screen.getByTestId('editor-split-preview-right')).toBeInTheDocument();
+
+    fireEvent.drop(bodyEl, { clientX: 850 });
+    fireEvent.dragEnd(soleTab);
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('editor-split-preview-right')).not.toBeInTheDocument();
+      expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
+      expect(screen.getByTestId('editor-tab-primary-0')).toHaveTextContent('src/main.c');
+      expect(screen.getByTestId('editor-tab-secondary-0')).toHaveTextContent('src/main.c');
+      expect(screen.getByTestId('editor-pane-secondary')).toHaveClass('is-active-pane');
+    });
+
+    // Collapse back to single pane, open a second tab, and test multi-tab left edge drop
+    fireEvent.click(screen.getByTestId('close-tab-secondary-0'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('editor-pane-secondary')).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
+    fireEvent.click(await screen.findByTestId('explorer-file-include/hal_led.h'));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-tab-primary-1')).toHaveTextContent('include/hal_led.h');
+    });
+
+    const primaryBody = screen.getByTestId('editor-body-primary');
+    primaryBody.getBoundingClientRect = () =>
+      ({ left: 0, right: 1000, width: 1000, top: 0, bottom: 600, height: 600, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+
+    const secondTab = screen.getByTestId('editor-tab-primary-1');
+    fireEvent.dragStart(secondTab);
+    fireEvent.dragOver(primaryBody, { clientX: 150 });
+    expect(screen.getByTestId('editor-split-preview-left')).toBeInTheDocument();
+    fireEvent.drop(primaryBody, { clientX: 150 });
+    fireEvent.dragEnd(secondTab);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-tab-primary-0')).toHaveTextContent('include/hal_led.h');
+      expect(screen.queryByTestId('editor-tab-primary-1')).not.toBeInTheDocument();
+      expect(screen.getByTestId('editor-tab-secondary-0')).toHaveTextContent('src/main.c');
+      expect(screen.getByTestId('editor-pane-primary')).toHaveClass('is-active-pane');
+    });
+  });
+
+  it('moves tabs across panes when dropped onto the other pane body in 2-pane mode and maintains invariants', async () => {
+    const bridge = await createBridgeWithHalLed(true);
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-pane-primary')).toBeInTheDocument();
+      expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
+    });
+
+    // Open include/hal_led.h in primary pane so primary has [src/main.c, include/hal_led.h] and secondary has [src/main.c]
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
+    fireEvent.click(await screen.findByTestId('explorer-file-include/hal_led.h'));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-tab-primary-1')).toHaveTextContent('include/hal_led.h');
+    });
+
+    // Same-pane body drop is ignored
+    const primaryTab1 = screen.getByTestId('editor-tab-primary-1');
+    fireEvent.dragStart(primaryTab1);
+    fireEvent.dragOver(screen.getByTestId('editor-body-primary'));
+    fireEvent.drop(screen.getByTestId('editor-body-primary'));
+    fireEvent.dragEnd(primaryTab1);
+    expect(screen.getByTestId('editor-tab-primary-1')).toHaveTextContent('include/hal_led.h');
+
+    // Cross-pane body drop: drag include/hal_led.h onto secondary body -> moves to secondary
+    fireEvent.dragStart(screen.getByTestId('editor-tab-primary-1'));
+    fireEvent.dragOver(screen.getByTestId('editor-body-secondary'));
+    expect(screen.getByTestId('editor-body-secondary')).toHaveClass('is-body-drop-target');
+    fireEvent.drop(screen.getByTestId('editor-body-secondary'));
+    fireEvent.dragEnd(primaryTab1);
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('editor-tab-primary-1')).not.toBeInTheDocument();
+      expect(screen.getByTestId('editor-tab-secondary-1')).toHaveTextContent('include/hal_led.h');
+      expect(screen.getByTestId('editor-body-secondary')).not.toHaveClass('is-body-drop-target');
+    });
+
+    // Dragging sole tab from primary onto secondary body -> primary becomes empty, so secondary promotes to primary and collapses to 1 pane!
+    const solePrimaryTab = screen.getByTestId('editor-tab-primary-0');
+    fireEvent.dragStart(solePrimaryTab);
+    fireEvent.dragOver(screen.getByTestId('editor-body-secondary'));
+    fireEvent.drop(screen.getByTestId('editor-body-secondary'));
+    fireEvent.dragEnd(solePrimaryTab);
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('editor-pane-secondary')).not.toBeInTheDocument();
+      expect(screen.getByTestId('editor-tab-primary-0')).toHaveTextContent('src/main.c');
+      expect(screen.getByTestId('editor-tab-primary-1')).toHaveTextContent('include/hal_led.h');
+    });
+  });
+
+  it('shows pop-out and split-right items in tab context menu and splits target tab right on click', async () => {
+    const bridge = await createBridgeWithHalLed();
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-tab-primary-0')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
+    fireEvent.click(await screen.findByTestId('explorer-file-include/hal_led.h'));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-tab-primary-1')).toHaveTextContent('include/hal_led.h');
+    });
+
+    // Right-click on tab 0 (src/main.c, even while tab 1 is active) -> context menu shows both items
+    fireEvent.contextMenu(screen.getByTestId('editor-tab-primary-0'), { clientX: 120, clientY: 40 });
+    const menu = screen.getByTestId('tab-context-menu');
+    expect(within(menu).getByTestId('tab-context-popout')).toHaveTextContent('↗ 새 창으로 분리');
+    const splitRightBtn = within(menu).getByTestId('tab-context-split-right');
+    expect(splitRightBtn).toHaveTextContent('◫ 오른쪽으로 분할');
+
+    fireEvent.click(splitRightBtn);
+    await waitFor(() => {
+      expect(screen.queryByTestId('tab-context-menu')).not.toBeInTheDocument();
+      expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
+      expect(screen.getByTestId('editor-tab-secondary-0')).toHaveTextContent('src/main.c');
+      expect(screen.getByTestId('editor-pane-secondary')).toHaveClass('is-active-pane');
+    });
+  });
+
+  it('shows pop-out feedback badge when dragging tab to window boundary or outside viewport and hides it on return or drag end', () => {
+    const onPopOutTab = vi.fn();
+    render(
+      <PaneWorkspace
+        editorLayout={{
+          primaryPane: { tabs: [{ kind: 'file', path: 'src/main.c' }], activeTabIndex: 0 },
+          secondaryPane: null,
+          activePane: 'primary',
+          splitRatio: 0.5,
+        }}
+        playerFiles={[{ path: 'src/main.c', content: 'int main(void) { return 0; }\n', mtimeSeq: 1 }]}
+        dirtyPaths={new Set()}
+        simStatus="idle"
+        displayedSnapshot={INITIAL_SIM_SNAPSHOT}
+        isSnapshotCursorActive={false}
+        breakpoints={[]}
+        jumpToLocation={null}
+        onUpdateLayout={vi.fn()}
+        onCodeChange={vi.fn()}
+        onToggleBreakpoint={vi.fn()}
+        onDebugContinue={vi.fn()}
+        onDebugStepOver={vi.fn()}
+        onDebugStepInto={vi.fn()}
+        onDebugStepInstruction={vi.fn()}
+        onOpenManualSection={vi.fn()}
+        onPopOutTab={onPopOutTab}
+      />,
+    );
+
+    const tab = screen.getByTestId('editor-tab-primary-0');
+    const bodyEl = screen.getByTestId('editor-body-primary');
+    bodyEl.getBoundingClientRect = () =>
+      ({ left: 100, right: 900, width: 800, top: 80, bottom: 680, height: 600, x: 100, y: 80, toJSON: () => ({}) }) as DOMRect;
+
+    fireEvent.dragStart(tab);
+    expect(screen.queryByTestId('tab-popout-drop-badge')).not.toBeInTheDocument();
+
+    // Drag to window right edge threshold (maximized window simulation)
+    fireEvent.dragOver(window, { clientX: window.innerWidth - 4, clientY: 300 });
+    expect(screen.getByTestId('tab-popout-drop-badge')).toHaveTextContent('↗ 놓으면 새 창으로 분리');
+
+    // Return inside editor body -> badge disappears
+    fireEvent.dragOver(bodyEl, { clientX: 500, clientY: 300 });
+    expect(screen.queryByTestId('tab-popout-drop-badge')).not.toBeInTheDocument();
+
+    // Drag outside viewport -> badge reappears
+    fireEvent.dragOver(window, { clientX: -20, clientY: 200 });
+    expect(screen.getByTestId('tab-popout-drop-badge')).toBeInTheDocument();
+
+    // Drag ends inside editor (cancelled without popout) -> badge disappears
+    fireEvent.dragEnd(tab, { clientX: 500, clientY: 300 });
+    expect(screen.queryByTestId('tab-popout-drop-badge')).not.toBeInTheDocument();
+    expect(onPopOutTab).not.toHaveBeenCalled();
+
+    // Drag to left/bottom window boundary and drop -> triggers onPopOutTab once and clears badge
+    fireEvent.dragStart(tab);
+    fireEvent.dragOver(window, { clientX: 4, clientY: 300 });
+    expect(screen.getByTestId('tab-popout-drop-badge')).toBeInTheDocument();
+    fireEvent.drop(window, { clientX: 4, clientY: 300 });
+    fireEvent.dragEnd(tab, { clientX: 4, clientY: 300 });
+    expect(screen.queryByTestId('tab-popout-drop-badge')).not.toBeInTheDocument();
+    expect(onPopOutTab).toHaveBeenCalledTimes(1);
+    expect(onPopOutTab).toHaveBeenCalledWith('primary', 0);
   });
 });
