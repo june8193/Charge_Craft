@@ -54,9 +54,9 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 
 | 대표 용어 | 화면 라벨 | 코드 파일 · 컴포넌트 | 역할 · 설명 |
 | --- | --- | --- | --- |
-| **테스트베드 스테이지 (TestbedStage)** | `TESTBED // STAGE {id}`, `›` | `src/renderer/workbench/TestbedStage.tsx` (`.cc-testbed-stage`) | 오른쪽 사이드바 100%를 차지하는 시뮬레이션 무대 컨테이너 및 헤더 접기(`›`) 컨트롤 |
-| **테스트베드 헤더 / 클럭 표시부** | `TESTBED // STAGE {id}`, `IDLE`/`RUNNING`/`PAUSED`, `10 MHz · ... ms (... cyc)` | `TestbedStage.tsx` (`.cc-testbed-header`) | 현재 스테이지, 가상 MCU 실행 상태, 경과 시간(ms) 및 누적 사이클 표시 |
-| **샌드박스 실행 컨트롤 바** | `Sandbox Run`, `Pause`, `Reset`, `Verify`, `Speed` (`1x`~) | `TestbedStage.tsx` (`.cc-sandbox-controls`) | 가상 MCU 자유 실행·일시정지·초기화, 스테이지 검증(`Verify`), 배속 조절 컨트롤 |
+| **테스트베드 스테이지 (TestbedStage)** | `TESTBED // STAGE {id}`, `? 사용법`, `›` | `src/renderer/workbench/TestbedStage.tsx` (`.cc-testbed-stage`) | 오른쪽 사이드바 100%를 차지하는 시뮬레이션 무대 컨테이너, 헤더 사용법 토글(`? 사용법`), 접기(`›`) 컨트롤 |
+| **테스트베드 헤더 / 클럭 표시부 · 미니 가이드** | `TESTBED // STAGE {id}`, `? 사용법`, `IDLE`/`RUNNING`/`PAUSED`, `10 MHz · ... ms (... cyc)`, `Testbed 2단계 사용 흐름` | `TestbedStage.tsx` (`.cc-testbed-header`, `.cc-testbed-usage-guide`) | 현재 스테이지, 가상 MCU 실행 상태, 경과 시간(ms), 누적 사이클 표시 및 `? 사용법` 클릭 시 펼치기/접기되는 2단계(`Sandbox Run` → `Verify`) 미니 가이드 |
+| **테스트베드 실행 · 채점 컨트롤 바** | `실험실 실행 (Sandbox)` (`Sandbox Run`, `Pause`, `Reset`, `Speed` `1x`~), `미션 채점 · 제출 (Verify)` (`Verify`) | `TestbedStage.tsx` (`.cc-sandbox-controls`, `.cc-testbed-control-group`) | 자유 실행·관찰 그룹(`Sandbox`)과 자동 채점·제출 그룹(`Verify`)으로 분리된 컨트롤 바 및 버튼별 역할 설명 호버 툴팁(`title`) |
 | **테스트베드 PCB 그래픽 보드 (TestbedPcbBoard)** | `RV32IM MCU`, `FAULT`, `STATUS LED`, `FAULT LED`, `COIL (OPEN/CLOSED)`, `AUX ON/OFF`, `Hi-Z!`, `EXPANSION SLOT` | `TestbedPcbBoard.tsx`, `testbedBoardModel.ts` (`.cc-pcb-board-wrap`) | Stage 1-1 기준 Virtual MCU와 4개 부품(`P0`/`P1`/`P2`/`P8`) 구리 트레이스 신호 흐름(단발 펄스·연속 흐름·`GPIO_DIR` Hi-Z 경고), `PAUSED`/스냅샷 커서 일시정지, 배속(`0.1x~5x`) 클램핑 속도 스케일링, `HARDFAULT` 붉은 경고/`FAULT` 배지, `AUX SW` 직접 클릭 토글 및 부품 호버 핀/MMIO 툴팁(`.cc-pcb-tooltip`) 제공 |
 | **하드웨어 LED · 입출력 카드** | `STATUS LED (Pin 1)`, `FAULT LED (Pin 2)`, `CONTACTOR COIL (Pin 0)`, `AUX INPUT (Pin 8)` | `TestbedStage.tsx` (`.cc-testbed-leds`) | GPIO 출력 상태 시각화 카드 및 `AUX INPUT` 수동 `ON/OFF` 토글 버튼 |
 | **아날로그 전압 프리셋 패널** | `CP VOLTAGE (CH0)`, `PP VOLTAGE (CH1)` | `TestbedStage.tsx` (`VoltagePresetGroup`) | ADC0 채널별 전압 프리셋 버튼 및 현재 mV 수치 표시 (스테이지 `1-4` 이후 표시) |

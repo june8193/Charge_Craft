@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { isBuildStage4Active } from '../../core/build/BuildConfig';
 import {
   CP_EV_STATES,
@@ -96,6 +97,9 @@ function VoltagePresetGroup({
   );
 }
 
+const VERIFY_ROLE_DESCRIPTION =
+  '숨겨진 자동 채점 시나리오로 내 드라이버/함수를 검증하고 스테이지를 클리어합니다.';
+
 interface TestbedStageProps {
   stageId?: string;
   onCollapse?: () => void;
@@ -143,6 +147,7 @@ export function TestbedStage({
   onSetCurrentMa,
   onSetTempC,
 }: TestbedStageProps) {
+  const [showUsageGuide, setShowUsageGuide] = useState(false);
   const isRunning = snapshot.status === 'running';
   const showAnalogPresets = hasAdc0AnalogStage(stageId);
   const showEvseFaultControls = isBuildStage4Active(stageId);
@@ -163,6 +168,16 @@ export function TestbedStage({
         <div className="cc-testbed-title-row">
           <span className="cc-badge">TESTBED // STAGE {stageId}</span>
           <div className="cc-testbed-header-actions">
+            <button
+              type="button"
+              className={`cc-testbed-guide-btn ${showUsageGuide ? 'is-active' : ''}`}
+              data-testid="testbed-usage-guide-toggle"
+              aria-expanded={showUsageGuide}
+              title="Sandbox Run과 Verify 사용법 보기"
+              onClick={() => setShowUsageGuide((prev) => !prev)}
+            >
+              ? 사용법
+            </button>
             <span className={`cc-sim-status is-${snapshot.status}`} data-testid="testbed-status">
               {snapshot.status.toUpperCase()}
             </span>
@@ -186,58 +201,87 @@ export function TestbedStage({
         </div>
       </div>
 
+      {showUsageGuide && (
+        <div className="cc-testbed-usage-guide" data-testid="testbed-usage-guide">
+          <div className="cc-testbed-usage-guide-title">Testbed 2단계 사용 흐름</div>
+          <ol className="cc-testbed-usage-guide-list">
+            <li>
+              <strong>Sandbox Run (실험실 실행):</strong> 내가 작성한 <code>main()</code>을 가상 MCU에서 자유롭게 실행해 LED, PCB 신호 흐름, 파형을 직접 관찰합니다.
+            </li>
+            <li>
+              <strong>Verify (미션 채점 · 제출):</strong> {VERIFY_ROLE_DESCRIPTION}
+            </li>
+          </ol>
+        </div>
+      )}
+
             <div className="cc-sandbox-controls">
-              <button
-                type="button"
-                className="cc-sandbox-btn is-primary"
-                data-testid="sandbox-run-btn"
-                disabled={isBuilding || isRunning}
-                onClick={onRun}
-              >
-                {isBuilding ? 'Building…' : 'Sandbox Run'}
-              </button>
-              <button
-                type="button"
-                className="cc-sandbox-btn"
-                data-testid="sandbox-pause-btn"
-                disabled={!isRunning}
-                onClick={onPause}
-              >
-                Pause
-              </button>
-              <button
-                type="button"
-                className="cc-sandbox-btn"
-                data-testid="sandbox-reset-btn"
-                disabled={isBuilding || isVerifying}
-                onClick={onReset}
-              >
-                Reset
-              </button>
-              <button
-                type="button"
-                className="cc-sandbox-btn is-primary"
-                data-testid="verify-btn"
-                disabled={isBuilding || isVerifying}
-                onClick={onVerify}
-              >
-                {isVerifying ? 'Verifying…' : 'Verify'}
-              </button>
-              <label className="cc-speed-label">
-                <span>Speed</span>
-                <select
-                  className="cc-speed-select"
-                  data-testid="sandbox-speed-select"
-                  value={speed}
-                  onChange={(e) => onChangeSpeed(Number(e.target.value))}
-                >
-                  {SIMULATION_SPEED_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}x
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="cc-testbed-control-group is-sandbox" data-testid="testbed-sandbox-group">
+                <span className="cc-testbed-group-label">실험실 실행 (Sandbox)</span>
+                <div className="cc-testbed-group-buttons">
+                  <button
+                    type="button"
+                    className="cc-sandbox-btn is-primary"
+                    data-testid="sandbox-run-btn"
+                    title="내가 작성한 main() 펌웨어를 가상 MCU에서 자유롭게 실행하며 LED·파형·상태를 관찰합니다."
+                    disabled={isBuilding || isRunning}
+                    onClick={onRun}
+                  >
+                    {isBuilding ? 'Building…' : 'Sandbox Run'}
+                  </button>
+                  <button
+                    type="button"
+                    className="cc-sandbox-btn"
+                    data-testid="sandbox-pause-btn"
+                    title="실행 중인 가상 MCU 시뮬레이션을 일시 정지해 현재 상태와 파형을 확인합니다."
+                    disabled={!isRunning}
+                    onClick={onPause}
+                  >
+                    Pause
+                  </button>
+                  <button
+                    type="button"
+                    className="cc-sandbox-btn"
+                    data-testid="sandbox-reset-btn"
+                    title="가상 MCU 클럭·레지스터·입출력을 초기 상태로 되돌립니다."
+                    disabled={isBuilding || isVerifying}
+                    onClick={onReset}
+                  >
+                    Reset
+                  </button>
+                  <label className="cc-speed-label" title="가상 MCU 시뮬레이션 실행 배속을 조절합니다.">
+                    <span>Speed</span>
+                    <select
+                      className="cc-speed-select"
+                      data-testid="sandbox-speed-select"
+                      value={speed}
+                      onChange={(e) => onChangeSpeed(Number(e.target.value))}
+                    >
+                      {SIMULATION_SPEED_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}x
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              <div className="cc-testbed-control-group is-verify" data-testid="testbed-verify-group">
+                <span className="cc-testbed-group-label">미션 채점 · 제출 (Verify)</span>
+                <div className="cc-testbed-group-buttons">
+                  <button
+                    type="button"
+                    className="cc-sandbox-btn is-verify"
+                    data-testid="verify-btn"
+                    title={VERIFY_ROLE_DESCRIPTION}
+                    disabled={isBuilding || isVerifying}
+                    onClick={onVerify}
+                  >
+                    {isVerifying ? 'Verifying…' : 'Verify'}
+                  </button>
+                </div>
+              </div>
             </div>
 
             <TestbedPcbBoard viewModel={boardViewModel} onToggleAux={onToggleAux} />

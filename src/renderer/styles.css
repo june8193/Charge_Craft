@@ -517,9 +517,47 @@ body,
 .cc-sandbox-controls {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: stretch;
   gap: 8px;
   margin-bottom: 14px;
+}
+
+.cc-testbed-control-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--cc-border);
+  border-radius: var(--cc-radius-sm);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.cc-testbed-control-group.is-sandbox {
+  flex: 1 1 auto;
+}
+
+.cc-testbed-control-group.is-verify {
+  flex: 0 0 auto;
+  border-color: rgba(34, 197, 94, 0.35);
+  background: rgba(34, 197, 94, 0.05);
+}
+
+.cc-testbed-group-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--cc-muted);
+}
+
+.cc-testbed-control-group.is-verify .cc-testbed-group-label {
+  color: #4ade80;
+}
+
+.cc-testbed-group-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .cc-sandbox-btn {
@@ -537,6 +575,13 @@ body,
   background: var(--cc-accent);
   border-color: var(--cc-accent-border);
   color: var(--cc-accent-fg);
+  font-weight: 600;
+}
+
+.cc-sandbox-btn.is-verify {
+  background: #15803d;
+  border-color: #22c55e;
+  color: #f0fdf4;
   font-weight: 600;
 }
 
@@ -3257,6 +3302,46 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.cc-testbed-guide-btn {
+  padding: 2px 7px;
+  border-radius: var(--cc-radius-sm);
+  border: 1px solid var(--cc-border);
+  background: var(--cc-btn-bg);
+  color: var(--cc-text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cc-testbed-guide-btn.is-active {
+  border-color: var(--cc-accent-border);
+  color: var(--cc-accent-text);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.cc-testbed-usage-guide {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--cc-accent-border);
+  border-radius: var(--cc-radius-sm);
+  background: rgba(56, 189, 248, 0.08);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.cc-testbed-usage-guide-title {
+  font-weight: 600;
+  color: var(--cc-accent-text);
+  margin-bottom: 6px;
+}
+
+.cc-testbed-usage-guide-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .cc-sidebar-collapse-btn {

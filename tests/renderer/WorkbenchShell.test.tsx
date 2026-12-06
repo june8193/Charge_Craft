@@ -1223,4 +1223,66 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
       expect(updatedText).toContain('gpio_init_outputs');
     });
   });
+
+  it('separates Testbed controls into Sandbox and Verify groups with role tooltips', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('testbed-stage')).toBeInTheDocument();
+    });
+
+    const sandboxGroup = screen.getByTestId('testbed-sandbox-group');
+    const verifyGroup = screen.getByTestId('testbed-verify-group');
+
+    expect(sandboxGroup).toHaveTextContent(/실험실 실행 \(Sandbox\)/);
+    expect(verifyGroup).toHaveTextContent(/미션 채점 · 제출 \(Verify\)/);
+
+    const runBtn = screen.getByTestId('sandbox-run-btn');
+    const pauseBtn = screen.getByTestId('sandbox-pause-btn');
+    const resetBtn = screen.getByTestId('sandbox-reset-btn');
+    const speedSelect = screen.getByTestId('sandbox-speed-select');
+    const verifyBtn = screen.getByTestId('verify-btn');
+
+    expect(sandboxGroup).toContainElement(runBtn);
+    expect(sandboxGroup).toContainElement(pauseBtn);
+    expect(sandboxGroup).toContainElement(resetBtn);
+    expect(sandboxGroup).toContainElement(speedSelect);
+    expect(sandboxGroup).not.toContainElement(verifyBtn);
+
+    expect(verifyGroup).toContainElement(verifyBtn);
+    expect(verifyGroup).not.toContainElement(runBtn);
+
+    expect(runBtn.getAttribute('title')).toMatch(/main\(\)/);
+    expect(pauseBtn.getAttribute('title')).toMatch(/일시\s*정지/);
+    expect(resetBtn.getAttribute('title')).toMatch(/초기/);
+    expect(verifyBtn.getAttribute('title')).toMatch(/채점/);
+  });
+
+  it('toggles collapsible Testbed usage mini guide from header "? 사용법" button', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('testbed-stage')).toBeInTheDocument();
+    });
+
+    const toggleBtn = screen.getByTestId('testbed-usage-guide-toggle');
+    expect(toggleBtn).toHaveTextContent('? 사용법');
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('testbed-usage-guide')).not.toBeInTheDocument();
+
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+    const guide = screen.getByTestId('testbed-usage-guide');
+    expect(guide).toBeInTheDocument();
+    expect(guide).toHaveTextContent(/Sandbox Run/);
+    expect(guide).toHaveTextContent(/main\(\)/);
+    expect(guide).toHaveTextContent(/Verify/);
+    expect(guide).toHaveTextContent(/자동 채점/);
+
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('testbed-usage-guide')).not.toBeInTheDocument();
+  });
 });
