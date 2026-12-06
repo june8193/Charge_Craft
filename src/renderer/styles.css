@@ -3258,6 +3258,23 @@ body,
   right: 0;
 }
 
+.cc-tab-popout-badge {
+  position: fixed;
+  top: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  pointer-events: none;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(13, 17, 23, 0.92);
+  border: 1px solid rgba(88, 166, 255, 0.75);
+  color: #58a6ff;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
 .cc-tab-active-file {
   font-family: var(--cc-font-mono);
   font-size: 12px;

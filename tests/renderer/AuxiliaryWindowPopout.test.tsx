@@ -63,6 +63,30 @@ describe('Auxiliary Window Pop-out & Real-Time Sync', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('editor-tab-primary-1')).not.toBeInTheDocument();
     });
+
+    // Restore tab and test 3. Pop out tab via Top HUD drag-over badge + drop (maximized window support)
+    const secondResult = await openSpy.mock.results[1].value;
+    await act(async () => {
+      await bridge.closeAuxiliaryWindow!(secondResult.windowId);
+    });
+    const restoredTab = await screen.findByTestId('editor-tab-primary-1');
+    const topHud = document.querySelector('.cc-top-hud') as HTMLElement;
+    expect(topHud).not.toBeNull();
+
+    fireEvent.dragStart(restoredTab);
+    fireEvent.dragOver(topHud, { clientX: 300, clientY: 16 });
+    expect(screen.getByTestId('tab-popout-drop-badge')).toHaveTextContent('↗ 놓으면 새 창으로 분리');
+
+    await act(async () => {
+      fireEvent.drop(topHud, { clientX: 300, clientY: 16 });
+      fireEvent.dragEnd(restoredTab, { clientX: 300, clientY: 16 });
+    });
+
+    expect(openSpy).toHaveBeenCalledTimes(3);
+    expect(screen.queryByTestId('tab-popout-drop-badge')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByTestId('editor-tab-primary-1')).not.toBeInTheDocument();
+    });
   });
 
   it('pops out Oscilloscope from bottom panel header and restores when auxiliary window closes', async () => {

@@ -500,4 +500,69 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
       expect(screen.getByTestId('editor-pane-secondary')).toHaveClass('is-active-pane');
     });
   });
+
+  it('shows pop-out feedback badge when dragging tab to window boundary or outside viewport and hides it on return or drag end', () => {
+    const onPopOutTab = vi.fn();
+    render(
+      <PaneWorkspace
+        editorLayout={{
+          primaryPane: { tabs: [{ kind: 'file', path: 'src/main.c' }], activeTabIndex: 0 },
+          secondaryPane: null,
+          activePane: 'primary',
+          splitRatio: 0.5,
+        }}
+        playerFiles={[{ path: 'src/main.c', content: 'int main(void) { return 0; }\n', mtimeSeq: 1 }]}
+        dirtyPaths={new Set()}
+        simStatus="idle"
+        displayedSnapshot={INITIAL_SIM_SNAPSHOT}
+        isSnapshotCursorActive={false}
+        breakpoints={[]}
+        jumpToLocation={null}
+        onUpdateLayout={vi.fn()}
+        onCodeChange={vi.fn()}
+        onToggleBreakpoint={vi.fn()}
+        onDebugContinue={vi.fn()}
+        onDebugStepOver={vi.fn()}
+        onDebugStepInto={vi.fn()}
+        onDebugStepInstruction={vi.fn()}
+        onOpenManualSection={vi.fn()}
+        onPopOutTab={onPopOutTab}
+      />,
+    );
+
+    const tab = screen.getByTestId('editor-tab-primary-0');
+    const bodyEl = screen.getByTestId('editor-body-primary');
+    bodyEl.getBoundingClientRect = () =>
+      ({ left: 100, right: 900, width: 800, top: 80, bottom: 680, height: 600, x: 100, y: 80, toJSON: () => ({}) }) as DOMRect;
+
+    fireEvent.dragStart(tab);
+    expect(screen.queryByTestId('tab-popout-drop-badge')).not.toBeInTheDocument();
+
+    // Drag to window right edge threshold (maximized window simulation)
+    fireEvent.dragOver(window, { clientX: window.innerWidth - 4, clientY: 300 });
+    expect(screen.getByTestId('tab-popout-drop-badge')).toHaveTextContent('↗ 놓으면 새 창으로 분리');
+
+    // Return inside editor body -> badge disappears
+    fireEvent.dragOver(bodyEl, { clientX: 500, clientY: 300 });
+    expect(screen.queryByTestId('tab-popout-drop-badge')).not.toBeInTheDocument();
+
+    // Drag outside viewport -> badge reappears
+    fireEvent.dragOver(window, { clientX: -20, clientY: 200 });
+    expect(screen.getByTestId('tab-popout-drop-badge')).toBeInTheDocument();
+
+    // Drag ends inside editor (cancelled without popout) -> badge disappears
+    fireEvent.dragEnd(tab, { clientX: 500, clientY: 300 });
+    expect(screen.queryByTestId('tab-popout-drop-badge')).not.toBeInTheDocument();
+    expect(onPopOutTab).not.toHaveBeenCalled();
+
+    // Drag to left/bottom window boundary and drop -> triggers onPopOutTab once and clears badge
+    fireEvent.dragStart(tab);
+    fireEvent.dragOver(window, { clientX: 4, clientY: 300 });
+    expect(screen.getByTestId('tab-popout-drop-badge')).toBeInTheDocument();
+    fireEvent.drop(window, { clientX: 4, clientY: 300 });
+    fireEvent.dragEnd(tab, { clientX: 4, clientY: 300 });
+    expect(screen.queryByTestId('tab-popout-drop-badge')).not.toBeInTheDocument();
+    expect(onPopOutTab).toHaveBeenCalledTimes(1);
+    expect(onPopOutTab).toHaveBeenCalledWith('primary', 0);
+  });
 });

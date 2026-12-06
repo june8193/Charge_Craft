@@ -24,6 +24,58 @@ import { getViewportSize } from './viewport';
 
 const DEFAULT_EDITOR_SPLIT_RATIO = 0.5;
 const SPLIT_EDGE_THRESHOLD = 0.28;
+const POPOUT_EDGE_THRESHOLD = 16;
+
+function isPointOutsideViewport(
+  clientX: number,
+  clientY: number,
+  viewport = getViewportSize(),
+): boolean {
+  return clientX < 0 || clientY < 0 || clientX > viewport.width || clientY > viewport.height;
+}
+
+function isPointInTopHud(clientX: number, clientY: number, target: EventTarget | null): boolean {
+  if (target instanceof Element && target.closest('.cc-top-hud')) {
+    return true;
+  }
+  const topHud = typeof document !== 'undefined' ? document.querySelector('.cc-top-hud') : null;
+  if (!topHud) {
+    return false;
+  }
+  const rect = topHud.getBoundingClientRect();
+  return (
+    rect.width > 0 &&
+    rect.height > 0 &&
+    clientX >= rect.left &&
+    clientX <= rect.right &&
+    clientY >= rect.top &&
+    clientY <= rect.bottom
+  );
+}
+
+function isPointInPopoutZone(
+  clientX: number,
+  clientY: number,
+  target: EventTarget | null,
+  viewport = getViewportSize(),
+): boolean {
+  if (isPointOutsideViewport(clientX, clientY, viewport)) {
+    return true;
+  }
+  if (isPointInTopHud(clientX, clientY, target)) {
+    return true;
+  }
+  // Synthetic or cancelled DragEvents default to (0, 0); treat (0, 0) as non-boundary
+  // unless it was explicitly over Top HUD (checked above).
+  if (clientX === 0 && clientY === 0) {
+    return false;
+  }
+  return (
+    clientX <= POPOUT_EDGE_THRESHOLD ||
+    clientX >= viewport.width - POPOUT_EDGE_THRESHOLD ||
+    clientY >= viewport.height - POPOUT_EDGE_THRESHOLD
+  );
+}
 
 function computeSplitDropEdge(clientX: number, rect: DOMRect): EditorSplitDirection | null {
   if (rect.width <= 0) {
@@ -115,9 +167,13 @@ export function PaneWorkspace({
   const splitDragRef = useRef<{ pointerId: number } | null>(null);
   const draggedTabRef = useRef<{ paneId: EditorPaneId; index: number } | null>(null);
   const droppedInPaneRef = useRef(false);
+  const popoutDropPreviewRef = useRef(false);
+  const onPopOutTabRef = useRef(onPopOutTab);
+  onPopOutTabRef.current = onPopOutTab;
   const [dragOverPane, setDragOverPane] = useState<EditorPaneId | null>(null);
   const [splitDropPreview, setSplitDropPreview] = useState<EditorSplitDirection | null>(null);
   const [bodyDropTargetPane, setBodyDropTargetPane] = useState<EditorPaneId | null>(null);
+  const [popoutDropPreview, setPopoutDropPreview] = useState(false);
   const [tabContextMenu, setTabContextMenu] = useState<{
     paneId: EditorPaneId;
     index: number;
@@ -204,12 +260,88 @@ export function PaneWorkspace({
     return draggedTabRef.current;
   };
 
+  const updatePopoutPreview = (next: boolean) => {
+    if (popoutDropPreviewRef.current !== next) {
+      popoutDropPreviewRef.current = next;
+      setPopoutDropPreview(next);
+    }
+  };
+
   const clearDragState = () => {
     draggedTabRef.current = null;
     setDragOverPane(null);
     setSplitDropPreview(null);
     setBodyDropTargetPane(null);
+    updatePopoutPreview(false);
   };
+
+  useEffect(() => {
+    const handleWindowDragOver = (e: globalThis.DragEvent) => {
+      if (!draggedTabRef.current || !onPopOutTabRef.current) {
+        return;
+      }
+      if (e.target instanceof Node && workspaceRef.current?.contains(e.target)) {
+        return;
+      }
+      const inPopoutZone = isPointInPopoutZone(e.clientX, e.clientY, e.target);
+      if (inPopoutZone) {
+        e.preventDefault();
+        if (e.dataTransfer) {
+          e.dataTransfer.dropEffect = 'move';
+        }
+        setDragOverPane(null);
+        setSplitDropPreview(null);
+        setBodyDropTargetPane(null);
+        updatePopoutPreview(true);
+      } else {
+        updatePopoutPreview(false);
+      }
+    };
+
+    const handleWindowDragLeave = (e: globalThis.DragEvent) => {
+      if (!draggedTabRef.current || !onPopOutTabRef.current) {
+        return;
+      }
+      if (
+        e.relatedTarget === null &&
+        (e.target === document ||
+          e.target === document.documentElement ||
+          isPointOutsideViewport(e.clientX, e.clientY))
+      ) {
+        updatePopoutPreview(true);
+      }
+    };
+
+    const handleWindowDrop = (e: globalThis.DragEvent) => {
+      const dragged = draggedTabRef.current;
+      const popOut = onPopOutTabRef.current;
+      if (!dragged || !popOut) {
+        return;
+      }
+      if (e.target instanceof Node && workspaceRef.current?.contains(e.target)) {
+        return;
+      }
+      const inPopoutZone =
+        popoutDropPreviewRef.current ||
+        isPointInPopoutZone(e.clientX, e.clientY, e.target);
+      if (!inPopoutZone) {
+        return;
+      }
+      e.preventDefault();
+      droppedInPaneRef.current = true;
+      clearDragState();
+      popOut(dragged.paneId, dragged.index);
+    };
+
+    window.addEventListener('dragover', handleWindowDragOver);
+    window.addEventListener('dragleave', handleWindowDragLeave);
+    window.addEventListener('drop', handleWindowDrop);
+    return () => {
+      window.removeEventListener('dragover', handleWindowDragOver);
+      window.removeEventListener('dragleave', handleWindowDragLeave);
+      window.removeEventListener('drop', handleWindowDrop);
+    };
+  }, []);
 
   const handleTabDrop = (
     e: DragEvent<HTMLElement>,
@@ -278,6 +410,7 @@ export function PaneWorkspace({
           data-testid={`editor-tab-bar-${paneId}`}
           onDragOver={(e) => {
             e.preventDefault();
+            updatePopoutPreview(false);
             if (dragOverPane !== paneId) {
               setDragOverPane(paneId);
             }
@@ -323,20 +456,23 @@ export function PaneWorkspace({
                     onDragOver={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
+                      updatePopoutPreview(false);
                     }}
                     onDrop={(e) => handleTabDrop(e, paneId, index)}
                     onDragEnd={(e) => {
                       const dragged = draggedTabRef.current;
                       const droppedInside = droppedInPaneRef.current;
+                      const wasPopoutPreview = popoutDropPreviewRef.current;
                       droppedInPaneRef.current = false;
                       clearDragState();
-                      const isOutsideViewport =
-                        e.clientX < 0 ||
-                        e.clientY < 0 ||
-                        e.clientX > window.innerWidth ||
-                        e.clientY > window.innerHeight;
-                      if (!droppedInside && dragged && isOutsideViewport) {
-                        onPopOutTab?.(dragged.paneId, dragged.index);
+                      if (!droppedInside && dragged && onPopOutTab) {
+                        const hasExplicitCoords = e.clientX !== 0 || e.clientY !== 0;
+                        const shouldPopOut = hasExplicitCoords
+                          ? isPointInPopoutZone(e.clientX, e.clientY, e.target)
+                          : wasPopoutPreview;
+                        if (shouldPopOut) {
+                          onPopOutTab(dragged.paneId, dragged.index);
+                        }
                       }
                     }}
                     onContextMenu={(e) => {
@@ -447,6 +583,7 @@ export function PaneWorkspace({
             if (!isTabDrag) {
               return;
             }
+            updatePopoutPreview(false);
             if (hasSecondaryPane) {
               if (draggedTabRef.current && draggedTabRef.current.paneId === paneId) {
                 return;
@@ -578,6 +715,15 @@ export function PaneWorkspace({
           />
           {renderPane('secondary', editorLayout.secondaryPane)}
         </>
+      )}
+      {popoutDropPreview && (
+        <div
+          className="cc-tab-popout-badge"
+          data-testid="tab-popout-drop-badge"
+          role="status"
+        >
+          ↗ 놓으면 새 창으로 분리
+        </div>
       )}
       {tabContextMenu && (
         <div
