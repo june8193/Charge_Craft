@@ -23,6 +23,7 @@ export const IPC_CHANNELS = {
   BUILD_VERIFY: 'charge-craft:build:verify',
   AUX_OPEN: 'charge-craft:aux:open',
   AUX_CLOSE: 'charge-craft:aux:close',
+  AUX_CLOSE_ALL: 'charge-craft:aux:close-all',
   AUX_CLOSED_EVENT: 'charge-craft:aux:closed',
   AUX_REQUEST_SYNC: 'charge-craft:aux:request-sync',
   AUX_SYNC_REQUESTED_EVENT: 'charge-craft:aux:sync-requested',
@@ -125,6 +126,7 @@ export interface WorkspaceBridgeApi {
   ): Promise<BuildResult>;
   openAuxiliaryWindow?(target: AuxiliaryWindowTarget): Promise<AuxiliaryOpenResult>;
   closeAuxiliaryWindow?(windowId: string): Promise<boolean>;
+  closeAllAuxiliaryWindows?(): Promise<number>;
   requestAuxiliarySync?(windowId: string): void;
   syncAuxiliaryState?(state: AuxiliarySyncState): void;
   sendAuxiliaryCommand?(command: AuxiliaryCommand): void;

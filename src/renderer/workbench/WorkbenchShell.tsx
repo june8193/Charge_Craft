@@ -1518,6 +1518,15 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     setScreen('workbench');
   }, [updateLayout]);
 
+  const resetSimulationSession = useCallback(() => {
+    lastFaultCycleRef.current = null;
+    setCursorSnapshot(null);
+    setScopeFrames([]);
+    setUartLog('');
+    setSimSnapshot(INITIAL_SIM_SNAPSHOT);
+    simClientRef.current?.reset();
+  }, []);
+
   const resetTransientSessionState = useCallback(() => {
     setIsBuilding(false);
     setIsVerifying(false);
@@ -1527,18 +1536,13 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     setPreprocessedSource(null);
     setLastBuildSuccess(null);
     setJumpToLocation(null);
-    setSimSnapshot(INITIAL_SIM_SNAPSHOT);
-    setCursorSnapshot(null);
-    setScopeFrames([]);
-    setUartLog('');
     setSimSpeed(1);
     setBreakpoints([]);
     setDirtyPaths(new Set());
-    simClientRef.current?.reset();
     elfDirtyRef.current = true;
     cachedMainObjectRef.current = null;
-    lastFaultCycleRef.current = null;
-  }, []);
+    resetSimulationSession();
+  }, [resetSimulationSession]);
 
   const handleStartNewGameFromHome = useCallback(async () => {
     if (saveTimerRef.current !== null) {
@@ -1580,6 +1584,40 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     resetTransientSessionState,
     stageProgress,
   ]);
+
+  const handleReturnToHome = useCallback(async () => {
+    if (saveTimerRef.current !== null) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+
+    resetSimulationSession();
+
+    const pendingPopped = [...poppedOutTabsRef.current.values()];
+    await bridge.closeAllAuxiliaryWindows?.();
+
+    const viewport = getViewportSize();
+    const latest = latestWorkspaceRef.current;
+    let restoredLayout = latest.layout ?? createDefaultDockedWorkbenchLayout(viewport);
+    for (const popped of [...pendingPopped, ...poppedOutTabsRef.current.values()]) {
+      restoredLayout = openEditorTab(restoredLayout, popped.tab, viewport, popped.paneId);
+    }
+    poppedOutTabsRef.current.clear();
+    setLayout(restoredLayout);
+    setIsScopePoppedOut(false);
+    setOpenAuxCount(0);
+
+    const saved = await bridge.saveWorkspace({
+      playerFiles: latest.playerFiles,
+      layout: restoredLayout,
+      stageProgress: latest.stageProgress,
+      milestoneSnapshots: latest.milestoneSnapshots,
+      buildConfig: latest.buildConfig,
+    });
+    setHasSavedWorkspace(saved.hasSavedWorkspace);
+    setDirtyPaths((prev) => (prev.size === 0 ? prev : new Set()));
+    setScreen('home');
+  }, [bridge, resetSimulationSession]);
 
   const titleBarMenus: TitleBarMenu[] = useMemo(() => {
     const helpMenuItems: TitleBarMenu['items'] = [
@@ -1626,6 +1664,19 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         id: 'file',
         label: 'File',
         items: [
+          ...(screen === 'workbench'
+            ? [
+                {
+                  kind: 'item' as const,
+                  id: 'return-to-home',
+                  label: '홈 화면으로',
+                  onSelect: () => {
+                    void handleReturnToHome();
+                  },
+                },
+                { kind: 'separator' as const, id: 'file-sep' },
+              ]
+            : []),
           {
             kind: 'item',
             id: 'quit',
@@ -1645,6 +1696,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   }, [
     bridge,
     handleCheckForUpdates,
+    handleReturnToHome,
     helpUpdateMenu.disabled,
     helpUpdateMenu.label,
     screen,
@@ -2185,6 +2237,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               });
             }}
             onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
+            onReturnToHome={() => {
+              void handleReturnToHome();
+            }}
           />
         )}
 

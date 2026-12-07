@@ -142,11 +142,33 @@ describe('AuxiliaryWindowManager', () => {
       { channel: 'charge-craft:aux:state-sync', payload: { cycle: 42 } },
     ]);
 
-    // Closing main window closes all auxiliaries
+    // Closing main window closes all auxiliaries without emitting dock-return events
     mainFake.triggerClosed();
     expect(fakes[0].win.close).toHaveBeenCalledTimes(1);
     expect(fakes[1].win.close).toHaveBeenCalledTimes(1);
     expect(manager.getOpenWindows()).toHaveLength(0);
+  });
+
+  it('closeAll({ notifyClosed: true }) closes all open auxiliary windows and emits onAuxiliaryClosed for each', () => {
+    const fakes: Array<ReturnType<typeof createFakeWindow>> = [];
+    const onClosed = vi.fn();
+    const manager = new AuxiliaryWindowManager({
+      createWindow: () => {
+        const fake = createFakeWindow();
+        fakes.push(fake);
+        return fake.win;
+      },
+      onAuxiliaryClosed: onClosed,
+    });
+
+    manager.openAuxiliaryWindow({ kind: 'file', path: 'src/main.c' });
+    manager.openAuxiliaryWindow({ kind: 'scope' });
+    expect(manager.getOpenWindows()).toHaveLength(2);
+
+    const closedCount = manager.closeAll({ notifyClosed: true });
+    expect(closedCount).toBe(2);
+    expect(manager.getOpenWindows()).toHaveLength(0);
+    expect(onClosed).toHaveBeenCalledTimes(2);
   });
 
   it('synchronizes state, commands, sync requests, and close events through createInMemoryWorkspaceBridge', async () => {

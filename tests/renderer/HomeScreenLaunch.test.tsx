@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { EditorView } from '@codemirror/view';
 import { App } from '../../src/renderer/App';
 import { createDefaultDockedWorkbenchLayout } from '../../src/core/persistence/DockedWorkbenchLayout';
+import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import type { AppUpdateStatus, WorkspaceBridgeApi } from '../../src/main/ipcContract';
+import { SimulationClient } from '../../src/renderer/simulation/SimulationClient';
 
 describe('Home Screen (A-2) Launch & New Game Flow', () => {
   const originalLocation = window.location;
@@ -330,4 +333,218 @@ describe('Home Screen (A-2) Launch & New Game Flow', () => {
     expect(remountContinue).toHaveTextContent(/0\/\d+ Cleared/);
     expect(screen.queryByTestId('home-continue-cert')).not.toBeInTheDocument();
   });
+
+  it('provides File > 홈 화면으로 and Tech Tree [← 홈 화면] in-game without adding a Top HUD home button', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    window.chargeCraftApi = bridge;
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('home-screen')).toBeInTheDocument();
+    });
+
+    // Enter Tech Tree via New Game
+    fireEvent.click(screen.getByTestId('home-new-game-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-tree-overlay')).toBeInTheDocument();
+    });
+
+    // Top HUD has only the 3 mode tabs and no home button
+    const hudModes = document.querySelector('.cc-hud-modes');
+    expect(hudModes).toBeInTheDocument();
+    expect(hudModes?.querySelectorAll('button')).toHaveLength(3);
+    expect(within(hudModes as HTMLElement).queryByText(/홈 화면/)).not.toBeInTheDocument();
+
+    // Tech Tree header has [← 홈 화면] button and clicking it returns to HomeScreen
+    const techHomeBtn = screen.getByTestId('tech-return-home-btn');
+    expect(techHomeBtn).toHaveTextContent('← 홈 화면');
+    fireEvent.click(techHomeBtn);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('home-screen')).toBeInTheDocument();
+    });
+
+    // Home screen File menu does NOT show 홈 화면으로
+    fireEvent.click(screen.getByTestId('titlebar-menu-file'));
+    expect(
+      within(screen.getByTestId('titlebar-dropdown-file')).queryByText('홈 화면으로'),
+    ).not.toBeInTheDocument();
+
+    // Continue back to Tech Tree -> enter Lab & Code
+    fireEvent.click(screen.getByTestId('home-continue-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-tree-overlay')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('tech-inspector-go-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
+    });
+
+    // In-game File menu shows 홈 화면으로 at top above separator and 종료
+    fireEvent.click(screen.getByTestId('titlebar-menu-file'));
+    const fileDropdown = screen.getByTestId('titlebar-dropdown-file');
+    const items = Array.from(fileDropdown.children);
+    expect(items[0]).toHaveTextContent('홈 화면으로');
+    expect(items[1]).toHaveAttribute('role', 'separator');
+    expect(items[2]).toHaveTextContent('종료');
+
+    fireEvent.click(screen.getByTestId('titlebar-menuitem-return-to-home'));
+    await waitFor(() => {
+      expect(screen.getByTestId('home-screen')).toBeInTheDocument();
+    });
+  });
+
+  it('flushes pending debounced save, stops running simulation, closes auxiliary windows, and updates Continue summary on return to home', async () => {
+    const bridge = createInMemoryWorkspaceBridge(new NativeCompilerToolchain());
+    const viewport = { width: 1280, height: 800 };
+    const initial = await bridge.loadWorkspace(viewport);
+
+    const runningFirmware = `#include <stdint.h>
+#define GPIO_DIR  (*(volatile uint32_t *)0x40001000u)
+#define GPIO_BSRR (*(volatile uint32_t *)0x4000100Cu)
+
+int main(void) {
+  GPIO_DIR = 0x7u;
+  GPIO_BSRR = (1u << 1);
+  while (1) {}
+  return 0;
+}
+`;
+    const editedFirmware = runningFirmware.replace('GPIO_BSRR = (1u << 1);', 'GPIO_BSRR = (1u << 1); // edited');
+
+    await bridge.saveWorkspace({
+      playerFiles: [
+        { path: 'src/main.c', content: runningFirmware, mtimeSeq: 2 },
+        { path: 'include/hal_led.h', content: '#pragma once\n', mtimeSeq: 2 },
+      ],
+      layout: {
+        ...createDefaultDockedWorkbenchLayout(viewport),
+        activeStageId: '1-2',
+        activeMode: 'lab',
+        bottomPanel: {
+          ...createDefaultDockedWorkbenchLayout(viewport).bottomPanel,
+          isOpen: true,
+          activeTab: 'scope',
+        },
+        editor: {
+          ...createDefaultDockedWorkbenchLayout(viewport).editor,
+          primaryPane: {
+            tabs: [
+              { kind: 'file', path: 'src/main.c' },
+              { kind: 'file', path: 'include/hal_led.h' },
+            ],
+            activeTabIndex: 0,
+          },
+        },
+      },
+      stageProgress: {
+        '0-1': { status: 'cleared', verifiedScenarioRev: 1 },
+        '1-1': { status: 'cleared', verifiedScenarioRev: 1 },
+        '1-2': { status: 'cleared', verifiedScenarioRev: 1 },
+        '1-3': { status: 'cleared', verifiedScenarioRev: 1 },
+        '1-4': { status: 'cleared', verifiedScenarioRev: 1 },
+        'ch1-cert': { status: 'cleared', verifiedScenarioRev: 1 },
+      },
+      milestoneSnapshots: {},
+      buildConfig: initial.buildConfig,
+    });
+
+    const resetSimSpy = vi.spyOn(SimulationClient.prototype, 'reset');
+    const closeAllAuxSpy = vi.spyOn(bridge, 'closeAllAuxiliaryWindows' as keyof WorkspaceBridgeApi);
+    window.chargeCraftApi = bridge;
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('home-screen')).toBeInTheDocument();
+    });
+
+    // Enter via Continue -> Tech Tree -> Lab & Code
+    fireEvent.click(screen.getByTestId('home-continue-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-tree-overlay')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('tech-inspector-go-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
+      expect(screen.getByTestId('sandbox-run-btn')).toBeInTheDocument();
+    });
+
+    // 1. Start simulation
+    fireEvent.click(screen.getByTestId('sandbox-run-btn'));
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('testbed-led-status')).toHaveAttribute('data-on', 'true');
+      },
+      { timeout: 4000 },
+    );
+
+    // 2. Pop out secondary editor tab & Oscilloscope into auxiliary windows
+    const secondTab = await screen.findByTestId('editor-tab-primary-1');
+    fireEvent.contextMenu(secondTab);
+    fireEvent.click(screen.getByTestId('tab-context-popout'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('editor-tab-primary-1')).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('popout-scope-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('scope-popped-out-placeholder')).toBeInTheDocument();
+    });
+
+    // 3. Edit code in src/main.c (triggers 150ms debounced save & dirtyPaths)
+    const saveSpy = vi.spyOn(bridge, 'saveWorkspace');
+    const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content')!;
+    const view = EditorView.findFromDOM(cmContent as HTMLElement)!;
+    act(() => {
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: editedFirmware },
+      });
+    });
+
+    // Dirty indicator is visible while debounce timer is pending
+    expect(screen.getByTestId('editor-tab-primary-0')).toHaveTextContent('●');
+
+    // 4. Immediately click File > 홈 화면으로 before debounce timer fires
+    fireEvent.click(screen.getByTestId('titlebar-menu-file'));
+    fireEvent.click(screen.getByTestId('titlebar-menuitem-return-to-home'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('home-screen')).toBeInTheDocument();
+    });
+
+    // Verify immediate flush save, sim stop, aux close, and latest Continue summary
+    expect(saveSpy).toHaveBeenCalled();
+    expect(resetSimSpy).toHaveBeenCalled();
+    expect(closeAllAuxSpy).toHaveBeenCalledTimes(1);
+
+    const persisted = await bridge.loadWorkspace(viewport);
+    expect(persisted.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(editedFirmware);
+    expect(
+      persisted.layout.editor.primaryPane.tabs.some(
+        (t) => t.kind === 'file' && t.path === 'include/hal_led.h',
+      ),
+    ).toBe(true);
+
+    const continueBtn = screen.getByTestId('home-continue-btn');
+    expect(continueBtn).toHaveTextContent(/Stage 1-2/);
+    expect(screen.getByTestId('home-continue-cert')).toHaveTextContent('Ch 1 Certified');
+
+    // 5. Re-enter via Continue -> Lab & Code: saved code & restored tab present, no dirty ●
+    fireEvent.click(continueBtn);
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-tree-overlay')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('tech-inspector-go-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('editor-tab-primary-0')).not.toHaveTextContent('●');
+    expect(screen.getByTestId('editor-tab-primary-1')).toHaveTextContent('include/hal_led.h');
+    fireEvent.click(screen.getByTestId('editor-tab-primary-0'));
+    expect(screen.getByTestId('codemirror-editor').textContent).toContain('// edited');
+    expect(screen.getByTestId('workbench-status-bar')).not.toHaveTextContent('MCU: RUNNING');
+    expect(screen.getByTestId('testbed-led-status')).toHaveAttribute('data-on', 'false');
+  }, 15000);
 });

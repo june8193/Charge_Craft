@@ -112,6 +112,7 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
       service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig),
     openAuxiliaryWindow: async (target) => auxManager.openAuxiliaryWindow(target),
     closeAuxiliaryWindow: async (windowId) => auxManager.closeAuxiliaryWindow(windowId),
+    closeAllAuxiliaryWindows: async () => auxManager.closeAll({ notifyClosed: true }),
     requestAuxiliarySync: (windowId) => syncRequestBus.emit(windowId),
     syncAuxiliaryState: (state) => stateSyncBus.emit(state),
     sendAuxiliaryCommand: (command) => commandBus.emit(command),

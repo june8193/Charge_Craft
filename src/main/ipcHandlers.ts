@@ -91,6 +91,10 @@ export function registerWorkspaceIpcHandlers(
     return options.auxManager?.closeAuxiliaryWindow(windowId) ?? false;
   });
 
+  ipc.handle(IPC_CHANNELS.AUX_CLOSE_ALL, () => {
+    return options.auxManager?.closeAll({ notifyClosed: true }) ?? 0;
+  });
+
   ipc.on(IPC_CHANNELS.AUX_REQUEST_SYNC, (_event, windowId: string) => {
     const mainWin = options.getMainWindow?.();
     if (mainWin && !mainWin.isDestroyed()) {
