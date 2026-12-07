@@ -2,12 +2,14 @@ import { useMemo, useState } from 'react';
 import {
   addSourceToBuildConfig,
   generateReadOnlyMakefile,
+  isSoftFloatHelperSymbol,
   removeSourceFromBuildConfig,
   sourceToObjectPath,
   sourceToPreprocessedPath,
   type BuildConfiguration,
 } from '../../core/build/BuildConfig';
 import type { BuildSuccessResult } from '../../core/build/BuildEngine';
+import { deriveBuildConfigFromMakefile } from '../../core/build/MakeSubsetRunner';
 
 export type InspectedArtifact =
   | { kind: 'i'; sourcePath: string }
@@ -114,6 +116,14 @@ export function BuildPipelineOverlay({
   onReturnToLab,
 }: BuildPipelineOverlayProps) {
   const [inspected, setInspected] = useState<InspectedArtifact>(null);
+
+  const displayedBuildConfig = useMemo(
+    () =>
+      buildStage4Active && makefileContent
+        ? deriveBuildConfigFromMakefile(makefileContent, buildConfig, availableSources)
+        : buildConfig,
+    [availableSources, buildConfig, buildStage4Active, makefileContent],
+  );
 
   const makefilePreview = useMemo(
     () =>
@@ -237,12 +247,12 @@ export function BuildPipelineOverlay({
           </article>
 
           <article className="cc-pipeline-card">
-            <h3>2. Compiler Flags (-I / -D / -Wall / -O2)</h3>
+            <h3>2. Compiler Flags (-I / -D / -Wall / -O2 / FPU)</h3>
             <div className="cc-pipeline-flag-toggles">
               <label className="cc-pipeline-check-item">
                 <input
                   type="checkbox"
-                  checked={buildConfig.wall}
+                  checked={displayedBuildConfig.wall}
                   disabled={buildStage4Active}
                   data-testid="toggle-flag-wall"
                   onChange={() =>
@@ -257,7 +267,7 @@ export function BuildPipelineOverlay({
               >
                 <input
                   type="checkbox"
-                  checked={buildConfig.optLevel === '-O2'}
+                  checked={displayedBuildConfig.optLevel === '-O2'}
                   disabled={buildStage4Active || !o2Unlocked}
                   data-testid="toggle-flag-o2"
                   onChange={() =>
@@ -269,12 +279,42 @@ export function BuildPipelineOverlay({
                 />
                 <span>{o2Unlocked ? '-O2 (최적화)' : '🔒 -O2 (B1 해금 시 활성화)'}</span>
               </label>
+              <label className="cc-pipeline-check-item">
+                <input
+                  type="checkbox"
+                  checked={Boolean(displayedBuildConfig.useHwFpu)}
+                  disabled={buildStage4Active}
+                  data-testid="toggle-flag-fpu"
+                  onChange={() =>
+                    onChangeBuildConfig({
+                      ...buildConfig,
+                      useHwFpu: !buildConfig.useHwFpu,
+                    })
+                  }
+                />
+                <span>-march=rv32imf (단정밀도 HW FPU)</span>
+              </label>
+              <label className="cc-pipeline-check-item">
+                <input
+                  type="checkbox"
+                  checked={Boolean(displayedBuildConfig.wDoublePromotion)}
+                  disabled={buildStage4Active}
+                  data-testid="toggle-flag-double-promotion"
+                  onChange={() =>
+                    onChangeBuildConfig({
+                      ...buildConfig,
+                      wDoublePromotion: !buildConfig.wDoublePromotion,
+                    })
+                  }
+                />
+                <span>-Wdouble-promotion (double 암묵적 승격 경고)</span>
+              </label>
             </div>
 
             <FlagTagEditor
               label="Include Paths (-I)"
               flagPrefix="-I"
-              items={buildConfig.includeDirs}
+              items={displayedBuildConfig.includeDirs}
               placeholder="include/hal"
               inputTestId="add-include-input"
               addBtnTestId="add-include-btn"
@@ -287,7 +327,7 @@ export function BuildPipelineOverlay({
             <FlagTagEditor
               label="Macro Defines (-D)"
               flagPrefix="-D"
-              items={buildConfig.defines}
+              items={displayedBuildConfig.defines}
               placeholder="USE_HAL=1"
               inputTestId="add-define-input"
               addBtnTestId="add-define-btn"
@@ -417,7 +457,17 @@ export function BuildPipelineOverlay({
                             <td>
                               <span className={`cc-sym-badge is-${sym.kind}`}>{sym.kind}</span>
                             </td>
-                            <td>{sym.name}</td>
+                            <td>
+                              <span>{sym.name}</span>
+                              {isSoftFloatHelperSymbol(sym.name) && (
+                                <span
+                                  className="cc-sym-badge is-soft-float"
+                                  data-testid={`soft-float-badge-${sym.name}`}
+                                >
+                                  Soft-Float
+                                </span>
+                              )}
+                            </td>
                             <td>{sym.size} B</td>
                           </tr>
                         ))}

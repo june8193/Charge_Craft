@@ -1008,9 +1008,12 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         setLastBuildSuccess(result);
         setMemoryUsage(result.elf.memoryUsage);
         setPreprocessedSource(result.preprocessedSource);
-        setDiagnostics([]);
+        const buildWarnings = result.diagnostics ?? [];
+        setDiagnostics(buildWarnings);
         updateLayout((prev) =>
-          prev.bottomPanel.activeTab === 'diag' && !prev.bottomPanel.isSplitWatchOpen
+          buildWarnings.length === 0 &&
+          prev.bottomPanel.activeTab === 'diag' &&
+          !prev.bottomPanel.isSplitWatchOpen
             ? { ...prev, bottomPanel: { ...prev.bottomPanel, isOpen: false } }
             : prev,
         );

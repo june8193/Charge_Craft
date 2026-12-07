@@ -64,7 +64,7 @@ export interface HardFaultInfo {
   column: number | null;
 }
 
-export type WatchVariableFormat = 'uint' | 'int' | 'hex';
+export type WatchVariableFormat = 'uint' | 'int' | 'hex' | 'float' | 'double';
 
 export interface WatchVariableEntry {
   name: string;
@@ -74,13 +74,55 @@ export interface WatchVariableEntry {
   isScalar: boolean;
 }
 
+function formatIeee754Value(val: number, precisionDigits?: number): string {
+  if (Number.isNaN(val)) return 'NaN';
+  if (!Number.isFinite(val)) return val > 0 ? 'Inf' : '-Inf';
+  if (Object.is(val, -0)) return '-0.0';
+  if (val === 0) return '0.0';
+  if (precisionDigits !== undefined) {
+    return Number(val.toPrecision(precisionDigits)).toString();
+  }
+  return String(val);
+}
+
+function toLittleEndianDataView(bytes: readonly number[], size: number): DataView {
+  const buf = new ArrayBuffer(size);
+  const view = new Uint8Array(buf);
+  for (let i = 0; i < size; i++) {
+    view[i] = (bytes[i] ?? 0) & 0xff;
+  }
+  return new DataView(buf);
+}
+
 export function formatWatchValue(
   entry: WatchVariableEntry,
   format: WatchVariableFormat,
 ): string {
   const bytes = entry.rawBytes;
-  if (!entry.isScalar || (entry.size !== 1 && entry.size !== 2 && entry.size !== 4)) {
+  if (
+    !entry.isScalar ||
+    (entry.size !== 1 && entry.size !== 2 && entry.size !== 4 && entry.size !== 8)
+  ) {
     return bytes.map((b) => (b & 0xff).toString(16).padStart(2, '0')).join(' ');
+  }
+
+  if (entry.size === 4 && format === 'float') {
+    const val = toLittleEndianDataView(bytes, 4).getFloat32(0, true);
+    return formatIeee754Value(val, 7);
+  }
+
+  if (entry.size === 8) {
+    const dv = toLittleEndianDataView(bytes, 8);
+    if (format === 'double') {
+      return formatIeee754Value(dv.getFloat64(0, true));
+    }
+    if (format === 'uint') {
+      return dv.getBigUint64(0, true).toString();
+    }
+    if (format === 'int') {
+      return dv.getBigInt64(0, true).toString();
+    }
+    return `0x${dv.getBigUint64(0, true).toString(16).padStart(16, '0')}`;
   }
 
   let u = 0;
@@ -676,7 +718,7 @@ export class SimulationSession {
       address: sym.address >>> 0,
       size: sym.size,
       rawBytes,
-      isScalar: sym.size === 1 || sym.size === 2 || sym.size === 4,
+      isScalar: sym.size === 1 || sym.size === 2 || sym.size === 4 || sym.size === 8,
     };
   }
 

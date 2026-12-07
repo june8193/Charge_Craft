@@ -126,9 +126,11 @@ describe('BuildPipelineOverlay & HUD Mode Switch', () => {
       />,
     );
 
-    // Toggle -Wall and -O2
+    // Toggle -Wall, -O2, -march=rv32imf, and -Wdouble-promotion
     fireEvent.click(screen.getByTestId('toggle-flag-wall'));
     fireEvent.click(screen.getByTestId('toggle-flag-o2'));
+    fireEvent.click(screen.getByTestId('toggle-flag-fpu'));
+    fireEvent.click(screen.getByTestId('toggle-flag-double-promotion'));
 
     // Add -I include/hal
     fireEvent.change(screen.getByTestId('add-include-input'), {
@@ -151,6 +153,8 @@ describe('BuildPipelineOverlay & HUD Mode Switch', () => {
     const preview = screen.getByTestId('build-makefile-preview').textContent ?? '';
     expect(preview).toContain('-Wall');
     expect(preview).toContain('-O2');
+    expect(preview).toContain('-march=rv32imf');
+    expect(preview).toContain('-Wdouble-promotion');
     expect(preview).toContain('-Iinclude/hal');
     expect(preview).toContain('-DUSE_HAL=1');
     expect(preview).not.toContain('build/src/hal.o');
@@ -198,5 +202,30 @@ describe('BuildPipelineOverlay & HUD Mode Switch', () => {
     expect(elfInspector.textContent).toContain('.bss');
     expect(elfInspector.textContent).toContain('1024');
     expect(elfInspector.textContent).toContain('128');
+  });
+
+  it('displays Soft-Float badges for Soft-Float runtime helper symbols in .o Symbol Table', () => {
+    const mockWithSoftFloat = createMockBuildSuccess();
+    mockWithSoftFloat.objectSymbolsByPath['build/src/main.o'] = [
+      { name: 'main', kind: 'T', size: 32, address: 0, type: 2, bind: 1, shndx: 1 },
+      { name: '__mulsf3', kind: 'U', size: 0, address: 0, type: 0, bind: 1, shndx: 0 },
+      { name: '__muldf3', kind: 'U', size: 0, address: 0, type: 0, bind: 1, shndx: 0 },
+    ];
+    render(
+      <BuildPipelineOverlay
+        availableSources={['src/main.c', 'src/hal.c']}
+        buildConfig={createDefaultBuildConfiguration([{ path: 'src/main.c' }, { path: 'src/hal.c' }])}
+        lastBuild={mockWithSoftFloat}
+        isBuilding={false}
+        o2Unlocked={true}
+        onChangeBuildConfig={vi.fn()}
+        onBuild={vi.fn()}
+        onReturnToLab={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('artifact-node-o-build/src/main.o'));
+    expect(screen.getByTestId('soft-float-badge-__mulsf3')).toHaveTextContent('Soft-Float');
+    expect(screen.getByTestId('soft-float-badge-__muldf3')).toHaveTextContent('Soft-Float');
+    expect(screen.queryByTestId('soft-float-badge-main')).not.toBeInTheDocument();
   });
 });

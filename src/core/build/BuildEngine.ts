@@ -1,6 +1,7 @@
 import { normalizeStageId } from '../curriculum/curriculumData';
 import type { WorkspaceVfs } from '../vfs/WorkspaceVfs';
 import {
+  buildFlagOptionsFromExtraFlags,
   createDefaultBuildConfiguration,
   generateReadOnlyMakefile,
   isBuildStage4Active,
@@ -51,6 +52,12 @@ export const RV32IM_BASE_FLAGS = [
   '-nostdlib',
   '-g',
 ] as const;
+
+export function getRv32TargetFlags(useHwFpu: boolean): readonly string[] {
+  return useHwFpu
+    ? RV32IM_BASE_FLAGS.map((flag) => (flag === '-march=rv32im' ? '-march=rv32imf' : flag))
+    : RV32IM_BASE_FLAGS;
+}
 
 export const RV32IM_TARGET_FLAGS = [...RV32IM_BASE_FLAGS, '-O0'] as const;
 
@@ -108,6 +115,7 @@ export interface BuildSuccessResult {
   memoryMap: ElfMemoryMapSummary;
   makefilePreview: string;
   rawLog: string;
+  diagnostics?: BuildDiagnostic[];
   targetStatuses?: Record<string, TargetBuildStatus>;
   makeGraph?: MakeDependencyGraph;
 }
@@ -207,7 +215,6 @@ export class BuildEngine {
       crt0Path: 'system/crt0.s',
       linkerScriptPath: 'system/linker.ld',
       includeDir: 'system/include',
-      targetFlags: RV32IM_BASE_FLAGS,
     });
 
     return this.toBuildResult(output, effectiveConfig);
@@ -269,13 +276,14 @@ export class BuildEngine {
     const { rebuiltSources, cachedObjectsByPath, cachedPreprocessedByFile } =
       this.partitionCachedAndRebuiltObjects(objectSteps, statuses, cache);
 
+    const flagOptions = buildFlagOptionsFromExtraFlags(compileFlags.extraFlags);
+
     const effectiveConfig: BuildConfiguration = {
       compileSources: sourcePathsAll.length > 0 ? sourcePathsAll : ['src/main.c'],
       linkObjects: linkObjectPaths,
       includeDirs: compileFlags.includeDirs,
       defines: compileFlags.defines,
-      wall: compileFlags.extraFlags.includes('-Wall'),
-      optLevel: compileFlags.extraFlags.includes('-O2') ? '-O2' : '-O0',
+      ...flagOptions,
     };
 
     const cachedElf = cache.targets[elfStep.target];
@@ -308,11 +316,11 @@ export class BuildEngine {
       cachedObjectsByPath,
       includeDirs: compileFlags.includeDirs,
       defines: compileFlags.defines,
-      extraFlags: compileFlags.extraFlags,
+      extraFlags: compileFlags.extraFlags.filter((f) => !f.startsWith('-march=')),
       crt0Path: 'system/crt0.s',
       linkerScriptPath: 'system/linker.ld',
       includeDir: 'system/include',
-      targetFlags: RV32IM_BASE_FLAGS,
+      targetFlags: getRv32TargetFlags(Boolean(flagOptions.useHwFpu)),
     });
 
     const mergedOutput: ToolchainBuildOutput = output.ok
@@ -539,7 +547,6 @@ export class BuildEngine {
       linkerScriptPath: 'system/linker.ld',
       includeDir: 'system/include',
       entrySymbol: '__verify_main',
-      targetFlags: RV32IM_BASE_FLAGS,
       cachedMainObjectBytes,
     });
 
@@ -556,7 +563,11 @@ export class BuildEngine {
       compileSources: sourcePaths,
       linkObjects: linkObjectPaths,
     };
-    const extraFlags = [config.optLevel, ...(config.wall ? ['-Wall'] : [])];
+    const extraFlags = [
+      config.optLevel,
+      ...(config.wall ? ['-Wall'] : []),
+      ...(config.wDoublePromotion ? ['-Wdouble-promotion'] : []),
+    ];
     return {
       effectiveConfig,
       requestOptions: {
@@ -566,6 +577,7 @@ export class BuildEngine {
         includeDirs: config.includeDirs,
         defines: config.defines,
         extraFlags,
+        targetFlags: getRv32TargetFlags(Boolean(config.useHwFpu)),
       },
     };
   }
@@ -642,6 +654,11 @@ export class BuildEngine {
           parseObjectSymbols(output.objectBytes);
       }
 
+      const warnings =
+        output.rawLog.trim().length > 0
+          ? parseBuildDiagnostics('compile', output.rawLog).filter((d) => d.severity === 'warning')
+          : [];
+
       return {
         ok: true,
         preprocessedSource: output.preprocessedSource ?? '',
@@ -654,6 +671,7 @@ export class BuildEngine {
         memoryMap: summarizeElfMemoryMap(elf),
         makefilePreview: extras.makefilePreview ?? generateReadOnlyMakefile(effectiveConfig),
         rawLog: output.rawLog,
+        ...(warnings.length > 0 ? { diagnostics: warnings } : {}),
         ...(extras.targetStatuses ? { targetStatuses: extras.targetStatuses } : {}),
         ...(extras.makeGraph ? { makeGraph: extras.makeGraph } : {}),
       };

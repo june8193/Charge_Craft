@@ -97,4 +97,49 @@ describe('DiagnosticsParser', () => {
     expect(diags[0].manualSectionId).toBe('c-header-guards');
     expect(diags[1].manualSectionId).toBe('c-header-guards');
   });
+
+  it('explains -Wdouble-promotion warning in Korean with f suffix solution and manual link', () => {
+    const rawLog = [
+      "src/main.c:12:15: warning: implicit conversion increases floating-point precision: 'float' to 'double' [-Wdouble-promotion]",
+      '   12 |   return x * 0.85;',
+      '      |            ~ ^~~~',
+      '1 warning generated.',
+    ].join('\n');
+
+    const diags = parseBuildDiagnostics('compile', rawLog);
+    expect(diags).toHaveLength(1);
+    expect(diags[0]).toMatchObject({
+      stage: 'compile',
+      stageLabel: '컴파일',
+      severity: 'warning',
+      file: 'src/main.c',
+      line: 12,
+      column: 15,
+      manualSectionId: 'c-types',
+    });
+    expect(diags[0].explanation).toContain('double');
+    expect(diags[0].explanation).toContain('Soft-Float');
+    expect(diags[0].explanation).toMatch(/f['"`\s)]|접미사/);
+  });
+
+  it('explains undefined Soft-Float runtime helper symbols in Korean and links to linker-symbols', () => {
+    const rawLog = [
+      'ld.lld: error: undefined symbol: __mulsf3',
+      '>>> referenced by main.c:18 (src/main.c:18)',
+      '>>>               build/src/main.o:(main)',
+    ].join('\n');
+
+    const diags = parseBuildDiagnostics('link', rawLog);
+    expect(diags).toHaveLength(1);
+    expect(diags[0]).toMatchObject({
+      stage: 'link',
+      stageLabel: '링크',
+      severity: 'error',
+      file: 'src/main.c',
+      line: 18,
+      manualSectionId: 'linker-symbols',
+    });
+    expect(diags[0].explanation).toContain('__mulsf3');
+    expect(diags[0].explanation).toContain('Soft-Float');
+  });
 });
