@@ -16,13 +16,7 @@ double __extendsfdf2(float a) {
   }
 
   int32_t exp = (int32_t)(mag >> 23);
-  uint32_t frac = mag & F32_FRAC_MASK;
-  if (exp == 0) {
-    int shift = sf_clz32(frac) - 8;
-    exp = 1 - shift;
-    frac <<= shift;
-    frac &= F32_FRAC_MASK;
-  }
+  uint32_t frac = sf_unpack_sig_f32(&exp, mag & F32_FRAC_MASK) & F32_FRAC_MASK;
   uint64_t exp64 = (uint64_t)(exp - 127 + 1023);
   uint64_t frac64 = (uint64_t)frac << (52 - 23);
   return bits_to_f64(sf_pack_f64(sign, (uint32_t)exp64, frac64));
