@@ -130,6 +130,170 @@ const LIMITS_H = `#ifndef _CHARGECRAFT_LIMITS_H
 #endif
 `;
 
+const FLOAT_H = `#ifndef _CHARGECRAFT_FLOAT_H
+#define _CHARGECRAFT_FLOAT_H
+
+#define FLT_RADIX       __FLT_RADIX__
+#define FLT_ROUNDS      1
+#define FLT_EVAL_METHOD __FLT_EVAL_METHOD__
+#define DECIMAL_DIG     __DECIMAL_DIG__
+
+#define FLT_MANT_DIG    __FLT_MANT_DIG__
+#define FLT_DIG         __FLT_DIG__
+#define FLT_DECIMAL_DIG __FLT_DECIMAL_DIG__
+#define FLT_MIN_EXP     __FLT_MIN_EXP__
+#define FLT_MIN_10_EXP  __FLT_MIN_10_EXP__
+#define FLT_MAX_EXP     __FLT_MAX_EXP__
+#define FLT_MAX_10_EXP  __FLT_MAX_10_EXP__
+#define FLT_MIN         __FLT_MIN__
+#define FLT_MAX         __FLT_MAX__
+#define FLT_EPSILON     __FLT_EPSILON__
+#define FLT_TRUE_MIN    __FLT_DENORM_MIN__
+
+#define DBL_MANT_DIG    __DBL_MANT_DIG__
+#define DBL_DIG         __DBL_DIG__
+#define DBL_DECIMAL_DIG __DBL_DECIMAL_DIG__
+#define DBL_MIN_EXP     __DBL_MIN_EXP__
+#define DBL_MIN_10_EXP  __DBL_MIN_10_EXP__
+#define DBL_MAX_EXP     __DBL_MAX_EXP__
+#define DBL_MAX_10_EXP  __DBL_MAX_10_EXP__
+#define DBL_MIN         __DBL_MIN__
+#define DBL_MAX         __DBL_MAX__
+#define DBL_EPSILON     __DBL_EPSILON__
+#define DBL_TRUE_MIN    __DBL_DENORM_MIN__
+
+#define LDBL_MANT_DIG    __LDBL_MANT_DIG__
+#define LDBL_DIG         __LDBL_DIG__
+#define LDBL_DECIMAL_DIG __LDBL_DECIMAL_DIG__
+#define LDBL_MIN_EXP     __LDBL_MIN_EXP__
+#define LDBL_MIN_10_EXP  __LDBL_MIN_10_EXP__
+#define LDBL_MAX_EXP     __LDBL_MAX_EXP__
+#define LDBL_MAX_10_EXP  __LDBL_MAX_10_EXP__
+#define LDBL_MIN         __LDBL_MIN__
+#define LDBL_MAX         __LDBL_MAX__
+#define LDBL_EPSILON     __LDBL_EPSILON__
+#define LDBL_TRUE_MIN    __LDBL_DENORM_MIN__
+
+#endif
+`;
+
+const MATH_H = `#ifndef _CHARGECRAFT_MATH_H
+#define _CHARGECRAFT_MATH_H
+
+#include <stdint.h>
+
+#define NAN       (__builtin_nanf(""))
+#define INFINITY  (__builtin_inff())
+#define HUGE_VALF (__builtin_inff())
+#define HUGE_VAL  (__builtin_inf())
+
+#define isnan(x)    __builtin_isnan(x)
+#define isinf(x)    __builtin_isinf(x)
+#define isfinite(x) __builtin_isfinite(x)
+#define isnormal(x) __builtin_isnormal(x)
+#define signbit(x)  __builtin_signbit(x)
+
+static inline float fabsf(float x) {
+  return __builtin_fabsf(x);
+}
+
+static inline double fabs(double x) {
+  return __builtin_fabs(x);
+}
+
+static inline float fminf(float a, float b) {
+  if (__builtin_isnan(a)) {
+    return b;
+  }
+  if (__builtin_isnan(b)) {
+    return a;
+  }
+  if (a == 0.0f && b == 0.0f) {
+    return __builtin_signbit(a) ? a : b;
+  }
+  return a < b ? a : b;
+}
+
+static inline float fmaxf(float a, float b) {
+  if (__builtin_isnan(a)) {
+    return b;
+  }
+  if (__builtin_isnan(b)) {
+    return a;
+  }
+  if (a == 0.0f && b == 0.0f) {
+    return __builtin_signbit(a) ? b : a;
+  }
+  return a > b ? a : b;
+}
+
+static inline float sqrtf(float x) {
+#ifdef __riscv_flen
+  float result;
+  __asm__("fsqrt.s %0, %1" : "=f"(result) : "f"(x));
+  return result;
+#else
+  union {
+    float f;
+    uint32_t u;
+  } v = {x};
+  uint32_t ux = v.u;
+  if (ux == 0U || ux == 0x80000000U) {
+    return x;
+  }
+  if ((ux & 0x7fffffffU) > 0x7f800000U || (ux & 0x80000000U) != 0U) {
+    return NAN;
+  }
+  if (ux == 0x7f800000U) {
+    return x;
+  }
+
+  int32_t exp = (int32_t)(ux >> 23);
+  uint32_t sig = ux & 0x007fffffU;
+  if (exp == 0) {
+    while ((sig & 0x00800000U) == 0U) {
+      sig <<= 1;
+      exp--;
+    }
+    exp++;
+  } else {
+    sig |= 0x00800000U;
+  }
+  exp -= 127;
+  if ((exp & 1) != 0) {
+    sig <<= 1;
+    exp--;
+  }
+  exp = (exp >> 1) + 127;
+
+  uint64_t op = (uint64_t)sig << 27;
+  uint64_t res = 0;
+  uint64_t one = 1ULL << 50;
+  while (one != 0ULL) {
+    if (op >= res + one) {
+      op -= res + one;
+      res += 2ULL * one;
+    }
+    res >>= 1;
+    one >>= 2;
+  }
+
+  uint32_t q = (uint32_t)((res + 2ULL) >> 2);
+  if ((res & 3ULL) == 2ULL && op == 0ULL) {
+    q &= ~1U;
+  }
+  if (q >= 0x01000000U) {
+    q >>= 1;
+    exp++;
+  }
+  v.u = ((uint32_t)exp << 23) | (q & 0x007fffffU);
+  return v.f;
+#endif
+}
+
+#endif
+`;
+
 function buildCrt0Assembly(
   entrySymbol: string,
   targetCall: string,
@@ -1577,6 +1741,8 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/include/stdbool.h': STDBOOL_H,
   'system/include/stddef.h': STDDEF_H,
   'system/include/limits.h': LIMITS_H,
+  'system/include/float.h': FLOAT_H,
+  'system/include/math.h': MATH_H,
   'system/crt0.s': CRT0_S,
   'system/crt0_verify.s': CRT0_VERIFY_S,
   'system/verify_contract_0_1.h': VERIFY_CONTRACT_0_1_H,

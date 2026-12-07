@@ -106,4 +106,26 @@ int main(void) { return 0; }
     }
     expect(out.ok).toBe(true);
   });
+
+  it('links soft-float runtime in verification pipeline when player code uses float and double', async () => {
+    const out = await toolchain.runVerifyPipeline({
+      files: {
+        ...SYSTEM_OVERLAY_FILES,
+        'src/main.c':
+          'volatile float g_a = 1.5f, g_b = 2.5f;\nvolatile double g_d = 3.0;\nint main(void) { float x = g_a * g_b; return (int)(g_d + (double)x); }\n',
+        'system/verify_harness_fp_test.c':
+          'extern void __verify_report(unsigned int s, unsigned int id, unsigned int e, unsigned int a);\nint verify_main(void) { __verify_report(0u, 1u, 1u, 1u); return 0; }\n',
+      },
+      entrySourcePath: 'src/main.c',
+      sourcePaths: ['src/main.c'],
+      crt0VerifyPath: 'system/crt0_verify.s',
+      harnessSourcePath: 'system/verify_harness_fp_test.c',
+      contractHeaderPath: 'system/verify_contract_0_1.h',
+      linkerScriptPath: 'system/linker.ld',
+      includeDir: 'system/include',
+      entrySymbol: '__verify_main',
+      targetFlags: ['--target=riscv32-unknown-elf', '-march=rv32im', '-mabi=ilp32', '-ffreestanding', '-nostdlib', '-g', '-O0'],
+    });
+    expect(out.ok).toBe(true);
+  });
 });

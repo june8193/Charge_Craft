@@ -129,12 +129,89 @@ describe('CompilerToolchain resolution', () => {
         'bin/ld.lld',
         'bin/ld.lld.exe',
         'lib/lib*.so*',
+        'lib/rv32im/ilp32/libclang_rt.builtins.a',
       ]),
     );
     expect(tcResource?.filter).not.toContain('bin/clang++');
     expect(tcResource?.filter).not.toContain('bin/clang++.exe');
     expect(pkg.build.win).toBeDefined();
     expect(pkg.build.linux).toBeDefined();
+  });
+
+  it('resolves pure RV32IM ilp32 soft-float builtins archive alongside the toolchain when present', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cc-builtins-'));
+    tempDirs.push(root);
+    const binDir = join(root, 'bin');
+    const builtinsDir = join(root, 'lib', 'rv32im', 'ilp32');
+    mkdirSync(binDir, { recursive: true });
+    mkdirSync(builtinsDir, { recursive: true });
+    const ext = process.platform === 'win32' ? '.exe' : '';
+    writeFileSync(join(binDir, `clang${ext}`), '');
+    writeFileSync(join(binDir, `ld.lld${ext}`), '');
+    const builtinsPath = join(builtinsDir, 'libclang_rt.builtins.a');
+    writeFileSync(builtinsPath, '!<arch>\n');
+
+    const resolved = resolveToolchainPaths({
+      env: {},
+      sidecarDirs: [binDir],
+      pathFallback: false,
+    });
+
+    expect(resolved.builtinsRuntimePath).toBe(builtinsPath);
+  });
+
+  it('ships a pure 32-bit RV32IM (no RV32C) soft-float builtins archive in the sidecar', () => {
+    const resolved = resolveToolchainPaths({
+      env: {},
+      pathFallback: false,
+    });
+    expect(resolved.builtinsRuntimePath).toBeDefined();
+    expect(existsSync(resolved.builtinsRuntimePath!)).toBe(true);
+
+    const archive = readFileSync(resolved.builtinsRuntimePath!);
+    expect(archive.subarray(0, 8).toString('ascii')).toBe('!<arch>\n');
+
+    // Verify every ELF object member's .text section contains only 32-bit instructions (no RV32C).
+    let offset = 8;
+    let elfMemberCount = 0;
+    while (offset + 60 <= archive.length) {
+      const header = archive.subarray(offset, offset + 60);
+      const name = header.subarray(0, 16).toString('ascii').trim();
+      const size = Number.parseInt(header.subarray(48, 58).toString('ascii').trim(), 10);
+      const dataStart = offset + 60;
+      const dataEnd = dataStart + size;
+      if (name !== '/' && name !== '//' && size >= 52 && archive.readUInt32BE(dataStart) === 0x7f454c46) {
+        elfMemberCount++;
+        const obj = archive.subarray(dataStart, dataEnd);
+        const eShoff = obj.readUInt32LE(32);
+        const eShentsize = obj.readUInt16LE(46);
+        const eShnum = obj.readUInt16LE(48);
+        const eShstrndx = obj.readUInt16LE(50);
+        const shstrHdr = eShoff + eShstrndx * eShentsize;
+        const shstrOff = obj.readUInt32LE(shstrHdr + 16);
+        for (let i = 0; i < eShnum; i++) {
+          const sh = eShoff + i * eShentsize;
+          const shNameOff = obj.readUInt32LE(sh);
+          const shType = obj.readUInt32LE(sh + 4);
+          const shFlags = obj.readUInt32LE(sh + 8);
+          const shOffset = obj.readUInt32LE(sh + 16);
+          const shSize = obj.readUInt32LE(sh + 20);
+          let end = shstrOff + shNameOff;
+          while (end < obj.length && obj[end] !== 0) end++;
+          const secName = obj.subarray(shstrOff + shNameOff, end).toString('ascii');
+          // SHT_PROGBITS (1) + SHF_EXECINSTR (4)
+          if (shType === 1 && (shFlags & 4) !== 0 && secName.startsWith('.text')) {
+            expect(shSize % 4).toBe(0);
+            for (let p = 0; p < shSize; p += 4) {
+              const insn = obj.readUInt32LE(shOffset + p);
+              expect(insn & 0x3).toBe(0x3);
+            }
+          }
+        }
+      }
+      offset = dataEnd + (size % 2);
+    }
+    expect(elfMemberCount).toBeGreaterThanOrEqual(10);
   });
 
   it('compiles a minimal RV32IM ELF from the sidecar (and packaged output when present)', async () => {

@@ -66,6 +66,7 @@
           "bin/lld",
           "bin/lld.exe",
           "lib/lib*.so*",
+          "lib/rv32im/ilp32/libclang_rt.builtins.a",
           ".llvm-version"
         ]
       }

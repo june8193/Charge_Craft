@@ -13,6 +13,8 @@ describe('System Overlay (Stage 1-1)', () => {
     expect(paths).toContain('system/include/stdbool.h');
     expect(paths).toContain('system/include/stddef.h');
     expect(paths).toContain('system/include/limits.h');
+    expect(paths).toContain('system/include/float.h');
+    expect(paths).toContain('system/include/math.h');
     expect(paths).toContain('system/crt0.s');
     expect(paths).toContain('system/linker.ld');
 
