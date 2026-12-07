@@ -12,6 +12,8 @@ export const RM_RDN = 2;
 export const RM_RUP = 3;
 export const RM_RMM = 4;
 
+export type RoundingMode = 0 | 1 | 2 | 3 | 4;
+
 export interface FpResult {
   bits: number;
   flags: number;
@@ -83,7 +85,7 @@ function shiftRightWithSticky(v: bigint, shift: number): bigint {
 }
 
 function shouldRoundUp(
-  rm: number,
+  rm: RoundingMode,
   sign: number,
   lsb: number,
   guard: number,
@@ -110,7 +112,7 @@ function shouldRoundUp(
  * where bit 26 of sig corresponds to 2^0 of the normalized 24-bit significand
  * (i.e. 3 guard/round/sticky bits at bits [2:0] when normalized to 27 bits).
  */
-export function roundPackF32(sign: number, exp: number, sig: bigint, rm: number): FpResult {
+export function roundPackF32(sign: number, exp: number, sig: bigint, rm: RoundingMode): FpResult {
   if (sig === 0n) {
     return { bits: (sign << 31) >>> 0, flags: 0 };
   }
@@ -182,7 +184,7 @@ function addSignedF32(
   bSign: number,
   bExp: number,
   bSig: bigint,
-  rm: number,
+  rm: RoundingMode,
 ): FpResult {
   // Both aSig and bSig are at exponent (exp - 26)
   let hiSign = aSign;
@@ -220,7 +222,7 @@ function addSignedF32(
   return roundPackF32(hiSign, hiExp, hiSig - shiftedLo, rm);
 }
 
-export function faddF32(aBits: number, bBits: number, rm: number, subtract = false): FpResult {
+export function faddF32(aBits: number, bBits: number, rm: RoundingMode, subtract = false): FpResult {
   const a = unpackF32(aBits);
   const b = unpackF32(bBits);
   const bSign = subtract ? b.sign ^ 1 : b.sign;
@@ -247,7 +249,7 @@ export function faddF32(aBits: number, bBits: number, rm: number, subtract = fal
   return addSignedF32(a.sign, a.exp, BigInt(a.sig) << 3n, bSign, b.exp, BigInt(b.sig) << 3n, rm);
 }
 
-export function fmulF32(aBits: number, bBits: number, rm: number): FpResult {
+export function fmulF32(aBits: number, bBits: number, rm: RoundingMode): FpResult {
   const a = unpackF32(aBits);
   const b = unpackF32(bBits);
   const sign = a.sign ^ b.sign;
@@ -280,7 +282,7 @@ export function fmaF32(
   aBits: number,
   bBits: number,
   cBits: number,
-  rm: number,
+  rm: RoundingMode,
   negProd: boolean,
   negC: boolean,
 ): FpResult {
@@ -375,7 +377,7 @@ export function fmaF32(
   return roundPackF32(cSign, targetExp, cAligned - pAligned, rm);
 }
 
-export function fdivF32(aBits: number, bBits: number, rm: number): FpResult {
+export function fdivF32(aBits: number, bBits: number, rm: RoundingMode): FpResult {
   const a = unpackF32(aBits);
   const b = unpackF32(bBits);
   const sign = a.sign ^ b.sign;
@@ -416,7 +418,7 @@ function bigIntSqrt(n: bigint): bigint {
   return x;
 }
 
-export function fsqrtF32(aBits: number, rm: number): FpResult {
+export function fsqrtF32(aBits: number, rm: RoundingMode): FpResult {
   const a = unpackF32(aBits);
   if (a.isNaN) {
     return { bits: CANONICAL_NAN, flags: a.isSNaN ? FFLAG_NV : 0 };
@@ -536,7 +538,7 @@ export function fclassF32(aBits: number): number {
 
 export function fcvtToIntF32(
   aBits: number,
-  rm: number,
+  rm: RoundingMode,
   unsigned: boolean,
 ): { value: number; flags: number } {
   const a = unpackF32(aBits);
@@ -601,7 +603,7 @@ export function fcvtToIntF32(
   return { value: Number(signedVal) >>> 0, flags: inexact ? FFLAG_NX : 0 };
 }
 
-export function fcvtFromIntF32(intVal: number, rm: number, unsigned: boolean): FpResult {
+export function fcvtFromIntF32(intVal: number, rm: RoundingMode, unsigned: boolean): FpResult {
   const val = unsigned ? intVal >>> 0 : intVal | 0;
   if (val === 0) {
     return { bits: 0x00000000, flags: 0 };

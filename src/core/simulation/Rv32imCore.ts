@@ -21,6 +21,7 @@ import {
   fmulF32,
   fsgnjF32,
   fsqrtF32,
+  type RoundingMode,
 } from './Rv32fMath';
 
 export type HardFaultKind =
@@ -218,6 +219,54 @@ export class Rv32imCore {
     this.pc = this.mtvec >>> 0;
   }
 
+  private readonly csrHandlers: Record<
+    number,
+    { fp?: boolean; read: () => number; write: (val: number) => void }
+  > = {
+    0x001: {
+      fp: true,
+      read: () => this.fcsr & 0x1f,
+      write: (v) => {
+        this.fcsr = (this.fcsr & 0xe0) | (v & 0x1f);
+        this.markFpuDirty();
+      },
+    },
+    0x002: {
+      fp: true,
+      read: () => (this.fcsr >>> 5) & 0x7,
+      write: (v) => {
+        this.fcsr = (this.fcsr & 0x1f) | ((v & 0x7) << 5);
+        this.markFpuDirty();
+      },
+    },
+    0x003: {
+      fp: true,
+      read: () => this.fcsr & 0xff,
+      write: (v) => {
+        this.fcsr = v & 0xff;
+        this.markFpuDirty();
+      },
+    },
+    0x300: {
+      read: () => this.mstatus >>> 0,
+      write: (v) => {
+        this.mstatus = v >>> 0;
+      },
+    },
+    0x305: {
+      read: () => this.mtvec >>> 0,
+      write: (v) => {
+        this.mtvec = v >>> 0;
+      },
+    },
+    0x342: {
+      read: () => this.mcause >>> 0,
+      write: (v) => {
+        this.mcause = v >>> 0;
+      },
+    },
+  };
+
   private isFpuEnabled(): boolean {
     return (this.mstatus & 0x6000) !== 0;
   }
@@ -226,17 +275,13 @@ export class Rv32imCore {
     this.mstatus = (this.mstatus | 0x6000) >>> 0;
   }
 
-  private isFpCsr(csr: number): boolean {
-    return csr === 0x001 || csr === 0x002 || csr === 0x003;
-  }
-
-  private requireRoundingMode(rmField: number, pc: number): number | null {
+  private requireRoundingMode(rmField: number, pc: number): RoundingMode | null {
     const rm = rmField === 7 ? (this.fcsr >>> 5) & 0x7 : rmField;
     if (rm > 4) {
       this.triggerFault('illegal_instruction', pc);
       return null;
     }
-    return rm;
+    return rm as RoundingMode;
   }
 
   private commitFpResult(rd: number, bits: number, flags: number): void {
@@ -252,48 +297,6 @@ export class Rv32imCore {
     if (flags !== 0) {
       this.fcsr = (this.fcsr | (flags & 0x1f)) & 0xff;
       this.markFpuDirty();
-    }
-  }
-
-  private readCsr(csr: number): number {
-    if (csr === 0x001) {
-      return this.fcsr & 0x1f;
-    }
-    if (csr === 0x002) {
-      return (this.fcsr >>> 5) & 0x7;
-    }
-    if (csr === 0x003) {
-      return this.fcsr & 0xff;
-    }
-    if (csr === 0x300) {
-      return this.mstatus >>> 0;
-    }
-    if (csr === 0x305) {
-      return this.mtvec >>> 0;
-    }
-    if (csr === 0x342) {
-      return this.mcause >>> 0;
-    }
-    return 0;
-  }
-
-  private writeCsr(csr: number, val: number): void {
-    const uval = val >>> 0;
-    if (csr === 0x001) {
-      this.fcsr = (this.fcsr & 0xe0) | (uval & 0x1f);
-      this.markFpuDirty();
-    } else if (csr === 0x002) {
-      this.fcsr = (this.fcsr & 0x1f) | ((uval & 0x7) << 5);
-      this.markFpuDirty();
-    } else if (csr === 0x003) {
-      this.fcsr = uval & 0xff;
-      this.markFpuDirty();
-    } else if (csr === 0x300) {
-      this.mstatus = uval;
-    } else if (csr === 0x305) {
-      this.mtvec = uval;
-    } else if (csr === 0x342) {
-      this.mcause = uval;
     }
   }
 
@@ -851,20 +854,23 @@ export class Rv32imCore {
           funct3 === 6 ||
           funct3 === 7
         ) {
-          if (this.isFpCsr(imm12) && !this.isFpuEnabled()) {
+          const handler = this.csrHandlers[imm12];
+          if (handler?.fp && !this.isFpuEnabled()) {
             this.triggerFault('illegal_instruction', pc);
             return;
           }
-          const oldVal = this.readCsr(imm12);
+          const oldVal = handler ? handler.read() : 0;
           const isImm = funct3 >= 5;
           const src = isImm ? rs1 : this.regs[rs1] >>> 0;
           const op = funct3 & 0x3;
-          if (op === 1) {
-            this.writeCsr(imm12, src);
-          } else if (op === 2 && rs1 !== 0) {
-            this.writeCsr(imm12, oldVal | src);
-          } else if (op === 3 && rs1 !== 0) {
-            this.writeCsr(imm12, oldVal & ~src);
+          if (handler) {
+            if (op === 1) {
+              handler.write(src);
+            } else if (op === 2 && rs1 !== 0) {
+              handler.write(oldVal | src);
+            } else if (op === 3 && rs1 !== 0) {
+              handler.write(oldVal & ~src);
+            }
           }
           if (rd !== 0) {
             this.regs[rd] = oldVal >>> 0;
