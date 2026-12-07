@@ -137,4 +137,38 @@ describe('Theme CSS tokens and dark color-scheme integrity', () => {
       );
     }
   });
+
+  it('uses B1 2x2 grid for Testbed LED/AUX tiles and 1-column full-width layout for CP/PP & EVSE panels', () => {
+    const css = readText(STYLES_CSS_PATH);
+
+    expect(css).toMatch(
+      /\.cc-testbed-leds\s*\{[^}]*display:\s*grid\s*;[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)\s*;/s,
+    );
+    expect(css).toMatch(
+      /\.cc-analog-presets\s*\{[^}]*display:\s*grid\s*;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*;/s,
+    );
+  });
+
+  it('applies C1 border diet to MissionBriefingPanel while keeping goal left-accent callout', () => {
+    const css = readText(STYLES_CSS_PATH);
+
+    expect(css).toMatch(/\.cc-briefing-goal-box\s*\{[^}]*border-left:\s*3px\s+solid\s+var\(--cc-accent-border\)/s);
+    const constraintsRule = css.match(/\.cc-briefing-constraints\s*\{([^}]*)\}/s)?.[1] ?? '';
+    expect(constraintsRule).not.toMatch(/\bborder\s*:/);
+
+    const checklistItemRule = css.match(/\.cc-briefing-checklist-item\s*\{([^}]*)\}/s)?.[1] ?? '';
+    expect(checklistItemRule).not.toMatch(/\bborder\s*:/);
+
+    expect(css).not.toMatch(/\.cc-hint-empty\b/);
+  });
+
+  it('uses D2 left-aligned HomeScreen layout with 2-column secondary actions', () => {
+    const css = readText(STYLES_CSS_PATH);
+
+    expect(css).toMatch(/\.cc-home-screen\s*\{[^}]*justify-content:\s*flex-start\s*;/s);
+    expect(css).toMatch(/\.cc-home-hero\s*\{[^}]*align-items:\s*flex-start\s*;[^}]*text-align:\s*left\s*;/s);
+    expect(css).toMatch(
+      /\.cc-home-secondary-actions\s*\{[^}]*display:\s*grid\s*;[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)\s*;/s,
+    );
+  });
 });

@@ -80,6 +80,10 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     expect(briefingWin).toHaveTextContent(/tutorial_turn_on_status_led\(\)/i);
     expect(briefingWin).not.toHaveTextContent('무패널티 3단계 힌트');
     expect(screen.getByText('힌트')).toBeInTheDocument();
+    expect(briefingWin.querySelector('.cc-hint-empty')).toBeNull();
+    expect(
+      screen.queryByText(/필요한 힌트 버튼을 클릭해 확인하고, 다시 클릭해 접을 수 있습니다/),
+    ).not.toBeInTheDocument();
 
     // Independent toggle: open hint 1 -> re-click collapses it
     const hint1Btn = screen.getByRole('button', { name: /힌트 1단계/i });

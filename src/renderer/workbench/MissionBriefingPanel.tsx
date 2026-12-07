@@ -152,7 +152,7 @@ export function MissionBriefingPanel({
             })}
           </div>
 
-          {openHints.length > 0 ? (
+          {openHints.length > 0 && (
             <div className="cc-hint-cards">
               {openHints.map((hint) => {
                 const isCodeHint = hint.body.includes('\n');
@@ -188,10 +188,6 @@ export function MissionBriefingPanel({
                   </div>
                 );
               })}
-            </div>
-          ) : (
-            <div className="cc-hint-empty">
-              필요한 힌트 버튼을 클릭해 확인하고, 다시 클릭해 접을 수 있습니다.
             </div>
           )}
         </div>
