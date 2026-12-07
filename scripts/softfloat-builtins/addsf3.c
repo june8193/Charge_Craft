@@ -42,26 +42,8 @@ static uint32_t add_f32_bits(uint32_t ua, uint32_t ub) {
 
   int32_t exp_a = (int32_t)(mag_a >> 23);
   int32_t exp_b = (int32_t)(mag_b >> 23);
-  uint32_t sig_a = mag_a & F32_FRAC_MASK;
-  uint32_t sig_b = mag_b & F32_FRAC_MASK;
-
-  if (exp_a == 0) {
-    int shift = sf_clz32(sig_a) - 8;
-    exp_a = 1 - shift;
-    sig_a <<= shift;
-  } else {
-    sig_a |= 0x00800000U;
-  }
-  if (exp_b == 0) {
-    int shift = sf_clz32(sig_b) - 8;
-    exp_b = 1 - shift;
-    sig_b <<= shift;
-  } else {
-    sig_b |= 0x00800000U;
-  }
-
-  sig_a <<= 6;
-  sig_b <<= 6;
+  uint32_t sig_a = sf_unpack_sig_f32(&exp_a, mag_a & F32_FRAC_MASK) << 6;
+  uint32_t sig_b = sf_unpack_sig_f32(&exp_b, mag_b & F32_FRAC_MASK) << 6;
   uint32_t exp_diff = (uint32_t)(exp_a - exp_b);
   sig_b = sf_shift_right_jam32(sig_b, exp_diff);
 

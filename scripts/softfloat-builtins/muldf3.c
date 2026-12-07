@@ -22,23 +22,8 @@ double __muldf3(double a, double b) {
 
   int32_t exp_a = (int32_t)(mag_a >> 52);
   int32_t exp_b = (int32_t)(mag_b >> 52);
-  uint64_t sig_a = mag_a & F64_FRAC_MASK;
-  uint64_t sig_b = mag_b & F64_FRAC_MASK;
-
-  if (exp_a == 0) {
-    int shift = sf_clz64(sig_a) - 11;
-    exp_a = 1 - shift;
-    sig_a <<= shift;
-  } else {
-    sig_a |= 0x0010000000000000ULL;
-  }
-  if (exp_b == 0) {
-    int shift = sf_clz64(sig_b) - 11;
-    exp_b = 1 - shift;
-    sig_b <<= shift;
-  } else {
-    sig_b |= 0x0010000000000000ULL;
-  }
+  uint64_t sig_a = sf_unpack_sig_f64(&exp_a, mag_a & F64_FRAC_MASK);
+  uint64_t sig_b = sf_unpack_sig_f64(&exp_b, mag_b & F64_FRAC_MASK);
 
   int32_t exp_z = exp_a + exp_b - 1023;
   uint64_t hi = 0;

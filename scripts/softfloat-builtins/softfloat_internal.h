@@ -90,6 +90,34 @@ static inline uint64_t sf_pack_f64(uint32_t sign, uint32_t exp, uint64_t frac) {
   return ((uint64_t)sign << 63) | ((uint64_t)exp << 52) | frac;
 }
 
+static inline uint32_t sf_unpack_sig_f32(int32_t *exp, uint32_t frac) {
+  if (*exp == 0) {
+    int shift = sf_clz32(frac) - 8;
+    *exp = 1 - shift;
+    return frac << shift;
+  }
+  return frac | 0x00800000U;
+}
+
+static inline uint64_t sf_unpack_sig_f64(int32_t *exp, uint64_t frac) {
+  if (*exp == 0) {
+    int shift = sf_clz64(frac) - 11;
+    *exp = 1 - shift;
+    return frac << shift;
+  }
+  return frac | 0x0010000000000000ULL;
+}
+
+static inline uint64_t sf_fix_sig_f32(uint32_t mag, int32_t exp) {
+  uint64_t sig = (mag & F32_FRAC_MASK) | 0x00800000U;
+  return exp >= 23 ? (sig << (exp - 23)) : (sig >> (23 - exp));
+}
+
+static inline uint64_t sf_fix_sig_f64(uint64_t mag, int32_t exp) {
+  uint64_t sig = (mag & F64_FRAC_MASK) | 0x0010000000000000ULL;
+  return exp >= 52 ? (sig << (exp - 52)) : (sig >> (52 - exp));
+}
+
 /* sig has implicit 1 at bit 30 (7 rounding/sticky bits in bits 6..0). */
 static inline uint32_t sf_round_pack_f32(uint32_t sign, int32_t exp, uint32_t sig) {
   if (sig == 0) {

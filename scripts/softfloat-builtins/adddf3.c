@@ -42,26 +42,8 @@ static uint64_t add_f64_bits(uint64_t ua, uint64_t ub) {
 
   int32_t exp_a = (int32_t)(mag_a >> 52);
   int32_t exp_b = (int32_t)(mag_b >> 52);
-  uint64_t sig_a = mag_a & F64_FRAC_MASK;
-  uint64_t sig_b = mag_b & F64_FRAC_MASK;
-
-  if (exp_a == 0) {
-    int shift = sf_clz64(sig_a) - 11;
-    exp_a = 1 - shift;
-    sig_a <<= shift;
-  } else {
-    sig_a |= 0x0010000000000000ULL;
-  }
-  if (exp_b == 0) {
-    int shift = sf_clz64(sig_b) - 11;
-    exp_b = 1 - shift;
-    sig_b <<= shift;
-  } else {
-    sig_b |= 0x0010000000000000ULL;
-  }
-
-  sig_a <<= 9;
-  sig_b <<= 9;
+  uint64_t sig_a = sf_unpack_sig_f64(&exp_a, mag_a & F64_FRAC_MASK) << 9;
+  uint64_t sig_b = sf_unpack_sig_f64(&exp_b, mag_b & F64_FRAC_MASK) << 9;
   uint32_t exp_diff = (uint32_t)(exp_a - exp_b);
   sig_b = sf_shift_right_jam64(sig_b, exp_diff);
 

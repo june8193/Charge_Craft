@@ -46,8 +46,7 @@ int32_t __fixdfsi(double a) {
   if (exp >= 31) {
     return sign ? (-2147483647 - 1) : 0x7fffffff;
   }
-  uint64_t sig = (mag & F64_FRAC_MASK) | 0x0010000000000000ULL;
-  uint32_t val = (uint32_t)(exp >= 52 ? (sig << (exp - 52)) : (sig >> (52 - exp)));
+  uint32_t val = (uint32_t)sf_fix_sig_f64(mag, exp);
   return sign ? -(int32_t)val : (int32_t)val;
 }
 
@@ -65,8 +64,7 @@ uint32_t __fixunsdfsi(double a) {
   if (exp >= 32) {
     return 0xffffffffU;
   }
-  uint64_t sig = (mag & F64_FRAC_MASK) | 0x0010000000000000ULL;
-  return (uint32_t)(exp >= 52 ? (sig << (exp - 52)) : (sig >> (52 - exp)));
+  return (uint32_t)sf_fix_sig_f64(mag, exp);
 }
 
 int64_t __fixdfdi(double a) {
@@ -83,8 +81,7 @@ int64_t __fixdfdi(double a) {
   if (exp >= 63) {
     return sign ? (-9223372036854775807LL - 1LL) : 0x7fffffffffffffffLL;
   }
-  uint64_t sig = (mag & F64_FRAC_MASK) | 0x0010000000000000ULL;
-  uint64_t val = exp >= 52 ? (sig << (exp - 52)) : (sig >> (52 - exp));
+  uint64_t val = sf_fix_sig_f64(mag, exp);
   return sign ? -(int64_t)val : (int64_t)val;
 }
 
@@ -102,6 +99,5 @@ uint64_t __fixunsdfdi(double a) {
   if (exp >= 64) {
     return 0xffffffffffffffffULL;
   }
-  uint64_t sig = (mag & F64_FRAC_MASK) | 0x0010000000000000ULL;
-  return exp >= 52 ? (sig << (exp - 52)) : (sig >> (52 - exp));
+  return sf_fix_sig_f64(mag, exp);
 }

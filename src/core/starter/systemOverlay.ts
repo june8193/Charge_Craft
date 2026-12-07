@@ -201,7 +201,7 @@ static inline double fabs(double x) {
   return __builtin_fabs(x);
 }
 
-static inline float fminf(float a, float b) {
+static inline float __cc_fminmaxf(float a, float b, int is_max) {
   if (__builtin_isnan(a)) {
     return b;
   }
@@ -209,22 +209,18 @@ static inline float fminf(float a, float b) {
     return a;
   }
   if (a == 0.0f && b == 0.0f) {
-    return __builtin_signbit(a) ? a : b;
+    int choose_a = is_max ? !__builtin_signbit(a) : __builtin_signbit(a);
+    return choose_a ? a : b;
   }
-  return a < b ? a : b;
+  return (is_max ? (a > b) : (a < b)) ? a : b;
+}
+
+static inline float fminf(float a, float b) {
+  return __cc_fminmaxf(a, b, 0);
 }
 
 static inline float fmaxf(float a, float b) {
-  if (__builtin_isnan(a)) {
-    return b;
-  }
-  if (__builtin_isnan(b)) {
-    return a;
-  }
-  if (a == 0.0f && b == 0.0f) {
-    return __builtin_signbit(a) ? b : a;
-  }
-  return a > b ? a : b;
+  return __cc_fminmaxf(a, b, 1);
 }
 
 static inline float sqrtf(float x) {
