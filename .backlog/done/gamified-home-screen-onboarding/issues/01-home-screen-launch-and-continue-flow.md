@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 저장소에 세이브 파일이 없는 초기 상태에서는 `hasSavedWorkspace: false`가 반환되고, 최초 캠페인 저장 또는 `.zip` 백업 가져오기 이후에는 `hasSavedWorkspace: true`가 반환된다.
 - [ ] 메인 앱 엔트리 실행 시 `Top HUD`와 하단 `Status Bar` 없이 커스텀 타이틀바(`File > 종료`, `Help > 업데이트 확인… / 버전 정보`), 조건부 업데이트 배너, `A-2` 홈 화면(`⚡ RV32IM • IEC 61851-1 EVSE`, `CHARGE CRAFT`, `이어하기` / `새로 시작` / `종료`)이 먼저 표시되며, 보조 창 파라미터 실행 시에는 기존 보조 창 뷰가 즉시 렌더링된다.

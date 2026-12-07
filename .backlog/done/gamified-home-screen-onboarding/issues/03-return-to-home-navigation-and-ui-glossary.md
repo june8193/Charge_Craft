@@ -6,7 +6,7 @@
 
 **Blocked by:** `02-new-game-confirm-modal-and-workspace-reset`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 인게임(`Lab & Code`, `Build Pipeline`, `Tech Tree & Cert`) 상태에서만 타이틀바 `File` 드롭다운 최상단에 `홈 화면으로` 메뉴 항목이 노출되고, 홈 화면 상태에서는 노출되지 않는다.
 - [ ] 테크 트리 오버레이 헤더 액션 영역에 `[← 홈 화면]` 버튼이 표시되며, 에디터 `Top HUD` 좌측 모드 탭 영역에는 별도 홈 버튼이 추가되지 않는다.

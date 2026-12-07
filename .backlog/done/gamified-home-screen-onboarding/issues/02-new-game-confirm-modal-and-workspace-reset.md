@@ -6,7 +6,7 @@
 
 **Blocked by:** `01-home-screen-launch-and-continue-flow`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 워크스페이스 영속성 및 IPC 브리지(인메모리 브리지, 메인 IPC 핸들러, preload 포함)에 캠페인 초기화(`resetWorkspace`) 계약이 추가되어, 호출 시 사용자 추가 파일 제거·스타터 파일 복원·`stageProgress` 및 `milestoneSnapshots` 초기화·기본 빌드 설정 및 기본 도킹 레이아웃(`activeMode: 'tech_tree'`, `activeStageId: '0-1'`, 왼쪽 사이드바 `'briefing'`)으로 원자적 저장을 수행한다.
 - [ ] `hasSavedWorkspace === true`일 때 홈 화면에서 `새로 시작` 클릭 시 심플 확인 모달이 열리며, `취소` 버튼 클릭 또는 `Escape` 키 입력 시 기존 코드·진행도·인증 스냅샷이 전혀 변경되지 않은 채 모달만 닫힌다.
