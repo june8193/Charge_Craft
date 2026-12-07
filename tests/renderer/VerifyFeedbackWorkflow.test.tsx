@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { EditorView } from '@codemirror/view';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { InMemoryStorage } from '../../src/core/persistence/WorkspacePersistence';
-import { STAGE_1_1_STARTER_MAIN_C } from '../../src/core/starter/starterFiles';
+import {
+  STAGE_1_1_BIT_UTILS_H,
+  STAGE_1_1_DEMO_MAIN_C,
+} from '../../src/core/starter/starterFiles';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 import { createWorkspaceService } from '../../src/main/workspaceService';
 import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
@@ -42,6 +45,35 @@ int main(void) {
 const BROKEN_SYNTAX_FIRMWARE = `int main(void) {
   return 0 // missing semicolon
 }
+`;
+
+const GOLDEN_BIT_UTILS_H = `#ifndef BIT_UTILS_H
+#define BIT_UTILS_H
+
+#include <stdint.h>
+#include <stdbool.h>
+
+static inline void reg_set_bit(volatile uint32_t *reg, uint8_t bit) {
+  *reg |= (1u << bit);
+}
+
+static inline void reg_clear_bit(volatile uint32_t *reg, uint8_t bit) {
+  *reg &= ~(1u << bit);
+}
+
+static inline void reg_write_bit(volatile uint32_t *reg, uint8_t bit, bool value) {
+  if (value) {
+    reg_set_bit(reg, bit);
+  } else {
+    reg_clear_bit(reg, bit);
+  }
+}
+
+static inline bool reg_read_bit(const volatile uint32_t *reg, uint8_t bit) {
+  return ((*reg >> bit) & 1u) != 0u;
+}
+
+#endif
 `;
 
 const GOLDEN_1_1_FIRMWARE = `#include <stdint.h>
@@ -148,7 +180,10 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
     await bridge.saveWorkspace({
       ...initial,
       layout: { ...initial.layout, activeStageId: '1-1' },
-      playerFiles: [{ path: 'src/main.c', content: STAGE_1_1_STARTER_MAIN_C, mtimeSeq: 2 }],
+      playerFiles: [
+        { path: 'include/bit_utils.h', content: STAGE_1_1_BIT_UTILS_H, mtimeSeq: 2 },
+        { path: 'src/main.c', content: STAGE_1_1_DEMO_MAIN_C, mtimeSeq: 2 },
+      ],
     });
     render(<WorkbenchShell bridge={bridge} />);
 
@@ -279,7 +314,10 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
     await bridge.saveWorkspace({
       ...initial,
       layout: { ...initial.layout, activeStageId: '1-1' },
-      playerFiles: [{ path: 'src/main.c', content: GOLDEN_1_1_FIRMWARE, mtimeSeq: 2 }],
+      playerFiles: [
+        { path: 'include/bit_utils.h', content: GOLDEN_BIT_UTILS_H, mtimeSeq: 2 },
+        { path: 'src/main.c', content: STAGE_1_1_DEMO_MAIN_C, mtimeSeq: 2 },
+      ],
     });
 
     render(<WorkbenchShell bridge={bridge} />);
@@ -336,7 +374,10 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
     await bridge.saveWorkspace({
       ...initial,
       layout: { ...initial.layout, activeStageId: '1-2' },
-      playerFiles: [{ path: 'src/main.c', content: GOLDEN_1_2_FIRMWARE, mtimeSeq: 2 }],
+      playerFiles: [
+        { path: 'include/bit_utils.h', content: GOLDEN_BIT_UTILS_H, mtimeSeq: 2 },
+        { path: 'src/main.c', content: GOLDEN_1_2_FIRMWARE, mtimeSeq: 2 },
+      ],
       stageProgress: {
         '0-1': { status: 'cleared', clearedAt: '2026-12-01T00:00:00Z' },
         '1-1': { status: 'cleared', clearedAt: '2026-12-01T00:00:00Z' },
@@ -410,7 +451,10 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
     await bridge.saveWorkspace({
       ...initial,
       layout: { ...initial.layout, activeStageId: '1-2' },
-      playerFiles: [{ path: 'src/main.c', content: GOLDEN_1_2_FIRMWARE, mtimeSeq: 2 }],
+      playerFiles: [
+        { path: 'include/bit_utils.h', content: GOLDEN_BIT_UTILS_H, mtimeSeq: 2 },
+        { path: 'src/main.c', content: GOLDEN_1_2_FIRMWARE, mtimeSeq: 2 },
+      ],
       stageProgress: {
         '0-1': { status: 'cleared', clearedAt: '2026-12-01T00:00:00Z' },
         '1-1': { status: 'cleared', clearedAt: '2026-12-01T00:00:00Z' },
