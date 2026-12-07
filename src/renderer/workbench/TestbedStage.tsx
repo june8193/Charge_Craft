@@ -12,6 +12,12 @@ import type { SimulationSnapshot } from '../../core/simulation/SimulationSession
 import { hasAdc0AnalogStage } from '../../core/starter/systemOverlay';
 import { TestbedPcbBoard } from './TestbedPcbBoard';
 import { buildTestbedBoardViewModel } from './testbedBoardModel';
+import type {
+  NextStageRecommendation,
+  VerifyFeedbackOutcome,
+  VerifyFeedbackScenario,
+  VerifyFeedbackState,
+} from './verifyFeedbackModel';
 
 interface VoltagePreset {
   readonly label: string;
@@ -100,6 +106,139 @@ function VoltagePresetGroup({
 const VERIFY_ROLE_DESCRIPTION =
   '숨겨진 자동 채점 시나리오로 내 드라이버/함수를 검증하고 스테이지를 클리어합니다.';
 
+const SCENARIO_STATUS_ICON: Record<VerifyFeedbackScenario['status'], string> = {
+  passed: '✓',
+  failed: '✕',
+  pending: '○',
+};
+
+const OUTCOME_BADGE_LABEL: Record<VerifyFeedbackOutcome, string> = {
+  pass: 'PASS',
+  fail: 'FAIL',
+  build_error: 'BUILD ERROR',
+};
+
+function VerifyFeedbackCard({
+  feedback,
+  recommendedNextStage,
+  onNavigateToStage,
+  onOpenTechTree,
+  onOpenDiagnostics,
+  onDismiss,
+}: {
+  feedback: VerifyFeedbackState;
+  recommendedNextStage?: NextStageRecommendation | null;
+  onNavigateToStage?: (stageId: string) => void;
+  onOpenTechTree?: () => void;
+  onOpenDiagnostics?: () => void;
+  onDismiss?: () => void;
+}) {
+  const passedCount = feedback.scenarios.filter((s) => s.status === 'passed').length;
+  const totalCount = feedback.scenarios.length;
+  const outcomeClass = feedback.outcome === 'build_error' ? 'build-error' : feedback.outcome;
+
+  return (
+    <section
+      className={`cc-verify-feedback-card is-${outcomeClass}`}
+      data-testid="testbed-verify-feedback-card"
+      aria-label="Verify 결과 카드"
+    >
+      <div className="cc-verify-feedback-header">
+        <div className="cc-verify-feedback-title-group">
+          <span className={`cc-verify-feedback-badge is-${outcomeClass}`}>
+            {OUTCOME_BADGE_LABEL[feedback.outcome]}
+          </span>
+          <span className="cc-verify-feedback-count">
+            {feedback.outcome === 'build_error' ? '빌드 오류' : `${passedCount}/${totalCount} 통과`}
+          </span>
+          {feedback.isStale && (
+            <span
+              className="cc-verify-feedback-stale-badge"
+              data-testid="verify-feedback-stale-badge"
+            >
+              코드 수정됨 · 재검증 필요
+            </span>
+          )}
+        </div>
+        {onDismiss && (
+          <button
+            type="button"
+            className="cc-verify-feedback-dismiss-btn"
+            data-testid="verify-feedback-dismiss-btn"
+            aria-label="결과 카드 닫기"
+            title="결과 카드 닫기"
+            onClick={onDismiss}
+          >
+            ×
+          </button>
+        )}
+      </div>
+
+      {feedback.outcome === 'build_error' ? (
+        <div
+          className="cc-verify-feedback-build-error"
+          data-testid="verify-feedback-build-error-summary"
+        >
+          {feedback.buildErrorSummary}
+        </div>
+      ) : (
+        <ul className="cc-verify-feedback-scenarios">
+          {feedback.scenarios.map((scenario) => (
+            <li
+              key={scenario.id}
+              className={`cc-verify-feedback-scenario is-${scenario.status}`}
+              data-testid={`verify-feedback-scenario-${scenario.id}`}
+            >
+              <span className="cc-verify-feedback-scenario-icon" aria-hidden="true">
+                {SCENARIO_STATUS_ICON[scenario.status]}
+              </span>
+              <span className="cc-verify-feedback-scenario-name">{scenario.name}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="cc-verify-feedback-actions">
+        {feedback.outcome === 'pass' ? (
+          <>
+            {recommendedNextStage && onNavigateToStage && (
+              <button
+                type="button"
+                className="cc-sandbox-btn is-primary"
+                data-testid="verify-feedback-next-stage-btn"
+                onClick={() => onNavigateToStage(recommendedNextStage.id)}
+              >
+                다음: {recommendedNextStage.id} →
+              </button>
+            )}
+            {onOpenTechTree && (
+              <button
+                type="button"
+                className="cc-sandbox-btn"
+                data-testid="verify-feedback-tech-tree-btn"
+                onClick={onOpenTechTree}
+              >
+                테크 트리
+              </button>
+            )}
+          </>
+        ) : (
+          onOpenDiagnostics && (
+            <button
+              type="button"
+              className="cc-sandbox-btn"
+              data-testid="verify-feedback-diag-btn"
+              onClick={onOpenDiagnostics}
+            >
+              {feedback.outcome === 'build_error' ? '진단 패널 보기' : '진단 보기'}
+            </button>
+          )
+        )}
+      </div>
+    </section>
+  );
+}
+
 interface TestbedStageProps {
   stageId?: string;
   onCollapse?: () => void;
@@ -122,6 +261,12 @@ interface TestbedStageProps {
   onSetRelayWelded?: (welded: boolean) => void;
   onSetCurrentMa?: (ma: number) => void;
   onSetTempC?: (tempC: number) => void;
+  verifyFeedback?: VerifyFeedbackState | null;
+  recommendedNextStage?: NextStageRecommendation | null;
+  onNavigateToStage?: (stageId: string) => void;
+  onOpenTechTree?: () => void;
+  onOpenDiagnostics?: () => void;
+  onDismissVerifyFeedback?: () => void;
 }
 
 export function TestbedStage({
@@ -146,6 +291,12 @@ export function TestbedStage({
   onSetRelayWelded,
   onSetCurrentMa,
   onSetTempC,
+  verifyFeedback = null,
+  recommendedNextStage = null,
+  onNavigateToStage,
+  onOpenTechTree,
+  onOpenDiagnostics,
+  onDismissVerifyFeedback,
 }: TestbedStageProps) {
   const [showUsageGuide, setShowUsageGuide] = useState(false);
   const isRunning = snapshot.status === 'running';
@@ -283,6 +434,17 @@ export function TestbedStage({
                 </div>
               </div>
             </div>
+
+            {verifyFeedback && !verifyFeedback.isInlineDismissed && (
+              <VerifyFeedbackCard
+                feedback={verifyFeedback}
+                recommendedNextStage={recommendedNextStage}
+                onNavigateToStage={onNavigateToStage}
+                onOpenTechTree={onOpenTechTree}
+                onOpenDiagnostics={onOpenDiagnostics}
+                onDismiss={onDismissVerifyFeedback}
+              />
+            )}
 
             <TestbedPcbBoard viewModel={boardViewModel} onToggleAux={onToggleAux} />
 

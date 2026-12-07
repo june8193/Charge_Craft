@@ -29,6 +29,7 @@ const E2E_NATIVE_TESTS = [
   'tests/renderer/MultiFileEditorAndTearOff.test.tsx',
   'tests/renderer/OscilloscopeWorkflow.test.tsx',
   'tests/renderer/SandboxTestbed.test.tsx',
+  'tests/renderer/VerifyFeedbackWorkflow.test.tsx',
   'tests/renderer/VerifyWorkflow.test.tsx',
 ];
 

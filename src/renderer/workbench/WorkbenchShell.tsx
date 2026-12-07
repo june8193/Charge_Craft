@@ -121,6 +121,14 @@ import { BuildPipelineOverlay } from './BuildPipelineOverlay';
 import { StatusBar } from './StatusBar';
 import { TechTreeOverlay } from './TechTreeOverlay';
 import { TestbedStage } from './TestbedStage';
+import {
+  applyVerificationResult,
+  applyVerifyBuildError,
+  dismissVerifyFeedbackInline,
+  markVerifyFeedbackStale,
+  recommendNextStage,
+  type VerifyFeedbackState,
+} from './verifyFeedbackModel';
 import { TitleBar, type TitleBarMenu } from './TitleBar';
 import { formatUpdateProgressLabel, UpdateBanner } from './UpdateBanner';
 import { formatWindowTitle } from '../../main/windowChrome';
@@ -211,6 +219,14 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   const [isBuilding, setIsBuilding] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
+  const [verifyFeedback, setVerifyFeedback] = useState<VerifyFeedbackState | null>(null);
+  const recommendedNextStage = useMemo(
+    () =>
+      verifyFeedback?.outcome === 'pass'
+        ? recommendNextStage(activeStageId, stageProgress, registry)
+        : null,
+    [activeStageId, registry, stageProgress, verifyFeedback?.outcome],
+  );
   const [memoryUsage, setMemoryUsage] = useState<MemoryUsageSummary | null>(null);
   const [diagnostics, setDiagnostics] = useState<BuildDiagnostic[]>([]);
   const [rawLog, setRawLog] = useState('');
@@ -472,6 +488,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     const unsubVerify = client.subscribeVerify((result) => {
       setIsVerifying(false);
       setSimSnapshot(result.snapshot);
+      setVerifyFeedback(applyVerificationResult(result));
       if (result.passed) {
         setDiagnostics([]);
       } else if (result.failureDiagnostic) {
@@ -683,6 +700,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       }
       elfDirtyRef.current = true;
       cachedMainObjectRef.current = null;
+      setVerifyFeedback((prev) => markVerifyFeedbackStale(prev));
       setDirtyPaths((prev) => {
         if (prev.has(targetPath)) {
           return prev;
@@ -727,6 +745,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     ) => {
       elfDirtyRef.current = true;
       cachedMainObjectRef.current = null;
+      setVerifyFeedback((prev) => markVerifyFeedbackStale(prev));
       setPlayerFiles(nextFiles);
       setBuildConfig(nextBuildConfig);
       setLayout((prev) => {
@@ -1012,6 +1031,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   const handleVerify = useCallback(async () => {
     setIsVerifying(true);
+    setVerifyFeedback(null);
     setCursorSnapshot(null);
     setScopeFrames([]);
     try {
@@ -1024,6 +1044,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       setRawLog(result.rawLog);
       if (!result.ok) {
         setDiagnostics(result.diagnostics);
+        setVerifyFeedback(applyVerifyBuildError(activeStageId, result.diagnostics));
         openBottomTab('diag');
         setIsVerifying(false);
         return;
@@ -1256,6 +1277,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         setBuildConfig(injected.buildConfig);
       }
       setManualSectionId(nextStage.defaultManualSectionId ?? 'mcu-gpio');
+      setVerifyFeedback(null);
       setSpotlightState(
         createInitialSpotlightState(
           stageId,
@@ -1941,6 +1963,16 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
                   onSetRelayWelded={(welded) => simClientRef.current?.setRelayWelded(welded)}
                   onSetCurrentMa={(ma) => simClientRef.current?.setCurrentMa(ma)}
                   onSetTempC={(tempC) => simClientRef.current?.setTempC(tempC)}
+                  verifyFeedback={verifyFeedback}
+                  recommendedNextStage={recommendedNextStage}
+                  onNavigateToStage={handleSelectStage}
+                  onOpenTechTree={() =>
+                    updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }))
+                  }
+                  onOpenDiagnostics={() => openBottomTab('diag')}
+                  onDismissVerifyFeedback={() =>
+                    setVerifyFeedback((prev) => dismissVerifyFeedbackInline(prev))
+                  }
                 />
               </aside>
             </>
