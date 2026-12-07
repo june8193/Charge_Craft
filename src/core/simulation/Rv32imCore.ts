@@ -768,7 +768,8 @@ export class Rv32imCore {
         }
         if (funct7 === 0x10 && (funct3 === 0 || funct3 === 1 || funct3 === 2)) {
           // FSGNJ.S / FSGNJN.S / FSGNJX.S
-          const bits = fsgnjF32(this.fregs[rs1], this.fregs[rs2], funct3 as 0 | 1 | 2);
+          const mode = funct3 === 0 ? 'copy' : funct3 === 1 ? 'negate' : 'xor';
+          const bits = fsgnjF32(this.fregs[rs1], this.fregs[rs2], mode);
           this.commitFpResult(rd, bits, 0);
           break;
         }

@@ -177,6 +177,26 @@ export function roundPackF32(sign: number, exp: number, sig: bigint, rm: Roundin
   };
 }
 
+function combineSignedF32(
+  signA: number,
+  sigA: bigint,
+  signB: number,
+  sigB: bigint,
+  exp: number,
+  rm: RoundingMode,
+): FpResult {
+  if (signA === signB) {
+    return roundPackF32(signA, exp, sigA + sigB, rm);
+  }
+  if (sigA === sigB) {
+    return { bits: rm === RM_RDN ? 0x80000000 : 0x00000000, flags: 0 };
+  }
+  if (sigA > sigB) {
+    return roundPackF32(signA, exp, sigA - sigB, rm);
+  }
+  return roundPackF32(signB, exp, sigB - sigA, rm);
+}
+
 function addSignedF32(
   aSign: number,
   aExp: number,
@@ -205,21 +225,7 @@ function addSignedF32(
 
   const diff = hiExp - loExp;
   const shiftedLo = shiftRightWithSticky(loSig, diff);
-
-  if (hiSign === loSign) {
-    return roundPackF32(hiSign, hiExp, hiSig + shiftedLo, rm);
-  }
-
-  // Ensure hiSig >= shiftedLo in magnitude (only equal when diff === 0 and hiSig === loSig)
-  if (hiSig === shiftedLo && diff === 0) {
-    return { bits: rm === RM_RDN ? 0x80000000 : 0x00000000, flags: 0 };
-  }
-  // If diff > 0, hiSig is normalized (>= 2^26) or subnormal, wait: if hiSig wasn't 27-bit normalized,
-  // normalize both before calling or handle hiSig < shiftedLo:
-  if (hiSig < shiftedLo) {
-    return roundPackF32(loSign, hiExp, shiftedLo - hiSig, rm);
-  }
-  return roundPackF32(hiSign, hiExp, hiSig - shiftedLo, rm);
+  return combineSignedF32(hiSign, hiSig, loSign, shiftedLo, hiExp, rm);
 }
 
 export function faddF32(aBits: number, bBits: number, rm: RoundingMode, subtract = false): FpResult {
@@ -365,16 +371,7 @@ export function fmaF32(
   const cAligned = cShift >= 0 ? cBig << BigInt(cShift) : shiftRightWithSticky(cBig, -cShift);
 
   const targetExp = hiTrueExp - 25;
-  if (prodSign === cSign) {
-    return roundPackF32(prodSign, targetExp, pAligned + cAligned, rm);
-  }
-  if (pAligned === cAligned) {
-    return { bits: rm === RM_RDN ? 0x80000000 : 0x00000000, flags: 0 };
-  }
-  if (pAligned > cAligned) {
-    return roundPackF32(prodSign, targetExp, pAligned - cAligned, rm);
-  }
-  return roundPackF32(cSign, targetExp, cAligned - pAligned, rm);
+  return combineSignedF32(prodSign, pAligned, cSign, cAligned, targetExp, rm);
 }
 
 export function fdivF32(aBits: number, bBits: number, rm: RoundingMode): FpResult {
@@ -454,14 +451,16 @@ export function fsqrtF32(aBits: number, rm: RoundingMode): FpResult {
   return roundPackF32(0, (exp >> 1) - 1, q, rm);
 }
 
-export function fsgnjF32(aBits: number, bBits: number, mode: 0 | 1 | 2): number {
+export type SignInjectMode = 'copy' | 'negate' | 'xor';
+
+export function fsgnjF32(aBits: number, bBits: number, mode: SignInjectMode): number {
   const aMag = aBits & 0x7fffffff;
   const aSign = aBits & 0x80000000;
   const bSign = bBits & 0x80000000;
   let resSign: number;
-  if (mode === 0) {
+  if (mode === 'copy') {
     resSign = bSign;
-  } else if (mode === 1) {
+  } else if (mode === 'negate') {
     resSign = bSign ^ 0x80000000;
   } else {
     resSign = aSign ^ bSign;
