@@ -37,7 +37,6 @@ import {
   recheckCh3Stages,
   recheckCh4Stages,
 } from '../../core/simulation/VerificationRunner';
-import { buildLiveMmioRegisterMap } from '../../core/simulation/MmioBitfields';
 import {
   BOTTOM_PANEL_DEFAULT_HEIGHT,
   LEFT_SIDEBAR_DEFAULT_WIDTH,
@@ -1079,11 +1078,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
   const displayedSnapshot = cursorSnapshot ?? simSnapshot;
 
-  const liveRegisters = useMemo(
-    () => buildLiveMmioRegisterMap(displayedSnapshot),
-    [displayedSnapshot],
-  );
-
   const buildAuxSyncState = useCallback(
     (): AuxiliarySyncState => ({
       activeStageId,
@@ -1094,7 +1088,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       displayedSnapshot,
       cursorSnapshot,
       isSnapshotCursorActive: cursorSnapshot !== null,
-      liveRegisters,
       scopeFrames,
     }),
     [
@@ -1103,7 +1096,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       cursorSnapshot,
       dirtyPaths,
       displayedSnapshot,
-      liveRegisters,
       playerFiles,
       scopeFrames,
       simSnapshot.status,
@@ -1800,7 +1792,6 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
               dirtyPaths={dirtyPaths}
               registry={registry}
               activeStageId={activeStageId}
-              liveRegisters={liveRegisters}
               simStatus={simSnapshot.status}
               displayedSnapshot={displayedSnapshot}
               isSnapshotCursorActive={cursorSnapshot !== null}

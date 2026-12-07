@@ -6,11 +6,6 @@ import type {
   ManualTabId,
   ResolvedConceptEntry,
 } from '../../core/curriculum/CurriculumRegistry';
-import {
-  extractBitfieldValue,
-  formatHex32,
-  isBitfieldActive,
-} from '../../core/simulation/MmioBitfields';
 import { InlineConceptText } from './InlineConceptText';
 import {
   formatConceptEntryToMarkdown,
@@ -141,12 +136,10 @@ export function SectionDetailView({
   section,
   relatedSection,
   onOpenRelatedSection,
-  liveRegisters,
 }: {
   section: ManualSection;
   relatedSection?: ManualSection;
   onOpenRelatedSection?: (section: ManualSection) => void;
-  liveRegisters?: Record<string, number>;
 }) {
   const [isGuideOpen, setIsGuideOpen] = useState(false);
 
@@ -272,68 +265,47 @@ export function SectionDetailView({
         </section>
       )}
 
-      {section.registers?.map((reg) => {
-        const liveVal = liveRegisters?.[reg.address];
-        const hasLive = liveVal !== undefined;
-        return (
-          <section key={reg.name} className="cc-ds-reg-card">
-            <header className="cc-ds-reg-head">
-              <span className="cc-ds-reg-name">{reg.name}</span>
-              <span className="cc-mono">{reg.address} ({reg.offset})</span>
-              <span className="cc-ds-attr">{reg.access}</span>
-              <span className="cc-mono">Reset: {reg.resetValue}</span>
-              {hasLive && (
-                <span className="cc-mono cc-ds-live-val" data-testid={`ds-live-${reg.name}`}>
-                  Live: {formatHex32(liveVal)}
-                </span>
-              )}
-            </header>
-            <p className="cc-ds-reg-summary">{reg.summary}</p>
-            <table className="cc-ds-table">
-              <thead>
-                <tr>
-                  <th title="비트 위치 (31=MSB ~ 0=LSB). C에서는 (1u << n)으로 해당 비트를 지정합니다.">
-                    Bits (31..0)
-                  </th>
-                  <th title="레지스터 내 비트필드 이름">Field</th>
-                  <th title="접근 권한: RW(읽기/쓰기), R(읽기 전용), W(쓰기 전용), R/W1C(1을 써서 클리어)">
-                    Access
-                  </th>
-                  <th title="MCU 리셋 직후 해당 비트의 기본값">Reset</th>
-                  {hasLive && (
-                    <th title="현재 시뮬레이션 실행 중 추출된 실시간 비트 값">Live</th>
-                  )}
-                  <th title="비트필드 기능 및 제어 설명">Description</th>
+      {section.registers?.map((reg) => (
+        <section key={reg.name} className="cc-ds-reg-card">
+          <header className="cc-ds-reg-head">
+            <span className="cc-ds-reg-name">{reg.name}</span>
+            <span className="cc-mono">{reg.address} ({reg.offset})</span>
+            <span className="cc-ds-attr">{reg.access}</span>
+            <span className="cc-mono">Reset: {reg.resetValue}</span>
+          </header>
+          <p className="cc-ds-reg-summary">{reg.summary}</p>
+          <table className="cc-ds-table">
+            <thead>
+              <tr>
+                <th title="비트 위치 (31=MSB ~ 0=LSB). C에서는 (1u << n)으로 해당 비트를 지정합니다.">
+                  Bits (31..0)
+                </th>
+                <th title="레지스터 내 비트필드 이름">Field</th>
+                <th title="접근 권한: RW(읽기/쓰기), R(읽기 전용), W(쓰기 전용), R/W1C(1을 써서 클리어)">
+                  Access
+                </th>
+                <th title="MCU 리셋 직후 해당 비트의 기본값">Reset</th>
+                <th title="비트필드 기능 및 제어 설명">Description</th>
+              </tr>
+            </thead>
+            <tbody>
+              {reg.bitfields.map((bf) => (
+                <tr key={`${reg.name}-${bf.bits}`}>
+                  <td className="cc-mono">{bf.bits}</td>
+                  <td className="cc-mono">{bf.name}</td>
+                  <td className="cc-mono">{bf.access}</td>
+                  <td className="cc-mono">{bf.resetValue}</td>
+                  <td>{bf.description}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {reg.bitfields.map((bf) => {
-                  const bfLive = hasLive ? extractBitfieldValue(liveVal, bf.bits) : null;
-                  const isActive = bfLive !== null && isBitfieldActive(bfLive, bf.resetValue);
-                  return (
-                    <tr
-                      key={`${reg.name}-${bf.bits}`}
-                      className={isActive ? 'is-bitfield-active' : undefined}
-                      data-bitfield-active={hasLive ? String(isActive) : undefined}
-                    >
-                      <td className="cc-mono">{bf.bits}</td>
-                      <td className="cc-mono">{bf.name}</td>
-                      <td className="cc-mono">{bf.access}</td>
-                      <td className="cc-mono">{bf.resetValue}</td>
-                      {hasLive && <td className="cc-mono">{bfLive}</td>}
-                      <td>{bf.description}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {section.id === 'mcu-gpio' &&
-              (reg.name === 'DIR' || reg.name === 'OUT' || reg.name === 'IN' || reg.name === 'BSRR') && (
-                <Gpio32BitDiagram regName={reg.name} />
-              )}
-          </section>
-        );
-      })}
+              ))}
+            </tbody>
+          </table>
+          {section.id === 'mcu-gpio' &&
+            (reg.name === 'DIR' || reg.name === 'OUT' || reg.name === 'IN' || reg.name === 'BSRR') && (
+              <Gpio32BitDiagram regName={reg.name} />
+            )}
+        </section>
+      ))}
     </article>
   );
 }

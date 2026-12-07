@@ -393,7 +393,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     expect(popover).toHaveTextContent('MMIO');
   });
 
-  it('renders doc tab side-by-side with C code in split pane and shows live MMIO register values', async () => {
+  it('renders doc tab side-by-side with C code in split pane as static datasheet without live MMIO values', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     const initial = await bridge.loadWorkspace({ width: 1280, height: 800 });
     await bridge.saveWorkspace({
@@ -418,8 +418,12 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
 
     expect(await screen.findByTestId('codemirror-editor')).toBeInTheDocument();
     expect(await screen.findByTestId('editor-pane-secondary')).toBeInTheDocument();
-    expect(screen.getByTestId('editor-doc-view-secondary')).toHaveTextContent(/0x4000_100C/);
-    expect(screen.getByTestId('ds-live-DIR')).toHaveTextContent(/Live: 0x00000000/);
+    const secondaryDocView = screen.getByTestId('editor-doc-view-secondary');
+    expect(secondaryDocView).toHaveTextContent(/0x4000_100C/);
+    expect(screen.queryByTestId('ds-live-DIR')).not.toBeInTheDocument();
+    expect(secondaryDocView).not.toHaveTextContent(/Live:/);
+    expect(within(secondaryDocView).queryByRole('columnheader', { name: 'Live' })).not.toBeInTheDocument();
+    expect(secondaryDocView.querySelector('[data-bitfield-active], .is-bitfield-active')).toBeNull();
   });
 
   it('renders collapsible 4-item datasheet reading guide and register table header tooltips on register sections', async () => {

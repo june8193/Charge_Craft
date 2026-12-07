@@ -100,7 +100,6 @@ export interface PaneWorkspaceProps {
   dirtyPaths: ReadonlySet<string>;
   registry?: CurriculumRegistry;
   activeStageId?: string;
-  liveRegisters?: Record<string, number>;
   simStatus: SimulationStatus;
   displayedSnapshot: SimulationSnapshot;
   isSnapshotCursorActive: boolean;
@@ -147,7 +146,6 @@ export function PaneWorkspace({
   dirtyPaths,
   registry,
   activeStageId,
-  liveRegisters,
   simStatus,
   displayedSnapshot,
   isSnapshotCursorActive,
@@ -684,7 +682,6 @@ export function PaneWorkspace({
                       section={section}
                       relatedSection={relatedSection}
                       onOpenRelatedSection={(sec) => onOpenManualSection(sec.id)}
-                      liveRegisters={liveRegisters}
                     />
                   );
                 })()

@@ -40,10 +40,12 @@ const WATCHED_MMIO_REGISTERS: readonly MmioWatchSpec[] = [
     label: 'GPIO->DIR',
     address: '0x4000_1000',
     bitfields: [
-      { bits: '8', name: 'AUX', resetValue: '0' },
-      { bits: '2', name: 'FAULT', resetValue: '0' },
-      { bits: '1', name: 'STATUS', resetValue: '0' },
-      { bits: '0', name: 'COIL', resetValue: '0' },
+      { bits: '15:9', name: 'P15_9', resetValue: '0' },
+      { bits: '8', name: 'P8', resetValue: '0' },
+      { bits: '7:3', name: 'P7_3', resetValue: '0' },
+      { bits: '2', name: 'P2', resetValue: '0' },
+      { bits: '1', name: 'P1', resetValue: '0' },
+      { bits: '0', name: 'P0', resetValue: '0' },
     ],
   },
   {
@@ -51,9 +53,10 @@ const WATCHED_MMIO_REGISTERS: readonly MmioWatchSpec[] = [
     label: 'GPIO->OUT',
     address: '0x4000_1004',
     bitfields: [
-      { bits: '2', name: 'FAULT', resetValue: '0' },
-      { bits: '1', name: 'STATUS', resetValue: '0' },
-      { bits: '0', name: 'COIL', resetValue: '0' },
+      { bits: '15:3', name: 'P15_3', resetValue: '0' },
+      { bits: '2', name: 'P2', resetValue: '0' },
+      { bits: '1', name: 'P1', resetValue: '0' },
+      { bits: '0', name: 'P0', resetValue: '0' },
     ],
   },
   {
@@ -61,15 +64,101 @@ const WATCHED_MMIO_REGISTERS: readonly MmioWatchSpec[] = [
     label: 'GPIO->IN',
     address: '0x4000_1008',
     bitfields: [
-      { bits: '8', name: 'AUX', resetValue: '0' },
-      { bits: '2:0', name: 'OUT_ECHO', resetValue: '0' },
+      { bits: '15:9', name: 'P15_9', resetValue: '0' },
+      { bits: '8', name: 'P8', resetValue: '0' },
+      { bits: '7:3', name: 'P7_3', resetValue: '0' },
+      { bits: '2', name: 'P2', resetValue: '0' },
+      { bits: '1', name: 'P1', resetValue: '0' },
+      { bits: '0', name: 'P0', resetValue: '0' },
     ],
+  },
+  {
+    id: 'UART0_SR',
+    label: 'UART0->SR',
+    address: '0x4000_2000',
+    bitfields: [{ bits: '0', name: 'TX_READY', resetValue: '1' }],
+  },
+  {
+    id: 'ADC0_CR',
+    label: 'ADC0->CR',
+    address: '0x4000_3000',
+    bitfields: [
+      { bits: '7:6', name: 'TRIG_SRC', resetValue: '0' },
+      { bits: '5', name: 'EOCIE', resetValue: '0' },
+      { bits: '3:0', name: 'CH_SEL', resetValue: '0' },
+    ],
+  },
+  {
+    id: 'ADC0_SR',
+    label: 'ADC0->SR',
+    address: '0x4000_3004',
+    bitfields: [{ bits: '0', name: 'EOC', resetValue: '0' }],
+  },
+  {
+    id: 'ADC0_DR',
+    label: 'ADC0->DR',
+    address: '0x4000_3008',
+    bitfields: [{ bits: '11:0', name: 'DATA', resetValue: '0' }],
+  },
+  {
+    id: 'TIM0_CR',
+    label: 'TIM0->CR',
+    address: '0x4000_5000',
+    bitfields: [
+      { bits: '4', name: 'DC_LOW', resetValue: '0' },
+      { bits: '3:2', name: 'TRGO_MODE', resetValue: '0' },
+      { bits: '1', name: 'PWM_EN', resetValue: '0' },
+      { bits: '0', name: 'EN', resetValue: '0' },
+    ],
+  },
+  {
+    id: 'TIM0_PSC',
+    label: 'TIM0->PSC',
+    address: '0x4000_5004',
+    bitfields: [{ bits: '15:0', name: 'PSC', resetValue: '0' }],
+  },
+  {
+    id: 'TIM0_ARR',
+    label: 'TIM0->ARR',
+    address: '0x4000_5008',
+    bitfields: [{ bits: '15:0', name: 'ARR', resetValue: '1000' }],
+  },
+  {
+    id: 'TIM0_CCR',
+    label: 'TIM0->CCR',
+    address: '0x4000_500C',
+    bitfields: [{ bits: '15:0', name: 'CCR', resetValue: '500' }],
+  },
+  {
+    id: 'TIM0_SR',
+    label: 'TIM0->SR',
+    address: '0x4000_5010',
+    bitfields: [
+      { bits: '1', name: 'CCIF', resetValue: '0' },
+      { bits: '0', name: 'UIF', resetValue: '0' },
+    ],
+  },
+  {
+    id: 'TIM0_IER',
+    label: 'TIM0->IER',
+    address: '0x4000_5014',
+    bitfields: [
+      { bits: '1', name: 'CCIE', resetValue: '0' },
+      { bits: '0', name: 'UIE', resetValue: '0' },
+    ],
+  },
+  {
+    id: 'TIM0_CNT',
+    label: 'TIM0->CNT',
+    address: '0x4000_5018',
+    bitfields: [{ bits: '15:0', name: 'CNT', resetValue: '0' }],
   },
   {
     id: 'IRQ_CTRL_IER',
     label: 'IRQ_CTRL->IER',
     address: '0x4000_4000',
     bitfields: [
+      { bits: '2', name: 'EXTI', resetValue: '0' },
       { bits: '1', name: 'ADC0', resetValue: '0' },
       { bits: '0', name: 'TIM0', resetValue: '0' },
     ],
@@ -79,6 +168,7 @@ const WATCHED_MMIO_REGISTERS: readonly MmioWatchSpec[] = [
     label: 'IRQ_CTRL->IPR',
     address: '0x4000_4004',
     bitfields: [
+      { bits: '2', name: 'EXTI', resetValue: '0' },
       { bits: '1', name: 'ADC0', resetValue: '0' },
       { bits: '0', name: 'TIM0', resetValue: '0' },
     ],
@@ -88,6 +178,7 @@ const WATCHED_MMIO_REGISTERS: readonly MmioWatchSpec[] = [
     label: 'IRQ_CTRL->PRIO0',
     address: '0x4000_4008',
     bitfields: [
+      { bits: '11:8', name: 'EXTI', resetValue: '0' },
       { bits: '7:4', name: 'ADC0', resetValue: '0' },
       { bits: '3:0', name: 'TIM0', resetValue: '0' },
     ],
@@ -97,6 +188,49 @@ const WATCHED_MMIO_REGISTERS: readonly MmioWatchSpec[] = [
     label: 'IRQ_CTRL->GIE',
     address: '0x4000_400C',
     bitfields: [{ bits: '0', name: 'GIE', resetValue: '0' }],
+  },
+  {
+    id: 'EXTI_CR',
+    label: 'EXTI->CR',
+    address: '0x4000_6000',
+    bitfields: [
+      { bits: '2', name: 'FALLING', resetValue: '0' },
+      { bits: '1', name: 'RISING', resetValue: '0' },
+      { bits: '0', name: 'EN', resetValue: '0' },
+    ],
+  },
+  {
+    id: 'EXTI_SR',
+    label: 'EXTI->SR',
+    address: '0x4000_6004',
+    bitfields: [{ bits: '0', name: 'RCD', resetValue: '0' }],
+  },
+  {
+    id: 'EXTI_IER',
+    label: 'EXTI->IER',
+    address: '0x4000_6008',
+    bitfields: [{ bits: '0', name: 'RCD_IE', resetValue: '0' }],
+  },
+  {
+    id: 'WDT_PR',
+    label: 'WDT->PR',
+    address: '0x4000_7004',
+    bitfields: [{ bits: '15:0', name: 'PR', resetValue: '0' }],
+  },
+  {
+    id: 'WDT_RLR',
+    label: 'WDT->RLR',
+    address: '0x4000_7008',
+    bitfields: [{ bits: '15:0', name: 'RLR', resetValue: '4095' }],
+  },
+  {
+    id: 'WDT_SR',
+    label: 'WDT->SR',
+    address: '0x4000_700C',
+    bitfields: [
+      { bits: '1', name: 'UNLOCKED', resetValue: '0' },
+      { bits: '0', name: 'EN', resetValue: '0' },
+    ],
   },
 ];
 
@@ -115,7 +249,7 @@ export function DebugWatchPanel({ snapshot }: DebugWatchPanelProps) {
     <div className="cc-watch-panel" data-testid="debug-watch-panel">
       <div className="cc-watch-section">
         <div className="cc-watch-heading">
-          <span>32-bit MMIO (SYS / GPIO / IRQ_CTRL)</span>
+          <span>32-bit MMIO (SYS / GPIO / UART0 / ADC0 / TIM0 / IRQ_CTRL / EXTI / WDT)</span>
           <span className="cc-mono">
             PC {formatHex32(snapshot.pc)}
             {snapshot.location ? ` · ${snapshot.location.file}:${snapshot.location.line}` : ''}

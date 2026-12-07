@@ -206,7 +206,6 @@ export function AuxiliaryWindowView({
                     manualSectionId: sec.id,
                   })
                 }
-                liveRegisters={syncState.liveRegisters}
               />
             ) : (
               <div className="cc-ds-empty">문서 섹션을 찾을 수 없습니다.</div>

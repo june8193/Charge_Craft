@@ -134,20 +134,60 @@ describe('Step Debugger, Gutter Breakpoints, MMIO Bitfields & Global Watch (Rend
 
     expect(screen.getByTestId('watch-var-g_buf')).toHaveTextContent('01 02 03 04 05 06');
 
-    // MMIO bitfield live highlight in Watch panel
-    expect(screen.getByTestId('mmio-reg-GPIO_DIR')).toHaveTextContent('0x00000007');
+    // MMIO bitfield live highlight in Watch panel: generic GPIO pin labels & all 8 peripherals
+    const gpioDirCard = screen.getByTestId('mmio-reg-GPIO_DIR');
+    expect(gpioDirCard).toHaveTextContent('0x00000007');
+    expect(gpioDirCard).toHaveTextContent('P8[8]=0');
+    expect(gpioDirCard).toHaveTextContent('P2[2]=1');
+    expect(gpioDirCard).toHaveTextContent('P1[1]=1');
+    expect(gpioDirCard).toHaveTextContent('P0[0]=1');
+    expect(gpioDirCard).not.toHaveTextContent(/COIL|STATUS|FAULT|AUX/);
+
+    const gpioOutCard = screen.getByTestId('mmio-reg-GPIO_OUT');
+    expect(gpioOutCard).toHaveTextContent('P2[2]=0');
+    expect(gpioOutCard).toHaveTextContent('P1[1]=0');
+    expect(gpioOutCard).toHaveTextContent('P0[0]=0');
+    expect(gpioOutCard).not.toHaveTextContent(/COIL|STATUS|FAULT/);
+
+    const gpioInCard = screen.getByTestId('mmio-reg-GPIO_IN');
+    expect(gpioInCard).toHaveTextContent('P8[8]=0');
+    expect(gpioInCard).toHaveTextContent('P2[2]=0');
+    expect(gpioInCard).toHaveTextContent('P1[1]=0');
+    expect(gpioInCard).toHaveTextContent('P0[0]=0');
+    expect(gpioInCard).not.toHaveTextContent(/AUX|OUT_ECHO/);
+
+    expect(screen.getByTestId('mmio-reg-SYS_RST_SR')).toBeInTheDocument();
+    expect(screen.getByTestId('mmio-reg-SYS_CYCLE_LO')).toBeInTheDocument();
+    expect(screen.getByTestId('mmio-reg-UART0_SR')).toHaveTextContent('TX_READY[0]=1');
+    expect(screen.getByTestId('mmio-reg-ADC0_CR')).toBeInTheDocument();
+    expect(screen.getByTestId('mmio-reg-ADC0_SR')).toBeInTheDocument();
+    expect(screen.getByTestId('mmio-reg-ADC0_DR')).toBeInTheDocument();
+    expect(screen.getByTestId('mmio-reg-TIM0_CR')).toBeInTheDocument();
+    expect(screen.getByTestId('mmio-reg-TIM0_PSC')).toBeInTheDocument();
+    expect(screen.getByTestId('mmio-reg-TIM0_ARR')).toHaveTextContent('0x000003e8');
+    expect(screen.getByTestId('mmio-reg-TIM0_CCR')).toHaveTextContent('0x000001f4');
+    expect(screen.getByTestId('mmio-reg-TIM0_SR')).toBeInTheDocument();
+    expect(screen.getByTestId('mmio-reg-TIM0_IER')).toBeInTheDocument();
+    expect(screen.getByTestId('mmio-reg-TIM0_CNT')).toBeInTheDocument();
     expect(screen.getByTestId('mmio-reg-IRQ_CTRL_IER')).toBeInTheDocument();
     expect(screen.getByTestId('mmio-reg-IRQ_CTRL_IPR')).toBeInTheDocument();
     expect(screen.getByTestId('mmio-reg-IRQ_CTRL_PRIO0')).toBeInTheDocument();
     expect(screen.getByTestId('mmio-reg-IRQ_CTRL_GIE')).toBeInTheDocument();
+    expect(screen.getByTestId('mmio-reg-EXTI_CR')).toBeInTheDocument();
+    expect(screen.getByTestId('mmio-reg-EXTI_SR')).toBeInTheDocument();
+    expect(screen.getByTestId('mmio-reg-EXTI_IER')).toBeInTheDocument();
+    expect(screen.getByTestId('mmio-reg-WDT_PR')).toBeInTheDocument();
+    expect(screen.getByTestId('mmio-reg-WDT_RLR')).toHaveTextContent('0x00000fff');
+    expect(screen.getByTestId('mmio-reg-WDT_SR')).toBeInTheDocument();
 
-    // Open Docs & Help and verify live GPIO_DIR bitfield highlight
+    // Open Docs & Help and verify GPIO datasheet remains purely static (no Live badge, column, or row highlight)
     fireEvent.click(screen.getByRole('button', { name: 'Docs & Help' }));
     const gpioSectionBtn = await screen.findByRole('button', { name: /3\. GPIO/i });
     fireEvent.click(gpioSectionBtn);
-    await waitFor(() => {
-      const activeBitfields = document.querySelectorAll('[data-bitfield-active="true"]');
-      expect(activeBitfields.length).toBeGreaterThan(0);
-    });
+    const gpioDocView = await screen.findByTestId('editor-doc-view-primary');
+    expect(gpioDocView).toHaveTextContent('0x4000_1000');
+    expect(screen.queryByTestId('ds-live-DIR')).not.toBeInTheDocument();
+    expect(gpioDocView).not.toHaveTextContent(/Live:/);
+    expect(gpioDocView.querySelector('[data-bitfield-active], .is-bitfield-active')).toBeNull();
   }, 15_000);
 });
