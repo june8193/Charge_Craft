@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-css-token-unification-and-dark-scrollbars
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 좌측 액티비티 바(`Explorer`, `Briefing`, `Docs & Help`), 상단 HUD, 잠금 슬롯(`Build Pipeline`, `Makefile`, `Oscilloscope`, `UART0`, `-O2`), 스포트라이트 재개 버튼, 문서 복사·읽는 법 버튼, 진단 퀵픽스, 테크 트리 보너스 배지의 OS 컬러 이모지가 일관된 `1.5px` 스트로크 단색 SVG 아이콘(`aria-hidden="true"`)으로 교체된다.
 - [ ] 상단 HUD 모드 전환 바가 `A2` 스타일(대괄호 및 `01·02·03` 번호 없이 단색 SVG 아이콘 + `Lab & Code` / `Build Pipeline` / `Tech Tree & Cert`)의 세그먼트 컨트롤로 동작하며, 잠금 해제 전 `Build Pipeline`은 단색 자물쇠 SVG와 비활성(`disabled`) 상태를 유지한다.

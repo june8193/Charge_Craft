@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] HTML 문서와 루트 스타일에 `color-scheme: dark`가 적용되어 네이티브 `<select>` 드롭다운 팝업이 다크 테마로 표시된다.
 - [ ] 미정의 상태였던 CSS 변수(`--cc-chrome`, `--cc-text-muted`, `--cc-text-primary`, `--cc-hover`, `--cc-border-strong`, `--cc-radius-md`)가 `:root`에 정의되어 비활성 에디터 탭 글자색 대비와 메뉴/툴바 호버 배경이 정상 동작하며, 스타일시트 내 정의되지 않은 `--cc-*` 참조가 0건이다.

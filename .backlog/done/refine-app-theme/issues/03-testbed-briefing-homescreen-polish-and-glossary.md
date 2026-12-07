@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-monochrome-svg-icons-and-hud-chrome
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `Testbed` 우측 사이드바(`340px`)에서 4개 LED/AUX 표시부(`STATUS LED`, `FAULT LED`, `CONTACTOR COIL`, `AUX INPUT`)가 `B1` `2×2` 컴팩트 타일 그리드로 렌더링되며, 기존 `data-testid`·`data-on` 속성 및 Stage `0-1` 스포트라이트 타겟 연동이 유지된다.
 - [ ] `Testbed`의 `CP/PP` 아날로그 전압 프리셋과 `EVSE` 결함 주입 패널이 `340px` 사이드바에서 반쪽 찌그러짐 없이 1열(`100%` 전체 폭) 카드로 배치된다.
