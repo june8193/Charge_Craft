@@ -180,7 +180,7 @@ describe('Home Screen (A-2) Launch & New Game Flow', () => {
     expect(screen.getByTestId('home-continue-cert')).toHaveTextContent('Ch 1 Certified');
     const progressBar = within(continueBtn).getByRole('progressbar');
     expect(progressBar).toHaveAttribute('aria-valuemin', '0');
-    expect(progressBar).toHaveAttribute('aria-valuenow', '5');
+    expect(progressBar).toHaveAttribute('aria-valuenow', '6');
 
     const newGameBtn = screen.getByTestId('home-new-game-btn');
     expect(newGameBtn).not.toHaveClass('is-primary');

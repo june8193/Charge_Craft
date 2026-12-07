@@ -162,13 +162,13 @@ describe('Theme CSS tokens and dark color-scheme integrity', () => {
     expect(css).not.toMatch(/\.cc-hint-empty\b/);
   });
 
-  it('uses D2 left-aligned HomeScreen layout with 2-column secondary actions', () => {
+  it('uses D2 left-aligned HomeScreen layout with equal-column secondary actions', () => {
     const css = readText(STYLES_CSS_PATH);
 
     expect(css).toMatch(/\.cc-home-screen\s*\{[^}]*justify-content:\s*flex-start\s*;/s);
     expect(css).toMatch(/\.cc-home-hero\s*\{[^}]*align-items:\s*flex-start\s*;[^}]*text-align:\s*left\s*;/s);
     expect(css).toMatch(
-      /\.cc-home-secondary-actions\s*\{[^}]*display:\s*grid\s*;[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)\s*;/s,
+      /\.cc-home-secondary-actions\s*\{[^}]*display:\s*grid\s*;[^}]*grid-auto-flow:\s*column\s*;[^}]*grid-auto-columns:\s*minmax\(0,\s*1fr\)\s*;/s,
     );
   });
 });
