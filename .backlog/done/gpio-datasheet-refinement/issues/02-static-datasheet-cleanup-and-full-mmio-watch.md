@@ -7,7 +7,7 @@
 
 **Blocked by:** 01-generic-gpio-datasheet-and-static-bit-layout
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 
