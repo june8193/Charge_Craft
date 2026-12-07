@@ -6,7 +6,7 @@
 
 **Blocked by:** `03-home-screen-save-manager-and-switching-ui`, `04-multi-save-zip-portability-and-safe-import`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] UI 용어 사전에 홈 화면 `새로 시작`(새 세이브 생성 모달), `세이브 관리` 모달(세이브 카드, 이름 변경, 복제, 삭제 확인, `future_version`/`corrupt` 경고 상태, ZIP 내보내기/가져오기), 인게임 테크 트리 ZIP 가져오기 확인 모달의 표준 용어와 코드 매핑이 누락 없이 반영된다.
 - [ ] `docs/adr/`에 다중 세이브 디렉토리 아키텍처, `files/` 단일 진실 원천, `circuits/`·`domains.hardware` 확장 구조, 선언적 마이그레이션 파이프라인 및 백업·격리 정책을 다루는 새 ADR 문서가 프로젝트 ADR 형식에 맞춰 추가된다.

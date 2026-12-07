@@ -6,7 +6,7 @@
 
 **Blocked by:** `02-multi-save-repository-and-ipc-contract`, `03-home-screen-save-manager-and-switching-ui`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `v4` ZIP 내보내기가 세이브의 소스 파일(`files/`), `Chapter Certification` 스냅샷(`snapshots/`), 예약된 회로 데이터(`circuits/` 및 `domains.hardware`), `.chargecraft/save.json` 메타데이터를 포함하고 `.i`/`.o`/`.elf` 빌드 아티팩트는 제외한다.
 - [ ] ZIP 가져오기가 `v1`, `v2`, `v3`, `v4` 포맷을 모두 마이그레이션 파이프라인으로 업캐스트하여 `SaveManifestV4` 및 시나리오 개정 상태(`needs_reverify`)로 정상 복원하며, 앱보다 높은 `schemaVersion` ZIP은 오류를 반환하고 가져오기를 차단한다.

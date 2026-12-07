@@ -6,7 +6,7 @@
 
 **Blocked by:** `01-directory-storage-and-v4-schema-migration`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `listSaves` 호출 시 정상 세이브의 요약 정보(이름, `activeStageId`, 클리어 수, 최신 `Chapter Certification` 라벨, 수정 시각, 활성 여부)와 함께 `'future_version'`·`'corrupt'` 세이브도 격리된 경고 상태로 안전하게 반환된다.
 - [ ] `createSave`가 이름 지정(또는 기본 이름)으로 `Stage 0-1` 초기 스타터 파일, 빈 `stageProgress`/`milestoneSnapshots`, 기본 도킹 레이아웃을 가진 새 세이브 디렉토리를 생성하고 `lastActiveSaveId`를 갱신한다.

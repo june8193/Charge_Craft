@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 인메모리 저장소와 로컬 파일시스템 저장소 모두에서 키 목록 조회, 파일/디렉토리 삭제, 재귀 복사(복제·백업용)와 기존 경로 탈출 방지·원자적 쓰기 계약이 동일하게 동작한다.
 - [ ] `SaveManifestV4`가 `id`, `name`, `createdAt`, `updatedAt`, `activeStageId`, `stageProgress`, `milestoneSnapshots`, `workbenchLayout`, `domains.firmware`(빌드 설정·`fileMeta`) 및 예약된 `domains.hardware` 슬롯을 포함하며, SW 소스코드 내용은 `files/` 디렉토리만을 단일 진실 원천으로 저장하고 `.i`/`.o`/`.elf` 아티팩트는 제외한다.

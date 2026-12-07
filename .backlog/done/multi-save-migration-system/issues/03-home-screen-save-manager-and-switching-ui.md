@@ -6,7 +6,7 @@
 
 **Blocked by:** `02-multi-save-repository-and-ipc-contract`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 홈 화면 `이어하기` 버튼이 최근 정상 세이브의 이름·현재 스테이지·클리어 수·최신 `Chapter Certification` 요약을 표시하고, 클릭 시 해당 세이브의 테크 트리(`activeStageId` 포커스)로 진입한다(정상 세이브가 없으면 비활성화).
 - [ ] 홈 화면 `새로 시작` 클릭 시 기존 세이브를 초기화하지 않고 새 세이브 이름 입력 모달(기본 이름 자동 제안, 빈 값 검증, `Escape` 취소)을 거쳐 새 세이브를 생성한 뒤 테크 트리(`0-1` 선택 상태)로 진입한다.
