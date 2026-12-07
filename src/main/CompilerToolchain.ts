@@ -44,6 +44,17 @@ function resolveBuiltinsRuntimePath(lldPath: string): string | undefined {
   return existsSync(candidate) ? candidate : undefined;
 }
 
+function makeResolvedToolchain(
+  source: ResolvedToolchainPaths['source'],
+  pair: { clangPath: string; lldPath: string },
+): ResolvedToolchainPaths {
+  return {
+    source,
+    ...pair,
+    builtinsRuntimePath: resolveBuiltinsRuntimePath(pair.lldPath),
+  };
+}
+
 function hasToolPair(dir: string): { clangPath: string; lldPath: string } | null {
   const clangPath = join(dir, exeName('clang'));
   const lldPath = join(dir, exeName('ld.lld'));
@@ -97,22 +108,14 @@ export function resolveToolchainPaths(
   if (envBin) {
     const pair = hasToolPair(envBin);
     if (pair) {
-      return {
-        source: 'env',
-        ...pair,
-        builtinsRuntimePath: resolveBuiltinsRuntimePath(pair.lldPath),
-      };
+      return makeResolvedToolchain('env', pair);
     }
   }
 
   for (const dir of sidecarDirs) {
     const pair = hasToolPair(dir);
     if (pair) {
-      return {
-        source: 'sidecar',
-        ...pair,
-        builtinsRuntimePath: resolveBuiltinsRuntimePath(pair.lldPath),
-      };
+      return makeResolvedToolchain('sidecar', pair);
     }
   }
 
@@ -120,12 +123,7 @@ export function resolveToolchainPaths(
     const clangPath = findInSystemPath('clang', env.PATH);
     const lldPath = findInSystemPath('ld.lld', env.PATH);
     if (clangPath && lldPath) {
-      return {
-        source: 'path',
-        clangPath,
-        lldPath,
-        builtinsRuntimePath: resolveBuiltinsRuntimePath(lldPath),
-      };
+      return makeResolvedToolchain('path', { clangPath, lldPath });
     }
   }
 

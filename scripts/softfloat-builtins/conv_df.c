@@ -1,10 +1,42 @@
 #include "softfloat_internal.h"
 
-double __floatunsidf(uint32_t a) {
-  if (a == 0) {
-    return 0.0;
+static inline int64_t f64_to_i64_clamp(double a, int max_exp, int64_t min_val, int64_t max_val) {
+  uint64_t ua = f64_to_bits(a);
+  uint32_t sign = (uint32_t)(ua >> 63);
+  uint64_t mag = ua & ~F64_SIGN_MASK;
+  if (mag > F64_INF) {
+    return max_val;
   }
-  return bits_to_f64(sf_norm_round_pack_f64(0, 1023 + 62, (uint64_t)a));
+  int32_t exp = (int32_t)(mag >> 52) - 1023;
+  if (exp < 0) {
+    return 0;
+  }
+  if (exp >= max_exp) {
+    return sign ? min_val : max_val;
+  }
+  int64_t val = (int64_t)sf_fix_sig_f64(mag, exp);
+  return sign ? -val : val;
+}
+
+static inline uint64_t f64_to_u64_clamp(double a, int max_exp, uint64_t max_val) {
+  uint64_t ua = f64_to_bits(a);
+  uint32_t sign = (uint32_t)(ua >> 63);
+  uint64_t mag = ua & ~F64_SIGN_MASK;
+  if (sign || mag > F64_INF) {
+    return 0;
+  }
+  int32_t exp = (int32_t)(mag >> 52) - 1023;
+  if (exp < 0) {
+    return 0;
+  }
+  if (exp >= max_exp) {
+    return max_val;
+  }
+  return sf_fix_sig_f64(mag, exp);
+}
+
+double __floatunsidf(uint32_t a) {
+  return a == 0 ? 0.0 : bits_to_f64(sf_norm_round_pack_f64(0, 1023 + 62, (uint64_t)a));
 }
 
 double __floatsidf(int32_t a) {
@@ -17,10 +49,7 @@ double __floatsidf(int32_t a) {
 }
 
 double __floatundidf(uint64_t a) {
-  if (a == 0) {
-    return 0.0;
-  }
-  return bits_to_f64(sf_norm_round_pack_f64(0, 1023 + 62, a));
+  return a == 0 ? 0.0 : bits_to_f64(sf_norm_round_pack_f64(0, 1023 + 62, a));
 }
 
 double __floatdidf(int64_t a) {
@@ -33,71 +62,17 @@ double __floatdidf(int64_t a) {
 }
 
 int32_t __fixdfsi(double a) {
-  uint64_t ua = f64_to_bits(a);
-  uint32_t sign = (uint32_t)(ua >> 63);
-  uint64_t mag = ua & ~F64_SIGN_MASK;
-  if (mag > F64_INF) {
-    return 0x7fffffff;
-  }
-  int32_t exp = (int32_t)(mag >> 52) - 1023;
-  if (exp < 0) {
-    return 0;
-  }
-  if (exp >= 31) {
-    return sign ? (-2147483647 - 1) : 0x7fffffff;
-  }
-  uint32_t val = (uint32_t)sf_fix_sig_f64(mag, exp);
-  return sign ? -(int32_t)val : (int32_t)val;
+  return (int32_t)f64_to_i64_clamp(a, 31, (-2147483647 - 1), 0x7fffffff);
 }
 
 uint32_t __fixunsdfsi(double a) {
-  uint64_t ua = f64_to_bits(a);
-  uint32_t sign = (uint32_t)(ua >> 63);
-  uint64_t mag = ua & ~F64_SIGN_MASK;
-  if (sign || mag > F64_INF) {
-    return 0;
-  }
-  int32_t exp = (int32_t)(mag >> 52) - 1023;
-  if (exp < 0) {
-    return 0;
-  }
-  if (exp >= 32) {
-    return 0xffffffffU;
-  }
-  return (uint32_t)sf_fix_sig_f64(mag, exp);
+  return (uint32_t)f64_to_u64_clamp(a, 32, 0xffffffffU);
 }
 
 int64_t __fixdfdi(double a) {
-  uint64_t ua = f64_to_bits(a);
-  uint32_t sign = (uint32_t)(ua >> 63);
-  uint64_t mag = ua & ~F64_SIGN_MASK;
-  if (mag > F64_INF) {
-    return 0x7fffffffffffffffLL;
-  }
-  int32_t exp = (int32_t)(mag >> 52) - 1023;
-  if (exp < 0) {
-    return 0;
-  }
-  if (exp >= 63) {
-    return sign ? (-9223372036854775807LL - 1LL) : 0x7fffffffffffffffLL;
-  }
-  uint64_t val = sf_fix_sig_f64(mag, exp);
-  return sign ? -(int64_t)val : (int64_t)val;
+  return f64_to_i64_clamp(a, 63, (-9223372036854775807LL - 1LL), 0x7fffffffffffffffLL);
 }
 
 uint64_t __fixunsdfdi(double a) {
-  uint64_t ua = f64_to_bits(a);
-  uint32_t sign = (uint32_t)(ua >> 63);
-  uint64_t mag = ua & ~F64_SIGN_MASK;
-  if (sign || mag > F64_INF) {
-    return 0;
-  }
-  int32_t exp = (int32_t)(mag >> 52) - 1023;
-  if (exp < 0) {
-    return 0;
-  }
-  if (exp >= 64) {
-    return 0xffffffffffffffffULL;
-  }
-  return sf_fix_sig_f64(mag, exp);
+  return f64_to_u64_clamp(a, 64, 0xffffffffffffffffULL);
 }
