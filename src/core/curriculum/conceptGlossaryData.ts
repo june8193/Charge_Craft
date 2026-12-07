@@ -27,7 +27,7 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['Memory-Mapped I/O', 'MMIO'],
     category: '임베디드 기초',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-1', '1-2', '1-3', '1-4', 'ch1-cert'],
+    stageIds: ['0-1', '1-1', '1-2', '1-3', '1-4', '1-5', 'ch1-cert'],
     shortSummary: '하드웨어 주변장치의 제어 스위치를 일반 메모리 주소 공간에 배치해 포인터로 읽고 쓰는 방식입니다.',
     analogy: '집 안의 전등 스위치를 별도 리모컨 없이 거실 벽면의 정해진 번호판(주소)에 연결해 둔 것과 같습니다.',
     inGameContext:
@@ -41,7 +41,7 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['레지스터', 'Register'],
     category: '임베디드 기초',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-1', '1-2', '1-3', '1-4'],
+    stageIds: ['0-1', '1-1', '1-2', '1-3', '1-4', '1-5'],
     shortSummary: 'MCU 내부 주변장치의 설정·상태·입출력을 담당하는 32비트 하드웨어 저장 칸입니다.',
     analogy: '조종석 계기판의 32개 토글 스위치 한 줄과 같아서, 각 비트(칸)마다 켜고 끄는 역할이 정해져 있습니다.',
     inGameContext:
@@ -55,7 +55,7 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['GPIO'],
     category: '주변장치',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-1', '1-2', 'ch1-cert'],
+    stageIds: ['0-1', '1-1', '1-2', '1-3', 'ch1-cert'],
     shortSummary: '펌웨어가 소프트웨어로 방향(입력/출력)을 정해 디지털 0/1 신호를 주고받는 범용 핀 장치입니다.',
     analogy: '필요에 따라 스피커(출력)로도, 마이크(입력)로도 설정할 수 있는 다용도 신호 단자입니다.',
     inGameContext:
@@ -69,7 +69,7 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['BSRR'],
     category: '주변장치',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-1', '1-2', 'ch1-cert'],
+    stageIds: ['0-1', '1-1', '1-2', '1-3', 'ch1-cert'],
     shortSummary: '다른 비트에 영향을 주지 않고 원하는 출력 비트만 한 번의 쓰기로 켜거나(Set) 끄는(Reset) 전용 레지스터입니다.',
     analogy: '여러 버튼이 달린 패널에서 "3번만 켜고 나머지는 건드리지 마"라고 적힌 전용 명령 버튼입니다.',
     inGameContext:
@@ -83,7 +83,7 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['RMW', 'Read-Modify-Write'],
     category: '임베디드 기초',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-1', '1-2', '2-3'],
+    stageIds: ['0-1', '1-1', '1-2', '1-3', '2-3'],
     shortSummary: '레지스터 값을 먼저 읽고(Read), 비트를 수정한 뒤(Modify), 다시 써넣는(Write) 3단계 패턴입니다.',
     analogy: '칠판의 기존 체크 표시를 지우지 않으려고 현재 상태를 사진 찍어 보고 원하는 칸만 고쳐 다시 적는 과정입니다.',
     inGameContext:
@@ -97,11 +97,11 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['비트 마스킹', '비트 마스크', 'Bit Mask'],
     category: 'C & 빌드',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-1', '1-2', '1-4'],
+    stageIds: ['0-1', '1-1', '1-2', '1-3', '1-5'],
     shortSummary: '시프트(`<<`)와 비트 논리 연산(`|`, `&`, `~`)으로 32비트 정수 안의 특정 비트만 골라 읽거나 바꾸는 기법입니다.',
     analogy: '구멍 뚫린 종이 틀(마스크)을 겹쳐서 원하는 숫자 칸만 보이게 가려 읽는 것과 같습니다.',
     inGameContext:
-      '핀 번호 `n`에 해당하는 비트는 `(1u << n)`으로 만들고, `reg |= mask`(켜기), `reg &= ~mask`(끄기), `(reg & mask) != 0`(읽기)에 씁니다.',
+      'Stage 1-1에서 `include/bit_utils.h`의 4개 공용 함수(`reg_set_bit`, `reg_clear_bit`, `reg_write_bit`, `reg_read_bit`)로 추상화하며, `1u << bit`로 bit 31 UB를 방지합니다.',
     example: 'const uint32_t mask = (1u << 8);\nbool is_high = (in_val & mask) != 0u;',
     relatedManualSectionId: 'c-bitwise',
   },
@@ -111,7 +111,7 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['volatile'],
     category: 'C & 빌드',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-1', '1-2', 'b1', '2-3'],
+    stageIds: ['0-1', '1-1', '1-2', '1-3', 'b1', '2-3'],
     shortSummary: '컴파일러에게 "이 메모리 값은 외부(하드웨어/ISR)에서 언제든 바뀔 수 있으니 캐시·생략하지 말고 매번 직접 읽고 쓰라"고 알립니다.',
     analogy: '비서에게 "메모해 둔 옛날 숫자를 믿지 말고 매번 창고에 직접 가서 재고를 확인해"라고 지시하는 것입니다.',
     inGameContext:
@@ -120,17 +120,31 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     relatedManualSectionId: 'c-volatile-o2',
   },
   {
+    id: 'concept-static-inline',
+    title: 'static inline 공용 헤더 함수 (bit_utils.h)',
+    matchPatterns: ['static inline', 'bit_utils.h', 'reg_set_bit', 'reg_clear_bit', 'reg_write_bit', 'reg_read_bit'],
+    category: 'C & 빌드',
+    unlockedFromStage: '1-1',
+    stageIds: ['1-1', '1-2', '1-3', '1-4', '1-5'],
+    shortSummary: '다중 .c 파일 분할 컴파일 전 단계에서, 헤더(.h) 안에 작고 자주 쓰이는 공용 함수를 정의해 심볼 충돌 없이 인라인 재사용하는 C 패턴입니다.',
+    analogy: '모든 작업장에 공용 공구함 설계도를 비치해 두고, 필요한 방에서 `#include`로 바로 꺼내 쓰는 것과 같습니다.',
+    inGameContext:
+      'Stage 1-1에서 `include/bit_utils.h`에 작성한 `reg_set_bit`, `reg_clear_bit`, `reg_write_bit`, `reg_read_bit`를 이후 스테이지에서 직접 `#include "bit_utils.h"`로 재사용할 수 있습니다.',
+    example: '#include "bit_utils.h"\nreg_set_bit(&GPIO_DIR, 1u);\nreg_write_bit(&GPIO_OUT, 1u, true);',
+    relatedManualSectionId: 'c-bitwise',
+  },
+  {
     id: 'concept-mcu-h',
     title: 'mcu.h (MCU 헤더)',
     matchPatterns: ['mcu.h'],
     category: 'C & 빌드',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-1', '1-3', '2-1'],
+    stageIds: ['0-1', '1-2', '1-4', '2-1'],
     shortSummary: 'Virtual MCU의 주변장치 구조체와 베이스 주소를 미리 정의해 둔 시스템 제공 헤더 파일입니다.',
     analogy: '건물 각 층의 호실 번호가 적힌 공식 안내판과 같아서, 직접 주소를 외우지 않아도 `GPIO->BSRR`처럼 이름으로 접근하게 해줍니다.',
     inGameContext:
-      'Stage 1-1~1-2에서는 주소를 직접 포인터로 다뤄 원리를 익히고, Stage 1-3부터 `#include <mcu.h>`가 해금됩니다.',
-    example: '#include <mcu.h>\nGPIO->BSRR = (1u << 1); // 1-3 이후 사용 가능',
+      'Stage 1-2~1-3에서는 주소를 직접 포인터로 다뤄 원리를 익히고, Stage 1-4부터 `#include <mcu.h>`가 해금됩니다.',
+    example: '#include <mcu.h>\nGPIO->BSRR = (1u << 1); // 1-4 이후 사용 가능',
     relatedManualSectionId: 'c-build-stage-2',
   },
   {
@@ -139,11 +153,11 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['HAL'],
     category: '펌웨어 아키텍처',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-1', '2-2', 'ch2-cert'],
+    stageIds: ['0-1', '1-2', '2-2', 'ch2-cert'],
     shortSummary: '하드웨어 레지스터 직접 조작을 감싸서 읽기 쉬운 C 함수 인터페이스로 제공하는 계층입니다.',
     analogy: '자동차 엔진 내부 밸브를 직접 돌리는 대신 운전대·페달(추상화된 조작계)만 밟아 운전할 수 있게 만든 구조입니다.',
     inGameContext:
-      'Stage 1-1의 `gpio_init_outputs()`부터 시작해 Ch 2에서 `hal_gpio`, `hal_adc`, `hal_tim` 모듈을 쌓아 올립니다.',
+      'Stage 1-2의 `gpio_init_outputs()`부터 시작해 Ch 2에서 `hal_gpio`, `hal_adc`, `hal_tim` 모듈을 쌓아 올립니다.',
     example: 'void hal_gpio_set(uint32_t pin); // 상위 로직은 BSRR 주소를 몰라도 됨',
     relatedManualSectionId: 'c-hal-headers',
   },
@@ -153,7 +167,7 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['EVSE'],
     category: 'EVSE 도메인',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-1', '3-2', '4-1', '5-1', 'ch5-cert'],
+    stageIds: ['0-1', '1-2', '3-2', '4-1', '5-1', 'ch5-cert'],
     shortSummary: '전기차(EV)와 전력망 사이에서 교류(AC) 전력 공급을 안전하게 중개하고 제어하는 충전기 본체입니다.',
     analogy: '단순 멀티탭이 아니라, 차량과 신호를 주고받으며 안전할 때만 전기를 열어주는 지능형 전력 관문입니다.',
     inGameContext:
@@ -167,7 +181,7 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['컨택터 코일', 'CONTACTOR_COIL', '컨택터'],
     category: 'EVSE 도메인',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-1', '1-2', '4-1', '5-1'],
+    stageIds: ['0-1', '1-2', '1-3', '4-1', '5-1'],
     shortSummary: 'EV로 가는 고전압 AC 전력 스위치(릴레이)를 전자석으로 당겨 닫거나 여는 제어 코일입니다.',
     analogy: '작은 신호 전류(5V)로 굵은 고압 전력선 차단기를 당겨 붙이는 전자석 손잡이입니다.',
     inGameContext:
@@ -181,7 +195,7 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['HardFault'],
     category: '임베디드 기초',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-1', '1-2', '2-1', '4-3'],
+    stageIds: ['0-1', '1-2', '1-3', '2-1', '4-3'],
     shortSummary: '잘못된 메모리 주소 접근이나 권한 위반이 발생했을 때 CPU가 즉시 실행을 중단시키는 치명적 하드웨어 예외입니다.',
     analogy: '건물에서 출입 금지 구역이나 존재하지 않는 층 버튼을 눌렀을 때 즉시 울리는 비상 정지 경보입니다.',
     inGameContext:
@@ -195,7 +209,7 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['Flash'],
     category: '임베디드 기초',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-1', 'b2'],
+    stageIds: ['0-1', '1-2', 'b2'],
     shortSummary: '전원이 꺼져도 펌웨어 기계어 코드와 상수가 지워지지 않고 저장되는 비휘발성 읽기/실행(R-X) 메모리입니다.',
     analogy: '인쇄된 책처럼 전원이 꺼져도 내용이 남지만, 실행 중에 마음대로 연필로 고쳐 쓸 수는 없는 공간입니다.',
     inGameContext:
@@ -209,7 +223,7 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['SRAM'],
     category: '임베디드 기초',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-1', 'b2'],
+    stageIds: ['0-1', '1-2', 'b2'],
     shortSummary: '펌웨어 실행 중 전역 변수·스택·버퍼가 올라가는 고속 읽기/쓰기(RW-) 휘발성 메모리입니다.',
     analogy: '작업할 때 임시로 숫자를 적고 지우는 책상 위 연습장입니다(명령어 실행은 불가).',
     inGameContext:
@@ -218,14 +232,14 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     relatedManualSectionId: 'mcu-memory-map',
   },
 
-  // === Stage 1-2 ~ 1-4 ===
+  // === Stage 1-3 ~ 1-5 ===
   {
     id: 'concept-polling',
     title: '폴링 (Polling)',
     matchPatterns: ['폴링', 'Polling'],
     category: '펌웨어 아키텍처',
-    unlockedFromStage: '1-2',
-    stageIds: ['1-2', '1-3', '1-4'],
+    unlockedFromStage: '1-3',
+    stageIds: ['1-3', '1-4', '1-5'],
     shortSummary: 'CPU가 상태 레지스터의 비트 변화를 반복문으로 주기적으로 확인하며 준비될 때까지 기다리는 방식입니다.',
     analogy: '택배가 왔는지 현관문을 몇 초마다 직접 열어 확인하는 것과 같습니다.',
     inGameContext:
@@ -238,8 +252,8 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     title: 'AUX 접점 (Contactor Auxiliary)',
     matchPatterns: ['AUX 접점', 'CONTACTOR_AUX', 'AUX'],
     category: 'EVSE 도메인',
-    unlockedFromStage: '1-2',
-    stageIds: ['1-2', '4-1'],
+    unlockedFromStage: '1-3',
+    stageIds: ['1-3', '4-1'],
     shortSummary: '컨택터 코일에 명령을 내린 뒤 실제 물리 접점이 붙었는지 떨어졌는지 되돌려 알려주는 피드백 입력입니다.',
     analogy: '문 잠금 버튼을 누른 뒤 실제로 문이 잠겼는지 확인해 주는 잠금 감지 센서입니다.',
     inGameContext:
@@ -252,8 +266,8 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     title: 'UART0 (시리얼 콘솔)',
     matchPatterns: ['UART0', 'UART'],
     category: '주변장치',
-    unlockedFromStage: '1-3',
-    stageIds: ['1-3', 'ch1-cert'],
+    unlockedFromStage: '1-4',
+    stageIds: ['1-4', 'ch1-cert'],
     shortSummary: '1바이트씩 문자 데이터를 직렬로 송수신해 디버깅 로그나 상태를 출력하는 통신 주변장치입니다.',
     analogy: '보드 내부 상태를 PC 화면의 채팅창으로 한 글자씩 타자 쳐서 보내주는 전신기입니다.',
     inGameContext:
@@ -266,8 +280,8 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     title: '헤더 가드 (#ifndef / #define)',
     matchPatterns: ['헤더 가드', '#ifndef'],
     category: 'C & 빌드',
-    unlockedFromStage: '1-3',
-    stageIds: ['1-3', '2-1', '2-2'],
+    unlockedFromStage: '1-4',
+    stageIds: ['1-4', '2-1', '2-2'],
     shortSummary: '같은 헤더 파일이 여러 번 `#include` 되어도 내용이 단 한 번만 포함되도록 막는 전처리기 매크로 패턴입니다.',
     analogy: '출입 명부에 이미 도장이 찍혀 있으면 중복 입장을 건너뛰게 하는 방문 확인 스탬프입니다.',
     inGameContext:
@@ -280,8 +294,8 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     title: 'ADC0 (아날로그-디지털 변환기)',
     matchPatterns: ['ADC0', 'ADC'],
     category: '주변장치',
-    unlockedFromStage: '1-4',
-    stageIds: ['1-4', '2-4', '3-2', '3-3'],
+    unlockedFromStage: '1-5',
+    stageIds: ['1-5', '2-4', '3-2', '3-3'],
     shortSummary: '연속적인 아날로그 전압(mV)을 12비트 정수(0~4095)로 변환해 MCU가 계산할 수 있게 해주는 장치입니다.',
     analogy: '바늘 온도계의 눈금을 디지털 숫자(예: 0~4095단계)로 읽어 들이는 전자 저울입니다.',
     inGameContext:
@@ -294,8 +308,8 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     title: 'CP / PP 신호 (IEC 61851-1)',
     matchPatterns: ['CP/PP', 'Control Pilot', 'Proximity Pilot'],
     category: 'EVSE 도메인',
-    unlockedFromStage: '1-4',
-    stageIds: ['1-4', '3-2', '3-3', 'ch3-cert'],
+    unlockedFromStage: '1-5',
+    stageIds: ['1-5', '3-2', '3-3', 'ch3-cert'],
     shortSummary: 'CP는 차량 상태·최대 전류를 협상하는 파일럿 신호, PP는 충전 케이블의 물리 연결과 정격 전류를 알리는 신호입니다.',
     analogy: 'PP는 "이 호스가 몇 리터까지 버티는 호스인가"를 알려주는 규격 태그이고, CP는 차량과 주고받는 무전기입니다.',
     inGameContext:

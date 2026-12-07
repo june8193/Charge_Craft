@@ -85,6 +85,7 @@ const ACTIVE_PLAYABLE_STAGES = new Set<StageId>([
   '1-2',
   '1-3',
   '1-4',
+  '1-5',
   'ch1-cert',
   '2-1',
   '2-2',
@@ -105,16 +106,18 @@ const ACTIVE_PLAYABLE_STAGES = new Set<StageId>([
   'ch5-cert',
 ]);
 
-function hasLegacyCh1OrHigherProgress(
+function hasStageOrHigherProgress(
+  minStageId: string,
   stageProgress: Record<string, StageProgressEntry>,
   activeStageId?: string,
 ): boolean {
-  if (activeStageId && getStageRank(activeStageId) >= getStageRank('1-1')) {
+  const minRank = getStageRank(minStageId);
+  if (activeStageId && getStageRank(activeStageId) >= minRank) {
     return true;
   }
   return Object.entries(stageProgress).some(
     ([id, entry]) =>
-      getStageRank(id) >= getStageRank('1-1') &&
+      getStageRank(id) >= minRank &&
       (entry.status === 'cleared' || entry.status === 'needs_reverify'),
   );
 }
@@ -123,9 +126,13 @@ function isRequirementSatisfied(
   requires: readonly string[],
   stageProgress: Record<string, StageProgressEntry>,
   legacyCh1Unlocked: boolean,
+  legacyStage12Unlocked: boolean,
 ): boolean {
   return requires.every((reqId) => {
     if (reqId === '0-1' && legacyCh1Unlocked) {
+      return true;
+    }
+    if (reqId === '1-1' && legacyStage12Unlocked) {
       return true;
     }
     const status = stageProgress[reqId]?.status;
@@ -164,10 +171,10 @@ function isStageUnlocked(unlockedFromStage: string | undefined, activeStageId?: 
   if (!unlockedFromStage) {
     return false;
   }
-  if (unlockedFromStage === '1-3') {
+  if (unlockedFromStage === '1-4') {
     return isBuildStage2(activeStageId);
   }
-  if (unlockedFromStage === '1-4') {
+  if (unlockedFromStage === '1-5') {
     return hasAdc0AnalogStage(activeStageId);
   }
   return getStageRank(activeStageId) >= getStageRank(unlockedFromStage);
@@ -250,7 +257,8 @@ export class CurriculumRegistry {
     stageProgress: Record<string, StageProgressEntry>,
     activeStageId?: string,
   ): TechTreeSnapshot {
-    const legacyCh1Unlocked = hasLegacyCh1OrHigherProgress(stageProgress, activeStageId);
+    const legacyCh1Unlocked = hasStageOrHigherProgress('1-1', stageProgress, activeStageId);
+    const legacyStage12Unlocked = hasStageOrHigherProgress('1-2', stageProgress, activeStageId);
     return {
       chapters: TECH_TREE_CHAPTERS.map((chapter) => ({
         id: chapter.id,
@@ -260,7 +268,12 @@ export class CurriculumRegistry {
           let status: TechTreeNodeStatus = 'locked';
           if (
             ACTIVE_PLAYABLE_STAGES.has(node.id) &&
-            isRequirementSatisfied(node.requires, stageProgress, legacyCh1Unlocked)
+            isRequirementSatisfied(
+              node.requires,
+              stageProgress,
+              legacyCh1Unlocked,
+              legacyStage12Unlocked,
+            )
           ) {
             const entryStatus = stageProgress[node.id]?.status;
             if (entryStatus === 'cleared') {

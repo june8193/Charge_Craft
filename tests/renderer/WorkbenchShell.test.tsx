@@ -1297,7 +1297,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     expect(quitAndInstallUpdate).toHaveBeenCalledTimes(2);
   });
 
-  it('transitions 0-1 tutorial src/main.c to 1-1 4-function starter on first 1-1 entry without overwriting existing 1-1+ code', async () => {
+  it('transitions 0-1 tutorial src/main.c to 1-1 (injecting include/bit_utils.h + demo main.c) and then 1-1 demo to 1-2 4-function starter without overwriting existing 1-2+ code', async () => {
     const baseBridge = createInMemoryWorkspaceBridge();
     const initial = await baseBridge.loadWorkspace({ width: 1440, height: 900 });
     expect(initial.layout.activeStageId).toBe('0-1');
@@ -1305,12 +1305,13 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
       'tutorial_turn_on_status_led',
     );
 
-    // Mark 0-1 as cleared so 1-1 is unlocked in Tech Tree
+    // Mark 0-1 and 1-1 as cleared so 1-1 and 1-2 are unlocked in Tech Tree
     await baseBridge.saveWorkspace({
       playerFiles: initial.playerFiles,
       layout: initial.layout,
       stageProgress: {
         '0-1': { status: 'cleared', clearedAt: '2026-12-06T00:00:00Z' },
+        '1-1': { status: 'cleared', clearedAt: '2026-12-06T00:01:00Z' },
       },
       milestoneSnapshots: initial.milestoneSnapshots,
       buildConfig: initial.buildConfig,
@@ -1330,17 +1331,40 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
 
     await waitFor(() => {
       const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
-      expect(cmContent?.textContent).toContain('gpio_init_outputs');
-      expect(cmContent?.textContent).toContain('gpio_set_status_led');
+      expect(cmContent?.textContent).toContain('reg_set_bit');
       expect(cmContent?.textContent).not.toContain('tutorial_turn_on_status_led');
     });
 
-    // Edit 1-1 code and switch back to 0-1 then 1-1: must NOT overwrite player's 1-1 code
+    // include/bit_utils.h must be injected in Explorer
+    fireEvent.click(screen.getByRole('button', { name: 'Explorer' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('explorer-file-include/bit_utils.h')).toBeInTheDocument();
+    });
+
+    // Now navigate to 1-2: 1-1 demo main.c transitions to 1-2 4-function starter
+    fireEvent.click(screen.getByRole('button', { name: '[3. Tech Tree & Cert]' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-node-1-2')).toBeInTheDocument();
+    });
+    fireEvent.doubleClick(screen.getByTestId('tech-node-1-2'));
+
+    await waitFor(() => {
+      const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
+      const editorText = cmContent?.textContent ?? '';
+      expect(editorText).toContain('gpio_init_outputs');
+      expect(editorText).toContain('gpio_set_status_led');
+      expect(editorText).not.toContain('reg_set_bit');
+      // Must NOT auto-insert an active #include "bit_utils.h" directive, but should guide via comment
+      expect(editorText).not.toMatch(/^\s*#include\s+"bit_utils\.h"/m);
+      expect(editorText).toContain('bit_utils.h');
+    });
+
+    // Edit 1-2 code and switch back to 0-1 then 1-2: must NOT overwrite player's 1-2 code
     const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
     const view = EditorView.findFromDOM(cmContent as HTMLElement)!;
     act(() => {
       view.dispatch({
-        changes: { from: 0, insert: '// player-1-1-custom-marker\n' },
+        changes: { from: 0, insert: '// player-1-2-custom-marker\n' },
       });
     });
 
@@ -1352,13 +1376,13 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '[3. Tech Tree & Cert]' }));
     await waitFor(() => {
-      expect(screen.getByTestId('tech-node-1-1')).toBeInTheDocument();
+      expect(screen.getByTestId('tech-node-1-2')).toBeInTheDocument();
     });
-    fireEvent.doubleClick(screen.getByTestId('tech-node-1-1'));
+    fireEvent.doubleClick(screen.getByTestId('tech-node-1-2'));
 
     await waitFor(() => {
       const updatedText = screen.getByTestId('codemirror-editor').querySelector('.cm-content')?.textContent ?? '';
-      expect(updatedText).toContain('player-1-1-custom-marker');
+      expect(updatedText).toContain('player-1-2-custom-marker');
       expect(updatedText).toContain('gpio_init_outputs');
     });
   });

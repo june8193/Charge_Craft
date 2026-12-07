@@ -47,14 +47,14 @@ describe('System Overlay (Stage 1-1)', () => {
     }
   });
 
-  it('mounts read-only include/mcu.h (struct pointers only, no bit masks) and include/ch1_contract.h on Build Stage 2 (1-3+)', () => {
-    const stage12Overlay = getSystemOverlayFilesForStage('1-2');
-    expect(stage12Overlay['system/include/mcu.h']).toBeUndefined();
-    expect(stage12Overlay['system/include/ch1_contract.h']).toBeUndefined();
-
+  it('mounts read-only include/mcu.h (struct pointers only, no bit masks) and include/ch1_contract.h on Build Stage 2 (1-4+)', () => {
     const stage13Overlay = getSystemOverlayFilesForStage('1-3');
-    const mcuH = stage13Overlay['system/include/mcu.h'];
-    const contractH = stage13Overlay['system/include/ch1_contract.h'];
+    expect(stage13Overlay['system/include/mcu.h']).toBeUndefined();
+    expect(stage13Overlay['system/include/ch1_contract.h']).toBeUndefined();
+
+    const stage14Overlay = getSystemOverlayFilesForStage('1-4');
+    const mcuH = stage14Overlay['system/include/mcu.h'];
+    const contractH = stage14Overlay['system/include/ch1_contract.h'];
 
     expect(mcuH).toBeDefined();
     expect(contractH).toBeDefined();
@@ -69,7 +69,7 @@ describe('System Overlay (Stage 1-1)', () => {
     expect(contractH).toContain('uart0_puts');
     expect(contractH).toContain('uart0_put_dec');
 
-    const vfs = new WorkspaceVfs({ overlayFiles: stage13Overlay });
+    const vfs = new WorkspaceVfs({ overlayFiles: stage14Overlay });
     expect(vfs.read('system/include/mcu.h')?.readonly).toBe(true);
     expect(vfs.read('system/include/ch1_contract.h')?.readonly).toBe(true);
     expect(() => vfs.write('system/include/mcu.h', 'hacked')).toThrow(VfsError);

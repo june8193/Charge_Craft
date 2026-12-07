@@ -91,13 +91,13 @@ describe('Auxiliary Window Pop-out & Real-Time Sync', () => {
 
   it('pops out Oscilloscope from bottom panel header and restores when auxiliary window closes', async () => {
     const bridge = createInMemoryWorkspaceBridge() as Required<WorkspaceBridgeApi>;
-    // Pre-seed stage 1-2 so Oscilloscope is unlocked
+    // Pre-seed stage 1-3 so Oscilloscope is unlocked
     const initial = await bridge.loadWorkspace({ width: 1280, height: 800 });
     await bridge.saveWorkspace({
       ...initial,
       layout: {
         ...initial.layout,
-        activeStageId: '1-2',
+        activeStageId: '1-3',
         bottomPanel: {
           ...initial.layout.bottomPanel,
           isOpen: true,
@@ -106,8 +106,8 @@ describe('Auxiliary Window Pop-out & Real-Time Sync', () => {
       },
       stageProgress: {
         ...initial.stageProgress,
-        '1-1': { status: 'cleared', clearedAt: '2026-01-01T00:00:00.000Z' },
-        '1-2': { status: 'not_started' },
+        '1-2': { status: 'cleared', clearedAt: '2026-01-01T00:00:00.000Z' },
+        '1-3': { status: 'not_started' },
       },
     });
 

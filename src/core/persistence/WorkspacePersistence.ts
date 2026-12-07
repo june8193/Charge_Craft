@@ -144,6 +144,15 @@ export interface SaveEnvelopeV2 {
   buildConfig?: BuildConfiguration;
 }
 
+export interface SaveEnvelopeV3 {
+  schemaVersion: 3;
+  playerFiles: PlayerFileRecord[];
+  stageProgress: Record<string, StageProgressEntry>;
+  milestoneSnapshots: Record<string, MilestoneSnapshotRecord>;
+  workbenchLayout: WorkbenchLayout;
+  buildConfig?: BuildConfiguration;
+}
+
 export interface SaveWorkspaceInput {
   vfs: WorkspaceVfs;
   layout: WorkbenchLayout;
@@ -238,19 +247,71 @@ function normalizeMilestoneSnapshots(
   return result;
 }
 
-function normalizeSaveEnvelopeV2(
-  raw: Partial<SaveEnvelopeV1 | SaveEnvelopeV2>,
+function normalizeSaveEnvelopeWithVersion<V extends 2 | 3>(
+  schemaVersion: V,
+  raw: Partial<SaveEnvelopeV1 | SaveEnvelopeV2 | SaveEnvelopeV3>,
   defaultViewport: ViewportSize,
   milestoneSnapshots: Record<string, MilestoneSnapshotRecord>,
-): SaveEnvelopeV2 {
+): V extends 2 ? SaveEnvelopeV2 : SaveEnvelopeV3 {
   return {
-    schemaVersion: 2,
+    schemaVersion,
     playerFiles: Array.isArray(raw.playerFiles) ? raw.playerFiles : [],
     stageProgress: raw.stageProgress ?? {},
     milestoneSnapshots,
     workbenchLayout: raw.workbenchLayout ?? createDefaultWorkbenchLayout(defaultViewport),
     ...(raw.buildConfig ? { buildConfig: raw.buildConfig } : {}),
-  };
+  } as V extends 2 ? SaveEnvelopeV2 : SaveEnvelopeV3;
+}
+
+const V2_TO_V3_CH1_STAGE_MAP: Record<string, string> = {
+  '1-1': '1-2',
+  '1-2': '1-3',
+  '1-3': '1-4',
+  '1-4': '1-5',
+  '1-5': 'ch1-cert',
+};
+
+const STAGE_PROGRESS_PRIORITY: Record<StageProgressStatus, number> = {
+  not_started: 0,
+  needs_reverify: 1,
+  cleared: 2,
+};
+
+function shiftCh1StageIdV2ToV3(stageId: string): string {
+  return V2_TO_V3_CH1_STAGE_MAP[stageId] ?? stageId;
+}
+
+function shiftStageProgressV2ToV3(
+  stageProgress: Record<string, StageProgressEntry>,
+): Record<string, StageProgressEntry> {
+  const next: Record<string, StageProgressEntry> = {};
+  for (const [stageId, entry] of Object.entries(stageProgress)) {
+    const mappedId = shiftCh1StageIdV2ToV3(stageId);
+    const existing = next[mappedId];
+    if (
+      !existing ||
+      STAGE_PROGRESS_PRIORITY[entry.status] > STAGE_PROGRESS_PRIORITY[existing.status]
+    ) {
+      next[mappedId] = entry;
+    }
+  }
+  return next;
+}
+
+function shiftMilestoneSnapshotsV2ToV3(
+  snapshots: Record<string, MilestoneSnapshotRecord>,
+): Record<string, MilestoneSnapshotRecord> {
+  const next: Record<string, MilestoneSnapshotRecord> = {};
+  for (const [certId, record] of Object.entries(snapshots)) {
+    const mappedId = shiftCh1StageIdV2ToV3(certId);
+    if (!next[mappedId]) {
+      next[mappedId] = {
+        ...record,
+        certId: shiftCh1StageIdV2ToV3(record.certId),
+      };
+    }
+  }
+  return next;
 }
 
 /**
@@ -260,7 +321,32 @@ export function upcastV1ToV2(
   v1: Partial<SaveEnvelopeV1>,
   defaultViewport: ViewportSize,
 ): SaveEnvelopeV2 {
-  return normalizeSaveEnvelopeV2(v1, defaultViewport, {});
+  return normalizeSaveEnvelopeWithVersion(2, v1, defaultViewport, {});
+}
+
+/**
+ * Pure sequential schema upcaster: v2 -> v3.
+ * Shifts legacy Chapter 1 stage IDs (1-1..1-4 -> 1-2..1-5, 1-5 -> ch1-cert)
+ * across stageProgress, milestoneSnapshots, and workbenchLayout.activeStageId.
+ */
+export function upcastV2ToV3(v2: SaveEnvelopeV2): SaveEnvelopeV3 {
+  const activeStageId =
+    typeof v2.workbenchLayout?.activeStageId === 'string'
+      ? shiftCh1StageIdV2ToV3(v2.workbenchLayout.activeStageId)
+      : v2.workbenchLayout?.activeStageId;
+  const workbenchLayout =
+    activeStageId !== v2.workbenchLayout?.activeStageId
+      ? { ...v2.workbenchLayout, activeStageId }
+      : v2.workbenchLayout;
+
+  return {
+    schemaVersion: 3,
+    playerFiles: v2.playerFiles,
+    stageProgress: shiftStageProgressV2ToV3(v2.stageProgress),
+    milestoneSnapshots: shiftMilestoneSnapshotsV2ToV3(v2.milestoneSnapshots),
+    workbenchLayout,
+    ...(v2.buildConfig ? { buildConfig: v2.buildConfig } : {}),
+  };
 }
 
 /**
@@ -295,32 +381,44 @@ export function applyScenarioRevisionMigration(
 }
 
 /**
- * Pure sequential schema upcaster chain converting any supported SaveEnvelope into v2.
+ * Pure sequential schema upcaster chain converting any supported SaveEnvelope into v3.
  */
 export function upcastSaveEnvelope(
   raw: unknown,
   defaultViewport: ViewportSize,
-): SaveEnvelopeV2 | null {
+): SaveEnvelopeV3 | null {
   if (!raw || typeof raw !== 'object') {
     return null;
   }
   const candidate = raw as { schemaVersion?: unknown };
   if (candidate.schemaVersion === 1) {
-    return upcastV1ToV2(raw as Partial<SaveEnvelopeV1>, defaultViewport);
+    return upcastV2ToV3(upcastV1ToV2(raw as Partial<SaveEnvelopeV1>, defaultViewport));
   }
   if (candidate.schemaVersion === 2) {
     const v2 = raw as Partial<SaveEnvelopeV2>;
-    return normalizeSaveEnvelopeV2(
-      v2,
+    return upcastV2ToV3(
+      normalizeSaveEnvelopeWithVersion(
+        2,
+        v2,
+        defaultViewport,
+        normalizeMilestoneSnapshots(v2.milestoneSnapshots),
+      ),
+    );
+  }
+  if (candidate.schemaVersion === 3) {
+    const v3 = raw as Partial<SaveEnvelopeV3>;
+    return normalizeSaveEnvelopeWithVersion(
+      3,
+      v3,
       defaultViewport,
-      normalizeMilestoneSnapshots(v2.milestoneSnapshots),
+      normalizeMilestoneSnapshots(v3.milestoneSnapshots),
     );
   }
   return null;
 }
 
 function hydrateWorkspaceCore(
-  envelope: SaveEnvelopeV2 | null,
+  envelope: SaveEnvelopeV3 | null,
   options: LoadWorkspaceOptions,
   overridePlayerFiles?: PlayerFileRecord[],
 ) {
@@ -354,10 +452,10 @@ function hydrateWorkspaceCore(
 }
 
 /**
- * Hydrates a LoadedWorkspace from an upcasted SaveEnvelopeV2 and optional override files.
+ * Hydrates a LoadedWorkspace from an upcasted SaveEnvelopeV3 and optional override files.
  */
 export function hydrateLoadedWorkspace(
-  envelope: SaveEnvelopeV2 | null,
+  envelope: SaveEnvelopeV3 | null,
   options: LoadWorkspaceOptions,
   overridePlayerFiles?: PlayerFileRecord[],
 ): LoadedWorkspace {
@@ -373,11 +471,11 @@ export function hydrateLoadedWorkspace(
 }
 
 /**
- * Hydrates a LoadedDockedWorkspace from an upcasted SaveEnvelopeV2, migrating
+ * Hydrates a LoadedDockedWorkspace from an upcasted SaveEnvelopeV3, migrating
  * legacy floating layouts into DockedWorkbenchLayout defaults.
  */
 export function hydrateLoadedDockedWorkspace(
-  envelope: SaveEnvelopeV2 | null,
+  envelope: SaveEnvelopeV3 | null,
   options: LoadWorkspaceOptions,
   overridePlayerFiles?: PlayerFileRecord[],
 ): LoadedDockedWorkspace {
@@ -393,7 +491,7 @@ export function hydrateLoadedDockedWorkspace(
 
 /**
  * Persists and restores player workspace files (excluding build artifacts),
- * stage progress, milestone snapshots, and viewport-clamped workbench layout as SaveEnvelope v2.
+ * stage progress, milestone snapshots, and viewport-clamped workbench layout as SaveEnvelope v3.
  */
 export class WorkspacePersistence {
   private readonly storage: StorageBackend;
@@ -415,7 +513,7 @@ export class WorkspacePersistence {
   ): Promise<void> {
     const playerFiles = cloneSourceFiles(input.vfs.getPlayerFiles());
     const envelope = {
-      schemaVersion: 2 as const,
+      schemaVersion: 3 as const,
       playerFiles,
       stageProgress: input.stageProgress,
       milestoneSnapshots: normalizeMilestoneSnapshots(input.milestoneSnapshots),
@@ -425,7 +523,7 @@ export class WorkspacePersistence {
     await this.storage.writeTextAtomic(this.key, JSON.stringify(envelope, null, 2));
   }
 
-  private async readUpcastedEnvelope(viewport: ViewportSize): Promise<SaveEnvelopeV2 | null> {
+  private async readUpcastedEnvelope(viewport: ViewportSize): Promise<SaveEnvelopeV3 | null> {
     const raw = await this.storage.readText(this.key);
     if (raw === null) {
       return null;

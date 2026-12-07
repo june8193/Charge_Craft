@@ -378,6 +378,10 @@ export class NativeCompilerToolchain implements ToolchainRunner {
       );
       if (compileCrtFail) return compileCrtFail;
 
+      const harnessIncludeFlags = (request.includeDirs ?? []).flatMap((dir) => [
+        '-I',
+        validateVfsPath(dir),
+      ]);
       const compileHarnessFail = await this.runStepOrFail(
         clangPath,
         [
@@ -387,6 +391,7 @@ export class NativeCompilerToolchain implements ToolchainRunner {
           request.includeDir,
           '-isystem',
           'system',
+          ...harnessIncludeFlags,
           '-c',
           request.harnessSourcePath,
           '-o',

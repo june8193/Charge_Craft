@@ -53,7 +53,7 @@ function explainClangMessage(
   if (/['"]mcu\.h['"]\s+file not found/i.test(message)) {
     return {
       explanation:
-        'mcu.h 헤더는 스테이지 1-3에서 해금됩니다. 1-1에서는 Datasheet의 레지스터 주소를 volatile uint32_t * 포인터로 직접 참조하세요.',
+        'mcu.h 헤더는 스테이지 1-4에서 해금됩니다. 1-2~1-3에서는 Datasheet의 레지스터 주소를 volatile uint32_t * 포인터로 직접 참조하세요.',
       manualSectionId: 'mcu-gpio',
     };
   }

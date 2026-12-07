@@ -8,15 +8,37 @@ import { computeVerticalTechTreeLayout } from '../../src/core/curriculum/techTre
 describe('CurriculumRegistry', () => {
   const registry = new CurriculumRegistry();
 
-  it('provides stage 1-1 starter src/main.c, field briefing, checklist, and 3-tier penalty-free hints without full C solution', () => {
+  it('provides stage 1-1 bitmasking common functions starter (include/bit_utils.h + src/main.c), briefing, checklist, and 3-tier hints', () => {
     const stage = registry.getStage('1-1');
     expect(stage).toBeDefined();
-    expect(stage!.title).toBe('1-1. 비트와 LED');
-    expect(stage!.starterFiles['src/main.c']).toContain('gpio_init_outputs');
+    expect(stage!.chapterId).toBe('ch1');
+    expect(stage!.title).toBe('1-1. 비트마스킹 공용 함수');
+    expect(stage!.starterFiles['include/bit_utils.h']).toContain('#ifndef BIT_UTILS_H');
+    expect(stage!.starterFiles['include/bit_utils.h']).toContain('reg_set_bit');
+    expect(stage!.starterFiles['include/bit_utils.h']).toContain('reg_clear_bit');
+    expect(stage!.starterFiles['include/bit_utils.h']).toContain('reg_write_bit');
+    expect(stage!.starterFiles['include/bit_utils.h']).toContain('reg_read_bit');
+    expect(stage!.starterFiles['src/main.c']).toContain('#include "bit_utils.h"');
+    expect(stage!.starterFiles['src/main.c']).toContain('reg_set_bit');
     expect(stage!.briefing.summary.length).toBeGreaterThan(20);
     expect(stage!.checklist.length).toBeGreaterThanOrEqual(4);
 
     const hints = registry.getHints('1-1');
+    expect(hints).toHaveLength(3);
+    expect(hints.every((h) => h.penalty === 0)).toBe(true);
+    expect(hints[0].manualSectionId).toBe('c-bitwise');
+    expect(hints[2].body).not.toContain('*reg |=');
+  });
+
+  it('provides stage 1-2 starter src/main.c, field briefing, checklist, and 3-tier penalty-free hints without full C solution', () => {
+    const stage = registry.getStage('1-2');
+    expect(stage).toBeDefined();
+    expect(stage!.title).toBe('1-2. 비트와 LED');
+    expect(stage!.starterFiles['src/main.c']).toContain('gpio_init_outputs');
+    expect(stage!.briefing.summary.length).toBeGreaterThan(20);
+    expect(stage!.checklist.length).toBeGreaterThanOrEqual(4);
+
+    const hints = registry.getHints('1-2');
     expect(hints).toHaveLength(3);
     expect(hints[0].tier).toBe(1);
     expect(hints[0].penalty).toBe(0);
@@ -53,7 +75,7 @@ describe('CurriculumRegistry', () => {
     expect(hints[2].body).not.toContain('void tutorial_turn_on_status_led(void)');
   });
 
-  it('provides 6-chapter tech tree with 0-1 active at top, 1-1 requiring 0-1, and legacy 1-1+ backward compatibility', () => {
+  it('provides 6-chapter tech tree with 0-1 active at top, 1-2 requiring 0-1, and legacy 1-2+ backward compatibility', () => {
     const initialTree = registry.getTechTree({});
     expect(initialTree.chapters).toHaveLength(6);
 
@@ -67,6 +89,8 @@ describe('CurriculumRegistry', () => {
     expect(ch1.nodes[0].id).toBe('1-1');
     expect(ch1.nodes[0].requires).toEqual(['0-1']);
     expect(ch1.nodes[0].status).toBe('locked');
+    expect(ch1.nodes[1].id).toBe('1-2');
+    expect(ch1.nodes[1].requires).toEqual(['1-1']);
     expect(ch1.nodes.slice(1).every((n) => n.status === 'locked')).toBe(true);
     expect(initialTree.chapters.slice(2).every((c) => c.nodes.every((n) => n.status === 'locked'))).toBe(true);
 
@@ -74,8 +98,10 @@ describe('CurriculumRegistry', () => {
     expect(layout.chapterBands[0]?.shortLabel).toBe('CH 0');
     const node01 = layout.nodes.find((n) => n.node.id === '0-1');
     const node11 = layout.nodes.find((n) => n.node.id === '1-1');
+    const node12 = layout.nodes.find((n) => n.node.id === '1-2');
     expect(node01?.row).toBe(0);
     expect(node11?.row).toBe(1);
+    expect(node12?.row).toBe(2);
 
     const cleared01Tree = registry.getTechTree({
       '0-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
@@ -83,49 +109,65 @@ describe('CurriculumRegistry', () => {
     expect(cleared01Tree.chapters[0].nodes[0].status).toBe('cleared');
     expect(cleared01Tree.chapters[1].nodes[0].id).toBe('1-1');
     expect(cleared01Tree.chapters[1].nodes[0].status).toBe('active');
+    expect(cleared01Tree.chapters[1].nodes[1].id).toBe('1-2');
+    expect(cleared01Tree.chapters[1].nodes[1].status).toBe('locked');
 
-    // Legacy backward compatibility: existing 1-1+ progress or activeStageId >= 1-1 does not lock 1-1
-    const legacyClearedTree = registry.getTechTree({
-      '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
+    const cleared11Tree = registry.getTechTree({
+      '0-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
+      '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:30Z' },
     });
-    expect(legacyClearedTree.chapters[1].nodes[0].status).toBe('cleared');
-    expect(legacyClearedTree.chapters[1].nodes[1].id).toBe('1-2');
-    expect(legacyClearedTree.chapters[1].nodes[1].status).toBe('active');
+    expect(cleared11Tree.chapters[1].nodes[0].status).toBe('cleared');
+    expect(cleared11Tree.chapters[1].nodes[1].id).toBe('1-2');
+    expect(cleared11Tree.chapters[1].nodes[1].status).toBe('active');
 
-    const legacyActiveTree = registry.getTechTree({}, '1-1');
+    // Legacy backward compatibility: existing 1-2+ progress or activeStageId >= 1-2 keeps 1-1 playable and does not lock Ch 1
+    const legacyClearedTree = registry.getTechTree({
+      '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
+    });
+    expect(legacyClearedTree.chapters[1].nodes[0].id).toBe('1-1');
+    expect(legacyClearedTree.chapters[1].nodes[0].status).toBe('active');
+    expect(legacyClearedTree.chapters[1].nodes[1].id).toBe('1-2');
+    expect(legacyClearedTree.chapters[1].nodes[1].status).toBe('cleared');
+    expect(legacyClearedTree.chapters[1].nodes[2].id).toBe('1-3');
+    expect(legacyClearedTree.chapters[1].nodes[2].status).toBe('active');
+
+    const legacyActiveTree = registry.getTechTree({}, '1-2');
     expect(legacyActiveTree.chapters[1].nodes[0].status).toBe('active');
+    expect(legacyActiveTree.chapters[1].nodes[1].status).toBe('active');
 
     const clearedTree = registry.getTechTree({
       '0-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
-      '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
-    });
-    expect(clearedTree.chapters[1].nodes[0].status).toBe('cleared');
-    expect(clearedTree.chapters[1].nodes[1].id).toBe('1-2');
-    expect(clearedTree.chapters[1].nodes[1].status).toBe('active');
-    expect(clearedTree.chapters[1].nodes[2].status).toBe('locked');
-
-    const cleared12Tree = registry.getTechTree({
-      '0-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
-      '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
+      '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:30Z' },
       '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
     });
-    expect(cleared12Tree.chapters[1].nodes[1].status).toBe('cleared');
-    expect(cleared12Tree.chapters[1].nodes[2].id).toBe('1-3');
-    expect(cleared12Tree.chapters[1].nodes[2].status).toBe('active');
+    expect(clearedTree.chapters[1].nodes[1].status).toBe('cleared');
+    expect(clearedTree.chapters[1].nodes[2].id).toBe('1-3');
+    expect(clearedTree.chapters[1].nodes[2].status).toBe('active');
+    expect(clearedTree.chapters[1].nodes[3].status).toBe('locked');
+
+    const cleared13Tree = registry.getTechTree({
+      '0-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
+      '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:30Z' },
+      '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
+      '1-3': { status: 'cleared', clearedAt: '2026-11-23T00:02:00Z' },
+    });
+    expect(cleared13Tree.chapters[1].nodes[2].status).toBe('cleared');
+    expect(cleared13Tree.chapters[1].nodes[3].id).toBe('1-4');
+    expect(cleared13Tree.chapters[1].nodes[3].status).toBe('active');
   });
 
-  it('provides stage 1-2 definition with gpio_read_aux function stub, checklist, and 3-tier penalty-free hints', () => {
-    const stage11 = registry.getStage('1-1');
-    expect(stage11?.functionStub).toContain('void gpio_init_outputs(void)');
-
+  it('provides stage 1-3 definition with gpio_read_aux function stub, checklist, and 3-tier penalty-free hints', () => {
     const stage12 = registry.getStage('1-2');
-    expect(stage12).toBeDefined();
-    expect(stage12!.title).toContain('1-2');
-    expect(stage12!.functionStub).toContain('bool gpio_read_aux(void)');
-    expect(stage12!.briefing.summary.length).toBeGreaterThan(20);
-    expect(stage12!.checklist.length).toBeGreaterThanOrEqual(2);
+    expect(stage12?.functionStub).toContain('void gpio_init_outputs(void)');
 
-    const hints = registry.getHints('1-2');
+    const stage13 = registry.getStage('1-3');
+    expect(stage13).toBeDefined();
+    expect(stage13!.title).toContain('1-3');
+    expect(stage13!.functionStub).toContain('bool gpio_read_aux(void)');
+    expect(stage13!.briefing.summary.length).toBeGreaterThan(20);
+    expect(stage13!.checklist.length).toBeGreaterThanOrEqual(2);
+
+    const hints = registry.getHints('1-3');
     expect(hints).toHaveLength(3);
     expect(hints.every((h) => h.penalty === 0)).toBe(true);
     expect(hints[0].manualSectionId).toBe('mcu-gpio');
@@ -201,79 +243,79 @@ describe('CurriculumRegistry', () => {
     }
   });
 
-  it('unlocks stage 1-3 definition, UART0 Datasheet bitfields, and Build Stage 2 (#include) guide when on stage 1-3', () => {
-    const stage13 = registry.getStage('1-3');
-    expect(stage13).toBeDefined();
-    expect(stage13!.title).toContain('1-3');
-    expect(stage13!.functionStub).toContain('uart0_putc');
-    expect(stage13!.functionStub).toContain('uart0_puts');
-    expect(stage13!.functionStub).toContain('uart0_put_dec');
-    expect(registry.getHints('1-3')).toHaveLength(3);
+  it('unlocks stage 1-4 definition, UART0 Datasheet bitfields, and Build Stage 2 (#include) guide when on stage 1-4', () => {
+    const stage14 = registry.getStage('1-4');
+    expect(stage14).toBeDefined();
+    expect(stage14!.title).toContain('1-4');
+    expect(stage14!.functionStub).toContain('uart0_putc');
+    expect(stage14!.functionStub).toContain('uart0_puts');
+    expect(stage14!.functionStub).toContain('uart0_put_dec');
+    expect(registry.getHints('1-4')).toHaveLength(3);
 
-    // Locked in 1-1 / 1-2
-    expect(registry.getManualSection('mcu-uart0', '1-2')?.unlocked).toBe(false);
-    expect(registry.getManualSection('c-build-stage-2', '1-2')?.unlocked).toBe(false);
+    // Locked in 1-2 / 1-3
+    expect(registry.getManualSection('mcu-uart0', '1-3')?.unlocked).toBe(false);
+    expect(registry.getManualSection('c-build-stage-2', '1-3')?.unlocked).toBe(false);
 
-    // Unlocked in 1-3
-    const uartSec = registry.getManualSection('mcu-uart0', '1-3');
+    // Unlocked in 1-4
+    const uartSec = registry.getManualSection('mcu-uart0', '1-4');
     expect(uartSec?.unlocked).toBe(true);
     expect(uartSec?.registers?.map((r) => r.name)).toEqual(['SR', 'TXDR']);
     expect(uartSec?.registers?.[0]?.bitfields.some((b) => b.name === 'TX_READY')).toBe(true);
 
-    const build2Sec = registry.getManualSection('c-build-stage-2', '1-3');
+    const build2Sec = registry.getManualSection('c-build-stage-2', '1-4');
     expect(build2Sec?.unlocked).toBe(true);
-    expect(registry.searchManualSections('UART0', '1-3').some((s) => s.id === 'mcu-uart0')).toBe(
+    expect(registry.searchManualSections('UART0', '1-4').some((s) => s.id === 'mcu-uart0')).toBe(
       true,
     );
   });
 
-  it('unlocks stage 1-4 definition, ADC0 Datasheet bitfields, and Tech Tree node 1-4 after 1-3 clear', () => {
-    const stage14 = registry.getStage('1-4');
-    expect(stage14).toBeDefined();
-    expect(stage14!.title).toContain('1-4');
-    expect(stage14!.functionStub).toContain('adc0_read_raw');
-    expect(stage14!.functionStub).toContain('adc0_read_cp_mv');
-    expect(stage14!.functionStub).toContain('adc0_read_pp_mv');
-    expect(registry.getHints('1-4')).toHaveLength(3);
+  it('unlocks stage 1-5 definition, ADC0 Datasheet bitfields, and Tech Tree node 1-5 after 1-4 clear', () => {
+    const stage15 = registry.getStage('1-5');
+    expect(stage15).toBeDefined();
+    expect(stage15!.title).toContain('1-5');
+    expect(stage15!.functionStub).toContain('adc0_read_raw');
+    expect(stage15!.functionStub).toContain('adc0_read_cp_mv');
+    expect(stage15!.functionStub).toContain('adc0_read_pp_mv');
+    expect(registry.getHints('1-5')).toHaveLength(3);
 
-    // ADC0 manual locked in 1-3, unlocked in 1-4
-    expect(registry.getManualSection('mcu-adc0', '1-3')?.unlocked).toBe(false);
-    const adcSec = registry.getManualSection('mcu-adc0', '1-4');
+    // ADC0 manual locked in 1-4, unlocked in 1-5
+    expect(registry.getManualSection('mcu-adc0', '1-4')?.unlocked).toBe(false);
+    const adcSec = registry.getManualSection('mcu-adc0', '1-5');
     expect(adcSec?.unlocked).toBe(true);
     expect(adcSec?.registers?.map((r) => r.name)).toEqual(['CR', 'SR', 'DR']);
     expect(adcSec?.registers?.[1]?.bitfields.some((b) => b.name === 'EOC')).toBe(true);
 
     const tree = registry.getTechTree({
-      '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
-      '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
-      '1-3': { status: 'cleared', clearedAt: '2026-11-23T00:02:00Z' },
+      '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
+      '1-3': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
+      '1-4': { status: 'cleared', clearedAt: '2026-11-23T00:02:00Z' },
     });
-    const node14 = tree.chapters[1].nodes.find((n) => n.id === '1-4');
-    expect(node14).toBeDefined();
-    expect(node14!.status).toBe('active');
+    const node15 = tree.chapters[1].nodes.find((n) => n.id === '1-5');
+    expect(node15).toBeDefined();
+    expect(node15!.status).toBe('active');
   });
 
-  it('unlocks ch1-cert (1-5 POST) after 1-4 clear and exposes needs_reverify non-blockingly in Tech Tree', () => {
+  it('unlocks ch1-cert (Ch 1 POST) after 1-5 clear and exposes needs_reverify non-blockingly in Tech Tree', () => {
     const certStage = registry.getStage('ch1-cert');
     expect(certStage).toBeDefined();
-    expect(certStage!.title).toContain('1-5');
+    expect(certStage!.title).toContain('Ch 1 Certification');
     expect(certStage!.functionStub).toContain('post_run');
     expect(registry.getHints('ch1-cert')).toHaveLength(3);
-    expect(registry.getStage('1-5')?.id).toBe('ch1-cert');
+    expect(registry.getStage('1-5')?.id).toBe('1-5');
 
     const tree = registry.getTechTree({
-      '1-1': { status: 'needs_reverify', clearedAt: '2026-11-23T00:00:00Z' },
-      '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
-      '1-3': { status: 'cleared', clearedAt: '2026-11-23T00:02:00Z' },
-      '1-4': { status: 'cleared', clearedAt: '2026-11-23T00:03:00Z' },
+      '1-2': { status: 'needs_reverify', clearedAt: '2026-11-23T00:00:00Z' },
+      '1-3': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
+      '1-4': { status: 'cleared', clearedAt: '2026-11-23T00:02:00Z' },
+      '1-5': { status: 'cleared', clearedAt: '2026-11-23T00:03:00Z' },
     });
 
-    const node11 = tree.chapters[1].nodes.find((n) => n.id === '1-1');
     const node12 = tree.chapters[1].nodes.find((n) => n.id === '1-2');
+    const node13 = tree.chapters[1].nodes.find((n) => n.id === '1-3');
     const nodeCert = tree.chapters[1].nodes.find((n) => n.id === 'ch1-cert');
 
-    expect(node11?.status).toBe('needs_reverify');
-    expect(node12?.status).toBe('cleared');
+    expect(node12?.status).toBe('needs_reverify');
+    expect(node13?.status).toBe('cleared');
     expect(nodeCert?.status).toBe('active');
     expect(nodeCert?.isCert).toBe(true);
   });
@@ -452,12 +494,12 @@ describe('CurriculumRegistry', () => {
     expect(registry.getStage('4-3')?.defaultManualSectionId).toBe('mcu-wdt');
   });
 
-  it('provides Ch 1~Ch 5 concept glossary with Stage 1-1 core terms unlocked, sequential unlock, stage filter, and 5-section fields', () => {
-    const stage11Core = registry.getConceptEntries('1-1', 'stage');
-    expect(stage11Core.length).toBeGreaterThanOrEqual(14);
-    expect(stage11Core.every((c) => c.unlocked && c.stageIds.includes('1-1'))).toBe(true);
+  it('provides Ch 1~Ch 5 concept glossary with Stage 1-2 core terms unlocked, sequential unlock, stage filter, and 5-section fields', () => {
+    const stage12Core = registry.getConceptEntries('1-2', 'stage');
+    expect(stage12Core.length).toBeGreaterThanOrEqual(14);
+    expect(stage12Core.every((c) => c.unlocked && c.stageIds.includes('1-2'))).toBe(true);
 
-    const requiredStage11Titles = [
+    const requiredStage12Titles = [
       'MMIO',
       'mcu.h',
       'HAL',
@@ -473,21 +515,21 @@ describe('CurriculumRegistry', () => {
       'SRAM',
       '레지스터',
     ];
-    for (const term of requiredStage11Titles) {
-      expect(stage11Core.some((c) => c.title.includes(term))).toBe(true);
+    for (const term of requiredStage12Titles) {
+      expect(stage12Core.some((c) => c.title.includes(term))).toBe(true);
     }
 
-    const allAt11 = registry.getConceptEntries('1-1', 'all');
-    expect(allAt11.length).toBeGreaterThan(stage11Core.length);
-    const uartConceptAt11 = allAt11.find((c) => c.id === 'concept-uart0');
-    expect(uartConceptAt11).toBeDefined();
-    expect(uartConceptAt11?.unlocked).toBe(false);
-    expect(uartConceptAt11?.displayTitle).toContain('🔒');
+    const allAt12 = registry.getConceptEntries('1-2', 'all');
+    expect(allAt12.length).toBeGreaterThan(stage12Core.length);
+    const uartConceptAt12 = allAt12.find((c) => c.id === 'concept-uart0');
+    expect(uartConceptAt12).toBeDefined();
+    expect(uartConceptAt12?.unlocked).toBe(false);
+    expect(uartConceptAt12?.displayTitle).toContain('🔒');
 
-    // Sequential unlock: 1-3 unlocks UART0 & header guards
-    const uartConceptAt13 = registry.getConceptEntry('concept-uart0', '1-3');
-    expect(uartConceptAt13?.unlocked).toBe(true);
-    expect(uartConceptAt13?.displayTitle).not.toContain('🔒');
+    // Sequential unlock: 1-4 unlocks UART0 & header guards
+    const uartConceptAt14 = registry.getConceptEntry('concept-uart0', '1-4');
+    expect(uartConceptAt14?.unlocked).toBe(true);
+    expect(uartConceptAt14?.displayTitle).not.toContain('🔒');
 
     // Ch 5 unlocks 100% of concepts
     const allAtCh5 = registry.getConceptEntries('ch5-cert', 'all');
@@ -515,17 +557,17 @@ describe('CurriculumRegistry', () => {
     expect(uartAt11.sections.some((s) => s.id === 'mcu-uart0')).toBe(false);
     expect(uartAt11.concepts.some((c) => c.id === 'concept-uart0')).toBe(false);
 
-    // Unlocked at 1-3: UART0 appears in both
-    const uartAt13 = registry.searchManualAndConcepts('UART0', '1-3');
-    expect(uartAt13.sections.some((s) => s.id === 'mcu-uart0')).toBe(true);
-    expect(uartAt13.concepts.some((c) => c.id === 'concept-uart0')).toBe(true);
+    // Unlocked at 1-4: UART0 appears in both
+    const uartAt14 = registry.searchManualAndConcepts('UART0', '1-4');
+    expect(uartAt14.sections.some((s) => s.id === 'mcu-uart0')).toBe(true);
+    expect(uartAt14.concepts.some((c) => c.id === 'concept-uart0')).toBe(true);
   });
 
   it('tokenizes inline concepts with stage unlock gating, first-occurrence-per-paragraph, longest-match, word boundaries, and inline code coexistence', () => {
-    // 1. Stage unlock gating: UART0 and ADC0 are locked at 1-1, unlocked at 1-4
+    // 1. Stage unlock gating: UART0 and ADC0 are locked at 1-2, unlocked at 1-5
     const lockedSegments = registry.tokenizeInlineConcepts(
       'MMIO와 UART0 및 ADC0를 사용합니다.',
-      '1-1',
+      '1-2',
     );
     expect(lockedSegments.filter((s) => s.type === 'term').map((s) => s.concept.id)).toEqual([
       'concept-mmio',
@@ -533,7 +575,7 @@ describe('CurriculumRegistry', () => {
 
     const unlockedSegments = registry.tokenizeInlineConcepts(
       'MMIO와 UART0 및 ADC0를 사용합니다.',
-      '1-4',
+      '1-5',
     );
     expect(unlockedSegments.filter((s) => s.type === 'term').map((s) => s.concept.id)).toEqual([
       'concept-mmio',
@@ -668,5 +710,68 @@ describe('CurriculumRegistry', () => {
       expect(bf.name).not.toMatch(boardPartPattern);
       expect(bf.description).not.toMatch(boardPartPattern);
     }
+  });
+
+  it('recommends bit_utils.h reuse in Ch 1 follow-up briefings/hints and syncs c-bitwise, mcu-gpio, and Concepts & Help with 1-1', () => {
+    const stage12 = registry.getStage('1-2')!;
+    const stage12Text = [
+      stage12.briefing.summary,
+      ...stage12.briefing.constraints,
+      ...stage12.hints.map((h) => h.body),
+    ].join('\n');
+    expect(stage12Text).toContain('bit_utils.h');
+    expect(stage12Text).toContain('reg_set_bit');
+    expect(stage12Text).toContain('reg_write_bit');
+    expect(stage12Text).toContain('BSRR');
+
+    const stage13 = registry.getStage('1-3')!;
+    const stage13Text = [
+      stage13.briefing.summary,
+      ...stage13.hints.map((h) => h.body),
+    ].join('\n');
+    expect(stage13Text).toContain('bit_utils.h');
+    expect(stage13Text).toContain('reg_read_bit');
+
+    const stage14 = registry.getStage('1-4')!;
+    expect(stage14.hints.map((h) => h.body).join('\n')).toContain('reg_read_bit');
+
+    const stage15 = registry.getStage('1-5')!;
+    expect(stage15.hints.map((h) => h.body).join('\n')).toContain('reg_read_bit');
+
+    const cBitwise = registry.getManualSection('c-bitwise', '1-1')!;
+    const cBitwiseText = [
+      cBitwise.summary,
+      ...cBitwise.paragraphs,
+      ...(cBitwise.codeExamples?.map((e) => e.code) ?? []),
+    ].join('\n');
+    expect(cBitwiseText).toContain('bit_utils.h');
+    expect(cBitwiseText).toContain('static inline');
+    expect(cBitwiseText).toContain('reg_set_bit');
+    expect(cBitwiseText).toContain('reg_clear_bit');
+    expect(cBitwiseText).toContain('reg_write_bit');
+    expect(cBitwiseText).toContain('reg_read_bit');
+    expect(cBitwiseText).toContain('const volatile uint32_t *');
+
+    const mcuGpio = registry.getManualSection('mcu-gpio', '1-1')!;
+    const mcuGpioText = [
+      mcuGpio.summary,
+      ...mcuGpio.paragraphs,
+      ...(mcuGpio.codeExamples?.map((e) => e.code) ?? []),
+    ].join('\n');
+    expect(mcuGpioText).toContain('1-1 ~ 1-3');
+    expect(mcuGpioText).toContain('bit_utils.h');
+
+    const cPreprocess = registry.getManualSection('c-preprocess', '1-1')!;
+    expect(cPreprocess.paragraphs.join('\n')).toContain('1-4');
+
+    const linkerSymbols = registry.getManualSection('linker-symbols', '1-1')!;
+    expect(linkerSymbols.paragraphs.join('\n')).toContain('1-2');
+
+    const concepts11 = registry.getConceptEntries('1-1');
+    const bitmaskConcept = concepts11.find((c) => c.id === 'concept-bitmask');
+    expect(bitmaskConcept?.stageIds).toContain('1-1');
+    const staticInlineConcept = concepts11.find((c) => c.id === 'concept-static-inline');
+    expect(staticInlineConcept?.unlocked).toBe(true);
+    expect(staticInlineConcept?.unlockedFromStage).toBe('1-1');
   });
 });

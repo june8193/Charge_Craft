@@ -176,6 +176,18 @@ export function isStage0TutorialMainC(content: string): boolean {
 }
 
 /**
+ * Returns true if the given src/main.c content is still Stage 1-1's bit_utils.h demo
+ * (before Stage 1-2's 4-function GPIO skeleton has been introduced).
+ */
+export function isStage11DemoMainC(content: string): boolean {
+  return (
+    content.includes('#include "bit_utils.h"') &&
+    content.includes('reg_set_bit') &&
+    !content.includes('gpio_init_outputs')
+  );
+}
+
+/**
  * Non-destructively injects stage starter files that do not yet exist in playerFiles,
  * and registers any newly added .c files into buildConfig without overwriting existing files
  * (except replacing Stage 0-1 tutorial src/main.c when transitioning to Stage 1-1).
@@ -186,7 +198,7 @@ export function applyStageStarterFiles<
   playerFiles: readonly TFile[],
   buildConfig: BuildConfiguration,
   starterFiles: Record<string, string>,
-  options?: { replaceStage0TutorialMain?: boolean },
+  options?: { replaceStarterDemoMain?: boolean },
 ): { playerFiles: TFile[]; buildConfig: BuildConfiguration; addedPaths: string[] } {
   const indexByPath = new Map(playerFiles.map((f, idx) => [f.path, idx]));
   let nextSeq = getNextMtimeSeq(playerFiles);
@@ -198,9 +210,10 @@ export function applyStageStarterFiles<
     const existingIdx = indexByPath.get(path);
     if (existingIdx !== undefined) {
       if (
-        options?.replaceStage0TutorialMain &&
+        options?.replaceStarterDemoMain &&
         path === 'src/main.c' &&
-        isStage0TutorialMainC(nextFiles[existingIdx].content)
+        (isStage0TutorialMainC(nextFiles[existingIdx].content) ||
+          isStage11DemoMainC(nextFiles[existingIdx].content))
       ) {
         nextFiles[existingIdx] = { path, content, mtimeSeq: nextSeq++ } as TFile;
         addedPaths.push(path);

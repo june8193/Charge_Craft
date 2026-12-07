@@ -18,10 +18,66 @@ int main(void) {
 }
 `;
 
-export const STAGE_1_1_STARTER_MAIN_C = `#include <stdint.h>
+export const STAGE_1_1_BIT_UTILS_H = `#ifndef BIT_UTILS_H
+#define BIT_UTILS_H
+
+#include <stdint.h>
 #include <stdbool.h>
 
-// Virtual MCU MMIO Base Addresses (Stage 1-1: GPIO)
+static inline void reg_set_bit(volatile uint32_t *reg, uint8_t bit) {
+  (void)reg;
+  (void)bit;
+  // TODO: *reg의 bit 위치만 1로 세트 (인접 비트 보존, 1u << bit 사용)
+}
+
+static inline void reg_clear_bit(volatile uint32_t *reg, uint8_t bit) {
+  (void)reg;
+  (void)bit;
+  // TODO: *reg의 bit 위치만 0으로 클리어 (인접 비트 보존)
+}
+
+static inline void reg_write_bit(volatile uint32_t *reg, uint8_t bit, bool value) {
+  (void)reg;
+  (void)bit;
+  (void)value;
+  // TODO: value가 true면 세트, false면 클리어
+}
+
+static inline bool reg_read_bit(const volatile uint32_t *reg, uint8_t bit) {
+  (void)reg;
+  (void)bit;
+  // TODO: *reg의 bit 위치가 1인지 여부를 bool로 반환
+  return false;
+}
+
+#endif
+`;
+
+export const STAGE_1_1_DEMO_MAIN_C = `#include <stdint.h>
+#include <stdbool.h>
+#include "bit_utils.h"
+
+// Virtual MCU GPIO MMIO 레지스터 (Datasheet: 0x4000_1000)
+#define GPIO_DIR (*(volatile uint32_t *)0x40001000u)
+#define GPIO_OUT (*(volatile uint32_t *)0x40001004u)
+
+int main(void) {
+  // 0-1의 STATUS_LED 점등을 include/bit_utils.h 공용 함수로 리팩토링한 데모
+  // Sandbox Run으로 Testbed 녹색 STATUS_LED 점등을 확인하세요.
+  reg_set_bit(&GPIO_DIR, 1u);
+  reg_set_bit(&GPIO_OUT, 1u);
+  while (1) {
+  }
+  return 0;
+}
+`;
+
+export const STAGE_1_2_STARTER_MAIN_C = `#include <stdint.h>
+#include <stdbool.h>
+// Tip: 1-1에서 구현한 공용 함수를 재사용하려면 직접 #include "bit_utils.h" 를 추가하세요.
+// (직접 비트 연산 |=, &= ~ 또는 BSRR 레지스터로 구현해도 검증을 통과합니다.)
+
+// Virtual MCU MMIO Base Addresses (Stage 1-2: GPIO)
 // Refer to Datasheet -> Virtual MCU Datasheet for register offsets.
 
 void gpio_init_outputs(void) {
@@ -55,6 +111,9 @@ int main(void) {
 export const STARTER_FILES: Record<string, string> = {
   'src/main.c': STAGE_0_1_STARTER_MAIN_C,
 };
+
+/** Backwards-compatible alias for Stage 1-2 starter main.c */
+export const STAGE_1_1_STARTER_MAIN_C = STAGE_1_2_STARTER_MAIN_C;
 
 export const STAGE_2_1_STARTER_FILES: Record<string, string> = {
   'include/hal/board_defs.h': `// TODO: Add include guard (#ifndef HAL_BOARD_DEFS_H / #define HAL_BOARD_DEFS_H / #endif)

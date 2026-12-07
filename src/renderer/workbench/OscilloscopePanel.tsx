@@ -245,9 +245,9 @@ export function OscilloscopePanel({
             </div>
           ))}
           {!isBuildStage2(stageId) ? (
-            <div className="cc-scope-ch-locked">🔒 UART_TX (1-3) · CP/PP (1-4)</div>
+            <div className="cc-scope-ch-locked">🔒 UART_TX (1-4) · CP/PP (1-5)</div>
           ) : !analogUnlocked ? (
-            <div className="cc-scope-ch-locked">🔒 CP/PP (1-4)</div>
+            <div className="cc-scope-ch-locked">🔒 CP/PP (1-5)</div>
           ) : null}
         </div>
         <div className="cc-scope-canvas-wrap">

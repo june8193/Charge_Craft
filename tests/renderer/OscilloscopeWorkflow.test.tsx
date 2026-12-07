@@ -29,7 +29,7 @@ function createScopeTestBridge(initialCode: string): WorkspaceBridgeApi {
     async loadWorkspace(viewport) {
       const snap = await base.loadWorkspace(viewport);
       const layout = createDefaultDockedWorkbenchLayout(viewport);
-      layout.activeStageId = '1-2';
+      layout.activeStageId = '1-3';
       return {
         ...snap,
         layout,
@@ -55,7 +55,7 @@ function createScopeTestBridge(initialCode: string): WorkspaceBridgeApi {
 }
 
 describe('Bottom Panel Oscilloscope, Split Watch & Read-Only Snapshot Cursor (Renderer)', () => {
-  it('unlocks Oscilloscope on stage 1-2, splits Oscilloscope + Watch & MMIO with ratio sash, and syncs past snapshot cursor without mutating live head on resume', async () => {
+  it('unlocks Oscilloscope on stage 1-3, splits Oscilloscope + Watch & MMIO with ratio sash, and syncs past snapshot cursor without mutating live head on resume', async () => {
     const code = [
       '#include <stdint.h>',
       '#define GPIO_DIR (*(volatile uint32_t *)0x40001000u)',
@@ -74,7 +74,7 @@ describe('Bottom Panel Oscilloscope, Split Watch & Read-Only Snapshot Cursor (Re
     const bridge = createScopeTestBridge(code);
     render(<WorkbenchShell bridge={bridge} />);
 
-    // Open bottom panel and verify Oscilloscope tab is unlocked on stage 1-2
+    // Open bottom panel and verify Oscilloscope tab is unlocked on stage 1-3
     const bottomToggle = await screen.findByTestId('hud-toggle-bottom');
     fireEvent.click(bottomToggle);
 

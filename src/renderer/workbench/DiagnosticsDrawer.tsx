@@ -117,7 +117,7 @@ export function DiagnosticsDrawer({
               className="cc-diag-tab is-locked"
               data-testid="drawer-tab-scope"
               disabled
-              title="스테이지 1-2부터 해금됩니다"
+              title="스테이지 1-3부터 해금됩니다"
             >
               🔒 Oscilloscope
             </button>
@@ -166,7 +166,7 @@ export function DiagnosticsDrawer({
               className="cc-diag-tab is-locked"
               data-testid="drawer-tab-uart0"
               disabled
-              title="스테이지 1-3 클리어 시 해금됩니다"
+              title="스테이지 1-4 클리어 시 해금됩니다"
             >
               🔒 UART0
             </button>
@@ -193,7 +193,7 @@ export function DiagnosticsDrawer({
               title={
                 scopeUnlocked
                   ? 'Oscilloscope + Watch & MMIO 좌·우 분할'
-                  : '스테이지 1-2부터 해금됩니다'
+                  : '스테이지 1-3부터 해금됩니다'
               }
               onClick={onToggleSplitWatch}
             >

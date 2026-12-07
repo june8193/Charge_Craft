@@ -184,7 +184,7 @@ describe('IRQ_CTRL Peripheral & Priority Evaluation', () => {
     expect(buildRes.ok ? '' : buildRes.rawLog).toBe('');
     expect(buildRes.ok).toBe(true);
 
-    const verifyRes = await engine.buildVerify(vfs, '1-1');
+    const verifyRes = await engine.buildVerify(vfs, '1-2');
     expect(verifyRes.ok).toBe(true);
   });
 

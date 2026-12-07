@@ -1,6 +1,8 @@
 import {
   STAGE_0_1_STARTER_MAIN_C,
-  STAGE_1_1_STARTER_MAIN_C,
+  STAGE_1_1_BIT_UTILS_H,
+  STAGE_1_1_DEMO_MAIN_C,
+  STAGE_1_2_STARTER_MAIN_C,
   STAGE_2_1_STARTER_FILES,
   STAGE_2_2_STARTER_FILES,
   STAGE_2_3_STARTER_FILES,
@@ -112,7 +114,6 @@ export const DEFAULT_STAGE_ID = '0-1' as const;
 export type StageId = typeof DEFAULT_STAGE_ID | (string & {});
 
 export function normalizeStageId(stageId: string): string {
-  if (stageId === '1-5') return 'ch1-cert';
   if (stageId === '2-5') return 'ch2-cert';
   if (stageId === '3-4') return 'ch3-cert';
   if (stageId === '4-4') return 'ch4-cert';
@@ -242,8 +243,8 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
     keywords: ['gpio', 'dir', 'out', 'in', 'bsrr', '0x4000_1000', 'pin 0', 'pin 1', 'pin 2', 'pin 8', '16-pin'],
     relatedSectionId: 'testbed-1-1',
     paragraphs: [
-      '1-1 스테이지에서는 mcu.h 없이 0x4000_1000 베이스 주소와 오프셋을 volatile uint32_t * 포인터로 직접 참조합니다.',
-      '출력 핀을 제어할 때는 다른 핀의 비트를 덮어쓰지 않도록 RMW(|=, &= ~) 또는 원자적 BSRR 레지스터를 사용해야 합니다.',
+      '1-1 ~ 1-3 스테이지에서는 mcu.h 없이 0x4000_1000 베이스 주소와 오프셋을 volatile uint32_t * 포인터로 직접 참조합니다.',
+      '출력 핀을 제어할 때는 다른 핀의 비트를 덮어쓰지 않도록 1-1에서 만든 bit_utils.h 공용 함수(reg_set_bit, reg_clear_bit, reg_write_bit), 원시 RMW(|=, &= ~), 또는 원자적 BSRR 레지스터를 사용해야 합니다.',
     ],
     codeExamples: [
       {
@@ -257,6 +258,18 @@ GPIO_DIR |= (1u << 1);
 // 2) Pin 1 출력 ON(1) / OFF(0)
 GPIO_OUT |= (1u << 1);
 GPIO_OUT &= ~(1u << 1);`,
+      },
+      {
+        label: '1-1 bit_utils.h 공용 함수 재사용 예제 (1-2 이후 직접 #include 시)',
+        code: `#include "bit_utils.h"
+
+#define GPIO_DIR (*(volatile uint32_t *)0x40001000u)
+#define GPIO_OUT (*(volatile uint32_t *)0x40001004u)
+#define GPIO_IN  (*(volatile uint32_t *)0x40001008u)
+
+reg_set_bit(&GPIO_DIR, 1u);
+reg_write_bit(&GPIO_OUT, 1u, true);
+bool aux = reg_read_bit(&GPIO_IN, 8u);`,
       },
     ],
     registers: [
@@ -319,8 +332,8 @@ GPIO_OUT &= ~(1u << 1);`,
     tabId: 'mcu',
     title: '4. UART0 — 시리얼 콘솔 (0x4000_2000)',
     unlocked: false,
-    unlockedFromStage: '1-3',
-    unlockMilestone: '1-3 스테이지 진입 시 해금',
+    unlockedFromStage: '1-4',
+    unlockMilestone: '1-4 스테이지 진입 시 해금',
     summary: '단방향 TX 전용 시리얼 콘솔 주변장치입니다. TXDR 쓰기 후 약 100 cycles(10 µs) 동안 SR.TX_READY가 0으로 유지됩니다.',
     keywords: ['uart0', 'uart', 'sr', 'txdr', 'tx_ready', '0x4000_2000', 'serial', 'polling'],
     paragraphs: [
@@ -361,8 +374,8 @@ GPIO_OUT &= ~(1u << 1);`,
     tabId: 'mcu',
     title: '5. ADC0 — 12-bit 아날로그 변환기 (0x4000_3000)',
     unlocked: false,
-    unlockedFromStage: '1-4',
-    unlockMilestone: '1-4 스테이지 진입 시 해금',
+    unlockedFromStage: '1-5',
+    unlockMilestone: '1-5 스테이지 진입 시 해금',
     summary:
       '소프트웨어 START 및 TIM0 TRGO 하드웨어 트리거 기반 12-bit ADC입니다. 트리거 후 약 50 cycles(5 µs) 뒤 SR.EOC가 1이 되며 EOCIE=1일 때 IRQ_CTRL ADC0 IRQ(ISR_ADC0)를 발생시킵니다. DR 읽기 시 EOC가 클리어됩니다.',
     keywords: ['adc0', 'adc', 'cr', 'sr', 'dr', 'eoc', 'eocie', 'trig_src', 'trgo', 'start', 'ch_sel', '0x4000_3000', 'cp', 'pp', 'current', 'overcurrent', 'temp', 'ntc', 'ch2', 'ch3', 'mv', '5us'],
@@ -986,19 +999,35 @@ GPIO_OUT &= ~(1u << 1);  // Bit 1만 OFF (인접 비트 보존)`,
   {
     id: 'c-bitwise',
     tabId: 'c-guide',
-    title: '1. 원시 MMIO 포인터 & C 비트 연산 가이드',
+    title: '1. 원시 MMIO 포인터 & C 비트 연산 / bit_utils.h 가이드',
     unlocked: true,
-    summary: 'volatile uint32_t * 포인터를 통한 안전한 레지스터 접근과 비트 마스킹 원리입니다.',
-    keywords: ['volatile', 'uint32_t', 'mmio', 'bitwise', 'mask', 'shift', 'bsrr', 'rmw'],
+    summary: 'volatile uint32_t * 포인터를 통한 안전한 레지스터 접근, 비트 마스킹 원리, 그리고 1-1 include/bit_utils.h static inline 공용 함수 패턴입니다.',
+    keywords: ['volatile', 'uint32_t', 'mmio', 'bitwise', 'mask', 'shift', 'bsrr', 'rmw', 'bit_utils.h', 'static inline', 'reg_set_bit', 'reg_clear_bit', 'reg_write_bit', 'reg_read_bit'],
     paragraphs: [
       '하드웨어 레지스터는 컴파일러가 읽기/쓰기를 최적화로 생략하지 않도록 반드시 volatile uint32_t * 포인터로 접근해야 합니다.',
-      '특정 비트만 켜려면 `reg |= (1u << pin);`, 끄려면 `reg &= ~(1u << pin);` 패턴을 사용해 인접 비트를 보존합니다.',
-      '또는 GPIO BSRR 레지스터에 `(1u << pin)`을 쓰면 Set, `(1u << (pin + 16u))`을 쓰면 Reset이 단일 쓰기로 원자적 수행됩니다.',
+      '특정 비트만 켜려면 `*reg |= (1u << bit);`, 끄려면 `*reg &= ~(1u << bit);` 패턴을 사용해 인접 비트를 보존합니다. bit 31 시프트 시 부호 있는 정수 오버플로(UB)를 피하려면 반드시 `1u << bit` 형태로 부호 없는 32비트 리터럴을 사용하세요.',
+      '1-1에서 구현한 `include/bit_utils.h`는 4개 `static inline` 공용 함수(`reg_set_bit`, `reg_clear_bit`, `reg_write_bit`, `reg_read_bit`)를 단일 헤더로 제공합니다. 특히 `reg_read_bit`는 `const volatile uint32_t *reg`를 받아 읽기 전용 레지스터(`GPIO->IN` 등)에도 경고 없이 전달할 수 있습니다.',
+      '1-2 이후 스테이지에서는 필요 시 `#include "bit_utils.h"`를 직접 추가해 공용 함수를 재사용하거나, 원시 비트 연산(`|=`, `&= ~`) 및 GPIO BSRR(`(1u << pin)` Set / `(1u << (pin + 16u))` Reset)을 선택해 구현할 수 있습니다.',
     ],
     codeExamples: [
       {
         label: '일반적인 레지스터 포인터 정의 형태',
         code: `#define REG32(addr) (*(volatile uint32_t *)(addr))`,
+      },
+      {
+        label: 'include/bit_utils.h static inline 공용 함수 계약',
+        code: `static inline void reg_set_bit(volatile uint32_t *reg, uint8_t bit) {
+  *reg |= (1u << bit);
+}
+static inline void reg_clear_bit(volatile uint32_t *reg, uint8_t bit) {
+  *reg &= ~(1u << bit);
+}
+static inline void reg_write_bit(volatile uint32_t *reg, uint8_t bit, bool value) {
+  if (value) { reg_set_bit(reg, bit); } else { reg_clear_bit(reg, bit); }
+}
+static inline bool reg_read_bit(const volatile uint32_t *reg, uint8_t bit) {
+  return ((*reg >> bit) & 1u) != 0u;
+}`,
       },
     ],
   },
@@ -1007,11 +1036,11 @@ GPIO_OUT &= ~(1u << 1);  // Bit 1만 OFF (인접 비트 보존)`,
     tabId: 'c-guide',
     title: '2. 전처리 (#include / #define) & Freestanding 헤더',
     unlocked: true,
-    summary: '1-1 단계에서 사용 가능한 Freestanding 표준 헤더와 전처리 오류 해결 가이드입니다.',
+    summary: '1-1 ~ 1-3 단계에서 사용 가능한 Freestanding 표준 헤더와 전처리 오류 해결 가이드입니다.',
     keywords: ['preprocess', 'include', 'stdint.h', 'stdbool.h', 'mcu.h', 'define'],
     paragraphs: [
-      '현재 스테이지에서는 Freestanding 표준 헤더(<stdint.h>, <stdbool.h>, <stddef.h>, <limits.h>)만 사용할 수 있습니다.',
-      'mcu.h 헤더는 스테이지 1-3에서 해금되므로, 1-1에서는 Virtual MCU Datasheet의 주소를 직접 포인터로 참조하세요.',
+      '현재 스테이지에서는 Freestanding 표준 헤더(<stdint.h>, <stdbool.h>, <stddef.h>, <limits.h>)와 워크스페이스 내 사용자 헤더("bit_utils.h")를 사용할 수 있습니다.',
+      'mcu.h 헤더는 스테이지 1-4에서 해금되므로, 1-1 ~ 1-3에서는 Virtual MCU Datasheet의 주소를 직접 포인터로 참조하세요.',
     ],
   },
   {
@@ -1045,7 +1074,7 @@ GPIO_OUT &= ~(1u << 1);  // Bit 1만 OFF (인접 비트 보존)`,
     summary: 'ld.lld 링킹 단계에서 함수 정의 누락 또는 중복 정의 시 해결 방법입니다.',
     keywords: ['linker', 'ld.lld', 'undefined symbol', 'duplicate symbol'],
     paragraphs: [
-      '1-1 검증 하네스는 gpio_init_outputs, gpio_set_status_led, gpio_set_fault_led, gpio_set_contactor_coil 심볼을 참조합니다. 함수 시그니처 이름을 변경하지 마세요.',
+      '1-2 검증 하네스는 gpio_init_outputs, gpio_set_status_led, gpio_set_fault_led, gpio_set_contactor_coil 심볼을 참조합니다. 함수 시그니처 이름을 변경하지 마세요.',
     ],
   },
   {
@@ -1064,9 +1093,9 @@ GPIO_OUT &= ~(1u << 1);  // Bit 1만 OFF (인접 비트 보존)`,
     tabId: 'c-guide',
     title: '6-1. Build 2단계: #include <mcu.h> & 계약 헤더',
     unlocked: false,
-    unlockedFromStage: '1-3',
-    unlockMilestone: '1-3 스테이지 진입 시 해금',
-    summary: '스테이지 1-3부터 읽기 전용 시스템 오버레이(include/mcu.h, include/ch1_contract.h)가 마운트됩니다.',
+    unlockedFromStage: '1-4',
+    unlockMilestone: '1-4 스테이지 진입 시 해금',
+    summary: '스테이지 1-4부터 읽기 전용 시스템 오버레이(include/mcu.h, include/ch1_contract.h)가 마운트됩니다.',
     keywords: ['mcu.h', 'ch1_contract.h', 'include', 'build stage 2', 'typedef', 'struct'],
     paragraphs: [
       'Build 2단계에서는 #include <mcu.h>로 SYS, GPIO, UART0, ADC0 레지스터 구조체 포인터를 사용할 수 있으며, #include <ch1_contract.h>로 Ch 1 함수 시그니처 계약을 참조할 수 있습니다.',
@@ -1260,9 +1289,70 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
   '1-1': {
     id: '1-1',
     chapterId: 'ch1',
-    title: '1-1. 비트와 LED',
+    title: '1-1. 비트마스킹 공용 함수',
     starterFiles: {
-      'src/main.c': STAGE_1_1_STARTER_MAIN_C,
+      'include/bit_utils.h': STAGE_1_1_BIT_UTILS_H,
+      'src/main.c': STAGE_1_1_DEMO_MAIN_C,
+    },
+    defaultManualSectionId: 'c-bitwise',
+    functionStub: [
+      'static inline void reg_set_bit(volatile uint32_t *reg, uint8_t bit);',
+      'static inline void reg_clear_bit(volatile uint32_t *reg, uint8_t bit);',
+      'static inline void reg_write_bit(volatile uint32_t *reg, uint8_t bit, bool value);',
+      'static inline bool reg_read_bit(const volatile uint32_t *reg, uint8_t bit);',
+    ].join('\n'),
+    briefing: {
+      context:
+        '0-1에서 원시 비트 연산(|=)으로 STATUS_LED를 켜보았습니다. 이제 반복되는 레지스터 비트 조작을 include/bit_utils.h 단일 헤더의 static inline 공용 함수로 분리해 이후 스테이지에서도 재사용할 수 있게 만듭니다.',
+      summary:
+        'include/bit_utils.h에 4개의 static inline 레지스터 비트 유틸리티(reg_set_bit, reg_clear_bit, reg_write_bit, reg_read_bit)를 구현하세요. src/main.c의 리팩토링 데모로 Sandbox Run에서 녹색 STATUS_LED 점등을 확인한 뒤 Verify로 bit 0~31 경계값과 GPIO MMIO 검증을 통과하세요.',
+      constraints: [
+        'include/bit_utils.h의 헤더 가드(BIT_UTILS_H)와 4개 static inline 함수 시그니처 유지',
+        '1u << bit 형태의 부호 없는 32비트 시프트로 bit 31 UB 방지 및 인접 비트 무훼손',
+        'reg_read_bit는 const volatile uint32_t * 포인터를 받아 0/1 여부를 bool로 반환',
+      ],
+    },
+    checklist: [
+      { id: 'set', label: 'reg_set_bit(reg, bit): bit 0~31 대상 비트만 1로 세트 (인접 비트 보존)' },
+      { id: 'clear', label: 'reg_clear_bit(reg, bit): bit 0~31 대상 비트만 0으로 클리어 (인접 비트 보존)' },
+      { id: 'write', label: 'reg_write_bit(reg, bit, value): value에 따라 세트/클리어 분기' },
+      { id: 'read', label: 'reg_read_bit(reg, bit): 대상 비트를 읽어 true/false 반환' },
+      { id: 'demo', label: 'Sandbox Run에서 src/main.c 리팩토링 데모로 녹색 STATUS_LED 점등 확인' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 관련 매뉴얼 섹션',
+        penalty: 0,
+        manualSectionId: 'c-bitwise',
+        body: 'C & Build Guide의 비트마스킹·volatile 섹션과 Virtual MCU Datasheet의 GPIO 레지스터(DIR/OUT/IN) 설명을 참고하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 레지스터 · 비트 원리',
+        penalty: 0,
+        manualSectionId: 'c-bitwise',
+        body: '32비트 레지스터에서 bit 31을 시프트할 때 `1 << 31`은 부호 있는 시프트 UB가 될 수 있으므로 반드시 `1u << bit`를 사용하세요. 클리어는 `~(1u << bit)` 마스크와 AND 대입, 읽기는 `(*reg & (1u << bit)) != 0u`로 bool 변환합니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 의사코드 스케치',
+        penalty: 0,
+        body: [
+          '1) set: 대상 포인터 역참조 값에 (1u << bit)를 비트 OR 대입',
+          '2) clear: 대상 포인터 역참조 값에 ~(1u << bit)를 비트 AND 대입',
+          '3) write: value가 참이면 set 호출, 거짓이면 clear 호출',
+          '4) read: (대상 값 >> bit) & 1u 가 0이 아닌지 반환 (또는 (대상 값 & (1u << bit)) != 0u)',
+        ].join('\n'),
+      },
+    ],
+  },
+  '1-2': {
+    id: '1-2',
+    chapterId: 'ch1',
+    title: '1-2. 비트와 LED',
+    starterFiles: {
+      'src/main.c': STAGE_1_2_STARTER_MAIN_C,
     },
     defaultManualSectionId: 'mcu-gpio',
     functionStub: [
@@ -1283,12 +1373,12 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       '}',
     ].join('\n'),
     briefing: {
-      context: 'EVSE 충전기 전원 투입 직후, 제어 보드의 LED와 메인 컨택터 코일을 직접 구동하는 첫 번째 펌웨어 임무입니다.',
+      context: 'EVSE 충전기 전원 투입 직후, 제어 보드의 LED와 메인 컨택터 코일을 직접 구동하는 펌웨어 임무입니다.',
       summary:
-        '아직 HAL 헤더(mcu.h)가 제공되지 않습니다. Datasheet의 GPIO 레지스터 주소(0x4000_1000)를 volatile uint32_t * 포인터로 직접 제어하여 출력 방향을 설정하고, 인접 비트를 훼손하지 않고 LED와 컨택터 코일을 켜고 끄세요.',
+        '아직 HAL 헤더(mcu.h)가 제공되지 않습니다. Datasheet의 GPIO 레지스터 주소(0x4000_1000)를 volatile uint32_t * 포인터로 제어하여 출력 방향을 설정하고, 인접 비트를 훼손하지 않고 LED와 컨택터 코일을 켜고 끄세요. 1-1에서 구현한 #include "bit_utils.h"(reg_set_bit, reg_clear_bit, reg_write_bit)를 직접 포함해 재사용하는 것을 권장하며, 원시 비트 연산이나 BSRR로도 통과할 수 있습니다.',
       constraints: [
-        'mcu.h 없이 원시 MMIO 포인터(volatile uint32_t *)만 사용',
-        '다른 핀 비트를 덮어쓰지 않는 비트 마스킹(|=, &= ~) 또는 BSRR 원자적 제어 필수',
+        'mcu.h 없이 원시 MMIO 포인터(volatile uint32_t *)만 사용 (필요 시 #include "bit_utils.h" 직접 추가)',
+        '다른 핀 비트를 덮어쓰지 않는 비트 마스킹(bit_utils.h 공용 함수 또는 |=, &= ~, BSRR) 필수',
         '제공된 4개 함수(gpio_init_outputs, gpio_set_status_led, gpio_set_fault_led, gpio_set_contactor_coil) 시그니처 유지',
       ],
     },
@@ -1312,7 +1402,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         title: '2단계: 레지스터 · 비트 원리',
         penalty: 0,
         manualSectionId: 'c-bitwise',
-        body: 'DIR 레지스터에서 출력으로 쓸 핀 비트(0, 1, 2)만 1로 켜야 기존 입력 설정이나 예약 비트가 망가지지 않습니다. 핀을 켜고 끌 때는 OUT에 `|= (1u << pin)` / `&= ~(1u << pin)` RMW를 쓰거나, BSRR의 하위 16비트(Set)와 상위 16비트(Reset: `pin + 16`)에 1을 써서 다른 비트 영향 없이 제어하세요.',
+        body: 'DIR 레지스터에서 출력으로 쓸 핀 비트(0, 1, 2)만 1로 켜야 기존 입력 설정이나 예약 비트가 망가지지 않습니다. 1-1에서 만든 include/bit_utils.h를 직접 #include해 reg_set_bit(&GPIO_DIR, pin) / reg_write_bit(&GPIO_OUT, pin, on)으로 깔끔하게 재사용하거나, OUT |= (1u << pin) / &= ~(1u << pin) RMW 또는 BSRR(Set: 1u << pin, Reset: 1u << (pin + 16))로 직접 제어하세요.',
       },
       {
         tier: 3,
@@ -1328,10 +1418,10 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
-  '1-2': {
-    id: '1-2',
+  '1-3': {
+    id: '1-3',
     chapterId: 'ch1',
-    title: '1-2. 접점 읽기',
+    title: '1-3. 접점 읽기',
     starterFiles: {},
     defaultManualSectionId: 'mcu-gpio',
     functionStub: [
@@ -1344,11 +1434,11 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       context:
         '컨택터 코일에 전류를 인가했더라도 실제 기계식 접점이 닫혔는지 확인하지 않으면 안전을 보장할 수 없습니다. 이제 보조 접점(AUX) 입력 핀을 폴링해 접점 상태를 읽어오는 함수를 추가합니다.',
       summary:
-        '기존 src/main.c의 출력 제어 코드를 유지한 채, GPIO->IN 레지스터(0x4000_1008)의 Pin 8(CONTACTOR_AUX) 입력 비트를 실시간으로 읽어 bool로 반환하는 gpio_read_aux() 함수를 구현하세요.',
+        '기존 src/main.c의 출력 제어 코드를 유지한 채, GPIO->IN 레지스터(0x4000_1008)의 Pin 8(CONTACTOR_AUX) 입력 비트를 실시간으로 읽어 bool로 반환하는 gpio_read_aux() 함수를 구현하세요. #include "bit_utils.h"의 reg_read_bit(&GPIO_IN, 8u) 또는 직접 비트 마스킹((GPIO_IN & (1u << 8)) != 0u)을 모두 사용할 수 있습니다.',
       constraints: [
         'mcu.h 없이 원시 MMIO 포인터(volatile uint32_t *)로 GPIO->IN(0x4000_1008) 접근',
         '매 호출마다 volatile 레지스터를 직접 읽어 실시간 LOW/HIGH 토글 반영',
-        '기존 1-1 함수 시그니처와 구현을 유지하면서 bool gpio_read_aux(void) 추가',
+        '기존 1-2 함수 시그니처와 구현을 유지하면서 bool gpio_read_aux(void) 추가',
       ],
     },
     checklist: [
@@ -1369,7 +1459,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         title: '2단계: 레지스터 · 비트 원리',
         penalty: 0,
         manualSectionId: 'c-bitwise',
-        body: '입력 레지스터의 특정 핀 비트만 검사하려면 비트 마스크 `(1u << 8)`과 AND(`&`) 연산을 사용합니다. 결과가 0이 아니면 `true`, 0이면 `false`를 반환하며, `volatile` 키워드가 있어야 컴파일러가 루프 내 읽기를 생략하지 않습니다.',
+        body: '입력 레지스터의 특정 핀 비트만 검사하려면 #include "bit_utils.h"의 reg_read_bit(&GPIO_IN, 8u)를 호출하거나 비트 마스크 `(1u << 8)`과 AND(`&`) 연산을 사용합니다. 결과가 0이 아니면 `true`, 0이면 `false`를 반환하며, `volatile` 키워드가 있어야 컴파일러가 루프 내 읽기를 생략하지 않습니다.',
       },
       {
         tier: 3,
@@ -1383,10 +1473,10 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
-  '1-3': {
-    id: '1-3',
+  '1-4': {
+    id: '1-4',
     chapterId: 'ch1',
-    title: '1-3. 시리얼 모니터 개통',
+    title: '1-4. 시리얼 모니터 개통',
     starterFiles: {},
     defaultManualSectionId: 'mcu-uart0',
     functionStub: [
@@ -1404,7 +1494,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     ].join('\n'),
     briefing: {
       context:
-        '임베디드 펌웨어의 눈과 귀가 되는 UART0 시리얼 콘솔을 개통합니다. 스테이지 1-3부터 Build 2단계가 활성화되어 #include <mcu.h>와 #include <ch1_contract.h>를 사용할 수 있습니다.',
+        '임베디드 펌웨어의 눈과 귀가 되는 UART0 시리얼 콘솔을 개통합니다. 스테이지 1-4부터 Build 2단계가 활성화되어 #include <mcu.h>와 #include <ch1_contract.h>를 사용할 수 있습니다.',
       summary:
         'UART0->SR.TX_READY(bit 0)를 폴링해 바이트 드롭 없이 uart0_putc(), uart0_puts(), uart0_put_dec()를 구현하세요. 통과 시 에디터 하단 UART0 시리얼 모니터가 영구 해금됩니다.',
       constraints: [
@@ -1431,7 +1521,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         title: '2단계: 폴링 및 정수 변환 원리',
         penalty: 0,
         manualSectionId: 'c-build-stage-2',
-        body: 'TXDR에 쓰면 ~100 cycles 동안 TX_READY가 0이 됩니다. 폴링 루프 없이 연속 쓰면 바이트가 드롭됩니다. 또한 int32_t의 최솟값(-2147483648)은 단순 -v 시 오버플로가 나므로 uint32_t 크기로 변환해 나눗셈하세요.',
+        body: 'TXDR에 쓰면 ~100 cycles 동안 TX_READY가 0이 됩니다. 폴링 루프(!reg_read_bit(&UART0->SR, 0u) 또는 (UART0->SR & 1u) == 0u) 없이 연속 쓰면 바이트가 드롭됩니다. 또한 int32_t의 최솟값(-2147483648)은 단순 -v 시 오버플로가 나므로 uint32_t 크기로 변환해 나눗셈하세요.',
       },
       {
         tier: 3,
@@ -1445,10 +1535,10 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
-  '1-4': {
-    id: '1-4',
+  '1-5': {
+    id: '1-5',
     chapterId: 'ch1',
-    title: '1-4. 아날로그 세계',
+    title: '1-5. 아날로그 세계',
     starterFiles: {},
     defaultManualSectionId: 'mcu-adc0',
     functionStub: [
@@ -1496,7 +1586,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         title: '2단계: EOC 폴링 및 부호 환산 원리',
         penalty: 0,
         manualSectionId: 'mcu-adc0',
-        body: 'uint16_t 원시값을 2048보다 작은 값(예: -12V일 때 548)에서 바로 뺄셈하면 부호 없는 언더플로가 발생합니다. 반드시 `(int32_t)raw`로 먼저 부호 있는 정수로 캐스팅한 뒤 2048을 빼고 8을 곱하세요.',
+        body: 'uint16_t 원시값을 2048보다 작은 값(예: -12V일 때 548)에서 바로 뺄셈하면 부호 없는 언더플로가 발생합니다. EOC 대기는 reg_read_bit(&ADC0->SR, 0u) 또는 (ADC0->SR & 1u) != 0u로 확인하고, 반드시 `(int32_t)raw`로 먼저 부호 있는 정수로 캐스팅한 뒤 2048을 빼고 8을 곱하세요.',
       },
       {
         tier: 3,
@@ -1513,7 +1603,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
   'ch1-cert': {
     id: 'ch1-cert',
     chapterId: 'ch1',
-    title: '1-5. Ch 1 Certification — 보드 자가진단(POST)',
+    title: 'Ch 1 Certification — 보드 자가진단(POST)',
     starterFiles: {},
     defaultManualSectionId: 'mcu-adc0',
     functionStub: [
@@ -1529,7 +1619,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       context:
         'Chapter 1의 모든 HAL 모듈(GPIO 출력·AUX 입력·UART0·ADC0)을 단일 코드베이스로 통합해, 충전기 부팅 시 수행하는 보드 자가진단(POST: Power-On Self Test)을 구현합니다. 통과 시 Ch 1 인증이 완료됩니다.',
       summary:
-        'bool post_run(void)를 구현하고, 기존 1-1 ~ 1-4 모든 누적 계약을 깨뜨리지 않고 Ch 1 Certification을 통과하세요.',
+        'bool post_run(void)를 구현하고, 기존 1-2 ~ 1-5 모든 누적 계약을 깨뜨리지 않고 Ch 1 Certification을 통과하세요.',
       constraints: [
         'CONTACTOR_COIL OFF 후 gpio_read_aux() == 0 확인 (AUX == 1이면 릴레이 고착으로 FAIL)',
         'adc0_read_cp_mv()가 +12V ± 1V (11000 ~ 13000 mV) 범위인지 판정',
@@ -1542,7 +1632,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       { id: 'post-cp', label: 'CP 전압 11000~13000 mV (+12V ± 1V) 범위 판정' },
       { id: 'post-led', label: 'PASS/FAIL에 따른 STATUS_LED, FAULT_LED, COIL 제어' },
       { id: 'post-uart', label: 'UART0 정확 포맷 출력 (POST:PASS / POST:FAIL)' },
-      { id: 'post-cumul', label: '1-1 ~ 1-4 누적 계약 단일 코드베이스 동시 통과' },
+      { id: 'post-cumul', label: '1-2 ~ 1-5 누적 계약 단일 코드베이스 동시 통과' },
     ],
     hints: [
       {
@@ -2480,11 +2570,12 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
     title: 'Chapter 1. 레지스터 제어 & 비트 연산',
     subtitle: '원시 MMIO 포인터에서 사용자 정의 gpio.h HAL까지',
     nodes: [
-      { id: '1-1', title: '1-1. 🔒 비트와 LED', chapterId: 'ch1', unlockMilestone: '0-1 클리어 시 해금', requires: ['0-1'] },
-      { id: '1-2', title: '1-2. 🔒 접점 읽기', chapterId: 'ch1', unlockMilestone: '1-1 클리어 시 해금', requires: ['1-1'] },
-      { id: '1-3', title: '1-3. 🔒 시리얼 모니터 개통', chapterId: 'ch1', unlockMilestone: '1-2 클리어 시 해금', requires: ['1-2'] },
-      { id: '1-4', title: '1-4. 🔒 아날로그 세계', chapterId: 'ch1', unlockMilestone: '1-3 클리어 시 해금', requires: ['1-3'] },
-      { id: 'ch1-cert', title: 'Ch 1 Cert 🔒', chapterId: 'ch1', isCert: true, unlockMilestone: '1-4 클리어 시 해금', requires: ['1-4'] },
+      { id: '1-1', title: '1-1. 🔒 비트마스킹 공용 함수', chapterId: 'ch1', unlockMilestone: '0-1 클리어 시 해금', requires: ['0-1'] },
+      { id: '1-2', title: '1-2. 🔒 비트와 LED', chapterId: 'ch1', unlockMilestone: '1-1 클리어 시 해금', requires: ['1-1'] },
+      { id: '1-3', title: '1-3. 🔒 접점 읽기', chapterId: 'ch1', unlockMilestone: '1-2 클리어 시 해금', requires: ['1-2'] },
+      { id: '1-4', title: '1-4. 🔒 시리얼 모니터 개통', chapterId: 'ch1', unlockMilestone: '1-3 클리어 시 해금', requires: ['1-3'] },
+      { id: '1-5', title: '1-5. 🔒 아날로그 세계', chapterId: 'ch1', unlockMilestone: '1-4 클리어 시 해금', requires: ['1-4'] },
+      { id: 'ch1-cert', title: 'Ch 1 Cert 🔒', chapterId: 'ch1', isCert: true, unlockMilestone: '1-5 클리어 시 해금', requires: ['1-5'] },
     ],
   },
   {

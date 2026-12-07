@@ -379,6 +379,100 @@ int verify_main(void) {
 }
 `;
 
+const VERIFY_CONTRACT_1_1_BITMASK_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_1_1_BITMASK_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_1_1_BITMASK_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#endif
+`;
+
+const VERIFY_HARNESS_1_1_BITMASK_C = `#include <stdbool.h>
+#include <stdint.h>
+#include "bit_utils.h"
+
+#define GPIO_DIR (*(volatile uint32_t *)0x40001000u)
+#define GPIO_OUT (*(volatile uint32_t *)0x40001004u)
+#define GPIO_IN  (*(const volatile uint32_t *)0x40001008u)
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+extern void __verify_set_aux(uint32_t on);
+
+static void assert_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
+  if (actual != expected) {
+    __verify_report(1u, scenario_id, expected, actual);
+  }
+}
+
+int verify_main(void) {
+  volatile uint32_t sram_reg = 0u;
+
+  /* Scenario 1: reg_set_bit SRAM bit 0~31 boundaries + adjacent preservation */
+  sram_reg = 0xA5A55A5Au;
+  reg_set_bit(&sram_reg, 0u);
+  assert_eq(1u, 0xA5A55A5Bu, sram_reg);
+  reg_set_bit(&sram_reg, 31u);
+  assert_eq(1u, 0xA5A55A5Bu, sram_reg);
+  sram_reg = 0x00000000u;
+  reg_set_bit(&sram_reg, 31u);
+  assert_eq(1u, 0x80000000u, sram_reg);
+  reg_set_bit(&sram_reg, 15u);
+  assert_eq(1u, 0x80008000u, sram_reg);
+  sram_reg = 0x12340000u;
+  for (uint8_t b = 0u; b < 16u; b++) {
+    reg_set_bit(&sram_reg, b);
+  }
+  assert_eq(1u, 0x1234FFFFu, sram_reg);
+
+  /* Scenario 2: reg_clear_bit SRAM bit 0~31 boundaries + adjacent preservation */
+  sram_reg = 0xFFFFFFFFu;
+  reg_clear_bit(&sram_reg, 0u);
+  assert_eq(2u, 0xFFFFFFFEu, sram_reg);
+  reg_clear_bit(&sram_reg, 31u);
+  assert_eq(2u, 0x7FFFFFFEu, sram_reg);
+  reg_clear_bit(&sram_reg, 16u);
+  assert_eq(2u, 0x7FFEFFFEu, sram_reg);
+
+  /* Scenario 3: reg_write_bit (true/false) SRAM bit 0~31 + adjacent preservation */
+  sram_reg = 0x00FF00FFu;
+  reg_write_bit(&sram_reg, 31u, true);
+  assert_eq(3u, 0x80FF00FFu, sram_reg);
+  reg_write_bit(&sram_reg, 0u, false);
+  assert_eq(3u, 0x80FF00FEu, sram_reg);
+  reg_write_bit(&sram_reg, 31u, false);
+  assert_eq(3u, 0x00FF00FEu, sram_reg);
+
+  /* Scenario 4: reg_read_bit (const volatile uint32_t *) SRAM bit 0~31 */
+  sram_reg = 0x80010001u;
+  const volatile uint32_t *ro_ptr = &sram_reg;
+  assert_eq(4u, 1u, reg_read_bit(ro_ptr, 0u) ? 1u : 0u);
+  assert_eq(4u, 0u, reg_read_bit(ro_ptr, 1u) ? 1u : 0u);
+  assert_eq(4u, 1u, reg_read_bit(ro_ptr, 16u) ? 1u : 0u);
+  assert_eq(4u, 0u, reg_read_bit(ro_ptr, 30u) ? 1u : 0u);
+  assert_eq(4u, 1u, reg_read_bit(ro_ptr, 31u) ? 1u : 0u);
+
+  /* Scenario 5: GPIO MMIO DIR, OUT, IN integration */
+  GPIO_DIR = 0x0000A4F0u;
+  reg_set_bit(&GPIO_DIR, 1u);
+  assert_eq(5u, 0x0000A4F2u, GPIO_DIR);
+
+  GPIO_OUT = 0x00005A08u;
+  reg_write_bit(&GPIO_OUT, 1u, true);
+  assert_eq(5u, 0x00005A0Au, GPIO_OUT);
+  reg_write_bit(&GPIO_OUT, 1u, false);
+  assert_eq(5u, 0x00005A08u, GPIO_OUT);
+
+  __verify_set_aux(0u);
+  assert_eq(5u, 0u, reg_read_bit(&GPIO_IN, 8u) ? 1u : 0u);
+  __verify_set_aux(1u);
+  assert_eq(5u, 1u, reg_read_bit(&GPIO_IN, 8u) ? 1u : 0u);
+
+  __verify_report(0u, 5u, 0u, 0u);
+  return 0;
+}
+`;
+
 const VERIFY_CONTRACT_1_1_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_1_1_H
 #define _CHARGECRAFT_VERIFY_CONTRACT_1_1_H
 
@@ -1487,6 +1581,8 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/crt0_verify.s': CRT0_VERIFY_S,
   'system/verify_contract_0_1.h': VERIFY_CONTRACT_0_1_H,
   'system/verify_harness_0_1.c': VERIFY_HARNESS_0_1_C,
+  'system/verify_contract_1_1_bitmask.h': VERIFY_CONTRACT_1_1_BITMASK_H,
+  'system/verify_harness_1_1_bitmask.c': VERIFY_HARNESS_1_1_BITMASK_C,
   'system/verify_contract_1_1.h': VERIFY_CONTRACT_1_1_H,
   'system/verify_harness_1_1.c': VERIFY_HARNESS_1_1_C,
   'system/verify_contract_1_2.h': VERIFY_CONTRACT_1_2_H,
@@ -1526,28 +1622,28 @@ const STAGE_PROGRESS_RANK: Record<string, number> = {
   '1-3': 3,
   '1-4': 4,
   '1-5': 5,
-  'ch1-cert': 5,
-  '2-1': 6,
-  '2-2': 7,
-  b1: 8,
-  '2-3': 9,
-  '2-4': 10,
-  '2-5': 11,
-  'ch2-cert': 11,
-  '3-1': 12,
-  b2: 13,
-  '3-2': 14,
-  '3-3': 15,
-  '3-4': 16,
-  'ch3-cert': 16,
-  '4-1': 17,
-  '4-2': 18,
-  '4-3': 19,
-  '4-4': 20,
-  'ch4-cert': 20,
-  '5-1': 21,
-  '5-2': 22,
-  'ch5-cert': 22,
+  'ch1-cert': 6,
+  '2-1': 7,
+  '2-2': 8,
+  b1: 9,
+  '2-3': 10,
+  '2-4': 11,
+  '2-5': 12,
+  'ch2-cert': 12,
+  '3-1': 13,
+  b2: 14,
+  '3-2': 15,
+  '3-3': 16,
+  '3-4': 17,
+  'ch3-cert': 17,
+  '4-1': 18,
+  '4-2': 19,
+  '4-3': 20,
+  '4-4': 21,
+  'ch4-cert': 21,
+  '5-1': 22,
+  '5-2': 23,
+  'ch5-cert': 23,
 };
 
 export function getStageRank(stageId?: string): number {
@@ -1564,11 +1660,11 @@ export function getStageRank(stageId?: string): number {
 }
 
 export function isBuildStage2(stageId?: string): boolean {
-  return getStageRank(stageId) >= STAGE_PROGRESS_RANK['1-3'];
+  return getStageRank(stageId) >= STAGE_PROGRESS_RANK['1-4'];
 }
 
 export function hasAdc0AnalogStage(stageId?: string): boolean {
-  return getStageRank(stageId) >= STAGE_PROGRESS_RANK['1-4'];
+  return getStageRank(stageId) >= STAGE_PROGRESS_RANK['1-5'];
 }
 
 export function hasCh2ContractStage(stageId?: string): boolean {

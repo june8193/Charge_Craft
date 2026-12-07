@@ -420,7 +420,7 @@ int main(void) {
       ],
       layout: {
         ...createDefaultDockedWorkbenchLayout(viewport),
-        activeStageId: '1-2',
+        activeStageId: '1-3',
         activeMode: 'lab',
         bottomPanel: {
           ...createDefaultDockedWorkbenchLayout(viewport).bottomPanel,
@@ -528,7 +528,7 @@ int main(void) {
     ).toBe(true);
 
     const continueBtn = screen.getByTestId('home-continue-btn');
-    expect(continueBtn).toHaveTextContent(/Stage 1-2/);
+    expect(continueBtn).toHaveTextContent(/Stage 1-3/);
     expect(screen.getByTestId('home-continue-cert')).toHaveTextContent('Ch 1 Certified');
 
     // 5. Re-enter via Continue -> Lab & Code: saved code & restored tab present, no dirty ●

@@ -65,6 +65,39 @@ const STAGE_0_1_SCENARIOS: readonly ScenarioMeta[] = [
   },
 ];
 
+const STAGE_1_1_BITMASK_SCENARIOS: readonly ScenarioMeta[] = [
+  {
+    id: 1,
+    name: 'reg_set_bit() bit 0~31 경계값 및 인접 비트 보존',
+    summary: 'reg_set_bit(reg, bit)는 bit 0~31 대상 비트만 1로 세트하고 인접 비트를 보존해야 합니다.',
+    manualSectionId: 'c-bitwise',
+  },
+  {
+    id: 2,
+    name: 'reg_clear_bit() bit 0~31 경계값 및 인접 비트 보존',
+    summary: 'reg_clear_bit(reg, bit)는 bit 0~31 대상 비트만 0으로 클리어하고 인접 비트를 보존해야 합니다.',
+    manualSectionId: 'c-bitwise',
+  },
+  {
+    id: 3,
+    name: 'reg_write_bit() true/false 분기 및 인접 비트 보존',
+    summary: 'reg_write_bit(reg, bit, value)는 value에 따라 대상 비트만 1 또는 0으로 쓰고 인접 비트를 보존해야 합니다.',
+    manualSectionId: 'c-bitwise',
+  },
+  {
+    id: 4,
+    name: 'reg_read_bit() const volatile 포인터 bit 0~31 판독',
+    summary: 'reg_read_bit(reg, bit)는 대상 비트가 1이면 true, 0이면 false를 반환해야 합니다.',
+    manualSectionId: 'c-bitwise',
+  },
+  {
+    id: 5,
+    name: 'GPIO MMIO 레지스터(DIR, OUT, IN) 통합 제어',
+    summary: 'bit_utils.h 함수들이 실제 Virtual MCU GPIO DIR/OUT/IN 레지스터에서 정상 동작해야 합니다.',
+    manualSectionId: 'mcu-gpio',
+  },
+];
+
 const STAGE_1_1_SCENARIOS: readonly ScenarioMeta[] = [
   {
     id: 1,
@@ -206,26 +239,26 @@ const STAGE_1_4_SCENARIOS: readonly ScenarioMeta[] = [
 const STAGE_1_5_SCENARIOS: readonly ScenarioMeta[] = [
   {
     id: 1,
-    name: '누적 1-1: GPIO 출력 설정 및 인접 비트 보존',
-    summary: '단일 코드베이스의 gpio_init_outputs 및 LED/코일 제어 함수가 기존 1-1 비트 보존 계약을 유지해야 합니다.',
+    name: '누적 1-2: GPIO 출력 설정 및 인접 비트 보존',
+    summary: '단일 코드베이스의 gpio_init_outputs 및 LED/코일 제어 함수가 기존 1-2 비트 보존 계약을 유지해야 합니다.',
     manualSectionId: 'mcu-gpio',
   },
   {
     id: 2,
-    name: '누적 1-2: gpio_read_aux() 입력 판독',
+    name: '누적 1-3: gpio_read_aux() 입력 판독',
     summary: '단일 코드베이스의 gpio_read_aux()가 Pin 8(CONTACTOR_AUX) 토글을 정확히 반환해야 합니다.',
     manualSectionId: 'mcu-gpio',
   },
   {
     id: 3,
-    name: '누적 1-3: UART0 문자열 및 정수 전송',
+    name: '누적 1-4: UART0 문자열 및 정수 전송',
     summary: '단일 코드베이스의 uart0_putc/uart0_puts/uart0_put_dec()가 TX_READY 폴링으로 정확히 출력해야 합니다.',
     manualSectionId: 'mcu-uart0',
   },
   {
     id: 4,
-    name: '누적 1-4: ADC0 CP/PP 정수 mV 환산',
-    summary: '단일 코드베이스의 adc0_read_raw/adc0_read_cp_mv/adc0_read_pp_mv()가 1-4 계약을 유지해야 합니다.',
+    name: '누적 1-5: ADC0 CP/PP 정수 mV 환산',
+    summary: '단일 코드베이스의 adc0_read_raw/adc0_read_cp_mv/adc0_read_pp_mv()가 1-5 계약을 유지해야 합니다.',
     manualSectionId: 'mcu-adc0',
   },
   {
@@ -394,10 +427,11 @@ const STAGE_2_5_SCENARIOS: readonly ScenarioMeta[] = [
 
 const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   '0-1': STAGE_0_1_SCENARIOS,
-  '1-1': STAGE_1_1_SCENARIOS,
-  '1-2': STAGE_1_2_SCENARIOS,
-  '1-3': STAGE_1_3_SCENARIOS,
-  '1-4': STAGE_1_4_SCENARIOS,
+  '1-1': STAGE_1_1_BITMASK_SCENARIOS,
+  '1-2': STAGE_1_1_SCENARIOS,
+  '1-3': STAGE_1_2_SCENARIOS,
+  '1-4': STAGE_1_3_SCENARIOS,
+  '1-5': STAGE_1_4_SCENARIOS,
   'ch1-cert': STAGE_1_5_SCENARIOS,
   '2-1': STAGE_2_1_SCENARIOS,
   '2-2': STAGE_2_2_SCENARIOS,
@@ -407,7 +441,7 @@ const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   'ch2-cert': STAGE_2_5_SCENARIOS,
 };
 
-export const CH1_GENERAL_STAGE_IDS = ['1-1', '1-2', '1-3', '1-4'] as const;
+export const CH1_GENERAL_STAGE_IDS = ['1-1', '1-2', '1-3', '1-4', '1-5'] as const;
 export const CH2_GENERAL_STAGE_IDS = ['2-1', '2-2', '2-3', '2-4'] as const;
 export const CH3_GENERAL_STAGE_IDS = ['3-1', '3-2', '3-3'] as const;
 export const CH4_GENERAL_STAGE_IDS = ['4-1', '4-2', '4-3'] as const;
