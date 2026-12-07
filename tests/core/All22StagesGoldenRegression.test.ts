@@ -432,6 +432,40 @@ function buildGoldenFixtureForStage(
     case '4-3':
     case 'ch4-cert':
       return createCh4GoldenProject();
+    case 'b3': {
+      const ch4 = createCh4GoldenProject();
+      const b3Stage = registry.getStage('b3')!;
+      const injected = applyStageStarterFiles(ch4.playerFiles, ch4.buildConfig, b3Stage.starterFiles);
+      const goldenB3C = [
+        '#include "b3_filter_lab.h"',
+        'void b3_filter_init(B3FilterState *state, float init_current_a, float init_temp_c) {',
+        '  state->current_a = init_current_a;',
+        '  state->temp_c = init_temp_c;',
+        '}',
+        'void b3_filter_step(B3FilterState *state, uint16_t raw_current_adc, uint16_t raw_temp_adc) {',
+        '  float meas_current = (float)raw_current_adc * 0.02f;',
+        '  float meas_temp = ((float)raw_temp_adc - 500.0f) * 0.05f;',
+        '  state->current_a = state->current_a * 0.85f + meas_current * 0.15f;',
+        '  state->temp_c = state->temp_c * 0.85f + meas_temp * 0.15f;',
+        '}',
+      ].join('\n');
+      const updated = injected.playerFiles.map((f) => {
+        if (f.path === 'Makefile') {
+          const content = f.content
+            .replace(/-march=rv32im(?:f)?/, '-march=rv32imf -Wdouble-promotion')
+            .replace(/^(OBJS\s*:=.*)$/m, '$1 build/src/b3_filter_lab.o');
+          return { ...f, content, mtimeSeq: f.mtimeSeq + 1 };
+        }
+        if (f.path === 'src/b3_filter_lab.c') {
+          return { ...f, content: goldenB3C, mtimeSeq: f.mtimeSeq + 1 };
+        }
+        return f;
+      });
+      return {
+        playerFiles: ensureStage4Makefile(updated, 'b3', injected.buildConfig).playerFiles,
+        buildConfig: injected.buildConfig,
+      };
+    }
     case '5-1':
     case 'ch5-cert':
       return createCh5GoldenProject();
@@ -445,11 +479,12 @@ describe('All 22 Stages Deterministic Golden Firmware E2E Regression Suite', () 
     const registry = new CurriculumRegistry();
     const playableStages = registry.getPlayableStageIds();
 
-    expect(playableStages).toHaveLength(24);
+    expect(playableStages).toHaveLength(25);
     expect(playableStages).toContain('0-1');
     expect(playableStages).toContain('1-1');
     expect(playableStages).toContain('b1');
     expect(playableStages).toContain('b2');
+    expect(playableStages).toContain('b3');
     expect(playableStages).toContain('ch5-cert');
 
     const engine = new BuildEngine(new NativeCompilerToolchain());
@@ -480,6 +515,35 @@ describe('All 22 Stages Deterministic Golden Firmware E2E Regression Suite', () 
         `Stage ${stageId} verification failed: ${JSON.stringify(verifyResult.failureDiagnostic)}`,
       ).toBe(true);
       expect(verifyResult.failureDiagnostic).toBeNull();
+    }
+
+    // Negative cases for B3: Soft-Float (-march=rv32im) & double-promotion (-march=rv32imf with 0.85)
+    for (const march of ['rv32im', 'rv32imf'] as const) {
+      const ch4 = createCh4GoldenProject();
+      const b3Stage = registry.getStage('b3')!;
+      const injected = applyStageStarterFiles(ch4.playerFiles, ch4.buildConfig, b3Stage.starterFiles);
+      const badFiles = injected.playerFiles.map((f) =>
+        f.path === 'Makefile'
+          ? {
+              ...f,
+              content: f.content
+                .replace(/-march=rv32im(?:f)?/, `-march=${march}`)
+                .replace(/^(OBJS\s*:=.*)$/m, '$1 build/src/b3_filter_lab.o'),
+              mtimeSeq: f.mtimeSeq + 1,
+            }
+          : f,
+      );
+      const badVfs = new WorkspaceVfs({
+        overlayFiles: getSystemOverlayFilesForStage('b3'),
+        playerFiles: ensureStage4Makefile(badFiles, 'b3', injected.buildConfig).playerFiles,
+      });
+      const badBuild = await engine.buildVerify(badVfs, 'b3');
+      expect(badBuild.ok).toBe(true);
+      if (badBuild.ok) {
+        const badVerify = runner.runStage(new SimulationSession(), badBuild.elf, 'b3');
+        expect(badVerify.passed).toBe(false);
+        expect(badVerify.failedScenarioId).toBe(2);
+      }
     }
   }, 120_000);
 });

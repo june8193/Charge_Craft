@@ -41,6 +41,16 @@ const SPEC_SYMBOL_SECTIONS: Record<string, { sectionId: string; summary: string 
   EXTI_CR_EN: { sectionId: 'mcu-exti', summary: 'EXTI->CR bit 0: 외부 인터럽트 블록 활성화' },
   EXTI_CR_RISING: { sectionId: 'mcu-exti', summary: 'EXTI->CR bit 1: 상승 에지 트리거(RCD 트립)' },
   EXTI_SR_RCD: { sectionId: 'mcu-exti', summary: 'EXTI->SR bit 0: RCD 트립 R/W1C 펜딩 플래그' },
+  isnan: { sectionId: 'c-fpu-guide', summary: '<math.h> NaN 판별 매크로 (NaN 비교 우회 방지 가드)' },
+  isinf: { sectionId: 'c-fpu-guide', summary: '<math.h> ±Infinity 판별 매크로' },
+  isfinite: { sectionId: 'c-fpu-guide', summary: '<math.h> 유한 실수 판별 매크로 (NaN/Inf 안전 가드)' },
+  sqrtf: { sectionId: 'c-fpu-guide', summary: '<math.h> 단정밀도 제곱근 (RV32IMF에서 fsqrt.s 가속)' },
+  fabsf: { sectionId: 'c-fpu-guide', summary: '<math.h> 단정밀도 절댓값' },
+  fminf: { sectionId: 'c-fpu-guide', summary: '<math.h> 단정밀도 최솟값' },
+  fmaxf: { sectionId: 'c-fpu-guide', summary: '<math.h> 단정밀도 최댓값' },
+  NAN: { sectionId: 'c-fpu-guide', summary: '<math.h> Quiet NaN 상수 (모든 크기 비교가 거짓)' },
+  INFINITY: { sectionId: 'c-fpu-guide', summary: '<math.h> 양의 무한대 상수' },
+  FLT_EPSILON: { sectionId: 'c-fpu-guide', summary: '<float.h> 단정밀도 float(24-bit 가수) 기계 엡실론' },
 };
 
 function buildSymbolIndex(): Map<string, ManualSymbolMatch> {

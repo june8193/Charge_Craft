@@ -96,7 +96,7 @@ function explainClangMessage(
     return {
       explanation:
         '단정밀도 FPU(-march=rv32imf) 환경에서 f 접미사가 없는 실수 리터럴(예: 0.85)은 double로 처리되어 float 값이 double로 암묵적 승격되고 느린 Soft-Float 루틴으로 폴백됩니다. 리터럴 끝에 f 접미사(예: 0.85f)를 붙이거나 float 캐스팅을 사용하세요.',
-      manualSectionId: 'c-types',
+      manualSectionId: 'c-fpu-guide',
     };
   }
   if (/incompatible|passing .* to parameter/i.test(message)) {

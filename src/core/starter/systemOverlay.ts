@@ -1370,6 +1370,55 @@ int verify_main(void) {
 }
 `;
 
+const VERIFY_CONTRACT_B3_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_B3_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_B3_H
+
+#include "b3_filter_lab.h"
+
+void b3_filter_init(B3FilterState *state, float init_current_a, float init_temp_c);
+void b3_filter_step(B3FilterState *state, uint16_t raw_current_adc, uint16_t raw_temp_adc);
+
+#endif
+`;
+
+const VERIFY_HARNESS_B3_C = `#include <stdint.h>
+#include <mcu.h>
+#include "verify_contract_b3.h"
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+
+#define B3_CYCLE_BUDGET 30000u
+
+int verify_main(void) {
+  B3FilterState st;
+  b3_filter_init(&st, 0.0f, 25.0f);
+
+  /* 64-sample step response: 800 * 0.02 = 16.0 A, (1400 - 500) * 0.05 = 45.0 C */
+  uint32_t start_cyc = SYS->CYCLE_LO;
+  for (uint32_t i = 0u; i < 64u; ++i) {
+    b3_filter_step(&st, 800u, 1400u);
+  }
+  uint32_t end_cyc = SYS->CYCLE_LO;
+  uint32_t elapsed = end_cyc - start_cyc;
+
+  /* Scenario 1: Filter convergence accuracy */
+  if (st.current_a < 15.8f || st.current_a > 16.2f) {
+    __verify_report(1u, 1u, 16000u, (uint32_t)(st.current_a * 1000.0f));
+  }
+  if (st.temp_c < 44.5f || st.temp_c > 45.5f) {
+    __verify_report(1u, 1u, 45000u, (uint32_t)(st.temp_c * 1000.0f));
+  }
+
+  /* Scenario 2: Cycle budget (Soft-Float or double promotion exceeds 30,000 cycles) */
+  if (elapsed > B3_CYCLE_BUDGET) {
+    __verify_report(1u, 2u, B3_CYCLE_BUDGET, elapsed);
+  }
+
+  __verify_report(0u, 2u, 0u, elapsed);
+  return 0;
+}
+`;
+
 const VERIFY_CONTRACT_2_3_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_2_3_H
 #define _CHARGECRAFT_VERIFY_CONTRACT_2_3_H
 
@@ -1823,6 +1872,8 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/verify_harness_2_2.c': VERIFY_HARNESS_2_2_C,
   'system/verify_contract_b1.h': VERIFY_CONTRACT_B1_H,
   'system/verify_harness_b1.c': VERIFY_HARNESS_B1_C,
+  'system/verify_contract_b3.h': VERIFY_CONTRACT_B3_H,
+  'system/verify_harness_b3.c': VERIFY_HARNESS_B3_C,
   'system/verify_contract_2_3.h': VERIFY_CONTRACT_2_3_H,
   'system/verify_harness_2_3.c': VERIFY_HARNESS_2_3_C,
   'system/verify_contract_2_4.h': VERIFY_CONTRACT_2_4_H,
@@ -1863,12 +1914,13 @@ const STAGE_PROGRESS_RANK: Record<string, number> = {
   'ch3-cert': 17,
   '4-1': 18,
   '4-2': 19,
-  '4-3': 20,
-  '4-4': 21,
-  'ch4-cert': 21,
-  '5-1': 22,
-  '5-2': 23,
-  'ch5-cert': 23,
+  b3: 20,
+  '4-3': 21,
+  '4-4': 22,
+  'ch4-cert': 22,
+  '5-1': 23,
+  '5-2': 24,
+  'ch5-cert': 24,
 };
 
 export function getStageRank(stageId?: string): number {

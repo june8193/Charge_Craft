@@ -425,6 +425,21 @@ const STAGE_2_5_SCENARIOS: readonly ScenarioMeta[] = [
   },
 ];
 
+const STAGE_B3_SCENARIOS: readonly ScenarioMeta[] = [
+  {
+    id: 1,
+    name: '전류/NTC 온도 IIR 필터 수렴 정확도 검증',
+    summary: '64샘플 스텝 응답 후 전류(16.0 A ± 0.2 A)와 NTC 온도(45.0 °C ± 0.5 °C)가 허용 오차 내로 수렴해야 합니다.',
+    manualSectionId: 'c-fpu-guide',
+  },
+  {
+    id: 2,
+    name: '실시간 센서 필터 사이클 예산 통과 (<= 30,000 cyc)',
+    summary: '단정밀도 HW FPU(-march=rv32imf) + float 리터럴(f 접미사) 또는 고정소수점 최적화로 Soft-Float/double 승격 오버헤드를 제거해야 합니다.',
+    manualSectionId: 'c-fpu-guide',
+  },
+];
+
 const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   '0-1': STAGE_0_1_SCENARIOS,
   '1-1': STAGE_1_1_BITMASK_SCENARIOS,
@@ -439,6 +454,7 @@ const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   '2-3': STAGE_2_3_SCENARIOS,
   '2-4': STAGE_2_4_SCENARIOS,
   'ch2-cert': STAGE_2_5_SCENARIOS,
+  b3: STAGE_B3_SCENARIOS,
 };
 
 export const CH1_GENERAL_STAGE_IDS = ['1-1', '1-2', '1-3', '1-4', '1-5'] as const;
@@ -585,7 +601,10 @@ export class VerificationRunner {
     options: RunVerifyOptions = {},
   ): VerificationResult {
     const normalizedStage = normalizeStageId(stageId);
-    if (options.physicalScenarios || isBuildStage4Active(normalizedStage)) {
+    if (
+      options.physicalScenarios ||
+      (isBuildStage4Active(normalizedStage) && normalizedStage !== 'b3')
+    ) {
       session.loadElf(elf);
       const scenarios =
         options.physicalScenarios ?? getDefaultPhysicalScenarios(normalizedStage);

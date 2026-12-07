@@ -8,6 +8,7 @@ const E2E_NATIVE_TESTS = [
   'tests/core/Ch3CertificationAndRegression.test.ts',
   'tests/core/Ch3CpAndPpStages.test.ts',
   'tests/core/Ch3MakefileAndB2.test.ts',
+  'tests/core/Ch4B3FloatAndFpu.test.ts',
   'tests/core/Ch4SafetyStagesAndCert.test.ts',
   'tests/core/Ch5StateMachineAndFinalCert.test.ts',
   'tests/core/DebuggerSession.test.ts',

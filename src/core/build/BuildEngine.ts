@@ -220,10 +220,7 @@ export class BuildEngine {
     return this.toBuildResult(output, effectiveConfig);
   }
 
-  async buildFromMakefile(
-    vfs: WorkspaceVfs,
-    options: MakefileBuildOptions = {},
-  ): Promise<BuildResult> {
+  private prepareMakefileBuildContext(vfs: WorkspaceVfs, options: MakefileBuildOptions = {}) {
     const makefilePath = options.makefilePath ?? 'Makefile';
     const makefileEntry = vfs.read(makefilePath);
     if (!makefileEntry) {
@@ -233,12 +230,20 @@ export class BuildEngine {
         'No such file',
         `${makefilePath} 파일을 찾을 수 없습니다.`,
       );
-      return { ...failure, failedStage: 'makefile' };
+      return { ok: false as const, error: { ...failure, failedStage: 'makefile' as const } };
     }
 
     const parsed = parseMakefile(makefileEntry.content, makefilePath);
     if (!parsed.ok) {
-      return { ok: false, failedStage: 'makefile', rawLog: parsed.rawLog, diagnostics: parsed.diagnostics };
+      return {
+        ok: false as const,
+        error: {
+          ok: false as const,
+          failedStage: 'makefile' as const,
+          rawLog: parsed.rawLog,
+          diagnostics: parsed.diagnostics,
+        },
+      };
     }
 
     const { files, mtimeSeqs } = this.collectVfsFilesAndSeqs(vfs);
@@ -247,14 +252,19 @@ export class BuildEngine {
       availableFiles: Object.keys(files),
     });
     if (!plan.ok) {
-      return { ok: false, failedStage: 'makefile', rawLog: plan.rawLog, diagnostics: plan.diagnostics };
+      return {
+        ok: false as const,
+        error: {
+          ok: false as const,
+          failedStage: 'makefile' as const,
+          rawLog: plan.rawLog,
+          diagnostics: plan.diagnostics,
+        },
+      };
     }
 
-    const cache: IncrementalBuildCache = options.cache ?? { targets: {} };
-    const { statuses } = evaluateIncrementalPlan(plan.steps, mtimeSeqs, cache);
     const objectSteps = plan.steps.filter((s) => !s.phony && s.target.endsWith('.o'));
     const elfStep = plan.steps.find((s) => !s.phony && s.target.endsWith('.elf'));
-
     if (!elfStep) {
       const failure = createMakefileFailure(
         makefilePath,
@@ -262,7 +272,7 @@ export class BuildEngine {
         'No .elf link target found in build plan',
         'Makefile에 최종 .elf 링크 타겟 규칙이 필요합니다.',
       );
-      return { ...failure, failedStage: 'makefile' };
+      return { ok: false as const, error: { ...failure, failedStage: 'makefile' as const } };
     }
 
     const compileFlags = this.mergeMakeCompileFlags(objectSteps);
@@ -272,12 +282,7 @@ export class BuildEngine {
     const sourcePathsAll = objectSteps
       .map((s) => s.prerequisites.find((p) => p.endsWith('.c')))
       .filter((p): p is string => Boolean(p));
-
-    const { rebuiltSources, cachedObjectsByPath, cachedPreprocessedByFile } =
-      this.partitionCachedAndRebuiltObjects(objectSteps, statuses, cache);
-
     const flagOptions = buildFlagOptionsFromExtraFlags(compileFlags.extraFlags);
-
     const effectiveConfig: BuildConfiguration = {
       compileSources: sourcePathsAll.length > 0 ? sourcePathsAll : ['src/main.c'],
       linkObjects: linkObjectPaths,
@@ -285,6 +290,51 @@ export class BuildEngine {
       defines: compileFlags.defines,
       ...flagOptions,
     };
+
+    return {
+      ok: true as const,
+      makefilePath,
+      makefileContent: makefileEntry.content,
+      files,
+      mtimeSeqs,
+      plan,
+      objectSteps,
+      elfStep,
+      compileFlags,
+      linkObjectPaths,
+      sourcePathsAll,
+      flagOptions,
+      effectiveConfig,
+    };
+  }
+
+  async buildFromMakefile(
+    vfs: WorkspaceVfs,
+    options: MakefileBuildOptions = {},
+  ): Promise<BuildResult> {
+    const prep = this.prepareMakefileBuildContext(vfs, options);
+    if (!prep.ok) {
+      return prep.error;
+    }
+
+    const {
+      makefileContent,
+      files,
+      mtimeSeqs,
+      plan,
+      objectSteps,
+      elfStep,
+      compileFlags,
+      linkObjectPaths,
+      flagOptions,
+      effectiveConfig,
+    } = prep;
+
+    const cache: IncrementalBuildCache = options.cache ?? { targets: {} };
+    const { statuses } = evaluateIncrementalPlan(plan.steps, mtimeSeqs, cache);
+
+    const { rebuiltSources, cachedObjectsByPath, cachedPreprocessedByFile } =
+      this.partitionCachedAndRebuiltObjects(objectSteps, statuses, cache);
 
     const cachedElf = cache.targets[elfStep.target];
     if (statuses[elfStep.target] === 'Cached' && cachedElf) {
@@ -301,7 +351,7 @@ export class BuildEngine {
         },
         effectiveConfig,
         {
-          makefilePreview: makefileEntry.content,
+          makefilePreview: makefileContent,
           targetStatuses: statuses,
           makeGraph: plan.graph,
         },
@@ -334,7 +384,7 @@ export class BuildEngine {
       : output;
 
     const result = this.toBuildResult(mergedOutput, effectiveConfig, {
-      makefilePreview: makefileEntry.content,
+      makefilePreview: makefileContent,
       targetStatuses: statuses,
       makeGraph: plan.graph,
     });
@@ -506,6 +556,66 @@ export class BuildEngine {
     };
   }
 
+  /**
+   * Builds the B3 cycle-benchmark verification harness using CFLAGS and module rules
+   * extracted from the player's Makefile (without requiring edits to main.c).
+   */
+  private async buildB3VerifyFromMakefile(vfs: WorkspaceVfs): Promise<BuildResult> {
+    const prep = this.prepareMakefileBuildContext(vfs);
+    if (!prep.ok) {
+      return prep.error;
+    }
+
+    const {
+      makefilePath,
+      makefileContent,
+      files,
+      mtimeSeqs,
+      plan,
+      objectSteps,
+      compileFlags,
+      linkObjectPaths,
+      sourcePathsAll,
+      flagOptions,
+      effectiveConfig,
+    } = prep;
+
+    const b3ObjStep = objectSteps.find((step) => step.prerequisites.includes('src/b3_filter_lab.c'));
+    if (!b3ObjStep || !linkObjectPaths.includes(b3ObjStep.target)) {
+      const failure = createMakefileFailure(
+        makefilePath,
+        1,
+        'Missing b3_filter_lab object rule or link prerequisite (build/src/b3_filter_lab.o)',
+        'B3 Verify를 실행하려면 Makefile의 OBJS 및 빌드 규칙에 build/src/b3_filter_lab.o (src/b3_filter_lab.c)가 포함되어야 합니다.',
+      );
+      return { ...failure, failedStage: 'makefile' };
+    }
+
+    const { statuses } = evaluateIncrementalPlan(plan.steps, mtimeSeqs, { targets: {} });
+    const output = await this.toolchain.runVerifyPipeline({
+      files,
+      entrySourcePath: 'src/b3_filter_lab.c',
+      sourcePaths: sourcePathsAll,
+      linkObjectPaths,
+      includeDirs: compileFlags.includeDirs,
+      defines: compileFlags.defines,
+      extraFlags: compileFlags.extraFlags.filter((f) => !f.startsWith('-march=')),
+      targetFlags: getRv32TargetFlags(Boolean(flagOptions.useHwFpu)),
+      crt0VerifyPath: 'system/crt0_verify.s',
+      harnessSourcePath: 'system/verify_harness_b3.c',
+      contractHeaderPath: 'system/verify_contract_b3.h',
+      linkerScriptPath: 'system/linker.ld',
+      includeDir: 'system/include',
+      entrySymbol: '__verify_main',
+    });
+
+    return this.toBuildResult(output, effectiveConfig, {
+      makefilePreview: makefileContent,
+      targetStatuses: statuses,
+      makeGraph: plan.graph,
+    });
+  }
+
   async buildVerify(
     vfs: WorkspaceVfs,
     stageId: string,
@@ -513,6 +623,9 @@ export class BuildEngine {
     buildConfig?: BuildConfiguration,
   ): Promise<BuildResult> {
     const normalizedStage = normalizeStageId(stageId);
+    if (normalizedStage === 'b3') {
+      return this.buildB3VerifyFromMakefile(vfs);
+    }
     if (isBuildStage4Active(normalizedStage)) {
       return this.buildFromMakefile(vfs);
     }

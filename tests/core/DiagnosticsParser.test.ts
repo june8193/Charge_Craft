@@ -115,7 +115,7 @@ describe('DiagnosticsParser', () => {
       file: 'src/main.c',
       line: 12,
       column: 15,
-      manualSectionId: 'c-types',
+      manualSectionId: 'c-fpu-guide',
     });
     expect(diags[0].explanation).toContain('double');
     expect(diags[0].explanation).toContain('Soft-Float');

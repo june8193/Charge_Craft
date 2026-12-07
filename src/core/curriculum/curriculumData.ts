@@ -10,6 +10,7 @@ import {
   STAGE_3_1_STARTER_FILES,
   STAGE_B1_STARTER_FILES,
   STAGE_B2_STARTER_FILES,
+  STAGE_B3_STARTER_FILES,
 } from '../starter/starterFiles';
 
 export type ManualTabId = 'mcu' | 'iec' | 'c-guide' | 'concepts';
@@ -387,7 +388,7 @@ bool aux = reg_read_bit(&GPIO_IN, 8u);`,
       'CH3 (ADC0_CH_TEMP, NTC 온도): 1 LSB = 1 mV, mV = temp_c * 20 + 500 (예: 25 °C = 1000 mV, 85 °C = 2200 mV → raw > 2200 시 과온도).',
       'CP PWM 에지 정착 시간 특성: TIM0 PWM 전이 직후 약 ~5 µs(50 cycles) 동안 CP 아날로그 전압은 과도 슬루/링잉 구간을 거칩니다. 비동기 폴링이 에지 직후 5 µs 이내에 완료되면 과도기 오독이 발생합니다.',
       'TIM0 TRGO 하드웨어 트리거(CR.TRIG_SRC = 01)와 CR.EOCIE = 1을 활성화하면 소프트웨어 START 없이 TIM0 위상(Update/Compare)에 맞춰 자동 변환(50 cycles)을 시작하고 완료 시 ISR_ADC0 인터럽트로 안정 구간 전압을 캡처합니다.',
-      '미할당 채널(CH >= 4) 변환 결과는 0을 반환합니다. 부동소수점(float/double) 없이 정수 연산만 사용하세요.',
+      '미할당 채널(CH >= 4) 변환 결과는 0을 반환합니다. 기본 RV32IM(FPU OFF)에서는 Soft-Float 오버헤드(사이클·Flash 증가)가 발생하므로 정수(mV) 스케일링을 권장합니다.',
     ],
     registers: [
       {
@@ -1228,6 +1229,63 @@ static inline bool reg_read_bit(const volatile uint32_t *reg, uint8_t bit) {
       'Ch 4~5에서는 프로토콜 모듈과 안전 모듈(EXTI/WDT/센서/융착 감시)을 분리한 뒤 루트 Makefile SRCS 및 헤더 의존성 규칙에 빠짐없이 등록해 단일 ELF로 링크합니다.',
     ],
   },
+  {
+    id: 'c-fpu-guide',
+    tabId: 'c-guide',
+    title: '13. 단정밀도 FPU 비교 · double 승격 · 안전 한계 (S32K 실무)',
+    unlocked: false,
+    unlockedFromStage: '2-2',
+    unlockMilestone: 'Stage 2-2 (Build Pipeline) 진입 시 해금',
+    summary:
+      'NXP S32K11x(No-FPU) vs S32K14x/31x(단정밀도 FPU) 비교, 스타트업 활성화(CPACR/mstatus.FS) 및 ISR Stacking 비용, double 승격(-Wdouble-promotion), 전력량 누적 정밀도 소실 및 NaN 안전 한계를 다룹니다.',
+    keywords: [
+      'fpu',
+      'rv32f',
+      'rv32imf',
+      'soft-float',
+      'double',
+      '-wdouble-promotion',
+      's32k',
+      's32k11x',
+      's32k14x',
+      's32k31x',
+      'cpacr',
+      'mstatus.fs',
+      'isr stacking',
+      'nan',
+      'fixed-point',
+      'float',
+    ],
+    paragraphs: [
+      '1) FPU 유무 차이 (NXP S32K 라인업 대응): 차량·EVSE 실무 MCU에서 NXP S32K11x(Cortex-M0+, No-FPU)는 Virtual MCU의 기본 -march=rv32im 모드와 동일하게 모든 float/double 연산을 Soft-Float 런타임(__addsf3, __mulsf3 등)으로 처리해 수십~수백 사이클과 추가 Flash(.text)가 소모됩니다. 반면 S32K14x(Cortex-M4F) / S32K31x(Cortex-M7)의 단정밀도 FPU는 -march=rv32imf(RV32F) 모드에 대응하며 float(32-bit) 연산을 1사이클 하드웨어 명령어(fadd.s, fmul.s 등)로 가속합니다. 단, 배정밀도(RV32D)는 탑재되지 않아 double(64-bit)은 여전히 Soft-Float로 폴백됩니다.',
+      '2) 스타트업 FPU 활성화(CPACR / mstatus.FS) 및 ISR Stacking 비용: 하드웨어 FPU는 리셋 직후 꺼져 있으므로(ARM Cortex-M의 CPACR CP10/CP11, RISC-V의 mstatus.FS) 스타트업 어셈블리(crt0)가 이를 활성화해야 FPU 명령어 실행 시 Illegal/UsageFault가 나지 않습니다. 또한 선점형 ISR 진입·복귀 시 메인 루프의 실수 레지스터(ft0~ft11, fa0~fa7, fcsr)를 보호하기 위해 추가 스택 대피·복원(ISR Stacking, 21워드 = 84B) 비용이 발생합니다.',
+      '3) double 암묵적 승격 함정과 -Wdouble-promotion: C 표준에서 f 접미사가 없는 실수 리터럴(예: 0.85)은 double로 취급됩니다. float x와 x * 0.85를 연산하면 C 승격 규칙에 따라 x가 double로 변환되고(__extendsfdf2), double 곱셈(__muldf3) 후 다시 float로 절삭(__truncdfsf2)되어 단정밀도 FPU에서도 Soft-Float로 급락합니다. CFLAGS에 -Wdouble-promotion을 켜면 컴파일 시점에 즉시 경고를 받을 수 있습니다.',
+      '4) 전력량(kWh) 누적 정밀도 소실 & 정수 스케일링 권장: float(유효숫자 약 7자리, 24-bit 가수)로 큰 누적 전력량에 작은 1초 증분을 계속 더하면 가수부 정밀도가 증발(Catastrophic Cancellation)합니다. 또한 기본 RV32IM(FPU OFF)에서는 Soft-Float 오버헤드가 크므로 mV/mA/mWh 단위 정수(고정소수점) 스케일링이 가장 결정론적이고 빠릅니다.',
+      '5) NaN 비교 안전 한계: IEEE-754에서 NaN은 자기 자신과도 같지 않으며(NaN == NaN 거짓), NaN > threshold 비교도 항상 거짓(false)을 반환합니다. 따라서 과전류/과온도 차단 조건에 float 비교만 쓰면 센서 오류로 NaN이 유입될 때 안전 차단을 통과(우회)할 위험이 있습니다. 실수 비교 전 !isfinite(x) 또는 isnan(x) 가드를 두거나, 안전 임계값 판정은 정수 원시값(mV/mA)으로 수행해야 안전합니다.',
+    ],
+    codeExamples: [
+      {
+        label: 'double 승격 함정(0.85) vs 단정밀도(0.85f) 및 NaN 안전 가드',
+        code: `#include <math.h>
+
+/* BAD: 0.85는 double -> -march=rv32imf에서도 __extendsfdf2 + __muldf3 Soft-Float 폴백 */
+float filter_bad(float prev, float meas) {
+  return prev * 0.85 + meas * 0.15;
+}
+
+/* GOOD: f 접미사로 단정밀도 RV32F 1사이클 HW FPU 사용 */
+float filter_fast(float prev, float meas) {
+  return prev * 0.85f + meas * 0.15f;
+}
+
+/* SAFETY: NaN > 35.0f 는 거짓이므로 !isfinite() 가드 필수 */
+int is_overcurrent_safe(float current_a) {
+  if (!isfinite(current_a)) return 1; /* 센서 이상 -> 안전 차단 */
+  return current_a > 35.0f;
+}`,
+      },
+    ],
+  },
 ];
 
 export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
@@ -1559,12 +1617,12 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     ].join('\n'),
     briefing: {
       context:
-        'EVSE는 제어 파일럿(CP: +12V/+9V/+6V/0V/-12V)과 근접 파일럿(PP: 케이블 저항 분압) 전압을 읽어 차량 연결과 충전 요청을 판별합니다. ADC0를 폴링해 부동소수점 없이 정수 밀리볼트(mV)로 환산하세요.',
+        'EVSE는 제어 파일럿(CP: +12V/+9V/+6V/0V/-12V)과 근접 파일럿(PP: 케이블 저항 분압) 전압을 읽어 차량 연결과 충전 요청을 판별합니다. ADC0를 폴링해 정수 밀리볼트(mV)로 환산하세요(기본 RV32IM에서는 Soft-Float 오버헤드를 피하기 위해 정수 스케일링을 권장합니다).',
       summary:
         'ADC0->CR/SR/DR 폴링으로 12-bit 원시값을 읽는 adc0_read_raw()와, 이를 정수 mV로 환산하는 adc0_read_cp_mv() 및 adc0_read_pp_mv()를 구현하세요.',
       constraints: [
         'CR에 채널(bits [3:0])과 START(bit 4)를 쓴 뒤 반드시 SR.EOC(bit 0 == 1) 폴링 (~50 cycles 지연)',
-        'CH0(CP 양극성): 0V = 2048, 1 LSB = 8 mV (부호 있는 int32_t 환산, float/double 금지)',
+        'CH0(CP 양극성): 0V = 2048, 1 LSB = 8 mV (부호 있는 int32_t 환산, 기본 RV32IM Soft-Float 오버헤드 방지를 위해 정수 스케일링 권장)',
         'CH1(PP 단극성): 0V = 0, 1 LSB = 1 mV',
       ],
     },
@@ -2345,6 +2403,57 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  b3: {
+    id: 'b3',
+    chapterId: 'ch4',
+    title: '⭐ B3. 단정밀도 FPU와 double 승격의 함정',
+    starterFiles: STAGE_B3_STARTER_FILES,
+    defaultManualSectionId: 'c-fpu-guide',
+    functionStub: [
+      '#include "b3_filter_lab.h"',
+      '',
+      '// 1) Makefile OBJS에 build/src/b3_filter_lab.o를 포함하세요.',
+      '// 2) CFLAGS에서 -march=rv32im -> -march=rv32imf 및 -Wdouble-promotion으로 전환해 차이를 관찰하세요.',
+      '// 3) double 암묵적 승격(Soft-Float 폴백)을 제거하거나 고정소수점으로 최적화해 Verify를 통과하세요.',
+    ].join('\n'),
+    briefing: {
+      context:
+        '선택 보너스 B3에서는 기존 EVSE 상태 머신(src/main.c)을 건드리지 않고, 실시간 전류·NTC 온도 센서 IIR 필터 모듈(src/b3_filter_lab.c)의 실행 사이클을 데드라인 이내로 줄입니다. B3는 Ch 4 인증(ch4-cert)의 필수 선행 조건 및 누적 회귀 대상에서 제외됩니다.',
+      summary:
+        'Makefile의 CFLAGS(-march=rv32im vs -march=rv32imf, -Wdouble-promotion)와 .o 심볼 테이블(Soft-Float 배지)을 확인하며 ① FPU OFF Soft-Float 한계와 ② FPU ON 상태에서도 리터럴 타입에 따른 double 암묵적 승격 함정을 해결해 Verify를 통과하세요.',
+      constraints: [
+        'Makefile에 build/src/b3_filter_lab.o 빌드·링크 규칙이 포함되어야 하며, Verify는 Makefile에서 추출한 CFLAGS로 전용 사이클 계측 하네스를 실행합니다.',
+        '64샘플 실시간 센서 필터 루프가 사이클 예산(30,000 cycles) 이내로 완료되고 전류·온도 수렴 정확도를 만족해야 합니다.',
+        '기존 src/main.c의 EVSE 안전 보호 코드는 수정하지 않아도 됩니다.',
+      ],
+    },
+    checklist: [
+      { id: 'b3-makefile', label: 'Makefile OBJS에 build/src/b3_filter_lab.o 추가 및 CFLAGS 확인' },
+      { id: 'b3-fpu-diag', label: '-Wdouble-promotion 경고 및 .o Soft-Float 심볼 배지 제거 확인' },
+      { id: 'b3-verify', label: '단정밀도 HW FPU(또는 고정소수점) 최적화로 사이클 예산 내 Verify 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 매뉴얼 및 빌드 파이프라인 확인',
+        penalty: 0,
+        manualSectionId: 'c-fpu-guide',
+        body: 'C & Build Guide의 단정밀도 FPU 비교 매뉴얼(NXP S32K11x vs S32K14x/31x 대응 및 double 승격 섹션)을 먼저 읽고, [2. Build Pipeline]에서 .o 심볼 테이블의 Soft-Float 배지를 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 왜 -march=rv32imf를 켜도 느릴까요?',
+        penalty: 0,
+        body: 'Virtual MCU의 RV32F 하드웨어 FPU는 단정밀도(float, 32-bit)만 1사이클 가속합니다. C 언어에서 접미사 없는 실수 상수는 64-bit double로 취급되므로 float 변수와 섞이면 배정밀도 승격 및 Soft-Float 라이브러리(__muldf3, __adddf3) 폴백이 발생합니다. CFLAGS에 -Wdouble-promotion을 추가하면 승격 지점을 즉시 찾을 수 있습니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 최적화 방향 (정답 코드 비공개)',
+        penalty: 0,
+        body: 'Makefile의 아키텍처 플래그를 단정밀도 FPU 지원 타겟(-march=rv32imf)으로 전환한 뒤, 필터 수식의 모든 부동소수점 상수가 단정밀도(float)로만 연산되도록 접미사를 맞추고 .o 심볼 테이블에서 Soft-Float 배지가 사라졌는지 확인하세요. (또는 정수 고정소수점 스케일링으로도 예산 내 통과가 가능합니다.)',
+      },
+    ],
+  },
   '4-3': {
     id: '4-3',
     chapterId: 'ch4',
@@ -2611,6 +2720,7 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
       { id: '4-1', title: '4-1. 🔒 100ms 차단 & 릴레이 융착', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
       { id: '4-2', title: '4-2. 🔒 EXTI RCD & 과전류/과온도', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
       { id: '4-3', title: '4-3. 🔒 WDT 워치독 & 리셋 복구', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
+      { id: 'b3', title: '⭐ B3. 🔒 단정밀도 FPU와 double 승격의 함정', chapterId: 'ch4', unlockMilestone: '4-2 클리어 시 해금 (선택 보너스)', requires: ['4-2'] },
       { id: 'ch4-cert', title: 'Ch 4 Cert 🔒', chapterId: 'ch4', isCert: true, unlockMilestone: '4-1, 4-2, 4-3 모두 클리어 시 해금', requires: ['4-1', '4-2', '4-3'] },
     ],
   },

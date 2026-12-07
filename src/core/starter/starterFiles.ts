@@ -370,6 +370,44 @@ uint32_t b2_get_sample(uint32_t idx) {
 `,
 };
 
+export const STAGE_B3_STARTER_FILES: Record<string, string> = {
+  'include/b3_filter_lab.h': `#ifndef B3_FILTER_LAB_H
+#define B3_FILTER_LAB_H
+
+#include <stdint.h>
+
+typedef struct {
+  float current_a;
+  float temp_c;
+} B3FilterState;
+
+void b3_filter_init(B3FilterState *state, float init_current_a, float init_temp_c);
+void b3_filter_step(B3FilterState *state, uint16_t raw_current_adc, uint16_t raw_temp_adc);
+
+#endif
+`,
+  'src/b3_filter_lab.c': `#include "b3_filter_lab.h"
+
+void b3_filter_init(B3FilterState *state, float init_current_a, float init_temp_c) {
+  state->current_a = init_current_a;
+  state->temp_c = init_temp_c;
+}
+
+// ADC0 CH2: 1 LSB = 20 mA = 0.02 A
+// ADC0 CH3: mV = temp_c * 20 + 500  =>  temp_c = (raw_mv - 500) * 0.05
+// TODO:
+// 1) Makefile에 build/src/b3_filter_lab.o를 포함하고 -march=rv32imf (및 -Wdouble-promotion)를 적용하세요.
+// 2) f 접미사 누락으로 인한 double 암묵적 승격(Soft-Float 폴백)을 제거해 사이클 예산 내에 수렴시키세요.
+void b3_filter_step(B3FilterState *state, uint16_t raw_current_adc, uint16_t raw_temp_adc) {
+  float meas_current = (float)raw_current_adc * 0.02;
+  float meas_temp = ((float)raw_temp_adc - 500.0) * 0.05;
+
+  state->current_a = state->current_a * 0.85 + meas_current * 0.15;
+  state->temp_c = state->temp_c * 0.85 + meas_temp * 0.15;
+}
+`,
+};
+
 export {
   getSystemOverlayFilesForStage,
   isBuildStage2,
