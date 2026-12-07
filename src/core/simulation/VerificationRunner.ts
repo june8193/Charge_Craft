@@ -65,6 +65,39 @@ const STAGE_0_1_SCENARIOS: readonly ScenarioMeta[] = [
   },
 ];
 
+const STAGE_1_1_BITMASK_SCENARIOS: readonly ScenarioMeta[] = [
+  {
+    id: 1,
+    name: 'reg_set_bit() bit 0~31 경계값 및 인접 비트 보존',
+    summary: 'reg_set_bit(reg, bit)는 bit 0~31 대상 비트만 1로 세트하고 인접 비트를 보존해야 합니다.',
+    manualSectionId: 'c-bitwise',
+  },
+  {
+    id: 2,
+    name: 'reg_clear_bit() bit 0~31 경계값 및 인접 비트 보존',
+    summary: 'reg_clear_bit(reg, bit)는 bit 0~31 대상 비트만 0으로 클리어하고 인접 비트를 보존해야 합니다.',
+    manualSectionId: 'c-bitwise',
+  },
+  {
+    id: 3,
+    name: 'reg_write_bit() true/false 분기 및 인접 비트 보존',
+    summary: 'reg_write_bit(reg, bit, value)는 value에 따라 대상 비트만 1 또는 0으로 쓰고 인접 비트를 보존해야 합니다.',
+    manualSectionId: 'c-bitwise',
+  },
+  {
+    id: 4,
+    name: 'reg_read_bit() const volatile 포인터 bit 0~31 판독',
+    summary: 'reg_read_bit(reg, bit)는 대상 비트가 1이면 true, 0이면 false를 반환해야 합니다.',
+    manualSectionId: 'c-bitwise',
+  },
+  {
+    id: 5,
+    name: 'GPIO MMIO 레지스터(DIR, OUT, IN) 통합 제어',
+    summary: 'bit_utils.h 함수들이 실제 Virtual MCU GPIO DIR/OUT/IN 레지스터에서 정상 동작해야 합니다.',
+    manualSectionId: 'mcu-gpio',
+  },
+];
+
 const STAGE_1_1_SCENARIOS: readonly ScenarioMeta[] = [
   {
     id: 1,
@@ -394,6 +427,7 @@ const STAGE_2_5_SCENARIOS: readonly ScenarioMeta[] = [
 
 const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   '0-1': STAGE_0_1_SCENARIOS,
+  '1-1': STAGE_1_1_BITMASK_SCENARIOS,
   '1-2': STAGE_1_1_SCENARIOS,
   '1-3': STAGE_1_2_SCENARIOS,
   '1-4': STAGE_1_3_SCENARIOS,
@@ -407,7 +441,7 @@ const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   'ch2-cert': STAGE_2_5_SCENARIOS,
 };
 
-export const CH1_GENERAL_STAGE_IDS = ['1-2', '1-3', '1-4', '1-5'] as const;
+export const CH1_GENERAL_STAGE_IDS = ['1-1', '1-2', '1-3', '1-4', '1-5'] as const;
 export const CH2_GENERAL_STAGE_IDS = ['2-1', '2-2', '2-3', '2-4'] as const;
 export const CH3_GENERAL_STAGE_IDS = ['3-1', '3-2', '3-3'] as const;
 export const CH4_GENERAL_STAGE_IDS = ['4-1', '4-2', '4-3'] as const;

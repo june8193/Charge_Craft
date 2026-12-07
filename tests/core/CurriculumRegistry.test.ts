@@ -8,6 +8,28 @@ import { computeVerticalTechTreeLayout } from '../../src/core/curriculum/techTre
 describe('CurriculumRegistry', () => {
   const registry = new CurriculumRegistry();
 
+  it('provides stage 1-1 bitmasking common functions starter (include/bit_utils.h + src/main.c), briefing, checklist, and 3-tier hints', () => {
+    const stage = registry.getStage('1-1');
+    expect(stage).toBeDefined();
+    expect(stage!.chapterId).toBe('ch1');
+    expect(stage!.title).toBe('1-1. 비트마스킹 공용 함수');
+    expect(stage!.starterFiles['include/bit_utils.h']).toContain('#ifndef BIT_UTILS_H');
+    expect(stage!.starterFiles['include/bit_utils.h']).toContain('reg_set_bit');
+    expect(stage!.starterFiles['include/bit_utils.h']).toContain('reg_clear_bit');
+    expect(stage!.starterFiles['include/bit_utils.h']).toContain('reg_write_bit');
+    expect(stage!.starterFiles['include/bit_utils.h']).toContain('reg_read_bit');
+    expect(stage!.starterFiles['src/main.c']).toContain('#include "bit_utils.h"');
+    expect(stage!.starterFiles['src/main.c']).toContain('reg_set_bit');
+    expect(stage!.briefing.summary.length).toBeGreaterThan(20);
+    expect(stage!.checklist.length).toBeGreaterThanOrEqual(4);
+
+    const hints = registry.getHints('1-1');
+    expect(hints).toHaveLength(3);
+    expect(hints.every((h) => h.penalty === 0)).toBe(true);
+    expect(hints[0].manualSectionId).toBe('c-bitwise');
+    expect(hints[2].body).not.toContain('*reg |=');
+  });
+
   it('provides stage 1-2 starter src/main.c, field briefing, checklist, and 3-tier penalty-free hints without full C solution', () => {
     const stage = registry.getStage('1-2');
     expect(stage).toBeDefined();
@@ -64,54 +86,74 @@ describe('CurriculumRegistry', () => {
     expect(ch0.nodes[0].status).toBe('active');
 
     const ch1 = initialTree.chapters[1];
-    expect(ch1.nodes[0].id).toBe('1-2');
+    expect(ch1.nodes[0].id).toBe('1-1');
     expect(ch1.nodes[0].requires).toEqual(['0-1']);
     expect(ch1.nodes[0].status).toBe('locked');
+    expect(ch1.nodes[1].id).toBe('1-2');
+    expect(ch1.nodes[1].requires).toEqual(['1-1']);
     expect(ch1.nodes.slice(1).every((n) => n.status === 'locked')).toBe(true);
     expect(initialTree.chapters.slice(2).every((c) => c.nodes.every((n) => n.status === 'locked'))).toBe(true);
 
     const layout = computeVerticalTechTreeLayout(initialTree);
     expect(layout.chapterBands[0]?.shortLabel).toBe('CH 0');
     const node01 = layout.nodes.find((n) => n.node.id === '0-1');
+    const node11 = layout.nodes.find((n) => n.node.id === '1-1');
     const node12 = layout.nodes.find((n) => n.node.id === '1-2');
     expect(node01?.row).toBe(0);
+    expect(node11?.row).toBe(1);
     expect(node12?.row).toBe(2);
 
     const cleared01Tree = registry.getTechTree({
       '0-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
     });
     expect(cleared01Tree.chapters[0].nodes[0].status).toBe('cleared');
-    expect(cleared01Tree.chapters[1].nodes[0].id).toBe('1-2');
+    expect(cleared01Tree.chapters[1].nodes[0].id).toBe('1-1');
     expect(cleared01Tree.chapters[1].nodes[0].status).toBe('active');
+    expect(cleared01Tree.chapters[1].nodes[1].id).toBe('1-2');
+    expect(cleared01Tree.chapters[1].nodes[1].status).toBe('locked');
 
-    // Legacy backward compatibility: existing 1-2+ progress or activeStageId >= 1-1 does not lock Ch 1
+    const cleared11Tree = registry.getTechTree({
+      '0-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
+      '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:30Z' },
+    });
+    expect(cleared11Tree.chapters[1].nodes[0].status).toBe('cleared');
+    expect(cleared11Tree.chapters[1].nodes[1].id).toBe('1-2');
+    expect(cleared11Tree.chapters[1].nodes[1].status).toBe('active');
+
+    // Legacy backward compatibility: existing 1-2+ progress or activeStageId >= 1-2 keeps 1-1 playable and does not lock Ch 1
     const legacyClearedTree = registry.getTechTree({
       '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
     });
-    expect(legacyClearedTree.chapters[1].nodes[0].status).toBe('cleared');
-    expect(legacyClearedTree.chapters[1].nodes[1].id).toBe('1-3');
-    expect(legacyClearedTree.chapters[1].nodes[1].status).toBe('active');
+    expect(legacyClearedTree.chapters[1].nodes[0].id).toBe('1-1');
+    expect(legacyClearedTree.chapters[1].nodes[0].status).toBe('active');
+    expect(legacyClearedTree.chapters[1].nodes[1].id).toBe('1-2');
+    expect(legacyClearedTree.chapters[1].nodes[1].status).toBe('cleared');
+    expect(legacyClearedTree.chapters[1].nodes[2].id).toBe('1-3');
+    expect(legacyClearedTree.chapters[1].nodes[2].status).toBe('active');
 
     const legacyActiveTree = registry.getTechTree({}, '1-2');
     expect(legacyActiveTree.chapters[1].nodes[0].status).toBe('active');
+    expect(legacyActiveTree.chapters[1].nodes[1].status).toBe('active');
 
     const clearedTree = registry.getTechTree({
       '0-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
-      '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
+      '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:30Z' },
+      '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
     });
-    expect(clearedTree.chapters[1].nodes[0].status).toBe('cleared');
-    expect(clearedTree.chapters[1].nodes[1].id).toBe('1-3');
-    expect(clearedTree.chapters[1].nodes[1].status).toBe('active');
-    expect(clearedTree.chapters[1].nodes[2].status).toBe('locked');
+    expect(clearedTree.chapters[1].nodes[1].status).toBe('cleared');
+    expect(clearedTree.chapters[1].nodes[2].id).toBe('1-3');
+    expect(clearedTree.chapters[1].nodes[2].status).toBe('active');
+    expect(clearedTree.chapters[1].nodes[3].status).toBe('locked');
 
     const cleared13Tree = registry.getTechTree({
       '0-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
-      '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
-      '1-3': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
+      '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:30Z' },
+      '1-2': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
+      '1-3': { status: 'cleared', clearedAt: '2026-11-23T00:02:00Z' },
     });
-    expect(cleared13Tree.chapters[1].nodes[1].status).toBe('cleared');
-    expect(cleared13Tree.chapters[1].nodes[2].id).toBe('1-4');
-    expect(cleared13Tree.chapters[1].nodes[2].status).toBe('active');
+    expect(cleared13Tree.chapters[1].nodes[2].status).toBe('cleared');
+    expect(cleared13Tree.chapters[1].nodes[3].id).toBe('1-4');
+    expect(cleared13Tree.chapters[1].nodes[3].status).toBe('active');
   });
 
   it('provides stage 1-3 definition with gpio_read_aux function stub, checklist, and 3-tier penalty-free hints', () => {

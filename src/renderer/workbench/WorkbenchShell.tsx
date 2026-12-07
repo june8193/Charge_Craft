@@ -1248,7 +1248,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         return;
       }
       const injected = applyStageStarterFiles(playerFiles, buildConfig, nextStage.starterFiles, {
-        replaceStage0TutorialMain: stageId === '1-2',
+        replaceStarterDemoMain: stageId === '1-1' || stageId === '1-2',
       });
       const ensured = ensureStage4Makefile(injected.playerFiles, stageId, injected.buildConfig);
       if (injected.addedPaths.length > 0 || ensured.added) {

@@ -1,5 +1,7 @@
 import {
   STAGE_0_1_STARTER_MAIN_C,
+  STAGE_1_1_BIT_UTILS_H,
+  STAGE_1_1_DEMO_MAIN_C,
   STAGE_1_1_STARTER_MAIN_C,
   STAGE_2_1_STARTER_FILES,
   STAGE_2_2_STARTER_FILES,
@@ -1262,6 +1264,67 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  '1-1': {
+    id: '1-1',
+    chapterId: 'ch1',
+    title: '1-1. 비트마스킹 공용 함수',
+    starterFiles: {
+      'include/bit_utils.h': STAGE_1_1_BIT_UTILS_H,
+      'src/main.c': STAGE_1_1_DEMO_MAIN_C,
+    },
+    defaultManualSectionId: 'c-bitwise',
+    functionStub: [
+      'static inline void reg_set_bit(volatile uint32_t *reg, uint8_t bit);',
+      'static inline void reg_clear_bit(volatile uint32_t *reg, uint8_t bit);',
+      'static inline void reg_write_bit(volatile uint32_t *reg, uint8_t bit, bool value);',
+      'static inline bool reg_read_bit(const volatile uint32_t *reg, uint8_t bit);',
+    ].join('\n'),
+    briefing: {
+      context:
+        '0-1에서 원시 비트 연산(|=)으로 STATUS_LED를 켜보았습니다. 이제 반복되는 레지스터 비트 조작을 include/bit_utils.h 단일 헤더의 static inline 공용 함수로 분리해 이후 스테이지에서도 재사용할 수 있게 만듭니다.',
+      summary:
+        'include/bit_utils.h에 4개의 static inline 레지스터 비트 유틸리티(reg_set_bit, reg_clear_bit, reg_write_bit, reg_read_bit)를 구현하세요. src/main.c의 리팩토링 데모로 Sandbox Run에서 녹색 STATUS_LED 점등을 확인한 뒤 Verify로 bit 0~31 경계값과 GPIO MMIO 검증을 통과하세요.',
+      constraints: [
+        'include/bit_utils.h의 헤더 가드(BIT_UTILS_H)와 4개 static inline 함수 시그니처 유지',
+        '1u << bit 형태의 부호 없는 32비트 시프트로 bit 31 UB 방지 및 인접 비트 무훼손',
+        'reg_read_bit는 const volatile uint32_t * 포인터를 받아 0/1 여부를 bool로 반환',
+      ],
+    },
+    checklist: [
+      { id: 'set', label: 'reg_set_bit(reg, bit): bit 0~31 대상 비트만 1로 세트 (인접 비트 보존)' },
+      { id: 'clear', label: 'reg_clear_bit(reg, bit): bit 0~31 대상 비트만 0으로 클리어 (인접 비트 보존)' },
+      { id: 'write', label: 'reg_write_bit(reg, bit, value): value에 따라 세트/클리어 분기' },
+      { id: 'read', label: 'reg_read_bit(reg, bit): 대상 비트를 읽어 true/false 반환' },
+      { id: 'demo', label: 'Sandbox Run에서 src/main.c 리팩토링 데모로 녹색 STATUS_LED 점등 확인' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 관련 매뉴얼 섹션',
+        penalty: 0,
+        manualSectionId: 'c-bitwise',
+        body: 'C & Build Guide의 비트마스킹·volatile 섹션과 Virtual MCU Datasheet의 GPIO 레지스터(DIR/OUT/IN) 설명을 참고하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 레지스터 · 비트 원리',
+        penalty: 0,
+        manualSectionId: 'c-bitwise',
+        body: '32비트 레지스터에서 bit 31을 시프트할 때 `1 << 31`은 부호 있는 시프트 UB가 될 수 있으므로 반드시 `1u << bit`를 사용하세요. 클리어는 `~(1u << bit)` 마스크와 AND 대입, 읽기는 `(*reg & (1u << bit)) != 0u`로 bool 변환합니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 의사코드 스케치',
+        penalty: 0,
+        body: [
+          '1) set: 대상 포인터 역참조 값에 (1u << bit)를 비트 OR 대입',
+          '2) clear: 대상 포인터 역참조 값에 ~(1u << bit)를 비트 AND 대입',
+          '3) write: value가 참이면 set 호출, 거짓이면 clear 호출',
+          '4) read: (대상 값 >> bit) & 1u 가 0이 아닌지 반환 (또는 (대상 값 & (1u << bit)) != 0u)',
+        ].join('\n'),
+      },
+    ],
+  },
   '1-2': {
     id: '1-2',
     chapterId: 'ch1',
@@ -2485,7 +2548,8 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
     title: 'Chapter 1. 레지스터 제어 & 비트 연산',
     subtitle: '원시 MMIO 포인터에서 사용자 정의 gpio.h HAL까지',
     nodes: [
-      { id: '1-2', title: '1-2. 🔒 비트와 LED', chapterId: 'ch1', unlockMilestone: '0-1 클리어 시 해금', requires: ['0-1'] },
+      { id: '1-1', title: '1-1. 🔒 비트마스킹 공용 함수', chapterId: 'ch1', unlockMilestone: '0-1 클리어 시 해금', requires: ['0-1'] },
+      { id: '1-2', title: '1-2. 🔒 비트와 LED', chapterId: 'ch1', unlockMilestone: '1-1 클리어 시 해금', requires: ['1-1'] },
       { id: '1-3', title: '1-3. 🔒 접점 읽기', chapterId: 'ch1', unlockMilestone: '1-2 클리어 시 해금', requires: ['1-2'] },
       { id: '1-4', title: '1-4. 🔒 시리얼 모니터 개통', chapterId: 'ch1', unlockMilestone: '1-3 클리어 시 해금', requires: ['1-3'] },
       { id: '1-5', title: '1-5. 🔒 아날로그 세계', chapterId: 'ch1', unlockMilestone: '1-4 클리어 시 해금', requires: ['1-4'] },

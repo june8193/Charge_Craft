@@ -212,6 +212,45 @@ function buildGoldenFixtureForStage(
           },
         ],
       };
+    case '1-1':
+      return {
+        playerFiles: [
+          {
+            path: 'include/bit_utils.h',
+            content: [
+              '#ifndef BIT_UTILS_H',
+              '#define BIT_UTILS_H',
+              '#include <stdint.h>',
+              '#include <stdbool.h>',
+              'static inline void reg_set_bit(volatile uint32_t *reg, uint8_t bit) { *reg |= (1u << bit); }',
+              'static inline void reg_clear_bit(volatile uint32_t *reg, uint8_t bit) { *reg &= ~(1u << bit); }',
+              'static inline void reg_write_bit(volatile uint32_t *reg, uint8_t bit, bool value) {',
+              '  if (value) { reg_set_bit(reg, bit); } else { reg_clear_bit(reg, bit); }',
+              '}',
+              'static inline bool reg_read_bit(const volatile uint32_t *reg, uint8_t bit) { return ((*reg >> bit) & 1u) != 0u; }',
+              '#endif',
+            ].join('\n'),
+            mtimeSeq: 1,
+          },
+          {
+            path: 'src/main.c',
+            content: [
+              '#include <stdbool.h>',
+              '#include <stdint.h>',
+              '#include "bit_utils.h"',
+              '#define GPIO_DIR (*(volatile uint32_t *)0x40001000u)',
+              '#define GPIO_OUT (*(volatile uint32_t *)0x40001004u)',
+              'int main(void) {',
+              '  reg_set_bit(&GPIO_DIR, 1u);',
+              '  reg_set_bit(&GPIO_OUT, 1u);',
+              '  while (1) {}',
+              '  return 0;',
+              '}',
+            ].join('\n'),
+            mtimeSeq: 2,
+          },
+        ],
+      };
     case '1-2':
     case '1-3':
       return {
@@ -406,8 +445,9 @@ describe('All 22 Stages Deterministic Golden Firmware E2E Regression Suite', () 
     const registry = new CurriculumRegistry();
     const playableStages = registry.getPlayableStageIds();
 
-    expect(playableStages).toHaveLength(23);
+    expect(playableStages).toHaveLength(24);
     expect(playableStages).toContain('0-1');
+    expect(playableStages).toContain('1-1');
     expect(playableStages).toContain('b1');
     expect(playableStages).toContain('b2');
     expect(playableStages).toContain('ch5-cert');

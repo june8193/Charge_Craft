@@ -135,6 +135,10 @@ const VERIFY_STAGE_HARNESS: Record<
     harnessSourcePath: 'system/verify_harness_0_1.c',
     contractHeaderPath: 'system/verify_contract_0_1.h',
   },
+  '1-1': {
+    harnessSourcePath: 'system/verify_harness_1_1_bitmask.c',
+    contractHeaderPath: 'system/verify_contract_1_1_bitmask.h',
+  },
   '1-2': {
     harnessSourcePath: 'system/verify_harness_1_1.c',
     contractHeaderPath: 'system/verify_contract_1_1.h',

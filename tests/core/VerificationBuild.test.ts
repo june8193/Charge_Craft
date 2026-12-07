@@ -81,4 +81,29 @@ int main(void) { return 0; }
     });
     expect(verifyBuild.rawLog).toContain('gpio_set_fault_led');
   });
+
+  it('passes player includeDirs (-I include) when compiling the verification harness', async () => {
+    const out = await toolchain.runVerifyPipeline({
+      files: {
+        ...SYSTEM_OVERLAY_FILES,
+        'include/bit_utils.h': '#ifndef BIT_UTILS_H\n#define BIT_UTILS_H\nstatic inline int test_helper(void) { return 42; }\n#endif\n',
+        'src/main.c': '#include "bit_utils.h"\nint main(void) { return test_helper(); }\n',
+        'system/verify_harness_include_test.c': '#include "bit_utils.h"\nextern void __verify_report(unsigned int s, unsigned int id, unsigned int e, unsigned int a);\nint verify_main(void) { __verify_report(test_helper() == 42 ? 0u : 1u, 1u, 42u, (unsigned int)test_helper()); return 0; }\n',
+      },
+      entrySourcePath: 'src/main.c',
+      sourcePaths: ['src/main.c'],
+      includeDirs: ['include'],
+      crt0VerifyPath: 'system/crt0_verify.s',
+      harnessSourcePath: 'system/verify_harness_include_test.c',
+      contractHeaderPath: 'system/verify_contract_0_1.h',
+      linkerScriptPath: 'system/linker.ld',
+      includeDir: 'system/include',
+      entrySymbol: '__verify_main',
+      targetFlags: ['--target=riscv32-unknown-elf', '-march=rv32im', '-mabi=ilp32', '-ffreestanding', '-nostdlib', '-g', '-O0'],
+    });
+    if (!out.ok) {
+      throw new Error(`Expected runVerifyPipeline ok, got (${out.failedStage}): ${out.rawLog}`);
+    }
+    expect(out.ok).toBe(true);
+  });
 });
