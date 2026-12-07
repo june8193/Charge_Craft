@@ -1,0 +1,140 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const ROOT_DIR = path.resolve(__dirname, '../..');
+const INDEX_HTML_PATH = path.join(ROOT_DIR, 'index.html');
+const STYLES_CSS_PATH = path.join(ROOT_DIR, 'src/renderer/styles.css');
+const RENDERER_DIR = path.join(ROOT_DIR, 'src/renderer');
+
+function readText(filePath: string): string {
+  return fs.readFileSync(filePath, 'utf8');
+}
+
+function collectRendererSourceFiles(dir: string): string[] {
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectRendererSourceFiles(fullPath));
+    } else if (entry.isFile() && /\.(ts|tsx|css)$/.test(entry.name)) {
+      files.push(fullPath);
+    }
+  }
+  return files;
+}
+
+describe('Theme CSS tokens and dark color-scheme integrity', () => {
+  it('declares color-scheme: dark in index.html and :root', () => {
+    const html = readText(INDEX_HTML_PATH);
+    const css = readText(STYLES_CSS_PATH);
+
+    expect(html).toMatch(/<meta\s+name=["']color-scheme["']\s+content=["']dark["']\s*\/?>/i);
+    expect(css).toMatch(/:root\s*\{[^}]*color-scheme:\s*dark\s*;/s);
+  });
+
+  it('defines all required --cc-* tokens in :root and has zero undefined --cc-* references', () => {
+    const css = readText(STYLES_CSS_PATH);
+    const rootMatch = css.match(/:root\s*\{([^}]*)\}/s);
+    expect(rootMatch).not.toBeNull();
+    const rootBlock = rootMatch![1];
+
+    const requiredTokens = [
+      '--cc-chrome',
+      '--cc-text-muted',
+      '--cc-text-primary',
+      '--cc-hover',
+      '--cc-border-strong',
+      '--cc-radius-md',
+    ];
+    for (const token of requiredTokens) {
+      expect(rootBlock).toMatch(new RegExp(`${token}\\s*:`));
+    }
+
+    const definedTokens = new Set(
+      Array.from(css.matchAll(/(--cc-[a-z0-9-]+)\s*:/g), (m) => m[1]),
+    );
+
+    const undefinedRefs: string[] = [];
+    for (const filePath of collectRendererSourceFiles(RENDERER_DIR)) {
+      const content = readText(filePath);
+      for (const match of content.matchAll(/var\(\s*(--cc-[a-z0-9-]+)/g)) {
+        const token = match[1];
+        if (!definedTokens.has(token)) {
+          undefinedRefs.push(`${path.relative(ROOT_DIR, filePath)}:${token}`);
+        }
+      }
+    }
+
+    expect(undefinedRefs).toEqual([]);
+  });
+
+  it('unifies hardcoded navy (#0f172a/#1e293b) and neon sky (#38bdf8) colors in UI chrome to Zinc/Steel-Blue tokens', () => {
+    const css = readText(STYLES_CSS_PATH);
+    // Preserve PCB solder-mask/board SVG internals and Oscilloscope waveform canvas
+    const withoutPreservedBlocks = css
+      .replace(/\.cc-pcb-(?:mcu|aux|slot)[^{]*\{[^}]*\}/gs, '')
+      .replace(/\.cc-scope-canvas\s*\{[^}]*\}/gs, '');
+
+    const forbiddenPatterns = [
+      /#0f172a\b/gi,
+      /#1e293b\b/gi,
+      /#38bdf8\b/gi,
+      /rgba\(\s*15\s*,\s*23\s*,\s*42\b/gi,
+      /rgba\(\s*30\s*,\s*41\s*,\s*59\b/gi,
+      /rgba\(\s*2\s*,\s*6\s*,\s*23\b/gi,
+      /rgba\(\s*56\s*,\s*189\s*,\s*248\b/gi,
+    ];
+
+    const matches: string[] = [];
+    for (const pattern of forbiddenPatterns) {
+      for (const m of withoutPreservedBlocks.matchAll(pattern)) {
+        matches.push(m[0]);
+      }
+    }
+    expect(matches).toEqual([]);
+  });
+
+  it('defines E1 slim capsule dark scrollbar rules across scrollable areas', () => {
+    const css = readText(STYLES_CSS_PATH);
+
+    expect(css).toMatch(/::-webkit-scrollbar\s*\{[^}]*width:\s*8px\s*;[^}]*height:\s*8px\s*;/s);
+    expect(css).toMatch(/::-webkit-scrollbar-track\s*,?\s*[^{]*\{[^}]*background:\s*transparent\s*;/s);
+    expect(css).toMatch(/::-webkit-scrollbar-corner\s*\{[^}]*background:\s*transparent\s*;/s);
+    expect(css).toMatch(
+      /::-webkit-scrollbar-thumb\s*\{[^}]*border-radius:\s*999px\s*;[^}]*background-clip:\s*content-box\s*;/s,
+    );
+    expect(css).toMatch(/:hover::-webkit-scrollbar-thumb/);
+    expect(css).toMatch(/::-webkit-scrollbar-thumb:hover/);
+    expect(css).toMatch(/::-webkit-scrollbar-thumb:active/);
+  });
+
+  it('unifies monospace font-family to --cc-font-mono, applies tabular-nums to numeric readouts, and adds 120ms button/tab micro-interactions', () => {
+    const css = readText(STYLES_CSS_PATH);
+    const withoutRoot = css.replace(/:root\s*\{[^}]*\}/s, '');
+
+    // No hardcoded ui-monospace or Consolas fallback outside :root
+    expect(withoutRoot).not.toMatch(/font-family:\s*ui-monospace/i);
+    expect(withoutRoot).not.toMatch(/font-family:\s*Consolas/i);
+
+    // tabular-nums on clock/cycle, voltage mV (.cc-mono), MMIO hex/watch, and status bar
+    expect(css).toMatch(/\.cc-testbed-clock\s*\{[^}]*font-variant-numeric:\s*tabular-nums\s*;/s);
+    expect(css).toMatch(/\.cc-mono\s*\{[^}]*font-variant-numeric:\s*tabular-nums\s*;/s);
+    expect(css).toMatch(/\.cc-mmio-hex\s*\{[^}]*font-variant-numeric:\s*tabular-nums\s*;/s);
+    expect(css).toMatch(/\.cc-status-bar\s*\{[^}]*font-variant-numeric:\s*tabular-nums\s*;/s);
+
+    // 120ms transitions & active press feedback on major buttons/tabs
+    for (const selector of [
+      '\\.cc-hud-btn',
+      '\\.cc-sandbox-btn',
+      '\\.cc-preset-btn',
+      '\\.cc-editor-tab-btn',
+    ]) {
+      expect(css).toMatch(new RegExp(`${selector}\\s*\\{[^}]*transition:[^}]*120ms`, 's'));
+      expect(css).toMatch(
+        new RegExp(`${selector}:active(?::not\\(:disabled\\))?\\s*\\{[^}]*translateY\\(1px\\)`, 's'),
+      );
+    }
+  });
+});
