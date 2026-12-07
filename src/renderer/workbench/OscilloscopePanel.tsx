@@ -1,4 +1,5 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
+import { WorkbenchIcon } from './WorkbenchIcons';
 import { formatHex32 } from '../../core/simulation/MmioBitfields';
 import {
   SCOPE_CH_AUX,
@@ -245,9 +246,15 @@ export function OscilloscopePanel({
             </div>
           ))}
           {!isBuildStage2(stageId) ? (
-            <div className="cc-scope-ch-locked">🔒 UART_TX (1-4) · CP/PP (1-5)</div>
+            <div className="cc-scope-ch-locked">
+              <WorkbenchIcon name="lock" size={11} />
+              <span>UART_TX (1-4) · CP/PP (1-5)</span>
+            </div>
           ) : !analogUnlocked ? (
-            <div className="cc-scope-ch-locked">🔒 CP/PP (1-5)</div>
+            <div className="cc-scope-ch-locked">
+              <WorkbenchIcon name="lock" size={11} />
+              <span>CP/PP (1-5)</span>
+            </div>
           ) : null}
         </div>
         <div className="cc-scope-canvas-wrap">

@@ -28,7 +28,7 @@ describe('Makefile Editor Tab Visualization & One-Click Quick Fix', () => {
     await waitFor(() => {
       expect(screen.getByTestId('explorer-file-Makefile')).toBeInTheDocument();
     });
-    expect(screen.queryByText('🔒 Makefile')).not.toBeInTheDocument();
+    expect(screen.queryByText(/🔒/)).not.toBeInTheDocument();
 
     // Open Makefile in editor
     fireEvent.click(screen.getByTestId('explorer-file-Makefile'));
@@ -72,9 +72,9 @@ describe('Makefile Editor Tab Visualization & One-Click Quick Fix', () => {
     // Trigger auto-build via Sandbox Run -> should fail with missing separator & show Quick Fix button
     fireEvent.click(screen.getByTestId('sandbox-run-btn'));
 
-    await waitFor(() => {
-      expect(screen.getByTestId('diagnostic-quickfix-0')).toBeInTheDocument();
-    });
+    const quickFixBtn = await screen.findByTestId('diagnostic-quickfix-0');
+    expect(quickFixBtn.textContent).not.toContain('⚡');
+    expect(quickFixBtn.querySelector('svg[data-icon="bolt"][aria-hidden="true"]')).not.toBeNull();
     expect(screen.getByTestId('diagnostic-card-0').textContent).toContain('missing separator');
 
     // Click Quick Fix -> replaces leading spaces with \t

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { WorkbenchIcon } from './WorkbenchIcons';
 import {
   addSourceToBuildConfig,
   generateReadOnlyMakefile,
@@ -277,7 +278,16 @@ export function BuildPipelineOverlay({
                     })
                   }
                 />
-                <span>{o2Unlocked ? '-O2 (최적화)' : '🔒 -O2 (B1 해금 시 활성화)'}</span>
+                <span className="cc-inline-icon-label">
+                  {o2Unlocked ? (
+                    '-O2 (최적화)'
+                  ) : (
+                    <>
+                      <WorkbenchIcon name="lock" size={12} />
+                      <span>-O2 (B1 해금 시 활성화)</span>
+                    </>
+                  )}
+                </span>
               </label>
               <label className="cc-pipeline-check-item">
                 <input

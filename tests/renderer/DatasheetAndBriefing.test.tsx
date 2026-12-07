@@ -80,6 +80,10 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     expect(briefingWin).toHaveTextContent(/tutorial_turn_on_status_led\(\)/i);
     expect(briefingWin).not.toHaveTextContent('무패널티 3단계 힌트');
     expect(screen.getByText('힌트')).toBeInTheDocument();
+    expect(briefingWin.querySelector('.cc-hint-empty')).toBeNull();
+    expect(
+      screen.queryByText(/필요한 힌트 버튼을 클릭해 확인하고, 다시 클릭해 접을 수 있습니다/),
+    ).not.toBeInTheDocument();
 
     // Independent toggle: open hint 1 -> re-click collapses it
     const hint1Btn = screen.getByRole('button', { name: /힌트 1단계/i });
@@ -121,8 +125,8 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     expect(screen.queryByTestId('hint-card-2')).not.toBeInTheDocument();
     expect(screen.queryByTestId('hint-card-3')).not.toBeInTheDocument();
 
-    // Switch to [3. Tech Tree & Cert] overlay
-    fireEvent.click(screen.getByRole('button', { name: /3\. Tech Tree & Cert/i }));
+    // Switch to Tech Tree & Cert overlay
+    fireEvent.click(screen.getByRole('button', { name: 'Tech Tree & Cert' }));
     const techTree = await screen.findByTestId('tech-tree-overlay');
     expect(techTree).toBeInTheDocument();
     expect(screen.getByText(/Chapter 0\./i)).toBeInTheDocument();
@@ -447,6 +451,8 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     const gpioView = await screen.findByTestId('editor-doc-view-primary');
 
     const guideToggle = within(gpioView).getByRole('button', { name: /데이터시트 읽는 법/i });
+    expect(guideToggle.textContent).not.toContain('📖');
+    expect(guideToggle.querySelector('svg[data-icon="docs"][aria-hidden="true"]')).not.toBeNull();
     expect(guideToggle).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(guideToggle);

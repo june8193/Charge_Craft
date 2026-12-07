@@ -58,6 +58,13 @@ describe('TechTreeOverlay (Vertical PCB Tech Tree)', () => {
 
     expect(screen.getByTestId('tech-chapter-jump-ch1')).toBeInTheDocument();
     expect(screen.getByTestId('tech-chapter-jump-ch5')).toBeInTheDocument();
+
+    const bonusNode = screen.getByTestId('tech-node-b1');
+    const bonusBadge = bonusNode.querySelector('.cc-tech-node-id');
+    expect(bonusBadge).not.toBeNull();
+    expect(bonusBadge).toHaveTextContent(/^BONUS$/);
+    expect(bonusBadge!.textContent).not.toContain('⭐');
+    expect(bonusBadge!.querySelector('svg[data-icon="star"][aria-hidden="true"]')).not.toBeNull();
     expect(screen.getByTestId('milestone-snapshots-panel')).toBeInTheDocument();
   });
 

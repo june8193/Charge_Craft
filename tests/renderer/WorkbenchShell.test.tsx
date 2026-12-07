@@ -32,13 +32,38 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     expect(screen.queryByTestId('floating-testbed')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Tool Launcher')).not.toBeInTheDocument();
 
-    // Top HUD mode buttons + panel toggles
-    expect(screen.getByRole('button', { name: /1\. Lab & Code/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /2\. Build Pipeline/i })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /3\. Tech Tree & Cert/i })).toBeInTheDocument();
-    expect(screen.getByTestId('hud-toggle-left')).toBeInTheDocument();
-    expect(screen.getByTestId('hud-toggle-bottom')).toBeInTheDocument();
-    expect(screen.getByTestId('hud-toggle-right')).toBeInTheDocument();
+    // Top HUD mode buttons (A2 segmented control: monochrome SVG + label, no brackets/numbers) + panel toggles
+    const labBtn = screen.getByRole('button', { name: 'Lab & Code' });
+    const buildBtn = screen.getByRole('button', { name: 'Build Pipeline' });
+    const techBtn = screen.getByRole('button', { name: 'Tech Tree & Cert' });
+    expect(labBtn).toBeInTheDocument();
+    expect(buildBtn).toBeDisabled();
+    expect(techBtn).toBeInTheDocument();
+    for (const btn of [labBtn, buildBtn, techBtn]) {
+      const svg = btn.querySelector('svg[aria-hidden="true"]');
+      expect(svg).not.toBeNull();
+      expect(svg).toHaveAttribute('stroke-width', '1.5');
+    }
+    expect(buildBtn.querySelector('svg[data-icon="lock"]')).not.toBeNull();
+
+    const toggleLeft = screen.getByTestId('hud-toggle-left');
+    const toggleBottom = screen.getByTestId('hud-toggle-bottom');
+    const toggleRight = screen.getByTestId('hud-toggle-right');
+    expect(toggleLeft).toHaveTextContent(/^Left$/);
+    expect(toggleBottom).toHaveTextContent(/^Bottom$/);
+    expect(toggleRight).toHaveTextContent(/^Right$/);
+    for (const toggle of [toggleLeft, toggleBottom, toggleRight]) {
+      expect(toggle.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    }
+
+    // Activity Bar monochrome SVG icons (no OS color emoji text)
+    for (const testId of ['activity-bar-explorer', 'activity-bar-briefing', 'activity-bar-docs']) {
+      const btn = screen.getByTestId(testId);
+      expect(btn.textContent?.trim()).toBe('');
+      const svg = btn.querySelector('svg[aria-hidden="true"]');
+      expect(svg).not.toBeNull();
+      expect(svg).toHaveAttribute('stroke-width', '1.5');
+    }
 
     // Status Bar
     const statusBar = screen.getByTestId('workbench-status-bar');
@@ -140,7 +165,9 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     // Explorer shows VFS tree and locked Makefile
     expect(screen.getByTestId('explorer-file-src/main.c')).toBeInTheDocument();
     expect(screen.getByTestId('explorer-folder-include')).toHaveTextContent('include');
-    expect(screen.getByText(/🔒 Makefile/i)).toBeInTheDocument();
+    const lockedMakefile = screen.getByText('Makefile').closest('.cc-tree-locked-item');
+    expect(lockedMakefile).not.toBeNull();
+    expect(lockedMakefile!.querySelector('svg[data-icon="lock"][aria-hidden="true"]')).not.toBeNull();
 
     // Create a new file in Explorer
     fireEvent.click(screen.getByTestId('explorer-new-file-btn'));
@@ -289,7 +316,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     });
 
     // Switch to Tech Tree overlay and return
-    fireEvent.click(screen.getByRole('button', { name: /3\. Tech Tree & Cert/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tech Tree & Cert' }));
     expect(screen.getByRole('button', { name: /Lab & Code로 돌아가기/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Lab & Code로 돌아가기/i }));
     expect(screen.getByTestId('left-sidebar')).toBeInTheDocument();
@@ -372,11 +399,13 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
 
     const scopeTab = screen.getByTestId('drawer-tab-scope');
     expect(scopeTab).toBeDisabled();
-    expect(scopeTab).toHaveTextContent(/🔒\s*Oscilloscope/);
+    expect(scopeTab).toHaveTextContent(/^Oscilloscope$/);
+    expect(scopeTab.querySelector('svg[data-icon="lock"][aria-hidden="true"]')).not.toBeNull();
 
     const uartTab = screen.getByTestId('drawer-tab-uart0');
     expect(uartTab).toBeDisabled();
-    expect(uartTab).toHaveTextContent(/🔒\s*UART0/);
+    expect(uartTab).toHaveTextContent(/^UART0$/);
+    expect(uartTab.querySelector('svg[data-icon="lock"][aria-hidden="true"]')).not.toBeNull();
 
     // Diag is active by default
     const diagTab = screen.getByRole('button', { name: /Auto-Error \/ Diag/i });
@@ -1323,7 +1352,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     });
 
     // Open Tech Tree and navigate to 1-1
-    fireEvent.click(screen.getByRole('button', { name: '[3. Tech Tree & Cert]' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tech Tree & Cert' }));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-1-1')).toBeInTheDocument();
     });
@@ -1342,7 +1371,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     });
 
     // Now navigate to 1-2: 1-1 demo main.c transitions to 1-2 4-function starter
-    fireEvent.click(screen.getByRole('button', { name: '[3. Tech Tree & Cert]' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tech Tree & Cert' }));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-1-2')).toBeInTheDocument();
     });
@@ -1368,13 +1397,13 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
       });
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '[3. Tech Tree & Cert]' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tech Tree & Cert' }));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-0-1')).toBeInTheDocument();
     });
     fireEvent.doubleClick(screen.getByTestId('tech-node-0-1'));
 
-    fireEvent.click(screen.getByRole('button', { name: '[3. Tech Tree & Cert]' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tech Tree & Cert' }));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-1-2')).toBeInTheDocument();
     });

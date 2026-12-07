@@ -67,7 +67,9 @@ describe('BuildPipelineOverlay & HUD Mode Switch', () => {
     });
     const lockedBtn = screen.getByTestId('hud-mode-build-pipeline');
     expect(lockedBtn).toBeDisabled();
-    expect(lockedBtn.textContent).toContain('🔒');
+    expect(lockedBtn).toHaveClass('is-locked');
+    expect(lockedBtn.querySelector('svg[data-icon="lock"][aria-hidden="true"]')).not.toBeNull();
+    expect(lockedBtn.textContent).not.toContain('🔒');
 
     unmount();
 

@@ -3,6 +3,7 @@ import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/Diagn
 import type { BottomPanelTab } from '../../core/persistence/WorkspacePersistence';
 import { InlineConceptText } from './InlineConceptText';
 import { ResizeSash } from './ResizeSash';
+import { WorkbenchIcon } from './WorkbenchIcons';
 
 export type DrawerTab = BottomPanelTab;
 
@@ -119,7 +120,8 @@ export function DiagnosticsDrawer({
               disabled
               title="스테이지 1-3부터 해금됩니다"
             >
-              🔒 Oscilloscope
+              <WorkbenchIcon name="lock" size={12} />
+              <span>Oscilloscope</span>
             </button>
           )}
           <button
@@ -168,7 +170,8 @@ export function DiagnosticsDrawer({
               disabled
               title="스테이지 1-4 클리어 시 해금됩니다"
             >
-              🔒 UART0
+              <WorkbenchIcon name="lock" size={12} />
+              <span>UART0</span>
             </button>
           )}
         </div>
@@ -314,7 +317,8 @@ export function DiagnosticsDrawer({
                             onApplyQuickFix(diag.quickFix!);
                           }}
                         >
-                          ⚡ Quick Fix: {diag.quickFix.label}
+                          <WorkbenchIcon name="bolt" size={13} />
+                          <span>Quick Fix: {diag.quickFix.label}</span>
                         </button>
                       </div>
                     )}

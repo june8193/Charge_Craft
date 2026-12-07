@@ -56,16 +56,23 @@ describe('Home Screen (A-2) Launch & New Game Flow', () => {
     expect(within(helpDropdown).getByText('버전 정보')).toBeInTheDocument();
     expect(within(helpDropdown).queryByText('Docs & Help')).not.toBeInTheDocument();
 
-    // Home screen A-2 content
+    // Home screen D2 content
     const home = screen.getByTestId('home-screen');
-    expect(home).toHaveTextContent('⚡ RV32IM • IEC 61851-1 EVSE');
+    expect(home.querySelector('.cc-home-badge [data-icon="bolt"]')).toBeInTheDocument();
+    expect(home).toHaveTextContent('RV32IM • IEC 61851-1 EVSE');
+    expect(home).not.toHaveTextContent('⚡');
     expect(home).toHaveTextContent('CHARGE CRAFT');
 
     const continueBtn = screen.getByTestId('home-continue-btn');
     expect(continueBtn).toBeDisabled();
     expect(continueBtn).toHaveTextContent(/저장된 진행 기록이 없습니다/);
+    expect(within(continueBtn).queryByRole('progressbar')).not.toBeInTheDocument();
 
+    const secondaryActions = screen.getByTestId('home-secondary-actions');
     const newGameBtn = screen.getByTestId('home-new-game-btn');
+    const quitBtn = screen.getByTestId('home-quit-btn');
+    expect(secondaryActions).toContainElement(newGameBtn);
+    expect(secondaryActions).toContainElement(quitBtn);
     expect(newGameBtn).toBeEnabled();
     expect(newGameBtn).toHaveClass('is-primary');
 
@@ -168,9 +175,12 @@ describe('Home Screen (A-2) Launch & New Game Flow', () => {
     const continueBtn = screen.getByTestId('home-continue-btn');
     expect(continueBtn).toBeEnabled();
     expect(continueBtn).toHaveClass('is-primary');
-    expect(continueBtn).toHaveTextContent(/▶ 이어하기/);
+    expect(continueBtn).toHaveTextContent(/이어하기/);
     expect(continueBtn).toHaveTextContent(/2-1/);
     expect(screen.getByTestId('home-continue-cert')).toHaveTextContent('Ch 1 Certified');
+    const progressBar = within(continueBtn).getByRole('progressbar');
+    expect(progressBar).toHaveAttribute('aria-valuemin', '0');
+    expect(progressBar).toHaveAttribute('aria-valuenow', '5');
 
     const newGameBtn = screen.getByTestId('home-new-game-btn');
     expect(newGameBtn).not.toHaveClass('is-primary');
