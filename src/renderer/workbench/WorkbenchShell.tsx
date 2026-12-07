@@ -126,6 +126,18 @@ import {
   type MainSurfaceScreen,
 } from './HomeScreen';
 import { TestbedStage } from './TestbedStage';
+import { VerifyClearModal } from './VerifyClearModal';
+import {
+  applyVerificationResult,
+  applyVerifyBuildError,
+  dismissVerifyFeedbackInline,
+  dismissVerifyFeedbackModal,
+  extractRegressedStageIds,
+  markVerifyFeedbackStale,
+  mergeVerifyRegressions,
+  recommendNextStage,
+  type VerifyFeedbackState,
+} from './verifyFeedbackModel';
 import { TitleBar, type TitleBarMenu } from './TitleBar';
 import { formatUpdateProgressLabel, UpdateBanner } from './UpdateBanner';
 import { formatWindowTitle } from '../../main/windowChrome';
@@ -219,6 +231,15 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const [isBuilding, setIsBuilding] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
+  const [verifyFeedback, setVerifyFeedback] = useState<VerifyFeedbackState | null>(null);
+  const verifyRunSeqRef = useRef(0);
+  const recommendedNextStage = useMemo(
+    () =>
+      verifyFeedback?.outcome === 'pass'
+        ? recommendNextStage(activeStageId, stageProgress, registry)
+        : null,
+    [activeStageId, registry, stageProgress, verifyFeedback?.outcome],
+  );
   const [memoryUsage, setMemoryUsage] = useState<MemoryUsageSummary | null>(null);
   const [diagnostics, setDiagnostics] = useState<BuildDiagnostic[]>([]);
   const [rawLog, setRawLog] = useState('');
@@ -478,8 +499,10 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
     let disposed = false;
     const unsubVerify = client.subscribeVerify((result) => {
+      const runSeq = verifyRunSeqRef.current;
       setIsVerifying(false);
       setSimSnapshot(result.snapshot);
+      setVerifyFeedback(applyVerificationResult(result));
       if (result.passed) {
         setDiagnostics([]);
       } else if (result.failureDiagnostic) {
@@ -573,8 +596,21 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
             recheckedCh1To3 ?? recheckCh4Stages(result.stageId, nextProgress, runRecheckBuild),
         )
         .then((recheckedProgress) => {
-          if (!disposed && recheckedProgress) {
-            commitProgress(recheckedProgress, nextSnapshots);
+          if (disposed || !recheckedProgress) {
+            return;
+          }
+          commitProgress(recheckedProgress, nextSnapshots);
+          if (
+            result.passed &&
+            verifyRunSeqRef.current === runSeq &&
+            latestWorkspaceRef.current.layout?.activeStageId === result.stageId
+          ) {
+            const regressedIds = extractRegressedStageIds(recheckedProgress, result.stageId);
+            if (regressedIds.length > 0) {
+              setVerifyFeedback((prev) =>
+                mergeVerifyRegressions(prev, result.stageId, regressedIds),
+              );
+            }
           }
         });
     });
@@ -702,6 +738,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       }
       elfDirtyRef.current = true;
       cachedMainObjectRef.current = null;
+      setVerifyFeedback((prev) => markVerifyFeedbackStale(prev));
       setDirtyPaths((prev) => {
         if (prev.has(targetPath)) {
           return prev;
@@ -746,6 +783,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     ) => {
       elfDirtyRef.current = true;
       cachedMainObjectRef.current = null;
+      setVerifyFeedback((prev) => markVerifyFeedbackStale(prev));
       setPlayerFiles(nextFiles);
       setBuildConfig(nextBuildConfig);
       setLayout((prev) => {
@@ -1030,7 +1068,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   }, []);
 
   const handleVerify = useCallback(async () => {
+    verifyRunSeqRef.current += 1;
     setIsVerifying(true);
+    setVerifyFeedback(null);
     setCursorSnapshot(null);
     setScopeFrames([]);
     try {
@@ -1043,6 +1083,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       setRawLog(result.rawLog);
       if (!result.ok) {
         setDiagnostics(result.diagnostics);
+        setVerifyFeedback(applyVerifyBuildError(activeStageId, result.diagnostics));
         openBottomTab('diag');
         setIsVerifying(false);
         return;
@@ -1268,6 +1309,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         setBuildConfig(injected.buildConfig);
       }
       setManualSectionId(nextStage.defaultManualSectionId ?? 'mcu-gpio');
+      verifyRunSeqRef.current += 1;
+      setVerifyFeedback(null);
       setSpotlightState(
         createInitialSpotlightState(
           stageId,
@@ -1534,6 +1577,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     elfDirtyRef.current = true;
     cachedMainObjectRef.current = null;
     resetSimulationSession();
+    verifyRunSeqRef.current += 1;
+    setVerifyFeedback(null);
   }, [resetSimulationSession]);
 
   const handleStartNewGameFromHome = useCallback(async () => {
@@ -1584,6 +1629,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     }
 
     resetSimulationSession();
+    verifyRunSeqRef.current += 1;
+    setVerifyFeedback(null);
 
     const pendingPopped = [...poppedOutTabsRef.current.values()];
     await bridge.closeAllAuxiliaryWindows?.();
@@ -2126,6 +2173,16 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                   onSetRelayWelded={(welded) => simClientRef.current?.setRelayWelded(welded)}
                   onSetCurrentMa={(ma) => simClientRef.current?.setCurrentMa(ma)}
                   onSetTempC={(tempC) => simClientRef.current?.setTempC(tempC)}
+                  verifyFeedback={verifyFeedback}
+                  recommendedNextStage={recommendedNextStage}
+                  onNavigateToStage={handleSelectStage}
+                  onOpenTechTree={() =>
+                    updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }))
+                  }
+                  onOpenDiagnostics={() => openBottomTab('diag')}
+                  onDismissVerifyFeedback={() =>
+                    setVerifyFeedback((prev) => dismissVerifyFeedbackInline(prev))
+                  }
                 />
               </aside>
             </>
@@ -2274,6 +2331,17 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
             </div>
           </div>
         )}
+        <VerifyClearModal
+          feedback={verifyFeedback}
+          stageTitle={activeStage?.title ?? activeStageId}
+          recommendedNextStage={recommendedNextStage}
+          onClose={() => setVerifyFeedback((prev) => dismissVerifyFeedbackModal(prev))}
+          onNavigateToStage={handleSelectStage}
+          onOpenTechTree={() => {
+            setVerifyFeedback((prev) => dismissVerifyFeedbackModal(prev));
+            updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }));
+          }}
+        />
         {layout.activeMode === 'lab' &&
           activeStageId === SPOTLIGHT_STAGE_ID &&
           spotlightState.isVisible &&
