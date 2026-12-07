@@ -40,6 +40,48 @@ function runElf(elfBytes: Uint8Array, maxCycles = 200_000, onStep?: (core: Rv32i
   return { core, bus, parsed, totalCycles };
 }
 
+async function buildElfWith(
+  toolchain: NativeCompilerToolchain,
+  src: string,
+  flags: readonly string[],
+  optFlag: string,
+) {
+  const vfs = new WorkspaceVfs({ overlayFiles: SYSTEM_OVERLAY_FILES });
+  vfs.write('src/main.c', src);
+  const files: Record<string, string> = {};
+  for (const item of vfs.list()) {
+    files[item.path] = item.content;
+  }
+  const res = await toolchain.runBuildPipeline({
+    files,
+    entrySourcePath: 'src/main.c',
+    sourcePaths: ['src/main.c'],
+    linkObjectPaths: ['build/src/main.o'],
+    includeDirs: ['include'],
+    extraFlags: [optFlag],
+    crt0Path: 'system/crt0.s',
+    linkerScriptPath: 'system/linker.ld',
+    includeDir: 'system/include',
+    targetFlags: flags,
+  });
+  if (!res.ok || !res.elfBytes) {
+    throw new Error(`Build failed: ${res.rawLog}`);
+  }
+  return { elfBytes: res.elfBytes, parsed: parseElf32(res.elfBytes) };
+}
+
+function readGlobalView(
+  core: Rv32imCore,
+  parsed: ReturnType<typeof parseElf32>,
+  name: string,
+): DataView {
+  const sym = parsed.symbols.find((s) => s.name === name);
+  expect(sym).toBeDefined();
+  const bytes = core.readMemoryBytes(sym!.address, 4);
+  expect(bytes).not.toBeNull();
+  return new DataView(bytes!.buffer);
+}
+
 describe('RV32F Hardware FPU E2E & Preemptive ISR Context', () => {
   it('executes float with 1-cycle RV32F and falls back double to soft-float under -march=rv32imf -mabi=ilp32', async () => {
     const toolchain = new NativeCompilerToolchain();
@@ -73,34 +115,9 @@ describe('RV32F Hardware FPU E2E & Preemptive ISR Context', () => {
       }
     `;
 
-    const buildWith = async (src: string, flags: readonly string[]) => {
-      const vfs = new WorkspaceVfs({ overlayFiles: SYSTEM_OVERLAY_FILES });
-      vfs.write('src/main.c', src);
-      const files: Record<string, string> = {};
-      for (const item of vfs.list()) {
-        files[item.path] = item.content;
-      }
-      const res = await toolchain.runBuildPipeline({
-        files,
-        entrySourcePath: 'src/main.c',
-        sourcePaths: ['src/main.c'],
-        linkObjectPaths: ['build/src/main.o'],
-        includeDirs: ['include'],
-        extraFlags: ['-O2'],
-        crt0Path: 'system/crt0.s',
-        linkerScriptPath: 'system/linker.ld',
-        includeDir: 'system/include',
-        targetFlags: flags,
-      });
-      if (!res.ok || !res.elfBytes) {
-        throw new Error(`Build failed: ${res.rawLog}`);
-      }
-      return { elfBytes: res.elfBytes, parsed: parseElf32(res.elfBytes) };
-    };
-
-    const floatHw = await buildWith(floatSource, RV32IMF_FLAGS);
-    const floatSw = await buildWith(floatSource, RV32IM_BASE_FLAGS);
-    const doubleMix = await buildWith(doubleSource, RV32IMF_FLAGS);
+    const floatHw = await buildElfWith(toolchain, floatSource, RV32IMF_FLAGS, '-O2');
+    const floatSw = await buildElfWith(toolchain, floatSource, RV32IM_BASE_FLAGS, '-O2');
+    const doubleMix = await buildElfWith(toolchain, doubleSource, RV32IMF_FLAGS, '-O2');
 
     const hwRun = runElf(floatHw.elfBytes);
     const swRun = runElf(floatSw.elfBytes);
@@ -116,18 +133,14 @@ describe('RV32F Hardware FPU E2E & Preemptive ISR Context', () => {
     expect(textSizeOf(floatHw.parsed)).toBeLessThan(textSizeOf(doubleMix.parsed));
 
     // Verify float result stored in out_val matches expected (~1.8035)
-    const outSym = floatHw.parsed.symbols.find((s) => s.name === 'out_val');
-    expect(outSym).toBeDefined();
-    const outBytes = hwRun.core.readMemoryBytes(outSym!.address, 4)!;
-    const outFloat = new DataView(outBytes.buffer).getFloat32(0, true);
+    const outFloat = readGlobalView(hwRun.core, floatHw.parsed, 'out_val').getFloat32(0, true);
     expect(outFloat).toBeCloseTo(1.8035, 3);
   });
 
   it('preserves caller-saved FP registers and fcsr across preemptive ISR under -march=rv32imf', async () => {
     const toolchain = new NativeCompilerToolchain();
-    const vfs = new WorkspaceVfs({ overlayFiles: SYSTEM_OVERLAY_FILES });
-    vfs.write(
-      'src/main.c',
+    const res = await buildElfWith(
+      toolchain,
       `
       #include <stdint.h>
       #define IRQ_IPR (*(volatile uint32_t *)0x${IRQ_CTRL_BASE.toString(16)} + 0)
@@ -178,27 +191,9 @@ describe('RV32F Hardware FPU E2E & Preemptive ISR Context', () => {
         return 0;
       }
       `,
+      RV32IMF_FLAGS,
+      '-O1',
     );
-
-    const files: Record<string, string> = {};
-    for (const item of vfs.list()) {
-      files[item.path] = item.content;
-    }
-    const res = await toolchain.runBuildPipeline({
-      files,
-      entrySourcePath: 'src/main.c',
-      sourcePaths: ['src/main.c'],
-      linkObjectPaths: ['build/src/main.o'],
-      includeDirs: ['include'],
-      extraFlags: ['-O1'],
-      crt0Path: 'system/crt0.s',
-      linkerScriptPath: 'system/linker.ld',
-      includeDir: 'system/include',
-      targetFlags: RV32IMF_FLAGS,
-    });
-    if (!res.ok || !res.elfBytes) {
-      throw new Error(`Build failed: ${res.rawLog}`);
-    }
 
     let irqRaised = false;
     const { core, parsed } = runElf(res.elfBytes, 100_000, (_core, bus, cycle) => {
@@ -210,20 +205,11 @@ describe('RV32F Hardware FPU E2E & Preemptive ISR Context', () => {
       }
     });
 
-    const readU32 = (name: string) => {
-      const sym = parsed.symbols.find((s) => s.name === name)!;
-      const bytes = core.readMemoryBytes(sym.address, 4)!;
-      return new DataView(bytes.buffer).getUint32(0, true);
-    };
-    const readF32 = (name: string) => {
-      const sym = parsed.symbols.find((s) => s.name === name)!;
-      const bytes = core.readMemoryBytes(sym.address, 4)!;
-      return new DataView(bytes.buffer).getFloat32(0, true);
-    };
-
-    expect(readU32('isr_count')).toBe(1);
-    expect(readF32('main_result')).toBe(45.75);
-    expect(readU32('main_fcsr_after')).toBe(readU32('main_fcsr_before'));
+    expect(readGlobalView(core, parsed, 'isr_count').getUint32(0, true)).toBe(1);
+    expect(readGlobalView(core, parsed, 'main_result').getFloat32(0, true)).toBe(45.75);
+    expect(readGlobalView(core, parsed, 'main_fcsr_after').getUint32(0, true)).toBe(
+      readGlobalView(core, parsed, 'main_fcsr_before').getUint32(0, true),
+    );
     expect(SRAM_BASE).toBeGreaterThan(0);
   });
 });

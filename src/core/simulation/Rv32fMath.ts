@@ -82,6 +82,29 @@ function shiftRightWithSticky(v: bigint, shift: number): bigint {
   return (v >> s) | lost;
 }
 
+function shouldRoundUp(
+  rm: number,
+  sign: number,
+  lsb: number,
+  guard: number,
+  sticky: number,
+): boolean {
+  const inexact = guard !== 0 || sticky !== 0;
+  if (rm === RM_RNE) {
+    return guard === 1 && (sticky === 1 || lsb === 1);
+  }
+  if (rm === RM_RDN) {
+    return sign === 1 && inexact;
+  }
+  if (rm === RM_RUP) {
+    return sign === 0 && inexact;
+  }
+  if (rm === RM_RMM) {
+    return guard === 1;
+  }
+  return false;
+}
+
 /**
  * Rounds and packs a non-zero finite value (-1)^sign * (sig * 2^(exp - 26)),
  * where bit 26 of sig corresponds to 2^0 of the normalized 24-bit significand
@@ -116,22 +139,9 @@ export function roundPackF32(sign: number, exp: number, sig: bigint, rm: number)
   const inexact = grs !== 0;
 
   const g = (grs >> 2) & 1;
-  const r = (grs >> 1) & 1;
-  const s = grs & 1;
-  const lsb = m & 1;
+  const rOrS = (grs & 3) !== 0 ? 1 : 0;
 
-  let inc = false;
-  if (rm === RM_RNE) {
-    inc = g === 1 && (r === 1 || s === 1 || lsb === 1);
-  } else if (rm === RM_RDN) {
-    inc = sign === 1 && inexact;
-  } else if (rm === RM_RUP) {
-    inc = sign === 0 && inexact;
-  } else if (rm === RM_RMM) {
-    inc = g === 1;
-  }
-
-  if (inc) {
+  if (shouldRoundUp(rm, sign, m & 1, g, rOrS)) {
     m += 1;
     if (m === 0x1000000) {
       m = 0x800000;
@@ -577,18 +587,7 @@ export function fcvtToIntF32(
   }
 
   const inexact = !remZero;
-  let inc = false;
-  if (rm === RM_RNE) {
-    inc = guardBit === 1 && (stickyBit === 1 || (intMag & 1n) === 1n);
-  } else if (rm === RM_RDN) {
-    inc = a.sign === 1 && inexact;
-  } else if (rm === RM_RUP) {
-    inc = a.sign === 0 && inexact;
-  } else if (rm === RM_RMM) {
-    inc = guardBit === 1;
-  }
-
-  if (inc) {
+  if (shouldRoundUp(rm, a.sign, Number(intMag & 1n), guardBit, stickyBit)) {
     intMag += 1n;
   }
 

@@ -230,9 +230,13 @@ export class Rv32imCore {
     return csr === 0x001 || csr === 0x002 || csr === 0x003;
   }
 
-  private resolveRoundingMode(rmField: number): number | null {
+  private requireRoundingMode(rmField: number, pc: number): number | null {
     const rm = rmField === 7 ? (this.fcsr >>> 5) & 0x7 : rmField;
-    return rm <= 4 ? rm : null;
+    if (rm > 4) {
+      this.triggerFault('illegal_instruction', pc);
+      return null;
+    }
+    return rm;
   }
 
   private commitFpResult(rd: number, bits: number, flags: number): void {
@@ -721,11 +725,8 @@ export class Rv32imCore {
           this.triggerFault('illegal_instruction', pc);
           return;
         }
-        const rm = this.resolveRoundingMode(funct3);
-        if (rm === null) {
-          this.triggerFault('illegal_instruction', pc);
-          return;
-        }
+        const rm = this.requireRoundingMode(funct3, pc);
+        if (rm === null) return;
         const rs3 = (insn >>> 27) & 0x1f;
         const negProd = opcode === 0x4b || opcode === 0x4f;
         const negC = opcode === 0x47 || opcode === 0x4f;
@@ -740,11 +741,8 @@ export class Rv32imCore {
           return;
         }
         if (funct7 === 0x00 || funct7 === 0x04 || funct7 === 0x08 || funct7 === 0x0c) {
-          const rm = this.resolveRoundingMode(funct3);
-          if (rm === null) {
-            this.triggerFault('illegal_instruction', pc);
-            return;
-          }
+          const rm = this.requireRoundingMode(funct3, pc);
+          if (rm === null) return;
           const a = this.fregs[rs1];
           const b = this.fregs[rs2];
           const res =
@@ -759,11 +757,8 @@ export class Rv32imCore {
           break;
         }
         if (funct7 === 0x2c && rs2 === 0) {
-          const rm = this.resolveRoundingMode(funct3);
-          if (rm === null) {
-            this.triggerFault('illegal_instruction', pc);
-            return;
-          }
+          const rm = this.requireRoundingMode(funct3, pc);
+          if (rm === null) return;
           const res = fsqrtF32(this.fregs[rs1], rm);
           this.commitFpResult(rd, res.bits, res.flags);
           break;
@@ -789,22 +784,16 @@ export class Rv32imCore {
         }
         if (funct7 === 0x60 && (rs2 === 0 || rs2 === 1)) {
           // FCVT.W.S / FCVT.WU.S
-          const rm = this.resolveRoundingMode(funct3);
-          if (rm === null) {
-            this.triggerFault('illegal_instruction', pc);
-            return;
-          }
+          const rm = this.requireRoundingMode(funct3, pc);
+          if (rm === null) return;
           const res = fcvtToIntF32(this.fregs[rs1], rm, rs2 === 1);
           this.commitIntFpResult(rd, res.value, res.flags);
           break;
         }
         if (funct7 === 0x68 && (rs2 === 0 || rs2 === 1)) {
           // FCVT.S.W / FCVT.S.WU
-          const rm = this.resolveRoundingMode(funct3);
-          if (rm === null) {
-            this.triggerFault('illegal_instruction', pc);
-            return;
-          }
+          const rm = this.requireRoundingMode(funct3, pc);
+          if (rm === null) return;
           const res = fcvtFromIntF32(this.regs[rs1], rm, rs2 === 1);
           this.commitFpResult(rd, res.bits, res.flags);
           break;
