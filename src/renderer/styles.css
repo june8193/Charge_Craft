@@ -4634,3 +4634,132 @@ body,
   font-size: 12px;
   color: #e0f2fe;
 }
+
+/* ===== Home Screen (A-2) ===== */
+.cc-home-shell {
+  display: flex;
+  flex-direction: column;
+}
+
+.cc-home-screen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 24px;
+  background:
+    radial-gradient(circle at 50% 30%, rgba(59, 110, 165, 0.14), transparent 58%),
+    var(--cc-bg);
+}
+
+.cc-home-hero {
+  width: 100%;
+  max-width: 460px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+
+.cc-home-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--cc-surface);
+  border: 1px solid var(--cc-border);
+  color: var(--cc-accent-text);
+  font-family: var(--cc-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.cc-home-title {
+  margin: 4px 0 0;
+  font-size: 36px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--cc-text-strong);
+}
+
+.cc-home-subtitle {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--cc-muted);
+}
+
+.cc-home-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cc-home-btn {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 13px 18px;
+  border-radius: var(--cc-radius);
+  border: 1px solid var(--cc-border);
+  background: var(--cc-surface);
+  color: var(--cc-text);
+  font-family: var(--cc-font-ui);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.cc-home-btn:hover:not(:disabled) {
+  background: var(--cc-panel-alt);
+  border-color: var(--cc-accent-border);
+}
+
+.cc-home-btn.is-primary {
+  background: var(--cc-accent);
+  border-color: var(--cc-accent-border);
+  color: var(--cc-accent-fg);
+}
+
+.cc-home-btn.is-primary:hover:not(:disabled) {
+  background: #467cb8;
+}
+
+.cc-home-btn:disabled,
+.cc-home-btn.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cc-home-btn-label {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.cc-home-btn-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--cc-muted);
+}
+
+.cc-home-btn.is-primary .cc-home-btn-meta {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.cc-home-cert-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(78, 201, 139, 0.18);
+  border: 1px solid rgba(78, 201, 139, 0.45);
+  color: var(--cc-green);
+  font-size: 11px;
+  font-weight: 600;
+}

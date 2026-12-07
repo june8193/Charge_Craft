@@ -167,6 +167,7 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
       activeVfs = loaded.vfs;
       activeBuildConfig = loaded.buildConfig;
       return {
+        hasSavedWorkspace: loaded.hasSavedWorkspace,
         playerFiles: activeVfs.getPlayerFiles(),
         layout: loaded.layout,
         stageProgress: loaded.stageProgress,
@@ -210,6 +211,7 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
       });
 
       return {
+        hasSavedWorkspace: true,
         playerFiles: activeVfs.getPlayerFiles(),
         layout: payload.layout,
         stageProgress: payload.stageProgress,

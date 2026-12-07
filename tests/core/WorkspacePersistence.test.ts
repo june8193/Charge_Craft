@@ -35,9 +35,11 @@ import {
 } from '../../src/core/persistence/MilestoneSnapshots';
 import {
   exportWorkspaceZip,
+  importDockedWorkspaceZip,
   importWorkspaceZip,
   parseZipArchive,
 } from '../../src/core/persistence/ZipArchive';
+import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 
 describe('WorkspacePersistence', () => {
   it('saves and restores SaveEnvelope v1 excluding binary artifacts', async () => {
@@ -867,5 +869,65 @@ describe('WorkspacePersistence', () => {
     expect(restored.layout.editor.secondaryPane).not.toBeNull();
     expect(restored.layout.editor.primaryPane.tabs).toHaveLength(2);
     expect(restored.vfs.read('include/gpio.h')?.content).toBe('#pragma once\n');
+  });
+
+  it('reports hasSavedWorkspace false before first save and true after save or bridge save', async () => {
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    const viewport = { width: 1280, height: 720 };
+
+    const initial = await persistence.loadDocked({
+      viewport,
+      starterFiles: { 'src/main.c': 'int main(void) { return 0; }\n' },
+    });
+    expect(initial.hasSavedWorkspace).toBe(false);
+
+    await persistence.saveDocked({
+      vfs: initial.vfs,
+      layout: initial.layout,
+      stageProgress: initial.stageProgress,
+      buildConfig: initial.buildConfig,
+    });
+
+    const afterSave = await persistence.loadDocked({ viewport });
+    expect(afterSave.hasSavedWorkspace).toBe(true);
+
+    // Bridge contract
+    const bridge = createInMemoryWorkspaceBridge();
+    const bridgeInitial = await bridge.loadWorkspace(viewport);
+    expect(bridgeInitial.hasSavedWorkspace).toBe(false);
+
+    const savedDto = await bridge.saveWorkspace({
+      playerFiles: bridgeInitial.playerFiles,
+      layout: bridgeInitial.layout,
+      stageProgress: bridgeInitial.stageProgress,
+      milestoneSnapshots: bridgeInitial.milestoneSnapshots,
+      buildConfig: bridgeInitial.buildConfig,
+    });
+    expect(savedDto.hasSavedWorkspace).toBe(true);
+
+    const bridgeReloaded = await bridge.loadWorkspace(viewport);
+    expect(bridgeReloaded.hasSavedWorkspace).toBe(true);
+
+    // .zip backup import into a fresh workspace also transitions hasSavedWorkspace to true
+    const zipBytes = exportWorkspaceZip({
+      playerFiles: bridgeReloaded.playerFiles,
+      layout: bridgeReloaded.layout,
+      stageProgress: bridgeReloaded.stageProgress,
+      milestoneSnapshots: bridgeReloaded.milestoneSnapshots,
+      buildConfig: bridgeReloaded.buildConfig,
+    });
+    const freshBridge = createInMemoryWorkspaceBridge();
+    expect((await freshBridge.loadWorkspace(viewport)).hasSavedWorkspace).toBe(false);
+    const imported = await importDockedWorkspaceZip(zipBytes, { viewport });
+    const importedSaved = await freshBridge.saveWorkspace({
+      playerFiles: imported.vfs.getPlayerFiles(),
+      layout: imported.layout,
+      stageProgress: imported.stageProgress,
+      milestoneSnapshots: imported.milestoneSnapshots,
+      buildConfig: imported.buildConfig,
+    });
+    expect(importedSaved.hasSavedWorkspace).toBe(true);
+    expect((await freshBridge.loadWorkspace(viewport)).hasSavedWorkspace).toBe(true);
   });
 });

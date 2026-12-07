@@ -95,6 +95,7 @@ export type AuxiliaryCommand =
   | { type: 'open-manual-section'; manualSectionId: string };
 
 export interface WorkspaceSnapshotDto {
+  hasSavedWorkspace: boolean;
   playerFiles: PlayerFileRecord[];
   layout: DockedWorkbenchLayout;
   stageProgress: Record<string, StageProgressEntry>;
@@ -102,7 +103,9 @@ export interface WorkspaceSnapshotDto {
   buildConfig?: BuildConfiguration;
 }
 
-export type WorkspaceSavePayload = WorkspaceSnapshotDto;
+export type WorkspaceSavePayload = Omit<WorkspaceSnapshotDto, 'hasSavedWorkspace'> & {
+  hasSavedWorkspace?: boolean;
+};
 
 export interface WorkspaceBridgeApi {
   loadWorkspace(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;

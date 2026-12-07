@@ -93,6 +93,7 @@ import {
   type AuxiliarySyncState,
   type WorkspaceBridgeApi,
   type WorkspaceSavePayload,
+  type WorkspaceSnapshotDto,
 } from '../../main/ipcContract';
 import { SimulationClient } from '../simulation/SimulationClient';
 import { type EditorJumpLocation } from './CodeMirrorEditor';
@@ -120,6 +121,11 @@ import { InlineConceptProvider } from './InlineConceptText';
 import { BuildPipelineOverlay } from './BuildPipelineOverlay';
 import { StatusBar } from './StatusBar';
 import { TechTreeOverlay } from './TechTreeOverlay';
+import {
+  HomeScreen,
+  type HomeCampaignSummary,
+  type MainSurfaceScreen,
+} from './HomeScreen';
 import { TestbedStage } from './TestbedStage';
 import { TitleBar, type TitleBarMenu } from './TitleBar';
 import { formatUpdateProgressLabel, UpdateBanner } from './UpdateBanner';
@@ -192,9 +198,12 @@ function toDrawerTab(tab: BottomPanelTab, isScopeUnlocked: boolean): DrawerTab {
 
 interface WorkbenchShellProps {
   bridge: WorkspaceBridgeApi;
+  initialScreen?: MainSurfaceScreen;
 }
 
-export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
+export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: WorkbenchShellProps) {
+  const [screen, setScreen] = useState<MainSurfaceScreen>(initialScreen);
+  const [hasSavedWorkspace, setHasSavedWorkspace] = useState(false);
   const [playerFiles, setPlayerFiles] = useState<PlayerFileRecord[]>([]);
   const [layout, setLayout] = useState<DockedWorkbenchLayout | null>(null);
   const [stageProgress, setStageProgress] = useState<Record<string, StageProgressEntry>>({});
@@ -584,34 +593,45 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     };
   }, [bridge, openBottomTab, registry, updateLayout]);
 
+  const applyWorkspaceSnapshot = useCallback(
+    (snapshot: WorkspaceSnapshotDto, fallbackBuildConfig?: BuildConfiguration) => {
+      const resolvedBuildConfig =
+        snapshot.buildConfig ??
+        fallbackBuildConfig ??
+        createDefaultBuildConfiguration(snapshot.playerFiles);
+      const ensured = ensureStage4Makefile(
+        snapshot.playerFiles,
+        snapshot.layout.activeStageId,
+        resolvedBuildConfig,
+      );
+      setPlayerFiles(ensured.playerFiles);
+      setLayout(snapshot.layout);
+      setStageProgress(snapshot.stageProgress);
+      setMilestoneSnapshots(snapshot.milestoneSnapshots ?? {});
+      setBuildConfig(resolvedBuildConfig);
+      setHasSavedWorkspace(snapshot.hasSavedWorkspace);
+      const loadedStageId = snapshot.layout.activeStageId ?? DEFAULT_STAGE_ID;
+      const isStage01Cleared = snapshot.stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared';
+      setSpotlightState(createInitialSpotlightState(loadedStageId, isStage01Cleared));
+      return { ensured, resolvedBuildConfig };
+    },
+    [],
+  );
+
   useEffect(() => {
     let active = true;
     void bridge.loadWorkspace(getViewportSize()).then((snapshot) => {
       if (!active) {
         return;
       }
-      const loadedBuildConfig =
-        snapshot.buildConfig ?? createDefaultBuildConfiguration(snapshot.playerFiles);
-      const ensured = ensureStage4Makefile(
-        snapshot.playerFiles,
-        snapshot.layout.activeStageId,
-        loadedBuildConfig,
-      );
-      setPlayerFiles(ensured.playerFiles);
-      setLayout(snapshot.layout);
-      setStageProgress(snapshot.stageProgress);
-      setMilestoneSnapshots(snapshot.milestoneSnapshots ?? {});
-      setBuildConfig(loadedBuildConfig);
-      const loadedStageId = snapshot.layout.activeStageId ?? DEFAULT_STAGE_ID;
-      const isStage01Cleared = snapshot.stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared';
-      setSpotlightState(createInitialSpotlightState(loadedStageId, isStage01Cleared));
+      const { ensured, resolvedBuildConfig } = applyWorkspaceSnapshot(snapshot);
       if (ensured.added) {
         void bridge.saveWorkspace({
           playerFiles: ensured.playerFiles,
           layout: snapshot.layout,
           stageProgress: snapshot.stageProgress,
           milestoneSnapshots: snapshot.milestoneSnapshots ?? {},
-          buildConfig: loadedBuildConfig,
+          buildConfig: resolvedBuildConfig,
         });
       }
     });
@@ -622,7 +642,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         clearTimeout(saveTimerRef.current);
       }
     };
-  }, [bridge]);
+  }, [applyWorkspaceSnapshot, bridge]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -1473,8 +1493,90 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
     return { label: '업데이트 확인…', disabled: false };
   }, [updateStatus]);
 
-  const titleBarMenus: TitleBarMenu[] = useMemo(
-    () => [
+  const homeSummary: HomeCampaignSummary = useMemo(() => {
+    const allNodes = techTree.chapters.flatMap((c) => c.nodes);
+    const clearedCount = allNodes.filter((n) => n.status === 'cleared').length;
+    const latestCertLabel =
+      certifiedBadges.length > 0
+        ? certifiedBadges[certifiedBadges.length - 1]?.certLabel
+        : undefined;
+    return {
+      hasSavedWorkspace,
+      activeStageId,
+      activeStageTitle: activeStage?.title ?? activeStageId,
+      clearedCount,
+      totalCount: allNodes.length,
+      ...(latestCertLabel ? { latestCertLabel } : {}),
+    };
+  }, [activeStage?.title, activeStageId, certifiedBadges, hasSavedWorkspace, techTree.chapters]);
+
+  const handleContinueFromHome = useCallback(() => {
+    updateLayout((prev) => ({
+      ...prev,
+      activeMode: 'tech_tree',
+    }));
+    setScreen('workbench');
+  }, [updateLayout]);
+
+  const handleStartNewGameFromHome = useCallback(async () => {
+    const nextLayout: DockedWorkbenchLayout = {
+      ...createDefaultDockedWorkbenchLayout(getViewportSize()),
+      activeStageId: DEFAULT_STAGE_ID,
+      activeMode: 'tech_tree',
+    };
+    const nextFiles = playerFiles.length > 0 ? playerFiles : [];
+    const saved = await bridge.saveWorkspace({
+      playerFiles: nextFiles,
+      layout: nextLayout,
+      stageProgress,
+      milestoneSnapshots,
+      buildConfig,
+    });
+    applyWorkspaceSnapshot(saved, buildConfig);
+    setScreen('workbench');
+  }, [applyWorkspaceSnapshot, bridge, buildConfig, milestoneSnapshots, playerFiles, stageProgress]);
+
+  const titleBarMenus: TitleBarMenu[] = useMemo(() => {
+    const helpMenuItems: TitleBarMenu['items'] = [
+      ...(screen === 'workbench'
+        ? [
+            {
+              kind: 'item' as const,
+              id: 'docs',
+              label: 'Docs & Help',
+              onSelect: () => {
+                updateLayout((prev) => ({
+                  ...prev,
+                  activeMode: 'lab',
+                  leftSidebar: {
+                    ...prev.leftSidebar,
+                    isOpen: true,
+                    view: 'docs',
+                  },
+                }));
+              },
+            },
+          ]
+        : []),
+      {
+        kind: 'item',
+        id: 'check-update',
+        label: helpUpdateMenu.label,
+        disabled: helpUpdateMenu.disabled,
+        onSelect: handleCheckForUpdates,
+      },
+      { kind: 'separator', id: 'help-sep' },
+      {
+        kind: 'item',
+        id: 'version',
+        label: '버전 정보',
+        onSelect: () => {
+          void bridge.showAppVersion?.();
+        },
+      },
+    ];
+
+    return [
       {
         id: 'file',
         label: 'File',
@@ -1492,48 +1594,43 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
       {
         id: 'help',
         label: 'Help',
-        items: [
-          {
-            kind: 'item',
-            id: 'docs',
-            label: 'Docs & Help',
-            onSelect: () => {
-              updateLayout((prev) => ({
-                ...prev,
-                activeMode: 'lab',
-                leftSidebar: {
-                  ...prev.leftSidebar,
-                  isOpen: true,
-                  view: 'docs',
-                },
-              }));
-            },
-          },
-          {
-            kind: 'item',
-            id: 'check-update',
-            label: helpUpdateMenu.label,
-            disabled: helpUpdateMenu.disabled,
-            onSelect: handleCheckForUpdates,
-          },
-          { kind: 'separator', id: 'help-sep' },
-          {
-            kind: 'item',
-            id: 'version',
-            label: '버전 정보',
-            onSelect: () => {
-              void bridge.showAppVersion?.();
-            },
-          },
-        ],
+        items: helpMenuItems,
       },
-    ],
-    [bridge, handleCheckForUpdates, helpUpdateMenu.disabled, helpUpdateMenu.label, updateLayout],
-  );
+    ];
+  }, [
+    bridge,
+    handleCheckForUpdates,
+    helpUpdateMenu.disabled,
+    helpUpdateMenu.label,
+    screen,
+    updateLayout,
+  ]);
 
   if (!layout) {
     return (
       <div className="cc-workbench-root cc-docked-shell" data-testid="workbench-loading" />
+    );
+  }
+
+  if (screen === 'home') {
+    return (
+      <div className="cc-workbench-root cc-docked-shell cc-home-shell" data-testid="home-shell">
+        <TitleBar title={formatWindowTitle(appVersion)} menus={titleBarMenus} />
+        <UpdateBanner
+          status={updateStatus}
+          dismissed={isUpdateBannerDismissed}
+          isInstalling={isInstallingUpdate}
+          onRestartAndInstall={handleRestartAndInstall}
+          onRetry={handleCheckForUpdates}
+          onDismiss={() => setIsUpdateBannerDismissed(true)}
+        />
+        <HomeScreen
+          summary={homeSummary}
+          onContinue={handleContinueFromHome}
+          onNewGame={() => void handleStartNewGameFromHome()}
+          onQuit={() => void bridge.quitApp?.()}
+        />
+      </div>
     );
   }
 

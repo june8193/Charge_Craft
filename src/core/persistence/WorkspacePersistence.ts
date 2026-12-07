@@ -158,6 +158,7 @@ export interface LoadWorkspaceOptions {
 }
 
 export interface LoadedWorkspace {
+  hasSavedWorkspace: boolean;
   vfs: WorkspaceVfs;
   layout: WorkbenchLayout;
   stageProgress: Record<string, StageProgressEntry>;
@@ -174,6 +175,7 @@ export interface SaveDockedWorkspaceInput {
 }
 
 export interface LoadedDockedWorkspace {
+  hasSavedWorkspace: boolean;
   vfs: WorkspaceVfs;
   layout: DockedWorkbenchLayout;
   stageProgress: Record<string, StageProgressEntry>;
@@ -356,6 +358,7 @@ export function hydrateLoadedWorkspace(
   const layout = clampWorkbenchLayout(rawLayout, options.viewport);
 
   return {
+    hasSavedWorkspace: envelope !== null,
     ...core,
     layout,
   };
@@ -374,6 +377,7 @@ export function hydrateLoadedDockedWorkspace(
   const layout = migrateLegacyLayoutToDocked(envelope?.workbenchLayout, options.viewport);
 
   return {
+    hasSavedWorkspace: envelope !== null,
     ...core,
     layout,
   };

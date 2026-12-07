@@ -190,6 +190,10 @@ export function TechTreeOverlay({
     [nodeLayoutById, zoom],
   );
 
+  useEffect(() => {
+    scrollToNode(activeStageId);
+  }, [activeStageId, scrollToNode]);
+
   const scrollToChapter = useCallback(
     (chapterId: string) => {
       const vp = viewportRef.current;
