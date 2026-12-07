@@ -121,10 +121,17 @@ export class AuxiliaryWindowManager {
     return true;
   }
 
-  closeAll(): void {
+  closeAll(options?: { notifyClosed?: boolean }): number {
+    const entries = [...this.windowsById.values()];
+    if (options?.notifyClosed) {
+      for (const entry of entries) {
+        this.closeAuxiliaryWindow(entry.windowId);
+      }
+      return entries.length;
+    }
+
     this.isClosingAll = true;
     try {
-      const entries = [...this.windowsById.values()];
       for (const entry of entries) {
         if (!entry.window.isDestroyed()) {
           entry.window.close();
@@ -135,6 +142,7 @@ export class AuxiliaryWindowManager {
     } finally {
       this.isClosingAll = false;
     }
+    return entries.length;
   }
 
   getOpenWindows(): Array<{ windowId: string; resourceKey: string; target: AuxiliaryWindowTarget }> {

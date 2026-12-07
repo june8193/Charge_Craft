@@ -105,12 +105,14 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
   return {
     loadWorkspace: (viewport) => service.load(viewport),
     saveWorkspace: (payload) => service.save(payload),
+    resetWorkspace: (viewport) => service.reset(viewport),
     buildProject: (playerFiles, stageId, buildConfig) =>
       service.build(playerFiles, stageId, buildConfig),
     buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
       service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig),
     openAuxiliaryWindow: async (target) => auxManager.openAuxiliaryWindow(target),
     closeAuxiliaryWindow: async (windowId) => auxManager.closeAuxiliaryWindow(windowId),
+    closeAllAuxiliaryWindows: async () => auxManager.closeAll({ notifyClosed: true }),
     requestAuxiliarySync: (windowId) => syncRequestBus.emit(windowId),
     syncAuxiliaryState: (state) => stateSyncBus.emit(state),
     sendAuxiliaryCommand: (command) => commandBus.emit(command),
@@ -167,6 +169,7 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
       activeVfs = loaded.vfs;
       activeBuildConfig = loaded.buildConfig;
       return {
+        hasSavedWorkspace: loaded.hasSavedWorkspace,
         playerFiles: activeVfs.getPlayerFiles(),
         layout: loaded.layout,
         stageProgress: loaded.stageProgress,
@@ -210,11 +213,31 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
       });
 
       return {
+        hasSavedWorkspace: true,
         playerFiles: activeVfs.getPlayerFiles(),
         layout: payload.layout,
         stageProgress: payload.stageProgress,
         ...(payload.milestoneSnapshots ? { milestoneSnapshots: payload.milestoneSnapshots } : {}),
         ...(activeBuildConfig ? { buildConfig: activeBuildConfig } : {}),
+      };
+    },
+
+    async reset(viewport: ViewportSize): Promise<WorkspaceSnapshotDto> {
+      makeCache.targets = {};
+      const resetState = await persistence.resetDocked({
+        overlayFiles: SYSTEM_OVERLAY_FILES,
+        starterFiles: STARTER_FILES,
+        viewport,
+      });
+      activeVfs = resetState.vfs;
+      activeBuildConfig = resetState.buildConfig;
+      return {
+        hasSavedWorkspace: resetState.hasSavedWorkspace,
+        playerFiles: activeVfs.getPlayerFiles(),
+        layout: resetState.layout,
+        stageProgress: resetState.stageProgress,
+        milestoneSnapshots: resetState.milestoneSnapshots,
+        buildConfig: activeBuildConfig,
       };
     },
 

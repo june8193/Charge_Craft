@@ -18,10 +18,12 @@ import type { ScopeWaveformFrame } from '../core/simulation/OscilloscopeTrace';
 export const IPC_CHANNELS = {
   WORKSPACE_LOAD: 'charge-craft:workspace:load',
   WORKSPACE_SAVE: 'charge-craft:workspace:save',
+  WORKSPACE_RESET: 'charge-craft:workspace:reset',
   BUILD_RUN: 'charge-craft:build:run',
   BUILD_VERIFY: 'charge-craft:build:verify',
   AUX_OPEN: 'charge-craft:aux:open',
   AUX_CLOSE: 'charge-craft:aux:close',
+  AUX_CLOSE_ALL: 'charge-craft:aux:close-all',
   AUX_CLOSED_EVENT: 'charge-craft:aux:closed',
   AUX_REQUEST_SYNC: 'charge-craft:aux:request-sync',
   AUX_SYNC_REQUESTED_EVENT: 'charge-craft:aux:sync-requested',
@@ -95,6 +97,7 @@ export type AuxiliaryCommand =
   | { type: 'open-manual-section'; manualSectionId: string };
 
 export interface WorkspaceSnapshotDto {
+  hasSavedWorkspace: boolean;
   playerFiles: PlayerFileRecord[];
   layout: DockedWorkbenchLayout;
   stageProgress: Record<string, StageProgressEntry>;
@@ -102,11 +105,14 @@ export interface WorkspaceSnapshotDto {
   buildConfig?: BuildConfiguration;
 }
 
-export type WorkspaceSavePayload = WorkspaceSnapshotDto;
+export type WorkspaceSavePayload = Omit<WorkspaceSnapshotDto, 'hasSavedWorkspace'> & {
+  hasSavedWorkspace?: boolean;
+};
 
 export interface WorkspaceBridgeApi {
   loadWorkspace(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;
   saveWorkspace(payload: WorkspaceSavePayload): Promise<WorkspaceSnapshotDto>;
+  resetWorkspace?(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;
   buildProject(
     playerFiles: PlayerFileRecord[],
     stageId?: string,
@@ -120,6 +126,7 @@ export interface WorkspaceBridgeApi {
   ): Promise<BuildResult>;
   openAuxiliaryWindow?(target: AuxiliaryWindowTarget): Promise<AuxiliaryOpenResult>;
   closeAuxiliaryWindow?(windowId: string): Promise<boolean>;
+  closeAllAuxiliaryWindows?(): Promise<number>;
   requestAuxiliarySync?(windowId: string): void;
   syncAuxiliaryState?(state: AuxiliarySyncState): void;
   sendAuxiliaryCommand?(command: AuxiliaryCommand): void;

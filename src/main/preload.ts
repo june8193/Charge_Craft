@@ -17,10 +17,12 @@ import type { PlayerFileRecord } from '../core/vfs/WorkspaceVfs';
 const IPC_CHANNELS: typeof IpcChannelsContract = {
   WORKSPACE_LOAD: 'charge-craft:workspace:load',
   WORKSPACE_SAVE: 'charge-craft:workspace:save',
+  WORKSPACE_RESET: 'charge-craft:workspace:reset',
   BUILD_RUN: 'charge-craft:build:run',
   BUILD_VERIFY: 'charge-craft:build:verify',
   AUX_OPEN: 'charge-craft:aux:open',
   AUX_CLOSE: 'charge-craft:aux:close',
+  AUX_CLOSE_ALL: 'charge-craft:aux:close-all',
   AUX_CLOSED_EVENT: 'charge-craft:aux:closed',
   AUX_REQUEST_SYNC: 'charge-craft:aux:request-sync',
   AUX_SYNC_REQUESTED_EVENT: 'charge-craft:aux:sync-requested',
@@ -50,6 +52,8 @@ const api: WorkspaceBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_LOAD, viewport),
   saveWorkspace: (payload: WorkspaceSavePayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SAVE, payload),
+  resetWorkspace: (viewport: ViewportSize) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_RESET, viewport),
   buildProject: (
     playerFiles: PlayerFileRecord[],
     stageId?: string,
@@ -72,6 +76,8 @@ const api: WorkspaceBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.AUX_OPEN, target),
   closeAuxiliaryWindow: (windowId: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.AUX_CLOSE, windowId),
+  closeAllAuxiliaryWindows: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.AUX_CLOSE_ALL),
   requestAuxiliarySync: (windowId: string) =>
     ipcRenderer.send(IPC_CHANNELS.AUX_REQUEST_SYNC, windowId),
   syncAuxiliaryState: (state: AuxiliarySyncState) =>

@@ -23,6 +23,7 @@ interface TechTreeOverlayProps {
   onExportZip: () => void;
   onImportZip: (zipBytes: Uint8Array) => Promise<void>;
   onReturnToLab: () => void;
+  onReturnToHome?: () => void;
 }
 
 const MIN_ZOOM = 0.5;
@@ -71,6 +72,7 @@ export function TechTreeOverlay({
   onExportZip,
   onImportZip,
   onReturnToLab,
+  onReturnToHome,
 }: TechTreeOverlayProps) {
   const [selectedCertId, setSelectedCertId] = useState<string | null>(null);
   const [zipStatusMessage, setZipStatusMessage] = useState<string | null>(null);
@@ -189,6 +191,10 @@ export function TechTreeOverlay({
     },
     [nodeLayoutById, zoom],
   );
+
+  useEffect(() => {
+    scrollToNode(activeStageId);
+  }, [activeStageId, scrollToNode]);
 
   const scrollToChapter = useCallback(
     (chapterId: string) => {
@@ -326,6 +332,14 @@ export function TechTreeOverlay({
           />
           <button type="button" className="cc-hud-btn is-active" onClick={onReturnToLab}>
             Lab &amp; Code로 돌아가기
+          </button>
+          <button
+            type="button"
+            className="cc-hud-btn"
+            data-testid="tech-return-home-btn"
+            onClick={() => onReturnToHome?.()}
+          >
+            ← 홈 화면
           </button>
         </div>
       </header>

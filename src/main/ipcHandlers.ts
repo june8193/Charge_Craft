@@ -51,6 +51,10 @@ export function registerWorkspaceIpcHandlers(
     return service.save(payload);
   });
 
+  ipc.handle(IPC_CHANNELS.WORKSPACE_RESET, async (_event, viewport: ViewportSize) => {
+    return service.reset(viewport);
+  });
+
   ipc.handle(
     IPC_CHANNELS.BUILD_RUN,
     async (
@@ -85,6 +89,10 @@ export function registerWorkspaceIpcHandlers(
 
   ipc.handle(IPC_CHANNELS.AUX_CLOSE, (_event, windowId: string) => {
     return options.auxManager?.closeAuxiliaryWindow(windowId) ?? false;
+  });
+
+  ipc.handle(IPC_CHANNELS.AUX_CLOSE_ALL, () => {
+    return options.auxManager?.closeAll({ notifyClosed: true }) ?? 0;
   });
 
   ipc.on(IPC_CHANNELS.AUX_REQUEST_SYNC, (_event, windowId: string) => {

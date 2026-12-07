@@ -7,7 +7,9 @@ import {
   type PlayerFileRecord,
 } from '../vfs/WorkspaceVfs';
 import {
+  clampDockedWorkbenchLayout,
   clampWorkbenchLayout,
+  createDefaultDockedWorkbenchLayout,
   createDefaultWorkbenchLayout,
   migrateLegacyLayoutToDocked,
   type DockedWorkbenchLayout,
@@ -157,7 +159,14 @@ export interface LoadWorkspaceOptions {
   stageScenarioRevs?: Record<string, number>;
 }
 
+export interface ResetDockedWorkspaceOptions {
+  overlayFiles?: Record<string, string>;
+  starterFiles?: Record<string, string>;
+  viewport: ViewportSize;
+}
+
 export interface LoadedWorkspace {
+  hasSavedWorkspace: boolean;
   vfs: WorkspaceVfs;
   layout: WorkbenchLayout;
   stageProgress: Record<string, StageProgressEntry>;
@@ -174,6 +183,7 @@ export interface SaveDockedWorkspaceInput {
 }
 
 export interface LoadedDockedWorkspace {
+  hasSavedWorkspace: boolean;
   vfs: WorkspaceVfs;
   layout: DockedWorkbenchLayout;
   stageProgress: Record<string, StageProgressEntry>;
@@ -356,6 +366,7 @@ export function hydrateLoadedWorkspace(
   const layout = clampWorkbenchLayout(rawLayout, options.viewport);
 
   return {
+    hasSavedWorkspace: envelope !== null,
     ...core,
     layout,
   };
@@ -374,6 +385,7 @@ export function hydrateLoadedDockedWorkspace(
   const layout = migrateLegacyLayoutToDocked(envelope?.workbenchLayout, options.viewport);
 
   return {
+    hasSavedWorkspace: envelope !== null,
     ...core,
     layout,
   };
@@ -438,5 +450,52 @@ export class WorkspacePersistence {
   async loadDocked(options: LoadWorkspaceOptions): Promise<LoadedDockedWorkspace> {
     const envelope = await this.readUpcastedEnvelope(options.viewport);
     return hydrateLoadedDockedWorkspace(envelope, options);
+  }
+
+  async resetDocked(options: ResetDockedWorkspaceOptions): Promise<LoadedDockedWorkspace> {
+    const vfs = new WorkspaceVfs({
+      overlayFiles: options.overlayFiles,
+    });
+    if (options.starterFiles) {
+      for (const [path, content] of Object.entries(options.starterFiles)) {
+        vfs.seedIfAbsent(path, content);
+      }
+    }
+
+    const buildConfig = normalizeBuildConfiguration(undefined, vfs.getPlayerFiles());
+    const defaultLayout = createDefaultDockedWorkbenchLayout(options.viewport);
+    const layout = clampDockedWorkbenchLayout(
+      {
+        ...defaultLayout,
+        activeMode: 'tech_tree',
+        leftSidebar: {
+          ...defaultLayout.leftSidebar,
+          view: 'briefing',
+          isOpen: true,
+        },
+      },
+      options.viewport,
+    );
+    const stageProgress: Record<string, StageProgressEntry> = {};
+    const milestoneSnapshots: Record<string, MilestoneSnapshotRecord> = {};
+
+    await this.writeEnvelope(
+      {
+        vfs,
+        stageProgress,
+        milestoneSnapshots,
+        buildConfig,
+      },
+      layout,
+    );
+
+    return {
+      hasSavedWorkspace: true,
+      vfs,
+      layout,
+      stageProgress,
+      milestoneSnapshots,
+      buildConfig,
+    };
   }
 }

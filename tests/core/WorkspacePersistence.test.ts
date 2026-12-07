@@ -35,9 +35,13 @@ import {
 } from '../../src/core/persistence/MilestoneSnapshots';
 import {
   exportWorkspaceZip,
+  importDockedWorkspaceZip,
   importWorkspaceZip,
   parseZipArchive,
 } from '../../src/core/persistence/ZipArchive';
+import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
+import { IPC_CHANNELS } from '../../src/main/ipcContract';
+import { registerWorkspaceIpcHandlers, type IpcMainLike } from '../../src/main/ipcHandlers';
 
 describe('WorkspacePersistence', () => {
   it('saves and restores SaveEnvelope v1 excluding binary artifacts', async () => {
@@ -867,5 +871,220 @@ describe('WorkspacePersistence', () => {
     expect(restored.layout.editor.secondaryPane).not.toBeNull();
     expect(restored.layout.editor.primaryPane.tabs).toHaveLength(2);
     expect(restored.vfs.read('include/gpio.h')?.content).toBe('#pragma once\n');
+  });
+
+  it('reports hasSavedWorkspace false before first save and true after save or bridge save', async () => {
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    const viewport = { width: 1280, height: 720 };
+
+    const initial = await persistence.loadDocked({
+      viewport,
+      starterFiles: { 'src/main.c': 'int main(void) { return 0; }\n' },
+    });
+    expect(initial.hasSavedWorkspace).toBe(false);
+
+    await persistence.saveDocked({
+      vfs: initial.vfs,
+      layout: initial.layout,
+      stageProgress: initial.stageProgress,
+      buildConfig: initial.buildConfig,
+    });
+
+    const afterSave = await persistence.loadDocked({ viewport });
+    expect(afterSave.hasSavedWorkspace).toBe(true);
+
+    // Bridge contract
+    const bridge = createInMemoryWorkspaceBridge();
+    const bridgeInitial = await bridge.loadWorkspace(viewport);
+    expect(bridgeInitial.hasSavedWorkspace).toBe(false);
+
+    const savedDto = await bridge.saveWorkspace({
+      playerFiles: bridgeInitial.playerFiles,
+      layout: bridgeInitial.layout,
+      stageProgress: bridgeInitial.stageProgress,
+      milestoneSnapshots: bridgeInitial.milestoneSnapshots,
+      buildConfig: bridgeInitial.buildConfig,
+    });
+    expect(savedDto.hasSavedWorkspace).toBe(true);
+
+    const bridgeReloaded = await bridge.loadWorkspace(viewport);
+    expect(bridgeReloaded.hasSavedWorkspace).toBe(true);
+
+    // .zip backup import into a fresh workspace also transitions hasSavedWorkspace to true
+    const zipBytes = exportWorkspaceZip({
+      playerFiles: bridgeReloaded.playerFiles,
+      layout: bridgeReloaded.layout,
+      stageProgress: bridgeReloaded.stageProgress,
+      milestoneSnapshots: bridgeReloaded.milestoneSnapshots,
+      buildConfig: bridgeReloaded.buildConfig,
+    });
+    const freshBridge = createInMemoryWorkspaceBridge();
+    expect((await freshBridge.loadWorkspace(viewport)).hasSavedWorkspace).toBe(false);
+    const imported = await importDockedWorkspaceZip(zipBytes, { viewport });
+    const importedSaved = await freshBridge.saveWorkspace({
+      playerFiles: imported.vfs.getPlayerFiles(),
+      layout: imported.layout,
+      stageProgress: imported.stageProgress,
+      milestoneSnapshots: imported.milestoneSnapshots,
+      buildConfig: imported.buildConfig,
+    });
+    expect(importedSaved.hasSavedWorkspace).toBe(true);
+    expect((await freshBridge.loadWorkspace(viewport)).hasSavedWorkspace).toBe(true);
+  });
+
+  it('resets workspace atomically via resetDocked, bridge.resetWorkspace, and IPC handler', async () => {
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    const viewport = { width: 1280, height: 720 };
+    const starterFiles = { 'src/main.c': '// starter 0-1\nint main(void) { return 0; }\n' };
+    const overlayFiles = { 'system/crt0.s': '.globl _start\n' };
+
+    const dirtyVfs = new WorkspaceVfs({ overlayFiles });
+    dirtyVfs.write('src/main.c', '// modified by player\nint main(void) { return 99; }\n');
+    dirtyVfs.write('src/custom_driver.c', 'void custom(void) {}\n');
+
+    const dirtyLayout = createDefaultDockedWorkbenchLayout(viewport);
+    dirtyLayout.activeMode = 'lab';
+    dirtyLayout.activeStageId = '2-1';
+    dirtyLayout.leftSidebar.view = 'explorer';
+    dirtyLayout.leftSidebar.isOpen = false;
+
+    await persistence.saveDocked({
+      vfs: dirtyVfs,
+      layout: dirtyLayout,
+      stageProgress: {
+        '0-1': { status: 'cleared', verifiedScenarioRev: 1 },
+        '2-1': { status: 'cleared', verifiedScenarioRev: 1 },
+      },
+      milestoneSnapshots: {
+        'ch1-cert': {
+          certId: 'ch1-cert',
+          capturedAt: '2026-01-01T00:00:00.000Z',
+          files: [{ path: 'src/main.c', content: '// snap', mtimeSeq: 1 }],
+        },
+      },
+      buildConfig: {
+        compileSources: ['src/main.c', 'src/custom_driver.c'],
+        linkObjects: ['build/src/main.o', 'build/src/custom_driver.o'],
+        optLevel: '-O2',
+        wall: true,
+        includeDirs: ['include', 'custom_inc'],
+        defines: ['DEBUG=1'],
+      },
+    });
+
+    const resetLoaded = await persistence.resetDocked({
+      overlayFiles,
+      starterFiles,
+      viewport,
+    });
+
+    expect(resetLoaded.hasSavedWorkspace).toBe(true);
+    expect(resetLoaded.vfs.getPlayerFiles().map((f) => f.path)).toEqual(['src/main.c']);
+    expect(resetLoaded.vfs.read('src/main.c')?.content).toBe(starterFiles['src/main.c']);
+    expect(resetLoaded.stageProgress).toEqual({});
+    expect(resetLoaded.milestoneSnapshots).toEqual({});
+    expect(resetLoaded.buildConfig.compileSources).toEqual(['src/main.c']);
+    expect(resetLoaded.buildConfig.optLevel).toBe('-O0');
+    expect(resetLoaded.buildConfig.wall).toBe(false);
+    expect(resetLoaded.buildConfig.defines).toEqual([]);
+    expect(resetLoaded.layout.activeMode).toBe('tech_tree');
+    expect(resetLoaded.layout.activeStageId).toBe('0-1');
+    expect(resetLoaded.layout.leftSidebar.view).toBe('briefing');
+    expect(resetLoaded.layout.leftSidebar.isOpen).toBe(true);
+
+    const reloaded = await persistence.loadDocked({
+      overlayFiles,
+      starterFiles,
+      viewport,
+    });
+    expect(reloaded.hasSavedWorkspace).toBe(true);
+    expect(reloaded.vfs.getPlayerFiles().map((f) => f.path)).toEqual(['src/main.c']);
+    expect(reloaded.vfs.read('src/main.c')?.content).toBe(starterFiles['src/main.c']);
+    expect(reloaded.stageProgress).toEqual({});
+    expect(reloaded.milestoneSnapshots).toEqual({});
+    expect(reloaded.layout.activeMode).toBe('tech_tree');
+    expect(reloaded.layout.activeStageId).toBe('0-1');
+
+    // In-memory bridge contract
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace(viewport);
+    await bridge.saveWorkspace({
+      playerFiles: [
+        ...initial.playerFiles.filter((f) => f.path !== 'src/main.c'),
+        { path: 'src/main.c', content: '// custom', mtimeSeq: 2 },
+        { path: 'src/extra.c', content: 'int x = 1;\n', mtimeSeq: 3 },
+      ],
+      layout: { ...initial.layout, activeMode: 'lab', activeStageId: '1-4' },
+      stageProgress: { '0-1': { status: 'cleared' }, '1-1': { status: 'cleared' } },
+      milestoneSnapshots: {
+        'ch1-cert': {
+          certId: 'ch1-cert',
+          capturedAt: '2026-01-01T00:00:00.000Z',
+          files: [{ path: 'src/main.c', content: '// snap', mtimeSeq: 1 }],
+        },
+      },
+      buildConfig: {
+        ...initial.buildConfig!,
+        optLevel: '-O2',
+        wall: true,
+      },
+    });
+
+    const bridgeReset = await bridge.resetWorkspace!(viewport);
+    expect(bridgeReset.hasSavedWorkspace).toBe(true);
+    expect(bridgeReset.playerFiles.some((f) => f.path === 'src/extra.c')).toBe(false);
+    expect(bridgeReset.stageProgress).toEqual({});
+    expect(bridgeReset.milestoneSnapshots).toEqual({});
+    expect(bridgeReset.layout.activeMode).toBe('tech_tree');
+    expect(bridgeReset.layout.activeStageId).toBe('0-1');
+    expect(bridgeReset.layout.leftSidebar.view).toBe('briefing');
+    expect(bridgeReset.buildConfig?.optLevel).toBe('-O0');
+    expect(bridgeReset.buildConfig?.wall).toBe(false);
+
+    const bridgeReloaded = await bridge.loadWorkspace(viewport);
+    expect(bridgeReloaded.hasSavedWorkspace).toBe(true);
+    expect(bridgeReloaded.playerFiles.some((f) => f.path === 'src/extra.c')).toBe(false);
+    expect(bridgeReloaded.stageProgress).toEqual({});
+    expect(bridgeReloaded.milestoneSnapshots).toEqual({});
+
+    // Electron IPC handler contract
+    const handlers = new Map<string, (event: unknown, ...args: any[]) => unknown>();
+    const fakeIpcMain: IpcMainLike = {
+      handle: (channel, listener) => {
+        handlers.set(channel, listener);
+      },
+      on: () => {},
+    };
+    const ipcStorage = new InMemoryStorage();
+    registerWorkspaceIpcHandlers(ipcStorage, { ipcMain: fakeIpcMain });
+    const saveHandler = handlers.get(IPC_CHANNELS.WORKSPACE_SAVE);
+    const resetHandler = handlers.get(IPC_CHANNELS.WORKSPACE_RESET);
+    const loadHandler = handlers.get(IPC_CHANNELS.WORKSPACE_LOAD);
+    expect(resetHandler).toBeDefined();
+
+    await saveHandler!({}, {
+      playerFiles: [{ path: 'src/extra.c', content: 'int y = 2;\n', mtimeSeq: 1 }],
+      layout: dirtyLayout,
+      stageProgress: { '0-1': { status: 'cleared' } },
+      milestoneSnapshots: {},
+    });
+
+    const ipcResetDto = (await resetHandler!({}, viewport)) as Awaited<
+      ReturnType<typeof bridge.loadWorkspace>
+    >;
+    expect(ipcResetDto.hasSavedWorkspace).toBe(true);
+    expect(ipcResetDto.playerFiles.some((f) => f.path === 'src/extra.c')).toBe(false);
+    expect(ipcResetDto.stageProgress).toEqual({});
+    expect(ipcResetDto.layout.activeMode).toBe('tech_tree');
+    expect(ipcResetDto.layout.activeStageId).toBe('0-1');
+
+    const ipcReloaded = (await loadHandler!({}, viewport)) as Awaited<
+      ReturnType<typeof bridge.loadWorkspace>
+    >;
+    expect(ipcReloaded.hasSavedWorkspace).toBe(true);
+    expect(ipcReloaded.playerFiles.some((f) => f.path === 'src/extra.c')).toBe(false);
+    expect(ipcReloaded.stageProgress).toEqual({});
   });
 });

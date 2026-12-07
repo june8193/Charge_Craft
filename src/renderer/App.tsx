@@ -42,5 +42,5 @@ export function App() {
       />
     );
   }
-  return <WorkbenchShell bridge={bridge} />;
+  return <WorkbenchShell bridge={bridge} initialScreen="home" />;
 }
