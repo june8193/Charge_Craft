@@ -10,6 +10,8 @@ import {
   type AuxiliaryCommand,
   type AuxiliarySyncState,
   type AuxiliaryWindowTarget,
+  type CreateSavePayload,
+  type ImportSaveZipPayload,
   type WorkspaceSavePayload,
 } from './ipcContract';
 import { createWorkspaceService } from './workspaceService';
@@ -53,6 +55,38 @@ export function registerWorkspaceIpcHandlers(
 
   ipc.handle(IPC_CHANNELS.WORKSPACE_RESET, async (_event, viewport: ViewportSize) => {
     return service.reset(viewport);
+  });
+
+  ipc.handle(IPC_CHANNELS.SAVES_LIST, async () => {
+    return service.listSaves();
+  });
+
+  ipc.handle(IPC_CHANNELS.SAVES_CREATE, async (_event, payload?: CreateSavePayload) => {
+    return service.createSave(payload);
+  });
+
+  ipc.handle(IPC_CHANNELS.SAVES_LOAD, async (_event, saveId: string, viewport?: ViewportSize) => {
+    return service.loadSave(saveId, viewport);
+  });
+
+  ipc.handle(IPC_CHANNELS.SAVES_RENAME, async (_event, saveId: string, newName: string) => {
+    return service.renameSave(saveId, newName);
+  });
+
+  ipc.handle(IPC_CHANNELS.SAVES_DUPLICATE, async (_event, saveId: string, newName?: string) => {
+    return service.duplicateSave(saveId, newName);
+  });
+
+  ipc.handle(IPC_CHANNELS.SAVES_DELETE, async (_event, saveId: string) => {
+    return service.deleteSave(saveId);
+  });
+
+  ipc.handle(IPC_CHANNELS.SAVES_EXPORT_ZIP, async (_event, saveId?: string) => {
+    return service.exportSaveZip(saveId);
+  });
+
+  ipc.handle(IPC_CHANNELS.SAVES_IMPORT_ZIP, async (_event, payload: ImportSaveZipPayload) => {
+    return service.importSaveZip(payload);
   });
 
   ipc.handle(

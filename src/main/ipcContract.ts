@@ -1,5 +1,7 @@
 import type { BuildConfiguration } from '../core/build/BuildConfig';
 import type { BuildResult } from '../core/build/BuildEngine';
+import type { ListSavesResult } from '../core/persistence/SaveDirectoryStore';
+import type { SaveSummary } from '../core/persistence/SaveSchema';
 import type {
   DockedWorkbenchLayout,
   EditorDocTab,
@@ -19,6 +21,14 @@ export const IPC_CHANNELS = {
   WORKSPACE_LOAD: 'charge-craft:workspace:load',
   WORKSPACE_SAVE: 'charge-craft:workspace:save',
   WORKSPACE_RESET: 'charge-craft:workspace:reset',
+  SAVES_LIST: 'charge-craft:saves:list',
+  SAVES_CREATE: 'charge-craft:saves:create',
+  SAVES_LOAD: 'charge-craft:saves:load',
+  SAVES_RENAME: 'charge-craft:saves:rename',
+  SAVES_DUPLICATE: 'charge-craft:saves:duplicate',
+  SAVES_DELETE: 'charge-craft:saves:delete',
+  SAVES_EXPORT_ZIP: 'charge-craft:saves:export-zip',
+  SAVES_IMPORT_ZIP: 'charge-craft:saves:import-zip',
   BUILD_RUN: 'charge-craft:build:run',
   BUILD_VERIFY: 'charge-craft:build:verify',
   AUX_OPEN: 'charge-craft:aux:open',
@@ -97,12 +107,34 @@ export type AuxiliaryCommand =
 
 export interface WorkspaceSnapshotDto {
   hasSavedWorkspace: boolean;
+  activeSaveId?: string;
+  activeSaveName?: string;
   playerFiles: PlayerFileRecord[];
   layout: DockedWorkbenchLayout;
   stageProgress: Record<string, StageProgressEntry>;
   milestoneSnapshots?: Record<string, MilestoneSnapshotRecord>;
   buildConfig?: BuildConfiguration;
 }
+
+export interface CreateSavePayload {
+  name?: string;
+  viewport?: ViewportSize;
+}
+
+export interface ExportSaveZipResult {
+  fileName: string;
+  zipBytes: Uint8Array;
+}
+
+export interface ImportSaveZipPayload {
+  zipBytes: Uint8Array;
+  mode: 'new' | 'overwrite';
+  targetSaveId?: string;
+  saveName?: string;
+  viewport?: ViewportSize;
+}
+
+export type { ListSavesResult, SaveSummary };
 
 export type WorkspaceSavePayload = Omit<WorkspaceSnapshotDto, 'hasSavedWorkspace'> & {
   hasSavedWorkspace?: boolean;
@@ -112,6 +144,14 @@ export interface WorkspaceBridgeApi {
   loadWorkspace(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;
   saveWorkspace(payload: WorkspaceSavePayload): Promise<WorkspaceSnapshotDto>;
   resetWorkspace?(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;
+  listSaves?(): Promise<ListSavesResult>;
+  createSave?(payload?: CreateSavePayload): Promise<WorkspaceSnapshotDto>;
+  loadSave?(saveId: string, viewport?: ViewportSize): Promise<WorkspaceSnapshotDto>;
+  renameSave?(saveId: string, newName: string): Promise<SaveSummary>;
+  duplicateSave?(saveId: string, newName?: string): Promise<SaveSummary>;
+  deleteSave?(saveId: string): Promise<ListSavesResult>;
+  exportSaveZip?(saveId?: string): Promise<ExportSaveZipResult>;
+  importSaveZip?(payload: ImportSaveZipPayload): Promise<WorkspaceSnapshotDto>;
   buildProject(
     playerFiles: PlayerFileRecord[],
     stageId?: string,

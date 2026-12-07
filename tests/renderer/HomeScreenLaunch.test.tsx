@@ -219,7 +219,7 @@ describe('Home Screen (A-2) Launch & New Game Flow', () => {
     expect(updateListener).not.toBeNull();
   });
 
-  it('opens simple confirm modal when saved workspace exists, cancels cleanly via button or Escape, resets atomically on confirm, and persists across remount', async () => {
+  it('opens new save modal when saved workspace exists, cancels cleanly via button or Escape, creates non-destructive save on confirm, and persists across remount', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     const viewport = { width: 1280, height: 720 };
     const initial = await bridge.loadWorkspace(viewport);
@@ -261,7 +261,7 @@ describe('Home Screen (A-2) Launch & New Game Flow', () => {
     });
 
     const resetSpy = vi.spyOn(bridge, 'resetWorkspace');
-    const saveSpy = vi.spyOn(bridge, 'saveWorkspace');
+    const createSpy = vi.spyOn(bridge, 'createSave');
     window.chargeCraftApi = bridge;
 
     const { unmount } = render(<App />);
@@ -270,24 +270,24 @@ describe('Home Screen (A-2) Launch & New Game Flow', () => {
       expect(screen.getByTestId('home-screen')).toBeInTheDocument();
     });
 
-    // 1. Click New Game -> simple confirm modal opens
+    // 1. Click New Game -> new save name modal opens
     fireEvent.click(screen.getByTestId('home-new-game-btn'));
-    const modal = screen.getByTestId('home-new-game-confirm-modal');
+    const modal = screen.getByTestId('home-new-save-modal');
     expect(modal).toBeInTheDocument();
 
     // 2. Click 취소 -> modal closes, nothing changes
-    fireEvent.click(screen.getByTestId('home-new-game-cancel-btn'));
-    expect(screen.queryByTestId('home-new-game-confirm-modal')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('home-new-save-cancel-btn'));
+    expect(screen.queryByTestId('home-new-save-modal')).not.toBeInTheDocument();
     expect(resetSpy).not.toHaveBeenCalled();
-    expect(saveSpy).not.toHaveBeenCalled();
+    expect(createSpy).not.toHaveBeenCalled();
     expect(screen.getByTestId('home-continue-btn')).toHaveTextContent(/2-1/);
     expect(screen.getByTestId('home-continue-cert')).toHaveTextContent('Ch 1 Certified');
 
     // 3. Re-open modal and press Escape -> modal closes, nothing changes
     fireEvent.click(screen.getByTestId('home-new-game-btn'));
-    expect(screen.getByTestId('home-new-game-confirm-modal')).toBeInTheDocument();
-    fireEvent.keyDown(screen.getByTestId('home-new-game-confirm-modal'), { key: 'Escape' });
-    expect(screen.queryByTestId('home-new-game-confirm-modal')).not.toBeInTheDocument();
+    expect(screen.getByTestId('home-new-save-modal')).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByTestId('home-new-save-modal'), { key: 'Escape' });
+    expect(screen.queryByTestId('home-new-save-modal')).not.toBeInTheDocument();
     expect(resetSpy).not.toHaveBeenCalled();
 
     const untouched = await bridge.loadWorkspace(viewport);
@@ -295,20 +295,21 @@ describe('Home Screen (A-2) Launch & New Game Flow', () => {
     expect(untouched.stageProgress['ch1-cert']?.status).toBe('cleared');
     expect(untouched.milestoneSnapshots?.['ch1-cert']).toBeDefined();
 
-    // 4. Re-open modal and click 초기화 후 새로 시작 -> resets and enters Tech Tree (0-1, 0 / N Cleared)
+    // 4. Re-open modal and click 새 세이브로 시작 -> creates new save and enters Tech Tree (0-1, 0 / N Cleared)
     fireEvent.click(screen.getByTestId('home-new-game-btn'));
-    fireEvent.click(screen.getByTestId('home-new-game-confirm-btn'));
+    fireEvent.click(screen.getByTestId('home-new-save-confirm-btn'));
 
     await waitFor(() => {
       expect(screen.getByTestId('tech-tree-overlay')).toBeInTheDocument();
     });
-    expect(resetSpy).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('home-new-game-confirm-modal')).not.toBeInTheDocument();
+    expect(resetSpy).not.toHaveBeenCalled();
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('home-new-save-modal')).not.toBeInTheDocument();
     expect(screen.getByTestId('tech-node-inspector')).toHaveTextContent(/0-1/);
     expect(screen.getByTestId('tech-node-inspector')).toHaveTextContent(/첫 LED 켜기/);
     expect(screen.getByTestId('tech-tree-overlay')).toHaveTextContent(/0 \/ \d+ Cleared/);
 
-    // 5. Enter Stage 0-1 Lab & Code -> starter code restored, custom file gone, Stage 0-1 Spotlight starts
+    // 5. Enter Stage 0-1 Lab & Code -> starter code restored, custom file not in new save, Stage 0-1 Spotlight starts
     fireEvent.click(screen.getByTestId('tech-inspector-go-btn'));
     await waitFor(() => {
       expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
@@ -322,7 +323,7 @@ describe('Home Screen (A-2) Launch & New Game Flow', () => {
 
     unmount();
 
-    // 6. Remount App with same bridge -> stays reset at Stage 0-1 (no old save resurrection)
+    // 6. Remount App with same bridge -> continues on newly created save at Stage 0-1
     render(<App />);
     await waitFor(() => {
       expect(screen.getByTestId('home-screen')).toBeInTheDocument();

@@ -4,6 +4,7 @@ import {
 } from '../build/BuildConfig';
 import {
   WorkspaceVfs,
+  validateVfsPath,
   type PlayerFileRecord,
 } from '../vfs/WorkspaceVfs';
 import {
@@ -99,17 +100,70 @@ export {
 export interface StorageBackend {
   readText(key: string): Promise<string | null>;
   writeTextAtomic(key: string, content: string): Promise<void>;
+  listKeys(prefix?: string): Promise<string[]>;
+  deleteKey(key: string): Promise<void>;
+  deleteTree(prefix: string): Promise<void>;
+  copyTree(srcPrefix: string, destPrefix: string): Promise<void>;
+}
+
+export function normalizeStoragePrefix(prefix: string): string {
+  const trimmed = prefix.length > 1 && prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
+  return validateVfsPath(trimmed);
+}
+
+export function compareStorageKeys(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 export class InMemoryStorage implements StorageBackend {
   private readonly store = new Map<string, string>();
 
   async readText(key: string): Promise<string | null> {
-    return this.store.get(key) ?? null;
+    const normalized = validateVfsPath(key);
+    return this.store.get(normalized) ?? null;
   }
 
   async writeTextAtomic(key: string, content: string): Promise<void> {
-    this.store.set(key, content);
+    const normalized = validateVfsPath(key);
+    this.store.set(normalized, content);
+  }
+
+  async listKeys(prefix?: string): Promise<string[]> {
+    if (prefix === undefined || prefix === '') {
+      return [...this.store.keys()].sort(compareStorageKeys);
+    }
+    const norm = normalizeStoragePrefix(prefix);
+    return [...this.store.keys()]
+      .filter((k) => k === norm || k.startsWith(`${norm}/`))
+      .sort(compareStorageKeys);
+  }
+
+  async deleteKey(key: string): Promise<void> {
+    const normalized = validateVfsPath(key);
+    this.store.delete(normalized);
+  }
+
+  async deleteTree(prefix: string): Promise<void> {
+    const norm = normalizeStoragePrefix(prefix);
+    for (const key of [...this.store.keys()]) {
+      if (key === norm || key.startsWith(`${norm}/`)) {
+        this.store.delete(key);
+      }
+    }
+  }
+
+  async copyTree(srcPrefix: string, destPrefix: string): Promise<void> {
+    const src = normalizeStoragePrefix(srcPrefix);
+    const dest = normalizeStoragePrefix(destPrefix);
+    const keys = await this.listKeys(src);
+    for (const key of keys) {
+      const content = this.store.get(key);
+      if (content === undefined) {
+        continue;
+      }
+      const targetKey = key === src ? dest : `${dest}/${key.slice(src.length + 1)}`;
+      this.store.set(targetKey, content);
+    }
   }
 }
 
@@ -489,6 +543,39 @@ export function hydrateLoadedDockedWorkspace(
   };
 }
 
+export function createSeededWorkspaceVfs(
+  overlayFiles?: Record<string, string>,
+  starterFiles?: Record<string, string>,
+  playerFiles?: readonly PlayerFileRecord[],
+): WorkspaceVfs {
+  const vfs = new WorkspaceVfs({
+    overlayFiles,
+    playerFiles,
+  });
+  if (starterFiles) {
+    for (const [path, content] of Object.entries(starterFiles)) {
+      vfs.seedIfAbsent(path, content);
+    }
+  }
+  return vfs;
+}
+
+export function createInitialDockedLayout(viewport: ViewportSize): DockedWorkbenchLayout {
+  const defaultLayout = createDefaultDockedWorkbenchLayout(viewport);
+  return clampDockedWorkbenchLayout(
+    {
+      ...defaultLayout,
+      activeMode: 'tech_tree',
+      leftSidebar: {
+        ...defaultLayout.leftSidebar,
+        view: 'briefing',
+        isOpen: true,
+      },
+    },
+    viewport,
+  );
+}
+
 /**
  * Persists and restores player workspace files (excluding build artifacts),
  * stage progress, milestone snapshots, and viewport-clamped workbench layout as SaveEnvelope v3.
@@ -551,29 +638,9 @@ export class WorkspacePersistence {
   }
 
   async resetDocked(options: ResetDockedWorkspaceOptions): Promise<LoadedDockedWorkspace> {
-    const vfs = new WorkspaceVfs({
-      overlayFiles: options.overlayFiles,
-    });
-    if (options.starterFiles) {
-      for (const [path, content] of Object.entries(options.starterFiles)) {
-        vfs.seedIfAbsent(path, content);
-      }
-    }
-
+    const vfs = createSeededWorkspaceVfs(options.overlayFiles, options.starterFiles);
     const buildConfig = normalizeBuildConfiguration(undefined, vfs.getPlayerFiles());
-    const defaultLayout = createDefaultDockedWorkbenchLayout(options.viewport);
-    const layout = clampDockedWorkbenchLayout(
-      {
-        ...defaultLayout,
-        activeMode: 'tech_tree',
-        leftSidebar: {
-          ...defaultLayout.leftSidebar,
-          view: 'briefing',
-          isOpen: true,
-        },
-      },
-      options.viewport,
-    );
+    const layout = createInitialDockedLayout(options.viewport);
     const stageProgress: Record<string, StageProgressEntry> = {};
     const milestoneSnapshots: Record<string, MilestoneSnapshotRecord> = {};
 

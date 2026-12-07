@@ -4,8 +4,23 @@ import type { IncrementalBuildCache } from '../core/build/MakeSubsetRunner';
 import { CurriculumRegistry } from '../core/curriculum/CurriculumRegistry';
 import { normalizeStageId } from '../core/curriculum/curriculumData';
 import {
+  SaveDirectoryStore,
+  type ListSavesResult,
+  type SaveSummary,
+} from '../core/persistence/SaveDirectoryStore';
+import {
+  DEFAULT_FALLBACK_VIEWPORT,
+  DEFAULT_SAVE_ID,
+  DEFAULT_SAVE_NAME,
+} from '../core/persistence/SaveSchema';
+import {
+  normalizeBuildConfiguration,
+} from '../core/build/BuildConfig';
+import {
+  createInitialDockedLayout,
+  createSeededWorkspaceVfs,
   InMemoryStorage,
-  WorkspacePersistence,
+  migrateLegacyLayoutToDocked,
   type StorageBackend,
   type ViewportSize,
 } from '../core/persistence/WorkspacePersistence';
@@ -24,6 +39,9 @@ import type {
   AuxiliaryClosedEvent,
   AuxiliaryCommand,
   AuxiliarySyncState,
+  CreateSavePayload,
+  ExportSaveZipResult,
+  ImportSaveZipPayload,
   WorkspaceBridgeApi,
   WorkspaceSavePayload,
   WorkspaceSnapshotDto,
@@ -31,14 +49,14 @@ import type {
 
 const NOOP_TOOLCHAIN: ToolchainRunner = {
   async runBuildPipeline() {
-    return {
+      return {
       ok: false,
       failedStage: 'compile',
       rawLog: 'Native compiler toolchain is not configured in this environment.',
     };
   },
   async runVerifyPipeline() {
-    return {
+      return {
       ok: false,
       failedStage: 'compile',
       rawLog: 'Native compiler toolchain is not configured in this environment.',
@@ -48,7 +66,7 @@ const NOOP_TOOLCHAIN: ToolchainRunner = {
 
 function createSubscribable<T>() {
   const listeners = new Set<(payload: T) => void>();
-  return {
+    return {
     emit(payload: T) {
       for (const listener of [...listeners]) {
         listener(payload);
@@ -102,10 +120,18 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
     onAuxiliaryClosed: (ev) => closedBus.emit(ev),
   });
 
-  return {
+    return {
     loadWorkspace: (viewport) => service.load(viewport),
     saveWorkspace: (payload) => service.save(payload),
     resetWorkspace: (viewport) => service.reset(viewport),
+    listSaves: () => service.listSaves(),
+    createSave: (payload) => service.createSave(payload),
+    loadSave: (saveId, viewport) => service.loadSave(saveId, viewport),
+    renameSave: (saveId, newName) => service.renameSave(saveId, newName),
+    duplicateSave: (saveId, newName) => service.duplicateSave(saveId, newName),
+    deleteSave: (saveId) => service.deleteSave(saveId),
+    exportSaveZip: (saveId) => service.exportSaveZip(saveId),
+    importSaveZip: (payload) => service.importSaveZip(payload),
     buildProject: (playerFiles, stageId, buildConfig) =>
       service.build(playerFiles, stageId, buildConfig),
     buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
@@ -135,12 +161,24 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
 }
 
 export function createWorkspaceService(storage: StorageBackend, toolchain?: ToolchainRunner) {
-  const persistence = new WorkspacePersistence(storage);
+  const saveStore = new SaveDirectoryStore(storage);
   const buildEngine = new BuildEngine(toolchain ?? NOOP_TOOLCHAIN);
   const registry = new CurriculumRegistry();
   const makeCache: IncrementalBuildCache = { targets: {} };
   let activeVfs: WorkspaceVfs | null = null;
   let activeBuildConfig: BuildConfiguration | undefined;
+  let activeSaveId: string | null = null;
+  let activeSaveName: string | undefined;
+  let persistenceQueue: Promise<unknown> = Promise.resolve();
+
+  function enqueueOp<T>(op: () => Promise<T>): Promise<T> {
+    const next = persistenceQueue.then(op, op);
+    persistenceQueue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
 
   async function runStage4MakefileBuild(
     vfs: WorkspaceVfs,
@@ -157,88 +195,311 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
     return res;
   }
 
-  return {
-    async load(viewport: ViewportSize): Promise<WorkspaceSnapshotDto> {
+    function createStarterVfs(): WorkspaceVfs {
+    return createSeededWorkspaceVfs(SYSTEM_OVERLAY_FILES, STARTER_FILES);
+  }
+
+  interface WorkspaceStateFields {
+    vfs: WorkspaceVfs;
+    layout: WorkspaceSnapshotDto['layout'];
+    stageProgress: WorkspaceSnapshotDto['stageProgress'];
+    milestoneSnapshots?: WorkspaceSnapshotDto['milestoneSnapshots'];
+    buildConfig?: BuildConfiguration;
+    saveId?: string | null;
+    saveName?: string;
+  }
+
+  function toSnapshotDto(
+    hasSavedWorkspace: boolean,
+    fields: WorkspaceStateFields,
+  ): WorkspaceSnapshotDto {
+    return {
+      hasSavedWorkspace,
+      ...(fields.saveId ? { activeSaveId: fields.saveId } : {}),
+      ...(fields.saveName !== undefined ? { activeSaveName: fields.saveName } : {}),
+      playerFiles: fields.vfs.getPlayerFiles(),
+      layout: fields.layout,
+      stageProgress: fields.stageProgress,
+      ...(fields.milestoneSnapshots ? { milestoneSnapshots: fields.milestoneSnapshots } : {}),
+      ...(fields.buildConfig ? { buildConfig: fields.buildConfig } : {}),
+    };
+  }
+
+  function findActiveOkSave(listed: ListSavesResult): SaveSummary | undefined {
+    return listed.lastActiveSaveId
+      ? listed.saves.find((s) => s.id === listed.lastActiveSaveId && s.status === 'ok')
+      : undefined;
+  }
+
+  function activateSaveState(
+    fields: WorkspaceStateFields & { saveId: string; saveName: string },
+    clearCache = true,
+  ): WorkspaceSnapshotDto {
+    if (clearCache) {
       makeCache.targets = {};
-      const loaded = await persistence.loadDocked({
-        overlayFiles: SYSTEM_OVERLAY_FILES,
-        starterFiles: STARTER_FILES,
-        viewport,
-        stageScenarioRevs: registry.getAllScenarioRevs(),
+    }
+    activeSaveId = fields.saveId;
+    activeSaveName = fields.saveName;
+    activeVfs = fields.vfs;
+    activeBuildConfig = fields.buildConfig;
+    return toSnapshotDto(true, fields);
+  }
+
+  async function loadSaveInternal(
+    saveId: string,
+    viewport?: ViewportSize,
+  ): Promise<WorkspaceSnapshotDto> {
+    const loaded = await saveStore.loadSave(saveId, {
+      overlayFiles: SYSTEM_OVERLAY_FILES,
+      starterFiles: STARTER_FILES,
+      viewport: viewport ?? DEFAULT_FALLBACK_VIEWPORT,
+      stageScenarioRevs: registry.getAllScenarioRevs(),
+      setActive: true,
+    });
+    return activateSaveState({
+      saveId: loaded.manifest.id,
+      saveName: loaded.manifest.name,
+      vfs: loaded.vfs,
+      buildConfig: loaded.buildConfig,
+      layout: loaded.layout,
+      stageProgress: loaded.stageProgress,
+      milestoneSnapshots: loaded.milestoneSnapshots,
+    });
+  }
+
+  return {
+    async listSaves(): Promise<ListSavesResult> {
+      return enqueueOp(() =>
+        saveStore.listSaves({
+          stageScenarioRevs: registry.getAllScenarioRevs(),
+        }),
+      );
+    },
+
+    async createSave(payload?: CreateSavePayload): Promise<WorkspaceSnapshotDto> {
+      return enqueueOp(async () => {
+        const created = await saveStore.createSave({
+          name: payload?.name,
+          viewport: payload?.viewport ?? DEFAULT_FALLBACK_VIEWPORT,
+          overlayFiles: SYSTEM_OVERLAY_FILES,
+          starterFiles: STARTER_FILES,
+        });
+        return activateSaveState({
+          saveId: created.manifest.id,
+          saveName: created.manifest.name,
+          vfs: created.vfs,
+          buildConfig: created.buildConfig,
+          layout: created.layout,
+          stageProgress: created.stageProgress,
+          milestoneSnapshots: created.milestoneSnapshots,
+        });
       });
-      activeVfs = loaded.vfs;
-      activeBuildConfig = loaded.buildConfig;
-      return {
-        hasSavedWorkspace: loaded.hasSavedWorkspace,
-        playerFiles: activeVfs.getPlayerFiles(),
-        layout: loaded.layout,
-        stageProgress: loaded.stageProgress,
-        milestoneSnapshots: loaded.milestoneSnapshots,
-        buildConfig: activeBuildConfig,
-      };
+    },
+
+    async loadSave(saveId: string, viewport?: ViewportSize): Promise<WorkspaceSnapshotDto> {
+      return enqueueOp(() => loadSaveInternal(saveId, viewport));
+    },
+
+    async renameSave(saveId: string, newName: string): Promise<SaveSummary> {
+      return enqueueOp(async () => {
+        const summary = await saveStore.renameSave(saveId, newName);
+        if (activeSaveId === saveId) {
+          activeSaveName = summary.name;
+        }
+        return summary;
+      });
+    },
+
+    async duplicateSave(saveId: string, newName?: string): Promise<SaveSummary> {
+      return enqueueOp(() => saveStore.duplicateSave(saveId, newName));
+    },
+
+    async deleteSave(saveId: string): Promise<ListSavesResult> {
+      return enqueueOp(async () => {
+        const listed = await saveStore.deleteSave(saveId);
+        if (activeSaveId === saveId) {
+          activeSaveId = null;
+          activeSaveName = undefined;
+          activeVfs = null;
+          activeBuildConfig = undefined;
+          makeCache.targets = {};
+        }
+        return listed;
+      });
+    },
+
+    async exportSaveZip(saveId?: string): Promise<ExportSaveZipResult> {
+      return enqueueOp(async () => {
+        let targetId = saveId ?? activeSaveId;
+        if (!targetId) {
+          const listed = await saveStore.listSaves({
+            stageScenarioRevs: registry.getAllScenarioRevs(),
+          });
+          targetId = findActiveOkSave(listed)?.id ?? listed.saves.find((s) => s.status === 'ok')?.id ?? null;
+        }
+        if (!targetId) {
+          throw new Error('No save available to export');
+        }
+        return saveStore.exportSaveZip(targetId, {
+          defaultViewport: DEFAULT_FALLBACK_VIEWPORT,
+          stageScenarioRevs: registry.getAllScenarioRevs(),
+        });
+      });
+    },
+
+    async importSaveZip(payload: ImportSaveZipPayload): Promise<WorkspaceSnapshotDto> {
+      return enqueueOp(async () => {
+        const viewport = payload.viewport ?? DEFAULT_FALLBACK_VIEWPORT;
+        const targetSaveId =
+          payload.mode === 'overwrite' ? (payload.targetSaveId ?? activeSaveId ?? DEFAULT_SAVE_ID) : undefined;
+        const mode = payload.mode === 'overwrite' && targetSaveId ? 'overwrite' : 'new';
+
+        const loaded = await saveStore.importSaveZip(payload.zipBytes, {
+          mode,
+          targetSaveId,
+          saveName: payload.saveName,
+          viewport,
+          overlayFiles: SYSTEM_OVERLAY_FILES,
+          starterFiles: STARTER_FILES,
+          stageScenarioRevs: registry.getAllScenarioRevs(),
+          setActive: true,
+        });
+
+        return activateSaveState({
+          saveId: loaded.manifest.id,
+          saveName: loaded.manifest.name,
+          vfs: loaded.vfs,
+          buildConfig: loaded.buildConfig,
+          layout: loaded.layout,
+          stageProgress: loaded.stageProgress,
+          milestoneSnapshots: loaded.milestoneSnapshots,
+        });
+      });
+    },
+
+    async load(viewport: ViewportSize): Promise<WorkspaceSnapshotDto> {
+      return enqueueOp(async () => {
+        makeCache.targets = {};
+        const listed = await saveStore.listSaves({
+          defaultViewport: viewport,
+          stageScenarioRevs: registry.getAllScenarioRevs(),
+        });
+        const lastActive = findActiveOkSave(listed);
+        const target = lastActive ?? listed.saves.find((s) => s.status === 'ok');
+
+        if (target) {
+          return loadSaveInternal(target.id, viewport);
+        }
+
+        activeSaveId = null;
+        activeSaveName = undefined;
+        activeVfs = createStarterVfs();
+        activeBuildConfig = normalizeBuildConfiguration(undefined, activeVfs.getPlayerFiles());
+        return toSnapshotDto(false, {
+          vfs: activeVfs,
+          layout: migrateLegacyLayoutToDocked(undefined, viewport),
+          stageProgress: {},
+          milestoneSnapshots: {},
+          buildConfig: activeBuildConfig,
+        });
+      });
     },
 
     async save(payload: WorkspaceSavePayload): Promise<WorkspaceSnapshotDto> {
-      if (!activeVfs) {
-        activeVfs = new WorkspaceVfs({
-          overlayFiles: SYSTEM_OVERLAY_FILES,
-          playerFiles: payload.playerFiles,
+      return enqueueOp(async () => {
+        if (!activeVfs) {
+          activeVfs = new WorkspaceVfs({
+            overlayFiles: SYSTEM_OVERLAY_FILES,
+            playerFiles: payload.playerFiles,
+          });
+        }
+
+        const incomingPaths = new Set(payload.playerFiles.map((f) => f.path));
+        for (const existing of activeVfs.getPlayerFiles()) {
+          if (!incomingPaths.has(existing.path)) {
+            activeVfs.delete(existing.path);
+          }
+        }
+
+        for (const file of payload.playerFiles) {
+          const existing = activeVfs.read(file.path);
+          if (!existing || existing.content !== file.content) {
+            activeVfs.write(file.path, file.content);
+          }
+        }
+
+        if (payload.buildConfig) {
+          activeBuildConfig = payload.buildConfig;
+        }
+
+        let targetSaveId = activeSaveId;
+        let targetSaveName = activeSaveName;
+        if (!targetSaveId) {
+          const listed = await saveStore.listSaves({
+            stageScenarioRevs: registry.getAllScenarioRevs(),
+          });
+          const existingActive = findActiveOkSave(listed);
+          if (existingActive) {
+            targetSaveId = existingActive.id;
+            targetSaveName = existingActive.name;
+          } else {
+            targetSaveId = payload.activeSaveId ?? DEFAULT_SAVE_ID;
+            targetSaveName = payload.activeSaveName ?? DEFAULT_SAVE_NAME;
+          }
+        }
+
+        const manifest = await saveStore.saveSave(targetSaveId, {
+          name: targetSaveName ?? DEFAULT_SAVE_NAME,
+          activeStageId: payload.layout.activeStageId,
+          vfs: activeVfs,
+          layout: payload.layout,
+          stageProgress: payload.stageProgress,
+          milestoneSnapshots: payload.milestoneSnapshots,
+          buildConfig: activeBuildConfig,
         });
-      }
+        activeSaveId = manifest.id;
+        activeSaveName = manifest.name;
 
-      const incomingPaths = new Set(payload.playerFiles.map((f) => f.path));
-      for (const existing of activeVfs.getPlayerFiles()) {
-        if (!incomingPaths.has(existing.path)) {
-          activeVfs.delete(existing.path);
-        }
-      }
-
-      for (const file of payload.playerFiles) {
-        const existing = activeVfs.read(file.path);
-        if (!existing || existing.content !== file.content) {
-          activeVfs.write(file.path, file.content);
-        }
-      }
-
-      if (payload.buildConfig) {
-        activeBuildConfig = payload.buildConfig;
-      }
-
-      await persistence.saveDocked({
-        vfs: activeVfs,
-        layout: payload.layout,
-        stageProgress: payload.stageProgress,
-        milestoneSnapshots: payload.milestoneSnapshots,
-        buildConfig: activeBuildConfig,
+        return toSnapshotDto(true, {
+          saveId: activeSaveId,
+          saveName: activeSaveName,
+          vfs: activeVfs,
+          layout: payload.layout,
+          stageProgress: payload.stageProgress,
+          milestoneSnapshots: payload.milestoneSnapshots,
+          buildConfig: activeBuildConfig,
+        });
       });
-
-      return {
-        hasSavedWorkspace: true,
-        playerFiles: activeVfs.getPlayerFiles(),
-        layout: payload.layout,
-        stageProgress: payload.stageProgress,
-        ...(payload.milestoneSnapshots ? { milestoneSnapshots: payload.milestoneSnapshots } : {}),
-        ...(activeBuildConfig ? { buildConfig: activeBuildConfig } : {}),
-      };
     },
 
     async reset(viewport: ViewportSize): Promise<WorkspaceSnapshotDto> {
-      makeCache.targets = {};
-      const resetState = await persistence.resetDocked({
-        overlayFiles: SYSTEM_OVERLAY_FILES,
-        starterFiles: STARTER_FILES,
-        viewport,
+      return enqueueOp(async () => {
+        const vfs = createStarterVfs();
+        const buildConfig = normalizeBuildConfiguration(undefined, vfs.getPlayerFiles());
+        const layout = createInitialDockedLayout(viewport);
+        const targetSaveId = activeSaveId ?? DEFAULT_SAVE_ID;
+        const targetSaveName = activeSaveName ?? DEFAULT_SAVE_NAME;
+
+        const manifest = await saveStore.saveSave(targetSaveId, {
+          name: targetSaveName,
+          activeStageId: layout.activeStageId,
+          vfs,
+          layout,
+          stageProgress: {},
+          milestoneSnapshots: {},
+          buildConfig,
+        });
+
+        return activateSaveState({
+          saveId: manifest.id,
+          saveName: manifest.name,
+          vfs,
+          buildConfig,
+          layout,
+          stageProgress: {},
+          milestoneSnapshots: {},
+        });
       });
-      activeVfs = resetState.vfs;
-      activeBuildConfig = resetState.buildConfig;
-      return {
-        hasSavedWorkspace: resetState.hasSavedWorkspace,
-        playerFiles: activeVfs.getPlayerFiles(),
-        layout: resetState.layout,
-        stageProgress: resetState.stageProgress,
-        milestoneSnapshots: resetState.milestoneSnapshots,
-        buildConfig: activeBuildConfig,
-      };
     },
 
     async build(

@@ -21,7 +21,7 @@ interface TechTreeOverlayProps {
   onSelectStage: (stageId: string) => void;
   onRestoreSnapshotFiles: (certId: string, selectedPaths?: readonly string[]) => void;
   onExportZip: () => void;
-  onImportZip: (zipBytes: Uint8Array) => Promise<void>;
+  onImportZip: (zipBytes: Uint8Array, mode: 'overwrite' | 'new') => Promise<void>;
   onReturnToLab: () => void;
   onReturnToHome?: () => void;
 }
@@ -76,6 +76,11 @@ export function TechTreeOverlay({
 }: TechTreeOverlayProps) {
   const [selectedCertId, setSelectedCertId] = useState<string | null>(null);
   const [zipStatusMessage, setZipStatusMessage] = useState<string | null>(null);
+  const [pendingImportZip, setPendingImportZip] = useState<{
+    fileName: string;
+    zipBytes: Uint8Array;
+  } | null>(null);
+  const [isImportingZip, setIsImportingZip] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string>(activeStageId);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number>(1);
@@ -260,12 +265,35 @@ export function TechTreeOverlay({
     }
     try {
       const buffer = await file.arrayBuffer();
-      await onImportZip(new Uint8Array(buffer));
-      setZipStatusMessage(`백업 복원 완료: ${file.name}`);
+      setPendingImportZip({
+        fileName: file.name,
+        zipBytes: new Uint8Array(buffer),
+      });
     } catch (err) {
       setZipStatusMessage(
         err instanceof Error ? `백업 가져오기 실패: ${err.message}` : '백업 가져오기 실패',
       );
+    }
+  };
+
+  const handleConfirmImportZip = async (mode: 'overwrite' | 'new') => {
+    if (!pendingImportZip || isImportingZip) {
+      return;
+    }
+    const { fileName, zipBytes } = pendingImportZip;
+    setIsImportingZip(true);
+    try {
+      await onImportZip(zipBytes, mode);
+      setZipStatusMessage(
+        mode === 'new' ? `새 세이브로 가져오기 완료: ${fileName}` : `백업 복원 완료: ${fileName}`,
+      );
+    } catch (err) {
+      setZipStatusMessage(
+        err instanceof Error ? `백업 가져오기 실패: ${err.message}` : '백업 가져오기 실패',
+      );
+    } finally {
+      setIsImportingZip(false);
+      setPendingImportZip(null);
     }
   };
 
@@ -347,6 +375,57 @@ export function TechTreeOverlay({
       {zipStatusMessage && (
         <div className="cc-zip-status" data-testid="backup-zip-status">
           {zipStatusMessage}
+        </div>
+      )}
+
+      {pendingImportZip && (
+        <div
+          className="cc-explorer-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="ZIP 가져오기 확인"
+          data-testid="zip-import-confirm-modal"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !isImportingZip) {
+              setPendingImportZip(null);
+            }
+          }}
+        >
+          <div className="cc-explorer-modal">
+            <h3 className="cc-explorer-modal-title">ZIP 가져오기 확인</h3>
+            <p className="cc-explorer-modal-message">
+              선택한 백업 파일(<strong>{pendingImportZip.fileName}</strong>)을 어떻게 가져오시겠습니까?
+            </p>
+            <div className="cc-explorer-modal-actions">
+              <button
+                type="button"
+                className="cc-tree-mini-btn"
+                data-testid="zip-import-cancel-btn"
+                disabled={isImportingZip}
+                onClick={() => setPendingImportZip(null)}
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                className="cc-tree-mini-btn"
+                data-testid="zip-import-new-save-btn"
+                disabled={isImportingZip}
+                onClick={() => void handleConfirmImportZip('new')}
+              >
+                새 세이브로 가져오기
+              </button>
+              <button
+                type="button"
+                className="cc-tree-mini-btn cc-tree-primary-btn"
+                data-testid="zip-import-overwrite-btn"
+                disabled={isImportingZip}
+                onClick={() => void handleConfirmImportZip('overwrite')}
+              >
+                현재 세이브에 덮어쓰기
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
