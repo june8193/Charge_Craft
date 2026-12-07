@@ -11,6 +11,7 @@ import {
 } from '../../core/persistence/MilestoneSnapshots';
 import type { MilestoneSnapshotRecord } from '../../core/persistence/WorkspacePersistence';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
+import { WorkbenchIcon } from './WorkbenchIcons';
 
 interface TechTreeOverlayProps {
   tree: TechTreeSnapshot;
@@ -549,11 +550,16 @@ export function TechTreeOverlay({
                         <div className="cc-tech-node-top">
                           <div className="cc-tech-node-tags">
                             <span className="cc-tech-node-id">
-                              {node.isCert
-                                ? 'CERT GATE'
-                                : item.isBonus
-                                  ? '⭐ BONUS'
-                                  : node.id}
+                              {node.isCert ? (
+                                'CERT GATE'
+                              ) : item.isBonus ? (
+                                <span className="cc-inline-icon-label">
+                                  <WorkbenchIcon name="star" size={11} />
+                                  <span>BONUS</span>
+                                </span>
+                              ) : (
+                                node.id
+                              )}
                             </span>
                             {isCurrent && <span className="cc-tech-node-now">NOW</span>}
                           </div>

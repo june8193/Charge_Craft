@@ -264,9 +264,10 @@ describe('Stage 0-1 Spotlight Walkthrough (WorkbenchShell)', () => {
     fireEvent.click(screen.getByTestId('spotlight-hide-btn'));
     expect(screen.queryByTestId('spotlight-overlay')).not.toBeInTheDocument();
 
-    // Top HUD shows "🔦 스포트라이트 가이드 다시 켜기"
+    // Top HUD shows "스포트라이트 가이드 다시 켜기" with monochrome spotlight SVG
     const resumeBtn = screen.getByTestId('spotlight-resume-btn');
-    expect(resumeBtn).toHaveTextContent('🔦 스포트라이트 가이드 다시 켜기');
+    expect(resumeBtn).toHaveTextContent(/^스포트라이트 가이드 다시 켜기$/);
+    expect(resumeBtn.querySelector('svg[data-icon="spotlight"][aria-hidden="true"]')).not.toBeNull();
 
     // Resume tour at the same step
     fireEvent.click(resumeBtn);
@@ -336,7 +337,7 @@ describe('Stage 0-1 Spotlight Walkthrough (WorkbenchShell)', () => {
     });
 
     // Switch stage via Tech Tree -> should auto-open Briefing
-    fireEvent.click(screen.getByRole('button', { name: /3\. Tech Tree & Cert/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tech Tree & Cert' }));
     await waitFor(() => {
       expect(screen.getByTestId('tech-tree-overlay')).toBeInTheDocument();
     });

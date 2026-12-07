@@ -121,8 +121,8 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     expect(screen.queryByTestId('hint-card-2')).not.toBeInTheDocument();
     expect(screen.queryByTestId('hint-card-3')).not.toBeInTheDocument();
 
-    // Switch to [3. Tech Tree & Cert] overlay
-    fireEvent.click(screen.getByRole('button', { name: /3\. Tech Tree & Cert/i }));
+    // Switch to Tech Tree & Cert overlay
+    fireEvent.click(screen.getByRole('button', { name: 'Tech Tree & Cert' }));
     const techTree = await screen.findByTestId('tech-tree-overlay');
     expect(techTree).toBeInTheDocument();
     expect(screen.getByText(/Chapter 0\./i)).toBeInTheDocument();
@@ -447,6 +447,8 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     const gpioView = await screen.findByTestId('editor-doc-view-primary');
 
     const guideToggle = within(gpioView).getByRole('button', { name: /데이터시트 읽는 법/i });
+    expect(guideToggle.textContent).not.toContain('📖');
+    expect(guideToggle.querySelector('svg[data-icon="docs"][aria-hidden="true"]')).not.toBeNull();
     expect(guideToggle).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(guideToggle);

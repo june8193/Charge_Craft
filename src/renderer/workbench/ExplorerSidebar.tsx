@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { WorkbenchIcon } from './WorkbenchIcons';
 import {
   aggregateExplorerDiagnostics,
   buildExplorerTree,
@@ -842,7 +843,10 @@ export function ExplorerSidebar({
           }}
         >
           {renderIndentGuides(row.depth)}
-          <span className="cc-tree-locked-label">🔒 {row.name}</span>
+          <span className="cc-tree-locked-label">
+            <WorkbenchIcon name="lock" size={12} />
+            <span>{row.name}</span>
+          </span>
           <span className="cc-lock-hint">{row.unlockHint}</span>
         </div>
       );

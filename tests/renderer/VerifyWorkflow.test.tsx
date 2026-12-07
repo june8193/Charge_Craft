@@ -155,7 +155,7 @@ describe('Stage 1-2 Verify & Clear Loop Integration', () => {
     });
 
     // Open Tech Tree and verify 1-2 badge is cleared
-    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    fireEvent.click(screen.getByText('Tech Tree & Cert'));
     await waitFor(() => {
       expect(screen.getByTestId('tech-tree-overlay')).toBeInTheDocument();
     });
@@ -209,7 +209,7 @@ describe('Stage 1-3 Switching, Stub Copy & Verify Loop Integration', () => {
     });
 
     // Open Tech Tree and double-click unlocked 1-3 node
-    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    fireEvent.click(screen.getByText('Tech Tree & Cert'));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-1-3')).toHaveTextContent('ACTIVE');
     });
@@ -244,7 +244,7 @@ describe('Stage 1-3 Switching, Stub Copy & Verify Loop Integration', () => {
     expect(screen.getByTestId('diagnostic-manual-link-0')).toHaveTextContent('mcu-gpio');
 
     // Switch back to 1-2 and back to 1-3 -> src/main.c still intact
-    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    fireEvent.click(screen.getByText('Tech Tree & Cert'));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-1-2')).toBeInTheDocument();
     });
@@ -252,7 +252,7 @@ describe('Stage 1-3 Switching, Stub Copy & Verify Loop Integration', () => {
     await waitFor(() => {
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-2. 비트와 LED');
     });
-    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    fireEvent.click(screen.getByText('Tech Tree & Cert'));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-1-3')).toBeInTheDocument();
     });
@@ -300,7 +300,7 @@ describe('Stage 1-3 Switching, Stub Copy & Verify Loop Integration', () => {
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
     });
 
-    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    fireEvent.click(screen.getByText('Tech Tree & Cert'));
     await waitFor(() => {
       expect(screen.getByTestId('tech-tree-overlay')).toBeInTheDocument();
     });
@@ -523,7 +523,7 @@ describe('Stage 1-5 Testbed CP/PP Presets, Oscilloscope Analog Channels & Verify
     const scope = screen.getByTestId('oscilloscope-panel');
     expect(scope).toHaveTextContent('CP_VOLT');
     expect(scope).toHaveTextContent('PP_VOLT');
-    expect(scope).not.toHaveTextContent('🔒 CP/PP');
+    expect(scope.querySelector('.cc-scope-ch-locked')).toBeNull();
 
     // Docs & Help unlocks ADC0 section as pure static datasheet (no Live values)
     fireEvent.click(screen.getByTestId('activity-bar-docs'));
@@ -690,7 +690,7 @@ describe('Ch 1 Certification & Non-Blocking Regression Badge E2E', () => {
       { timeout: 6000 },
     );
 
-    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    fireEvent.click(screen.getByText('Tech Tree & Cert'));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-ch1-cert')).toHaveTextContent('CERTIFIED');
       expect(screen.getByTestId('snapshot-item-ch1-cert')).toBeInTheDocument();
@@ -749,7 +749,7 @@ bool gpio_read_aux(void) {
     await ensureBriefingOpen();
     expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
 
-    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    fireEvent.click(screen.getByText('Tech Tree & Cert'));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-1-2')).toHaveTextContent('회귀 경고');
     });
@@ -794,7 +794,7 @@ bool gpio_read_aux(void) {
     expect(screen.getByTestId('hud-mode-build-pipeline')).toBeDisabled();
 
     // Select 2-1 from Tech Tree -> injects 2-1 starter files without overwriting src/main.c
-    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    fireEvent.click(screen.getByText('Tech Tree & Cert'));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-2-1')).not.toBeDisabled();
     });
@@ -828,7 +828,7 @@ bool gpio_read_aux(void) {
       expect(screen.getByTestId('hud-mode-build-pipeline')).not.toBeDisabled();
     });
 
-    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    fireEvent.click(screen.getByText('Tech Tree & Cert'));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-2-2')).not.toBeDisabled();
     });
@@ -897,7 +897,7 @@ describe('Stage 2-5 Ch 2 Certification & Non-Blocking Regression Badge E2E', () 
       { timeout: 6000 },
     );
 
-    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    fireEvent.click(screen.getByText('Tech Tree & Cert'));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-ch2-cert')).toHaveTextContent('CERTIFIED');
     });
@@ -965,7 +965,7 @@ describe('Stage 2-5 Ch 2 Certification & Non-Blocking Regression Badge E2E', () 
     await ensureBriefingOpen();
     expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
 
-    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    fireEvent.click(screen.getByText('Tech Tree & Cert'));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-2-3')).toHaveTextContent('회귀 경고');
     });
@@ -1037,7 +1037,7 @@ describe('Stage 3-4 Ch 3 Certification & Non-Blocking Regression Badge E2E', () 
     );
     expect(screen.getByTestId('hud-regression-badge')).toHaveTextContent('Ch 3 회귀: 통과');
 
-    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    fireEvent.click(screen.getByText('Tech Tree & Cert'));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-ch3-cert')).toHaveTextContent('CERTIFIED');
     });
@@ -1093,7 +1093,7 @@ describe('Stage 3-4 Ch 3 Certification & Non-Blocking Regression Badge E2E', () 
     await ensureBriefingOpen();
     expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
 
-    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    fireEvent.click(screen.getByText('Tech Tree & Cert'));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-3-2')).toHaveTextContent('회귀 경고');
     });

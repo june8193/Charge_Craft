@@ -42,7 +42,8 @@ describe('Docs & Help copy all button', () => {
     render(<SectionDetailView section={section} />);
 
     const copyBtn = screen.getByTestId('doc-copy-all-btn');
-    expect(copyBtn).toHaveTextContent('📋 전체 복사');
+    expect(copyBtn).toHaveTextContent(/^전체 복사$/);
+    expect(copyBtn.querySelector('svg[data-icon="copy"][aria-hidden="true"]')).not.toBeNull();
 
     await act(async () => {
       fireEvent.click(copyBtn);
@@ -54,12 +55,13 @@ describe('Docs & Help copy all button', () => {
     expect(copiedText).toBe(formatManualSectionToMarkdown(section));
     expect(copiedText).not.toContain('Live:');
     expect(copiedText).not.toContain('데이터시트 읽는 법');
-    expect(copyBtn).toHaveTextContent('✓ 복사됨!');
+    expect(copyBtn).toHaveTextContent(/^복사됨!$/);
+    expect(copyBtn.querySelector('svg[data-icon="check"][aria-hidden="true"]')).not.toBeNull();
 
     act(() => {
       vi.advanceTimersByTime(1500);
     });
-    expect(copyBtn).toHaveTextContent('📋 전체 복사');
+    expect(copyBtn).toHaveTextContent(/^전체 복사$/);
   });
 
   it('does not render copy button when SectionDetailView is locked', () => {
@@ -95,7 +97,8 @@ describe('Docs & Help copy all button', () => {
     });
 
     expect(writeText).toHaveBeenCalledWith(formatConceptEntryToMarkdown(concept));
-    expect(copyBtn).toHaveTextContent('✓ 복사됨!');
+    expect(copyBtn).toHaveTextContent(/^복사됨!$/);
+    expect(copyBtn.querySelector('svg[data-icon="check"][aria-hidden="true"]')).not.toBeNull();
 
     rerender(
       <ConceptDetailView
@@ -120,10 +123,10 @@ describe('Docs & Help copy all button', () => {
       fireEvent.click(screen.getByTestId('doc-copy-all-btn'));
       await Promise.resolve();
     });
-    expect(screen.getByTestId('doc-copy-all-btn')).toHaveTextContent('✓ 복사됨!');
+    expect(screen.getByTestId('doc-copy-all-btn')).toHaveTextContent(/^복사됨!$/);
 
     rerender(<SectionDetailView section={secondSection} />);
-    expect(screen.getByTestId('doc-copy-all-btn')).toHaveTextContent('📋 전체 복사');
+    expect(screen.getByTestId('doc-copy-all-btn')).toHaveTextContent(/^전체 복사$/);
   });
 
   it('keeps non-copied state and does not throw when clipboard writeText rejects', async () => {
@@ -141,6 +144,6 @@ describe('Docs & Help copy all button', () => {
       await Promise.resolve();
     });
 
-    expect(copyBtn).toHaveTextContent('📋 전체 복사');
+    expect(copyBtn).toHaveTextContent(/^전체 복사$/);
   });
 });

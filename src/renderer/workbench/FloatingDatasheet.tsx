@@ -7,6 +7,7 @@ import type {
   ResolvedConceptEntry,
 } from '../../core/curriculum/CurriculumRegistry';
 import { InlineConceptText } from './InlineConceptText';
+import { WorkbenchIcon } from './WorkbenchIcons';
 import {
   formatConceptEntryToMarkdown,
   formatManualSectionToMarkdown,
@@ -64,7 +65,17 @@ function CopyDocButton({
       title="문서 전체 내용을 Markdown 형식으로 클립보드에 복사합니다"
       onClick={() => void handleCopy()}
     >
-      {copied ? '✓ 복사됨!' : '📋 전체 복사'}
+      {copied ? (
+        <>
+          <WorkbenchIcon name="check" size={13} />
+          <span>복사됨!</span>
+        </>
+      ) : (
+        <>
+          <WorkbenchIcon name="copy" size={13} />
+          <span>전체 복사</span>
+        </>
+      )}
     </button>
   );
 }
@@ -234,7 +245,10 @@ export function SectionDetailView({
             aria-expanded={isGuideOpen}
             onClick={() => setIsGuideOpen((prev) => !prev)}
           >
-            <span>📖 데이터시트 읽는 법</span>
+            <span className="cc-inline-icon-label">
+              <WorkbenchIcon name="docs" size={13} />
+              <span>데이터시트 읽는 법</span>
+            </span>
             <span aria-hidden="true">{isGuideOpen ? '▴' : '▾'}</span>
           </button>
           {isGuideOpen && (

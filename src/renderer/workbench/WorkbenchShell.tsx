@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { WorkbenchIcon } from './WorkbenchIcons';
 import {
   addSourceToBuildConfig,
   applyStageStarterFiles,
@@ -1787,7 +1788,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               className={`cc-hud-btn ${layout.activeMode === 'lab' ? 'is-active' : ''}`}
               onClick={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
             >
-              [1. Lab &amp; Code]
+              <WorkbenchIcon name="lab" size={14} />
+              <span>Lab &amp; Code</span>
             </button>
             <button
               type="button"
@@ -1810,14 +1812,16 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                 updateLayout((prev) => ({ ...prev, activeMode: 'build_pipeline' }))
               }
             >
-              {buildPipelineUnlocked ? '[2. Build Pipeline]' : '[🔒 2. Build Pipeline]'}
+              <WorkbenchIcon name={buildPipelineUnlocked ? 'pipeline' : 'lock'} size={14} />
+              <span>Build Pipeline</span>
             </button>
             <button
               type="button"
               className={`cc-hud-btn ${layout.activeMode === 'tech_tree' ? 'is-active' : ''}`}
               onClick={() => updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }))}
             >
-              [3. Tech Tree &amp; Cert]
+              <WorkbenchIcon name="tech-tree" size={14} />
+              <span>Tech Tree &amp; Cert</span>
             </button>
           </nav>
 
@@ -1832,7 +1836,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                   data-testid="spotlight-resume-btn"
                   onClick={() => setSpotlightState((prev) => resumeSpotlightTour(prev))}
                 >
-                  🔦 스포트라이트 가이드 다시 켜기
+                  <WorkbenchIcon name="spotlight" size={14} />
+                  <span>스포트라이트 가이드 다시 켜기</span>
                 </button>
               )}
             {certifiedBadges.map((ch) => (
@@ -1873,7 +1878,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                   updateLayout((prev) => toggleLeftSidebar(prev, getViewportSize()))
                 }
               >
-                ◧ Left
+                <WorkbenchIcon name="panel-left" size={14} />
+                <span>Left</span>
               </button>
               <button
                 type="button"
@@ -1885,7 +1891,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                   updateLayout((prev) => toggleBottomPanel(prev, getViewportSize()))
                 }
               >
-                ⬓ Bottom
+                <WorkbenchIcon name="panel-bottom" size={14} />
+                <span>Bottom</span>
               </button>
               <button
                 type="button"
@@ -1897,7 +1904,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                   updateLayout((prev) => toggleRightSidebar(prev, getViewportSize()))
                 }
               >
-                ◨ Right
+                <WorkbenchIcon name="panel-right" size={14} />
+                <span>Right</span>
               </button>
             </div>
           </div>
@@ -1932,7 +1940,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                 )
               }
             >
-              📁
+              <WorkbenchIcon name="explorer" size={18} />
             </button>
             <button
               type="button"
@@ -1950,7 +1958,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                 )
               }
             >
-              📋
+              <WorkbenchIcon name="briefing" size={18} />
             </button>
             <button
               type="button"
@@ -1966,7 +1974,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                 updateLayout((prev) => toggleActivityBarView(prev, 'docs', getViewportSize()))
               }
             >
-              📖
+              <WorkbenchIcon name="docs" size={18} />
             </button>
           </aside>
 
