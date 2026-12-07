@@ -27,7 +27,7 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['Memory-Mapped I/O', 'MMIO'],
     category: '임베디드 기초',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-2', '1-3', '1-4', '1-5', 'ch1-cert'],
+    stageIds: ['0-1', '1-1', '1-2', '1-3', '1-4', '1-5', 'ch1-cert'],
     shortSummary: '하드웨어 주변장치의 제어 스위치를 일반 메모리 주소 공간에 배치해 포인터로 읽고 쓰는 방식입니다.',
     analogy: '집 안의 전등 스위치를 별도 리모컨 없이 거실 벽면의 정해진 번호판(주소)에 연결해 둔 것과 같습니다.',
     inGameContext:
@@ -41,7 +41,7 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['레지스터', 'Register'],
     category: '임베디드 기초',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-2', '1-3', '1-4', '1-5'],
+    stageIds: ['0-1', '1-1', '1-2', '1-3', '1-4', '1-5'],
     shortSummary: 'MCU 내부 주변장치의 설정·상태·입출력을 담당하는 32비트 하드웨어 저장 칸입니다.',
     analogy: '조종석 계기판의 32개 토글 스위치 한 줄과 같아서, 각 비트(칸)마다 켜고 끄는 역할이 정해져 있습니다.',
     inGameContext:
@@ -55,7 +55,7 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['GPIO'],
     category: '주변장치',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-2', '1-3', 'ch1-cert'],
+    stageIds: ['0-1', '1-1', '1-2', '1-3', 'ch1-cert'],
     shortSummary: '펌웨어가 소프트웨어로 방향(입력/출력)을 정해 디지털 0/1 신호를 주고받는 범용 핀 장치입니다.',
     analogy: '필요에 따라 스피커(출력)로도, 마이크(입력)로도 설정할 수 있는 다용도 신호 단자입니다.',
     inGameContext:
@@ -69,7 +69,7 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['BSRR'],
     category: '주변장치',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-2', '1-3', 'ch1-cert'],
+    stageIds: ['0-1', '1-1', '1-2', '1-3', 'ch1-cert'],
     shortSummary: '다른 비트에 영향을 주지 않고 원하는 출력 비트만 한 번의 쓰기로 켜거나(Set) 끄는(Reset) 전용 레지스터입니다.',
     analogy: '여러 버튼이 달린 패널에서 "3번만 켜고 나머지는 건드리지 마"라고 적힌 전용 명령 버튼입니다.',
     inGameContext:
@@ -83,7 +83,7 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['RMW', 'Read-Modify-Write'],
     category: '임베디드 기초',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-2', '1-3', '2-3'],
+    stageIds: ['0-1', '1-1', '1-2', '1-3', '2-3'],
     shortSummary: '레지스터 값을 먼저 읽고(Read), 비트를 수정한 뒤(Modify), 다시 써넣는(Write) 3단계 패턴입니다.',
     analogy: '칠판의 기존 체크 표시를 지우지 않으려고 현재 상태를 사진 찍어 보고 원하는 칸만 고쳐 다시 적는 과정입니다.',
     inGameContext:
@@ -97,11 +97,11 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['비트 마스킹', '비트 마스크', 'Bit Mask'],
     category: 'C & 빌드',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-2', '1-3', '1-5'],
+    stageIds: ['0-1', '1-1', '1-2', '1-3', '1-5'],
     shortSummary: '시프트(`<<`)와 비트 논리 연산(`|`, `&`, `~`)으로 32비트 정수 안의 특정 비트만 골라 읽거나 바꾸는 기법입니다.',
     analogy: '구멍 뚫린 종이 틀(마스크)을 겹쳐서 원하는 숫자 칸만 보이게 가려 읽는 것과 같습니다.',
     inGameContext:
-      '핀 번호 `n`에 해당하는 비트는 `(1u << n)`으로 만들고, `reg |= mask`(켜기), `reg &= ~mask`(끄기), `(reg & mask) != 0`(읽기)에 씁니다.',
+      'Stage 1-1에서 `include/bit_utils.h`의 4개 공용 함수(`reg_set_bit`, `reg_clear_bit`, `reg_write_bit`, `reg_read_bit`)로 추상화하며, `1u << bit`로 bit 31 UB를 방지합니다.',
     example: 'const uint32_t mask = (1u << 8);\nbool is_high = (in_val & mask) != 0u;',
     relatedManualSectionId: 'c-bitwise',
   },
@@ -111,13 +111,27 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['volatile'],
     category: 'C & 빌드',
     unlockedFromStage: '0-1',
-    stageIds: ['0-1', '1-2', '1-3', 'b1', '2-3'],
+    stageIds: ['0-1', '1-1', '1-2', '1-3', 'b1', '2-3'],
     shortSummary: '컴파일러에게 "이 메모리 값은 외부(하드웨어/ISR)에서 언제든 바뀔 수 있으니 캐시·생략하지 말고 매번 직접 읽고 쓰라"고 알립니다.',
     analogy: '비서에게 "메모해 둔 옛날 숫자를 믿지 말고 매번 창고에 직접 가서 재고를 확인해"라고 지시하는 것입니다.',
     inGameContext:
       'MMIO 포인터 선언 시 `volatile uint32_t *`를 쓰지 않으면 컴파일러가 레지스터 읽기/쓰기를 최적화로 삭제할 수 있습니다.',
     example: 'volatile uint32_t *const reg = (volatile uint32_t *)0x40001008;',
     relatedManualSectionId: 'c-volatile-o2',
+  },
+  {
+    id: 'concept-static-inline',
+    title: 'static inline 공용 헤더 함수 (bit_utils.h)',
+    matchPatterns: ['static inline', 'bit_utils.h', 'reg_set_bit', 'reg_clear_bit', 'reg_write_bit', 'reg_read_bit'],
+    category: 'C & 빌드',
+    unlockedFromStage: '1-1',
+    stageIds: ['1-1', '1-2', '1-3', '1-4', '1-5'],
+    shortSummary: '다중 .c 파일 분할 컴파일 전 단계에서, 헤더(.h) 안에 작고 자주 쓰이는 공용 함수를 정의해 심볼 충돌 없이 인라인 재사용하는 C 패턴입니다.',
+    analogy: '모든 작업장에 공용 공구함 설계도를 비치해 두고, 필요한 방에서 `#include`로 바로 꺼내 쓰는 것과 같습니다.',
+    inGameContext:
+      'Stage 1-1에서 `include/bit_utils.h`에 작성한 `reg_set_bit`, `reg_clear_bit`, `reg_write_bit`, `reg_read_bit`를 이후 스테이지에서 직접 `#include "bit_utils.h"`로 재사용할 수 있습니다.',
+    example: '#include "bit_utils.h"\nreg_set_bit(&GPIO_DIR, 1u);\nreg_write_bit(&GPIO_OUT, 1u, true);',
+    relatedManualSectionId: 'c-bitwise',
   },
   {
     id: 'concept-mcu-h',

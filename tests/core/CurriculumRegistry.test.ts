@@ -663,4 +663,67 @@ describe('CurriculumRegistry', () => {
     const hexHits = registry.searchManualSections('16진수', '0-1');
     expect(hexHits.some((s) => s.id === 'c-basics')).toBe(true);
   });
+
+  it('recommends bit_utils.h reuse in Ch 1 follow-up briefings/hints and syncs c-bitwise, mcu-gpio, and Concepts & Help with 1-1', () => {
+    const stage12 = registry.getStage('1-2')!;
+    const stage12Text = [
+      stage12.briefing.summary,
+      ...stage12.briefing.constraints,
+      ...stage12.hints.map((h) => h.body),
+    ].join('\n');
+    expect(stage12Text).toContain('bit_utils.h');
+    expect(stage12Text).toContain('reg_set_bit');
+    expect(stage12Text).toContain('reg_write_bit');
+    expect(stage12Text).toContain('BSRR');
+
+    const stage13 = registry.getStage('1-3')!;
+    const stage13Text = [
+      stage13.briefing.summary,
+      ...stage13.hints.map((h) => h.body),
+    ].join('\n');
+    expect(stage13Text).toContain('bit_utils.h');
+    expect(stage13Text).toContain('reg_read_bit');
+
+    const stage14 = registry.getStage('1-4')!;
+    expect(stage14.hints.map((h) => h.body).join('\n')).toContain('reg_read_bit');
+
+    const stage15 = registry.getStage('1-5')!;
+    expect(stage15.hints.map((h) => h.body).join('\n')).toContain('reg_read_bit');
+
+    const cBitwise = registry.getManualSection('c-bitwise', '1-1')!;
+    const cBitwiseText = [
+      cBitwise.summary,
+      ...cBitwise.paragraphs,
+      ...(cBitwise.codeExamples?.map((e) => e.code) ?? []),
+    ].join('\n');
+    expect(cBitwiseText).toContain('bit_utils.h');
+    expect(cBitwiseText).toContain('static inline');
+    expect(cBitwiseText).toContain('reg_set_bit');
+    expect(cBitwiseText).toContain('reg_clear_bit');
+    expect(cBitwiseText).toContain('reg_write_bit');
+    expect(cBitwiseText).toContain('reg_read_bit');
+    expect(cBitwiseText).toContain('const volatile uint32_t *');
+
+    const mcuGpio = registry.getManualSection('mcu-gpio', '1-1')!;
+    const mcuGpioText = [
+      mcuGpio.summary,
+      ...mcuGpio.paragraphs,
+      ...(mcuGpio.codeExamples?.map((e) => e.code) ?? []),
+    ].join('\n');
+    expect(mcuGpioText).toContain('1-1 ~ 1-3');
+    expect(mcuGpioText).toContain('bit_utils.h');
+
+    const cPreprocess = registry.getManualSection('c-preprocess', '1-1')!;
+    expect(cPreprocess.paragraphs.join('\n')).toContain('1-4');
+
+    const linkerSymbols = registry.getManualSection('linker-symbols', '1-1')!;
+    expect(linkerSymbols.paragraphs.join('\n')).toContain('1-2');
+
+    const concepts11 = registry.getConceptEntries('1-1');
+    const bitmaskConcept = concepts11.find((c) => c.id === 'concept-bitmask');
+    expect(bitmaskConcept?.stageIds).toContain('1-1');
+    const staticInlineConcept = concepts11.find((c) => c.id === 'concept-static-inline');
+    expect(staticInlineConcept?.unlocked).toBe(true);
+    expect(staticInlineConcept?.unlockedFromStage).toBe('1-1');
+  });
 });

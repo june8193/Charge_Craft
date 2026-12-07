@@ -300,11 +300,68 @@ describe('VerificationRunner (Stage 1-2 E2E)', () => {
     expect(result.scenarios.every((s) => s.status === 'passed')).toBe(true);
   });
 
-  it('passes all 1-1 scenarios for golden BSRR atomic set/reset firmware', async () => {
+  it('passes all 1-2 scenarios for golden BSRR atomic set/reset firmware', async () => {
     const result = await runVerificationForSource(GOLDEN_BSRR_MAIN_C);
     expect(result.passed).toBe(true);
     expect(result.haltReason).toBe('ebreak_pass');
     expect(result.failureDiagnostic).toBeNull();
+  });
+
+  it('passes all 1-2 scenarios when player directly #includes bit_utils.h and reuses reg_set_bit/reg_write_bit', async () => {
+    const bitUtilsMainC = `#include <stdint.h>
+#include <stdbool.h>
+#include "bit_utils.h"
+
+#define GPIO_DIR (*(volatile uint32_t *)0x40001000u)
+#define GPIO_OUT (*(volatile uint32_t *)0x40001004u)
+
+void gpio_init_outputs(void) {
+  reg_set_bit(&GPIO_DIR, 0u);
+  reg_set_bit(&GPIO_DIR, 1u);
+  reg_set_bit(&GPIO_DIR, 2u);
+}
+
+void gpio_set_status_led(bool on) {
+  reg_write_bit(&GPIO_OUT, 1u, on);
+}
+
+void gpio_set_fault_led(bool on) {
+  reg_write_bit(&GPIO_OUT, 2u, on);
+}
+
+void gpio_set_contactor_coil(bool on) {
+  reg_write_bit(&GPIO_OUT, 0u, on);
+}
+
+int main(void) {
+  gpio_init_outputs();
+  while (1) {
+    gpio_set_status_led(true);
+  }
+  return 0;
+}
+`;
+    const vfs = new WorkspaceVfs({
+      overlayFiles: SYSTEM_OVERLAY_FILES,
+      playerFiles: [
+        { path: 'include/bit_utils.h', content: GOLDEN_BIT_UTILS_H, mtimeSeq: 1 },
+        { path: 'src/main.c', content: bitUtilsMainC, mtimeSeq: 2 },
+      ],
+    });
+    const buildResult = await engine.buildVerify(vfs, '1-2');
+    expect(buildResult.ok).toBe(true);
+    if (!buildResult.ok) return;
+
+    const result = new VerificationRunner().runStage(
+      new SimulationSession(),
+      buildResult.elf,
+      '1-2',
+      { maxCycles: 200_000 },
+    );
+    expect(result.passed).toBe(true);
+    expect(result.haltReason).toBe('ebreak_pass');
+    expect(result.failureDiagnostic).toBeNull();
+    expect(result.scenarios.every((s) => s.status === 'passed')).toBe(true);
   });
 
   it('halts immediately at first clobbering failure when using = instead of |=', async () => {

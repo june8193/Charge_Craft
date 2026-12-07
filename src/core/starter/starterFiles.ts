@@ -72,10 +72,12 @@ int main(void) {
 }
 `;
 
-export const STAGE_1_1_STARTER_MAIN_C = `#include <stdint.h>
+export const STAGE_1_2_STARTER_MAIN_C = `#include <stdint.h>
 #include <stdbool.h>
+// Tip: 1-1에서 구현한 공용 함수를 재사용하려면 직접 #include "bit_utils.h" 를 추가하세요.
+// (직접 비트 연산 |=, &= ~ 또는 BSRR 레지스터로 구현해도 검증을 통과합니다.)
 
-// Virtual MCU MMIO Base Addresses (Stage 1-1: GPIO)
+// Virtual MCU MMIO Base Addresses (Stage 1-2: GPIO)
 // Refer to Datasheet -> Virtual MCU Datasheet for register offsets.
 
 void gpio_init_outputs(void) {
@@ -109,6 +111,9 @@ int main(void) {
 export const STARTER_FILES: Record<string, string> = {
   'src/main.c': STAGE_0_1_STARTER_MAIN_C,
 };
+
+/** Backwards-compatible alias for Stage 1-2 starter main.c */
+export const STAGE_1_1_STARTER_MAIN_C = STAGE_1_2_STARTER_MAIN_C;
 
 export const STAGE_2_1_STARTER_FILES: Record<string, string> = {
   'include/hal/board_defs.h': `// TODO: Add include guard (#ifndef HAL_BOARD_DEFS_H / #define HAL_BOARD_DEFS_H / #endif)

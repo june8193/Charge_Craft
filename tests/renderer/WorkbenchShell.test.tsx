@@ -1350,9 +1350,13 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
 
     await waitFor(() => {
       const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
-      expect(cmContent?.textContent).toContain('gpio_init_outputs');
-      expect(cmContent?.textContent).toContain('gpio_set_status_led');
-      expect(cmContent?.textContent).not.toContain('reg_set_bit');
+      const editorText = cmContent?.textContent ?? '';
+      expect(editorText).toContain('gpio_init_outputs');
+      expect(editorText).toContain('gpio_set_status_led');
+      expect(editorText).not.toContain('reg_set_bit');
+      // Must NOT auto-insert an active #include "bit_utils.h" directive, but should guide via comment
+      expect(editorText).not.toMatch(/^\s*#include\s+"bit_utils\.h"/m);
+      expect(editorText).toContain('bit_utils.h');
     });
 
     // Edit 1-2 code and switch back to 0-1 then 1-2: must NOT overwrite player's 1-2 code
