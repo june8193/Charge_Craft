@@ -76,9 +76,12 @@ import {
   restoreSnapshotFiles,
 } from '../../core/persistence/MilestoneSnapshots';
 import {
-  exportWorkspaceZip,
+  exportSaveV4Zip,
+  formatSaveZipFileName,
   importDockedWorkspaceZip,
 } from '../../core/persistence/ZipArchive';
+import { DEFAULT_SAVE_ID, DEFAULT_SAVE_NAME } from '../../core/persistence/SaveSchema';
+import { downloadZipBlob } from './zipDownload';
 import {
   unpackAnalogScopeBuffer,
   unpackScopeBuffer,
@@ -356,6 +359,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     renameSaveFromManager: handleRenameSaveFromManager,
     duplicateSaveFromManager: handleDuplicateSaveFromManager,
     deleteSaveFromManager: handleDeleteSaveFromManager,
+    exportSaveZipFromManager: handleExportSaveZipFromManager,
+    importSaveZipFromManager: handleImportSaveZipFromManager,
   } = useSaveManager({
     bridge,
     clearPendingSaveTimer,
@@ -1910,6 +1915,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
           onRenameSave={handleRenameSaveFromManager}
           onDuplicateSave={handleDuplicateSaveFromManager}
           onDeleteSave={handleDeleteSaveFromManager}
+          onExportSaveZip={bridge.exportSaveZip ? handleExportSaveZipFromManager : undefined}
+          onImportSaveZip={bridge.importSaveZip ? handleImportSaveZipFromManager : undefined}
         />
       </div>
     );
@@ -2391,23 +2398,51 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               commitWorkspaceMutation(restored, buildConfig, (prev) => prev);
             }}
             onExportZip={() => {
-              const zipBytes = exportWorkspaceZip({
+              const now = new Date().toISOString();
+              const zipBytes = exportSaveV4Zip({
+                manifest: {
+                  id: activeSaveId ?? DEFAULT_SAVE_ID,
+                  name: activeSaveName ?? DEFAULT_SAVE_NAME,
+                  createdAt: now,
+                  updatedAt: now,
+                  activeStageId: layout.activeStageId ?? activeStageId,
+                  stageProgress,
+                  workbenchLayout: layout,
+                  domains: {
+                    firmware: {
+                      schemaVersion: 1,
+                      buildConfig,
+                    },
+                  },
+                },
                 playerFiles,
-                layout,
-                stageProgress,
                 milestoneSnapshots,
-                buildConfig,
               });
-              const blobBytes = new Uint8Array(zipBytes);
-              const blob = new Blob([blobBytes], { type: 'application/zip' });
-              const url = URL.createObjectURL(blob);
-              const link = document.createElement('a');
-              link.href = url;
-              link.download = 'charge-craft-backup.zip';
-              link.click();
-              URL.revokeObjectURL(url);
+              downloadZipBlob(
+                zipBytes,
+                formatSaveZipFileName(activeSaveName, 'charge-craft-backup'),
+              );
             }}
-            onImportZip={async (zipBytes) => {
+            onImportZip={async (zipBytes, mode) => {
+              if (bridge.importSaveZip) {
+                clearPendingSaveTimer();
+                const imported = await bridge.importSaveZip({
+                  zipBytes,
+                  mode,
+                  targetSaveId: mode === 'overwrite' ? (activeSaveId ?? undefined) : undefined,
+                  viewport: getViewportSize(),
+                });
+                resetTransientSessionState();
+                const nextLayout = {
+                  ...imported.layout,
+                  activeMode: 'tech_tree' as const,
+                };
+                applyWorkspaceSnapshot({ ...imported, layout: nextLayout }, imported.buildConfig);
+                syncActiveSaveMeta(imported);
+                await refreshSaveList();
+                return;
+              }
+
               const imported = await importDockedWorkspaceZip(zipBytes, {
                 viewport: getViewportSize(),
                 overlayFiles: SYSTEM_OVERLAY_FILES,
@@ -2417,13 +2452,13 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               elfDirtyRef.current = true;
               cachedMainObjectRef.current = null;
               setPlayerFiles(importedFiles);
-              setLayout(imported.layout);
+              setLayout({ ...imported.layout, activeMode: 'tech_tree' });
               setStageProgress(imported.stageProgress);
               setMilestoneSnapshots(imported.milestoneSnapshots);
               setBuildConfig(imported.buildConfig);
               await bridge.saveWorkspace({
                 playerFiles: importedFiles,
-                layout: imported.layout,
+                layout: { ...imported.layout, activeMode: 'tech_tree' },
                 stageProgress: imported.stageProgress,
                 milestoneSnapshots: imported.milestoneSnapshots,
                 buildConfig: imported.buildConfig,

@@ -27,6 +27,8 @@ export const IPC_CHANNELS = {
   SAVES_RENAME: 'charge-craft:saves:rename',
   SAVES_DUPLICATE: 'charge-craft:saves:duplicate',
   SAVES_DELETE: 'charge-craft:saves:delete',
+  SAVES_EXPORT_ZIP: 'charge-craft:saves:export-zip',
+  SAVES_IMPORT_ZIP: 'charge-craft:saves:import-zip',
   BUILD_RUN: 'charge-craft:build:run',
   BUILD_VERIFY: 'charge-craft:build:verify',
   AUX_OPEN: 'charge-craft:aux:open',
@@ -119,6 +121,19 @@ export interface CreateSavePayload {
   viewport?: ViewportSize;
 }
 
+export interface ExportSaveZipResult {
+  fileName: string;
+  zipBytes: Uint8Array;
+}
+
+export interface ImportSaveZipPayload {
+  zipBytes: Uint8Array;
+  mode: 'new' | 'overwrite';
+  targetSaveId?: string;
+  saveName?: string;
+  viewport?: ViewportSize;
+}
+
 export type { ListSavesResult, SaveSummary };
 
 export type WorkspaceSavePayload = Omit<WorkspaceSnapshotDto, 'hasSavedWorkspace'> & {
@@ -135,6 +150,8 @@ export interface WorkspaceBridgeApi {
   renameSave?(saveId: string, newName: string): Promise<SaveSummary>;
   duplicateSave?(saveId: string, newName?: string): Promise<SaveSummary>;
   deleteSave?(saveId: string): Promise<ListSavesResult>;
+  exportSaveZip?(saveId?: string): Promise<ExportSaveZipResult>;
+  importSaveZip?(payload: ImportSaveZipPayload): Promise<WorkspaceSnapshotDto>;
   buildProject(
     playerFiles: PlayerFileRecord[],
     stageId?: string,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SaveSummary } from '../../main/ipcContract';
 
 export function validateSaveName(
@@ -22,6 +22,8 @@ export interface SaveManagerModalProps {
   onRenameSave: (saveId: string, newName: string) => Promise<void> | void;
   onDuplicateSave: (saveId: string) => Promise<void> | void;
   onDeleteSave: (saveId: string) => Promise<void> | void;
+  onExportSaveZip?: (saveId: string) => Promise<void> | void;
+  onImportSaveZip?: (zipBytes: Uint8Array) => Promise<void> | void;
 }
 
 function formatUpdatedAt(isoString?: string): string {
@@ -52,6 +54,8 @@ export function SaveManagerModal({
   onRenameSave,
   onDuplicateSave,
   onDeleteSave,
+  onExportSaveZip,
+  onImportSaveZip,
 }: SaveManagerModalProps) {
   const [renamingSaveId, setRenamingSaveId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
@@ -59,6 +63,7 @@ export function SaveManagerModal({
   const [deletingSaveId, setDeletingSaveId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) {
@@ -133,6 +138,18 @@ export function SaveManagerModal({
     });
   };
 
+  const handleImportFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !onImportSaveZip) {
+      return;
+    }
+    await runAction(async () => {
+      const buffer = await file.arrayBuffer();
+      await onImportSaveZip(new Uint8Array(buffer));
+    });
+  };
+
   return (
     <div
       className="cc-explorer-modal-backdrop"
@@ -144,15 +161,38 @@ export function SaveManagerModal({
       <div className="cc-explorer-modal cc-save-manager-modal">
         <div className="cc-save-manager-header">
           <h3 className="cc-explorer-modal-title">세이브 관리</h3>
-          <button
-            type="button"
-            className="cc-tree-mini-btn"
-            data-testid="save-manager-close-btn"
-            onClick={onClose}
-            disabled={isBusy}
-          >
-            닫기
-          </button>
+          <div className="cc-save-manager-header-actions">
+            {onImportSaveZip && (
+              <>
+                <button
+                  type="button"
+                  className="cc-tree-mini-btn"
+                  data-testid="save-import-zip-btn"
+                  onClick={() => importInputRef.current?.click()}
+                  disabled={isBusy}
+                >
+                  ZIP에서 새 세이브로 가져오기
+                </button>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept=".zip"
+                  style={{ display: 'none' }}
+                  data-testid="save-import-zip-input"
+                  onChange={(event) => void handleImportFileChange(event)}
+                />
+              </>
+            )}
+            <button
+              type="button"
+              className="cc-tree-mini-btn"
+              data-testid="save-manager-close-btn"
+              onClick={onClose}
+              disabled={isBusy}
+            >
+              닫기
+            </button>
+          </div>
         </div>
 
         {actionError && (
@@ -344,6 +384,17 @@ export function SaveManagerModal({
                       >
                         복제
                       </button>
+                      {onExportSaveZip && (
+                        <button
+                          type="button"
+                          className="cc-tree-mini-btn"
+                          data-testid={`save-export-zip-btn-${save.id}`}
+                          disabled={isBusy || isQuarantined}
+                          onClick={() => void runAction(() => onExportSaveZip(save.id))}
+                        >
+                          ZIP 내보내기
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="cc-tree-mini-btn cc-tree-danger-btn"

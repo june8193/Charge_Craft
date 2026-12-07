@@ -474,6 +474,9 @@ describe('Multi-Save Repository & IPC Bridge Contract', () => {
     await api!.renameSave('s1', 'New');
     await api!.duplicateSave('s1', 'Copy');
     await api!.deleteSave('s1');
+    await api!.exportSaveZip('s1');
+    const dummyBytes = new Uint8Array([1, 2, 3]);
+    await api!.importSaveZip({ zipBytes: dummyBytes, mode: 'new', viewport: VIEWPORT });
 
     expect(invokeMock).toHaveBeenCalledWith(IPC_CHANNELS.SAVES_LIST);
     expect(invokeMock).toHaveBeenCalledWith(IPC_CHANNELS.SAVES_CREATE, {
@@ -484,6 +487,118 @@ describe('Multi-Save Repository & IPC Bridge Contract', () => {
     expect(invokeMock).toHaveBeenCalledWith(IPC_CHANNELS.SAVES_RENAME, 's1', 'New');
     expect(invokeMock).toHaveBeenCalledWith(IPC_CHANNELS.SAVES_DUPLICATE, 's1', 'Copy');
     expect(invokeMock).toHaveBeenCalledWith(IPC_CHANNELS.SAVES_DELETE, 's1');
+    expect(invokeMock).toHaveBeenCalledWith(IPC_CHANNELS.SAVES_EXPORT_ZIP, 's1');
+    expect(invokeMock).toHaveBeenCalledWith(IPC_CHANNELS.SAVES_IMPORT_ZIP, {
+      zipBytes: dummyBytes,
+      mode: 'new',
+      viewport: VIEWPORT,
+    });
     vi.doUnmock('electron');
+  });
+
+  it('exports and imports v1~v4 ZIP via WorkspaceService/IPC, supporting new save vs overwrite and rejecting future_version', async () => {
+    const storage = new InMemoryStorage();
+    const service = createWorkspaceService(storage);
+    const inMemoryBridge = createInMemoryWorkspaceBridge();
+    expect(typeof inMemoryBridge.exportSaveZip).toBe('function');
+    expect(typeof inMemoryBridge.importSaveZip).toBe('function');
+
+    const first = await service.createSave({ name: 'Campaign One', viewport: VIEWPORT });
+    await service.save({
+      playerFiles: [
+        { path: 'src/main.c', content: 'int main(void) { return 42; }\n', mtimeSeq: 5 },
+      ],
+      layout: { ...first.layout, activeStageId: '1-3' },
+      stageProgress: {
+        '0-1': { status: 'cleared', verifiedScenarioRev: 1 },
+        '1-1': { status: 'cleared', verifiedScenarioRev: 1 },
+      },
+      milestoneSnapshots: {
+        'ch1-cert': {
+          certId: 'ch1-cert',
+          capturedAt: '2026-12-01T00:00:00.000Z',
+          files: [{ path: 'src/main.c', content: '// cert', mtimeSeq: 1 }],
+        },
+      },
+    });
+
+    // Add reserved circuit data directly to store to verify v4 export/import preservation
+    await storage.writeTextAtomic(
+      `saves/${first.activeSaveId}/circuits/board.json`,
+      '{"board":"evse-v1"}',
+    );
+
+    const exported = await service.exportSaveZip(first.activeSaveId!);
+    expect(exported.fileName).toContain('.zip');
+
+    // Import as a new save -> creates second profile and activates it without mutating Campaign One
+    const importedNew = await service.importSaveZip({
+      zipBytes: exported.zipBytes,
+      mode: 'new',
+      saveName: 'Imported Copy',
+      viewport: VIEWPORT,
+    });
+    expect(importedNew.activeSaveId).not.toBe(first.activeSaveId);
+    expect(importedNew.activeSaveName).toBe('Imported Copy');
+    expect(importedNew.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(
+      'int main(void) { return 42; }\n',
+    );
+    expect(importedNew.milestoneSnapshots?.['ch1-cert']?.files[0]?.content).toBe('// cert');
+    expect(
+      await storage.readText(`saves/${importedNew.activeSaveId}/circuits/board.json`),
+    ).toBe('{"board":"evse-v1"}');
+
+    // Import with overwrite -> updates target save in place
+    const { createZipArchive } = await import('../../src/core/persistence/ZipArchive');
+    const enc = new TextEncoder();
+    const v3Zip = createZipArchive([
+      { path: 'src/main.c', data: enc.encode('int main(void) { return 77; }\n') },
+      {
+        path: '.chargecraft/save.json',
+        data: enc.encode(
+          JSON.stringify({
+            schemaVersion: 3,
+            playerFiles: [
+              { path: 'src/main.c', content: 'int main(void) { return 77; }\n', mtimeSeq: 9 },
+            ],
+            stageProgress: { '2-1': { status: 'cleared', verifiedScenarioRev: 1 } },
+            milestoneSnapshots: {},
+            workbenchLayout: { ...first.layout, activeStageId: '2-2' },
+          }),
+        ),
+      },
+    ]);
+
+    const overwritten = await service.importSaveZip({
+      zipBytes: v3Zip,
+      mode: 'overwrite',
+      targetSaveId: first.activeSaveId!,
+      viewport: VIEWPORT,
+    });
+    expect(overwritten.activeSaveId).toBe(first.activeSaveId);
+    expect(overwritten.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(
+      'int main(void) { return 77; }\n',
+    );
+    expect(overwritten.layout.activeStageId).toBe('2-2');
+
+    // Reject future_version ZIP cleanly
+    const futureZip = createZipArchive([
+      { path: 'files/src/main.c', data: enc.encode('int main(void) { return 0; }\n') },
+      {
+        path: '.chargecraft/save.json',
+        data: enc.encode(JSON.stringify({ schemaVersion: 99, id: 'future', name: 'Future' })),
+      },
+    ]);
+    await expect(
+      service.importSaveZip({
+        zipBytes: futureZip,
+        mode: 'new',
+        viewport: VIEWPORT,
+      }),
+    ).rejects.toBeInstanceOf(SaveQuarantineError);
+
+    // Ensure store list still has only the 2 valid saves
+    const listed = await service.listSaves();
+    expect(listed.saves).toHaveLength(2);
   });
 });

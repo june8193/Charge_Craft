@@ -18,6 +18,11 @@ function createPersistentBridge(storage: InMemoryStorage): WorkspaceBridgeApi {
   return {
     loadWorkspace: (viewport) => service.load(viewport),
     saveWorkspace: (payload) => service.save(payload),
+    listSaves: () => service.listSaves(),
+    createSave: (payload) => service.createSave(payload),
+    loadSave: (saveId, viewport) => service.loadSave(saveId, viewport),
+    exportSaveZip: (saveId) => service.exportSaveZip(saveId),
+    importSaveZip: (payload) => service.importSaveZip(payload),
     buildProject: (playerFiles, stageId, buildConfig) =>
       service.build(playerFiles, stageId, buildConfig),
     buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
@@ -141,6 +146,29 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
     const input = screen.getByTestId('backup-import-zip-input') as HTMLInputElement;
     fireEvent.change(input, { target: { files: [file] } });
 
+    // Confirmation modal opens with Overwrite, New Save, Cancel
+    await waitFor(() => {
+      expect(screen.getByTestId('zip-import-confirm-modal')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('zip-import-overwrite-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('zip-import-new-save-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('zip-import-cancel-btn')).toBeInTheDocument();
+
+    // Cancel closes modal without modifying workspace
+    fireEvent.click(screen.getByTestId('zip-import-cancel-btn'));
+    expect(screen.queryByTestId('zip-import-confirm-modal')).not.toBeInTheDocument();
+    const unchanged = await bridge.loadWorkspace({ width: 1280, height: 720 });
+    expect(unchanged.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(
+      'int main(void) { return 1; }\n',
+    );
+
+    // Re-select and choose Overwrite
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => {
+      expect(screen.getByTestId('zip-import-confirm-modal')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('zip-import-overwrite-btn'));
+
     await waitFor(async () => {
       const reloaded = await bridge.loadWorkspace({ width: 1280, height: 720 });
       expect(reloaded.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(
@@ -152,6 +180,74 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
       expect(reloaded.stageProgress['1-2']?.status).toBe('cleared');
     });
 
+    // Import another ZIP as a new save -> creates and activates new save in Tech Tree
+    const newSaveVfs = new WorkspaceVfs();
+    newSaveVfs.write('src/main.c', 'int main(void) { return 202; }\n');
+    const newSaveZipBytes = exportWorkspaceZip({
+      playerFiles: newSaveVfs.getPlayerFiles(),
+      layout: { ...layout, activeStageId: '2-1' },
+      stageProgress: {
+        '1-1': { status: 'cleared', verifiedScenarioRev: 1 },
+        '1-2': { status: 'cleared', verifiedScenarioRev: 1 },
+        '1-3': { status: 'cleared', verifiedScenarioRev: 1 },
+      },
+    });
+    const newSaveFile = new File([new Uint8Array(newSaveZipBytes)], 'new-save.zip', {
+      type: 'application/zip',
+    });
+    Object.defineProperty(newSaveFile, 'arrayBuffer', {
+      value: async () =>
+        newSaveZipBytes.buffer.slice(
+          newSaveZipBytes.byteOffset,
+          newSaveZipBytes.byteOffset + newSaveZipBytes.byteLength,
+        ),
+    });
+
+    fireEvent.change(input, { target: { files: [newSaveFile] } });
+    await waitFor(() => {
+      expect(screen.getByTestId('zip-import-confirm-modal')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('zip-import-new-save-btn'));
+
+    await waitFor(async () => {
+      const listed = await bridge.listSaves!();
+      expect(listed.saves).toHaveLength(2);
+      const current = await bridge.loadWorkspace({ width: 1280, height: 720 });
+      expect(current.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(
+        'int main(void) { return 202; }\n',
+      );
+    });
+    expect(screen.getByTestId('tech-tree-overlay')).toBeInTheDocument();
+
+    // Reject future_version ZIP safely
+    const { createZipArchive } = await import('../../src/core/persistence/ZipArchive');
+    const enc = new TextEncoder();
+    const futureZip = createZipArchive([
+      { path: 'files/src/main.c', data: enc.encode('int main(void) { return 0; }\n') },
+      {
+        path: '.chargecraft/save.json',
+        data: enc.encode(JSON.stringify({ schemaVersion: 99, id: 'future', name: 'Future' })),
+      },
+    ]);
+    const futureFile = new File([new Uint8Array(futureZip)], 'future.zip', {
+      type: 'application/zip',
+    });
+    Object.defineProperty(futureFile, 'arrayBuffer', {
+      value: async () =>
+        futureZip.buffer.slice(futureZip.byteOffset, futureZip.byteOffset + futureZip.byteLength),
+    });
+    fireEvent.change(input, { target: { files: [futureFile] } });
+    await waitFor(() => {
+      expect(screen.getByTestId('zip-import-confirm-modal')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('zip-import-new-save-btn'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('backup-zip-status')).toHaveTextContent(/실패|future|schemaVersion/i);
+    });
+    const listedAfterReject = await bridge.listSaves!();
+    expect(listedAfterReject.saves).toHaveLength(2);
+
     Object.defineProperty(URL, 'createObjectURL', {
       value: originalCreateObjectUrl,
       configurable: true,
@@ -160,5 +256,5 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
       value: originalRevokeObjectUrl,
       configurable: true,
     });
-  });
+  }, 15000);
 });

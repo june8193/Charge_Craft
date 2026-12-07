@@ -1,10 +1,25 @@
 import type { BuildConfiguration } from '../build/BuildConfig';
-import type { PlayerFileRecord } from '../vfs/WorkspaceVfs';
+import { validateVfsPath, type PlayerFileRecord } from '../vfs/WorkspaceVfs';
+import {
+  createDefaultSaveMigrationRegistry,
+  type MigratedSaveBundle,
+} from './SaveMigration';
+import {
+  CURRENT_SCHEMA_VERSION,
+  SaveQuarantineError,
+  validateSchemaVersion,
+  validateSingleSegmentId,
+  type HardwareDomainState,
+  type MilestoneSnapshotManifestEntry,
+  type SaveManifestV4,
+} from './SaveSchema';
 import {
   cloneSourceFiles,
+  createDefaultDockedWorkbenchLayout,
   hydrateLoadedDockedWorkspace,
   hydrateLoadedWorkspace,
   isBinaryArtifact,
+  migrateLegacyLayoutToDocked,
   upcastSaveEnvelope,
   type DockedWorkbenchLayout,
   type LoadedDockedWorkspace,
@@ -304,21 +319,354 @@ async function parseZipImportPayload(
   const savedSeqMap = new Map(
     (envelope?.playerFiles ?? []).map((f) => [f.path, f.mtimeSeq]),
   );
-  const extractedFiles: PlayerFileRecord[] = [];
   let fallbackSeq = 1;
-
-  for (const [path, data] of Array.from(rawEntries.entries()).sort(([a], [b]) =>
-    a.localeCompare(b),
-  )) {
-    if (path.startsWith('.chargecraft/') || isBinaryArtifact(path)) {
-      continue;
-    }
-    const content = textDecoder.decode(data);
-    const mtimeSeq = savedSeqMap.get(path) ?? fallbackSeq++;
-    extractedFiles.push({ path, content, mtimeSeq });
-  }
+  const { playerEntries } = partitionZipEntries(rawEntries, false);
+  const extractedFiles: PlayerFileRecord[] = playerEntries.map((entry) => ({
+    path: entry.path,
+    content: entry.content,
+    mtimeSeq: savedSeqMap.get(entry.path) ?? fallbackSeq++,
+  }));
 
   return { envelope, extractedFiles };
+}
+
+interface PartitionedZipEntries {
+  playerEntries: Array<{ path: string; content: string }>;
+  snapshotEntries: Record<string, Array<{ path: string; content: string }>>;
+  circuitFiles: Record<string, string>;
+}
+
+function partitionZipEntries(
+  rawEntries: Map<string, Uint8Array>,
+  validatePaths: boolean,
+): PartitionedZipEntries {
+  const hasFilesPrefix = Array.from(rawEntries.keys()).some((p) => p.startsWith('files/'));
+  const playerEntries: Array<{ path: string; content: string }> = [];
+  const snapshotEntries: Record<string, Array<{ path: string; content: string }>> = {};
+  const circuitFiles: Record<string, string> = {};
+
+  for (const [rawPath, data] of Array.from(rawEntries.entries()).sort(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
+    const safePath = validatePaths ? validateVfsPath(rawPath) : rawPath;
+    if (safePath.startsWith('.chargecraft/')) {
+      continue;
+    }
+    if (safePath.startsWith('circuits/')) {
+      const rel = safePath.slice('circuits/'.length);
+      if (rel) {
+        circuitFiles[rel] = textDecoder.decode(data);
+      }
+      continue;
+    }
+    if (safePath.startsWith('snapshots/')) {
+      const rest = safePath.slice('snapshots/'.length);
+      const parts = rest.split('/');
+      if (parts.length >= 3 && parts[1] === 'files') {
+        const certId = validateSingleSegmentId(parts[0]!, 'certId');
+        const rel = parts.slice(2).join('/');
+        if (rel && !isBinaryArtifact(rel)) {
+          snapshotEntries[certId] ??= [];
+          snapshotEntries[certId]!.push({ path: rel, content: textDecoder.decode(data) });
+        }
+      }
+      continue;
+    }
+    if (isBinaryArtifact(safePath)) {
+      continue;
+    }
+    if (hasFilesPrefix && !safePath.startsWith('files/')) {
+      continue;
+    }
+    const rel = hasFilesPrefix ? safePath.slice('files/'.length) : safePath;
+    if (rel) {
+      playerEntries.push({ path: rel, content: textDecoder.decode(data) });
+    }
+  }
+
+  return { playerEntries, snapshotEntries, circuitFiles };
+}
+
+/**
+ * Formats a filesystem-safe `.zip` download/export filename from a save name.
+ */
+export function formatSaveZipFileName(name: string | undefined, fallback: string): string {
+  const safeName = (name ?? '').replace(/[<>:"/\\|?*]+/g, '_').trim();
+  return `${safeName || fallback}.zip`;
+}
+
+export interface ExportSaveV4ZipManifestInput {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  activeStageId: string;
+  stageProgress: SaveManifestV4['stageProgress'];
+  milestoneSnapshots?: Record<string, MilestoneSnapshotManifestEntry>;
+  workbenchLayout: SaveManifestV4['workbenchLayout'];
+  domains: {
+    firmware: {
+      schemaVersion: 1;
+      buildConfig?: BuildConfiguration;
+      fileMeta?: Record<string, { mtimeSeq: number }>;
+    };
+    hardware?: HardwareDomainState;
+  };
+}
+
+export interface ExportSaveV4ZipInput {
+  manifest: ExportSaveV4ZipManifestInput;
+  playerFiles: readonly PlayerFileRecord[];
+  milestoneSnapshots?: Record<string, MilestoneSnapshotRecord>;
+  circuitFiles?: Record<string, string>;
+}
+
+export interface ImportSaveV4ZipOptions {
+  viewport: ViewportSize;
+  saveId: string;
+  saveName?: string;
+  now?: string;
+  stageScenarioRevs?: Record<string, number>;
+}
+
+export interface ImportedSaveV4Bundle extends MigratedSaveBundle {
+  circuitFiles?: Record<string, string>;
+}
+
+/**
+ * Exports a v4 save into a portable .zip archive containing .chargecraft/save.json (SaveManifestV4),
+ * files/ (SW sources), snapshots/<certId>/files/, and reserved circuits/, excluding .i/.o/.elf artifacts.
+ */
+export function exportSaveV4Zip(input: ExportSaveV4ZipInput): Uint8Array {
+  const sourceFiles = cloneSourceFiles(input.playerFiles);
+  const fileMeta: Record<string, { mtimeSeq: number }> = {};
+  const entries: ZipEntryInput[] = [];
+
+  for (const file of sourceFiles) {
+    const safePath = validateVfsPath(file.path);
+    fileMeta[safePath] = { mtimeSeq: file.mtimeSeq };
+    entries.push({
+      path: `files/${safePath}`,
+      data: textEncoder.encode(file.content),
+    });
+  }
+
+  const snapshotManifests: Record<string, MilestoneSnapshotManifestEntry> = {
+    ...(input.manifest.milestoneSnapshots ?? {}),
+  };
+  if (input.milestoneSnapshots) {
+    for (const [certId, record] of Object.entries(input.milestoneSnapshots)) {
+      const safeCertId = validateSingleSegmentId(certId, 'certId');
+      const snapFiles = cloneSourceFiles(record.files);
+      for (const file of snapFiles) {
+        const safePath = validateVfsPath(file.path);
+        entries.push({
+          path: `snapshots/${safeCertId}/files/${safePath}`,
+          data: textEncoder.encode(file.content),
+        });
+      }
+      const existingEntry = snapshotManifests[safeCertId];
+      snapshotManifests[safeCertId] = {
+        certId: record.certId || safeCertId,
+        capturedAt: record.capturedAt,
+        filesPath: `snapshots/${safeCertId}/files`,
+        ...(existingEntry?.circuitsPath ? { circuitsPath: existingEntry.circuitsPath } : {}),
+      };
+    }
+  }
+
+  if (input.circuitFiles) {
+    for (const [relPath, content] of Object.entries(input.circuitFiles).sort(([a], [b]) =>
+      a.localeCompare(b),
+    )) {
+      const safePath = validateVfsPath(relPath);
+      entries.push({
+        path: `circuits/${safePath}`,
+        data: textEncoder.encode(content),
+      });
+    }
+  }
+
+  const manifest: SaveManifestV4 = {
+    ...input.manifest,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    milestoneSnapshots: snapshotManifests,
+    domains: {
+      ...input.manifest.domains,
+      firmware: {
+        schemaVersion: 1,
+        ...(input.manifest.domains.firmware?.buildConfig
+          ? { buildConfig: input.manifest.domains.firmware.buildConfig }
+          : {}),
+        fileMeta,
+      },
+    },
+  };
+
+  entries.push({
+    path: SAVE_JSON_PATH,
+    data: textEncoder.encode(JSON.stringify(manifest, null, 2)),
+  });
+
+  return createZipArchive(entries);
+}
+
+/**
+ * Imports a v1~v4 .zip archive, running the declarative migration pipeline and scenario revision
+ * checks to produce a SaveManifestV4 bundle. Rejects schemaVersion > 4 with SaveQuarantineError.
+ */
+export async function importSaveV4Zip(
+  zipBytes: Uint8Array,
+  options: ImportSaveV4ZipOptions,
+): Promise<ImportedSaveV4Bundle> {
+  const saveId = validateSingleSegmentId(options.saveId, 'saveId');
+  const now = options.now ?? new Date().toISOString();
+  const rawEntries = await parseZipArchiveAsync(zipBytes);
+  const {
+    playerEntries: zipPlayerEntries,
+    snapshotEntries: zipSnapshotEntries,
+    circuitFiles,
+  } = partitionZipEntries(rawEntries, true);
+
+  const saveBytes = rawEntries.get(SAVE_JSON_PATH);
+  let migratedBundle: MigratedSaveBundle;
+
+  if (saveBytes) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(textDecoder.decode(saveBytes)) as unknown;
+    } catch {
+      throw new SaveQuarantineError(saveId, 'corrupt', 'Invalid JSON in .chargecraft/save.json');
+    }
+
+    if (!parsed || typeof parsed !== 'object') {
+      throw new SaveQuarantineError(saveId, 'corrupt', 'Invalid manifest in .chargecraft/save.json');
+    }
+
+    const rawRecord = parsed as Record<string, unknown>;
+    const versionCheck = validateSchemaVersion(rawRecord.schemaVersion);
+    if (!versionCheck.ok) {
+      throw new SaveQuarantineError(saveId, 'corrupt', versionCheck.error);
+    }
+    if (versionCheck.isFuture) {
+      throw new SaveQuarantineError(
+        saveId,
+        'future_version',
+        `Unsupported future schemaVersion ${versionCheck.version} (max supported: ${CURRENT_SCHEMA_VERSION})`,
+      );
+    }
+
+    const parsedName =
+      typeof rawRecord.name === 'string' && rawRecord.name.trim().length > 0
+        ? rawRecord.name.trim()
+        : undefined;
+    const resolvedName = options.saveName?.trim() || parsedName || saveId;
+
+    migratedBundle = createDefaultSaveMigrationRegistry().run(parsed, {
+      defaultViewport: options.viewport,
+      saveId,
+      saveName: resolvedName,
+      now,
+      stageScenarioRevs: options.stageScenarioRevs,
+    });
+  } else {
+    const defaultLayout = createDefaultDockedWorkbenchLayout(options.viewport);
+    const resolvedName = options.saveName?.trim() || saveId;
+    migratedBundle = {
+      manifest: {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        id: saveId,
+        name: resolvedName,
+        createdAt: now,
+        updatedAt: now,
+        activeStageId: defaultLayout.activeStageId ?? '1-1',
+        stageProgress: {},
+        milestoneSnapshots: {},
+        workbenchLayout: defaultLayout,
+        domains: {
+          firmware: {
+            schemaVersion: 1,
+            fileMeta: {},
+          },
+        },
+      },
+      playerFiles: [],
+      snapshotFiles: {},
+    };
+  }
+
+  const savedFileMeta = migratedBundle.manifest.domains?.firmware?.fileMeta ?? {};
+  const bundleSeqMap = new Map(migratedBundle.playerFiles.map((f) => [f.path, f.mtimeSeq]));
+  let fallbackSeq = 1;
+  const finalPlayerFiles: PlayerFileRecord[] =
+    zipPlayerEntries.length > 0
+      ? zipPlayerEntries.map((entry) => ({
+          path: entry.path,
+          content: entry.content,
+          mtimeSeq: savedFileMeta[entry.path]?.mtimeSeq ?? bundleSeqMap.get(entry.path) ?? fallbackSeq++,
+        }))
+      : cloneSourceFiles(migratedBundle.playerFiles);
+
+  const finalFileMeta: Record<string, { mtimeSeq: number }> = {};
+  for (const file of finalPlayerFiles) {
+    finalFileMeta[file.path] = { mtimeSeq: file.mtimeSeq };
+  }
+
+  const finalSnapshotFiles: Record<string, PlayerFileRecord[]> = { ...migratedBundle.snapshotFiles };
+  const finalMilestoneSnapshots: Record<string, MilestoneSnapshotManifestEntry> = {
+    ...migratedBundle.manifest.milestoneSnapshots,
+  };
+  for (const [certId, entries] of Object.entries(zipSnapshotEntries)) {
+    let snapSeq = 1;
+    finalSnapshotFiles[certId] = entries.map((e) => ({
+      path: e.path,
+      content: e.content,
+      mtimeSeq: snapSeq++,
+    }));
+    if (!finalMilestoneSnapshots[certId]) {
+      finalMilestoneSnapshots[certId] = {
+        certId,
+        capturedAt: now,
+        filesPath: `snapshots/${certId}/files`,
+      };
+    }
+  }
+
+  const dockedLayout = migrateLegacyLayoutToDocked(
+    migratedBundle.manifest.workbenchLayout,
+    options.viewport,
+  );
+  const activeStageId =
+    migratedBundle.manifest.activeStageId || dockedLayout.activeStageId || '1-1';
+  dockedLayout.activeStageId = activeStageId;
+
+  const finalManifest: SaveManifestV4 = {
+    ...migratedBundle.manifest,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    id: saveId,
+    name: options.saveName?.trim() || migratedBundle.manifest.name || saveId,
+    updatedAt: now,
+    activeStageId,
+    milestoneSnapshots: finalMilestoneSnapshots,
+    workbenchLayout: dockedLayout,
+    domains: {
+      ...migratedBundle.manifest.domains,
+      firmware: {
+        schemaVersion: 1,
+        ...(migratedBundle.manifest.domains?.firmware?.buildConfig
+          ? { buildConfig: migratedBundle.manifest.domains.firmware.buildConfig }
+          : {}),
+        fileMeta: finalFileMeta,
+      },
+    },
+  };
+
+  return {
+    manifest: finalManifest,
+    playerFiles: finalPlayerFiles,
+    snapshotFiles: finalSnapshotFiles,
+    ...(Object.keys(circuitFiles).length > 0 ? { circuitFiles } : {}),
+  };
 }
 
 /**

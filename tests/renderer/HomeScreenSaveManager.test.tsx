@@ -507,4 +507,118 @@ int main(void) {
       editedFirmwareA,
     );
   }, 15000);
+
+  it('exports a save as .zip and imports a .zip as a new save in Save Manager while rejecting future_version ZIPs', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const viewport = { width: 1280, height: 720 };
+    const existing = await bridge.createSave!({ name: '기존 세이브', viewport });
+    const existingId = existing.activeSaveId!;
+
+    const originalCreateObjectUrl = URL.createObjectURL;
+    const originalRevokeObjectUrl = URL.revokeObjectURL;
+    const createObjectUrlMock = vi.fn().mockReturnValue('blob:save-zip');
+    const revokeObjectUrlMock = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectUrlMock, configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectUrlMock, configurable: true });
+
+    try {
+      window.chargeCraftApi = bridge;
+      render(<App />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('home-save-manager-btn')).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByTestId('home-save-manager-btn'));
+      expect(screen.getByTestId('save-manager-modal')).toBeInTheDocument();
+
+      // 1. Export existing save as ZIP
+      fireEvent.click(screen.getByTestId(`save-export-zip-btn-${existingId}`));
+      await waitFor(() => {
+        expect(createObjectUrlMock).toHaveBeenCalledTimes(1);
+      });
+
+      // 2. Import a valid v3/v4 ZIP as a new save profile
+      const { createZipArchive } = await import('../../src/core/persistence/ZipArchive');
+      const enc = new TextEncoder();
+      const importedZipBytes = createZipArchive([
+        { path: 'files/src/main.c', data: enc.encode('int main(void) { return 88; }\n') },
+        {
+          path: '.chargecraft/save.json',
+          data: enc.encode(
+            JSON.stringify({
+              schemaVersion: 4,
+              id: 'external-save',
+              name: '가져온 캠페인',
+              createdAt: '2026-12-01T00:00:00.000Z',
+              updatedAt: '2026-12-01T00:00:00.000Z',
+              activeStageId: '1-3',
+              stageProgress: { '1-1': { status: 'cleared', verifiedScenarioRev: 1 } },
+              milestoneSnapshots: {},
+              workbenchLayout: { ...existing.layout, activeStageId: '1-3' },
+              domains: {
+                firmware: {
+                  schemaVersion: 1,
+                  fileMeta: { 'src/main.c': { mtimeSeq: 1 } },
+                },
+              },
+            }),
+          ),
+        },
+      ]);
+
+      const validFile = new File([new Uint8Array(importedZipBytes)], 'imported.zip', {
+        type: 'application/zip',
+      });
+      Object.defineProperty(validFile, 'arrayBuffer', {
+        value: async () =>
+          importedZipBytes.buffer.slice(
+            importedZipBytes.byteOffset,
+            importedZipBytes.byteOffset + importedZipBytes.byteLength,
+          ),
+      });
+
+      const importInput = screen.getByTestId('save-import-zip-input') as HTMLInputElement;
+      fireEvent.change(importInput, { target: { files: [validFile] } });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('save-manager-list')).toHaveTextContent('가져온 캠페인');
+      });
+
+      // 3. Reject future_version ZIP cleanly
+      const futureBytes = createZipArchive([
+        { path: 'files/src/main.c', data: enc.encode('int main(void) { return 0; }\n') },
+        {
+          path: '.chargecraft/save.json',
+          data: enc.encode(JSON.stringify({ schemaVersion: 99, id: 'future', name: 'Future' })),
+        },
+      ]);
+      const futureFile = new File([new Uint8Array(futureBytes)], 'future.zip', {
+        type: 'application/zip',
+      });
+      Object.defineProperty(futureFile, 'arrayBuffer', {
+        value: async () =>
+          futureBytes.buffer.slice(
+            futureBytes.byteOffset,
+            futureBytes.byteOffset + futureBytes.byteLength,
+          ),
+      });
+
+      fireEvent.change(importInput, { target: { files: [futureFile] } });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('save-manager-error')).toBeInTheDocument();
+      });
+      expect(screen.getByTestId('save-manager-list')).not.toHaveTextContent('Future');
+    } finally {
+      Object.defineProperty(URL, 'createObjectURL', {
+        value: originalCreateObjectUrl,
+        configurable: true,
+      });
+      Object.defineProperty(URL, 'revokeObjectURL', {
+        value: originalRevokeObjectUrl,
+        configurable: true,
+      });
+    }
+  });
 });

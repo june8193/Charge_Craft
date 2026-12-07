@@ -47,6 +47,7 @@ import {
   type MigratedSaveBundle,
   type SaveMigrationRegistry,
 } from './SaveMigration';
+import { exportSaveV4Zip, formatSaveZipFileName, importSaveV4Zip } from './ZipArchive';
 
 export {
   BACKUPS_ROOT_PREFIX,
@@ -401,7 +402,7 @@ export class SaveDirectoryStore {
 
   private async writeMigratedBundle(
     saveId: string,
-    bundle: MigratedSaveBundle,
+    bundle: MigratedSaveBundle & { circuitFiles?: Record<string, string> },
     updateLastActive: boolean,
   ): Promise<SaveManifestV4> {
     const id = validateSingleSegmentId(saveId, 'saveId');
@@ -411,6 +412,10 @@ export class SaveDirectoryStore {
       const safeCertId = validateSingleSegmentId(certId, 'certId');
       const fullPrefix = `${saveRootPrefix(id)}/snapshots/${safeCertId}/files`;
       await this.syncFilesDirectory(fullPrefix, files);
+    }
+
+    if (bundle.circuitFiles) {
+      await this.syncTextEntries(saveCircuitsPrefix(id), Object.entries(bundle.circuitFiles));
     }
 
     await this.storage.writeTextAtomic(
@@ -918,5 +923,84 @@ export class SaveDirectoryStore {
 
     await this.writeIndex(index);
     return this.listSaves();
+  }
+
+  async exportSaveZip(
+    saveId: string,
+    options?: {
+      defaultViewport?: ViewportSize;
+      stageScenarioRevs?: Record<string, number>;
+    },
+  ): Promise<{ fileName: string; zipBytes: Uint8Array }> {
+    const loaded = await this.loadSave(saveId, {
+      viewport: options?.defaultViewport ?? DEFAULT_FALLBACK_VIEWPORT,
+      stageScenarioRevs: options?.stageScenarioRevs,
+      setActive: false,
+    });
+    const zipBytes = exportSaveV4Zip({
+      manifest: loaded.manifest,
+      playerFiles: loaded.vfs.getPlayerFiles(),
+      milestoneSnapshots: loaded.milestoneSnapshots,
+      circuitFiles: loaded.circuitFiles,
+    });
+    const fileName = formatSaveZipFileName(loaded.manifest.name, loaded.manifest.id);
+    return { fileName, zipBytes };
+  }
+
+  async importSaveZip(
+    zipBytes: Uint8Array,
+    options: {
+      mode: 'new' | 'overwrite';
+      targetSaveId?: string;
+      saveName?: string;
+      viewport: ViewportSize;
+      overlayFiles?: Record<string, string>;
+      starterFiles?: Record<string, string>;
+      stageScenarioRevs?: Record<string, number>;
+      setActive?: boolean;
+    },
+  ): Promise<LoadedSaveV4> {
+    let targetId: string;
+    let fallbackName: string | undefined = options.saveName;
+
+    if (options.mode === 'overwrite') {
+      if (!options.targetSaveId) {
+        throw new Error('targetSaveId is required when mode is "overwrite"');
+      }
+      targetId = validateSingleSegmentId(options.targetSaveId, 'saveId');
+      const existingRaw = await this.storage.readText(saveManifestKey(targetId));
+      const existing = classifySaveManifestRaw(targetId, existingRaw);
+      assertNotQuarantined(targetId, existing);
+      if (!fallbackName) {
+        if (existing.kind === 'v4') {
+          fallbackName = existing.manifest.name;
+        } else if (existing.kind === 'legacy') {
+          fallbackName = existing.name;
+        }
+      }
+      if (existing.kind !== 'missing') {
+        const backupId = createBackupId(`pre-zip-overwrite-${targetId}`);
+        await this.storage.copyTree(saveRootPrefix(targetId), `${BACKUPS_ROOT_PREFIX}/${backupId}`);
+      }
+    } else {
+      targetId = await this.allocateUniqueSaveId('save');
+    }
+
+    const imported = await importSaveV4Zip(zipBytes, {
+      viewport: options.viewport,
+      saveId: targetId,
+      saveName: fallbackName,
+      stageScenarioRevs: options.stageScenarioRevs,
+    });
+
+    await this.writeMigratedBundle(targetId, imported, options.setActive ?? true);
+
+    return this.loadSave(targetId, {
+      overlayFiles: options.overlayFiles,
+      starterFiles: options.starterFiles,
+      viewport: options.viewport,
+      stageScenarioRevs: options.stageScenarioRevs,
+      setActive: options.setActive ?? true,
+    });
   }
 }

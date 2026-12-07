@@ -40,6 +40,8 @@ import type {
   AuxiliaryCommand,
   AuxiliarySyncState,
   CreateSavePayload,
+  ExportSaveZipResult,
+  ImportSaveZipPayload,
   WorkspaceBridgeApi,
   WorkspaceSavePayload,
   WorkspaceSnapshotDto,
@@ -128,6 +130,8 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
     renameSave: (saveId, newName) => service.renameSave(saveId, newName),
     duplicateSave: (saveId, newName) => service.duplicateSave(saveId, newName),
     deleteSave: (saveId) => service.deleteSave(saveId),
+    exportSaveZip: (saveId) => service.exportSaveZip(saveId),
+    importSaveZip: (payload) => service.importSaveZip(payload),
     buildProject: (playerFiles, stageId, buildConfig) =>
       service.build(playerFiles, stageId, buildConfig),
     buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
@@ -321,6 +325,55 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
           makeCache.targets = {};
         }
         return listed;
+      });
+    },
+
+    async exportSaveZip(saveId?: string): Promise<ExportSaveZipResult> {
+      return enqueueOp(async () => {
+        let targetId = saveId ?? activeSaveId;
+        if (!targetId) {
+          const listed = await saveStore.listSaves({
+            stageScenarioRevs: registry.getAllScenarioRevs(),
+          });
+          targetId = findActiveOkSave(listed)?.id ?? listed.saves.find((s) => s.status === 'ok')?.id ?? null;
+        }
+        if (!targetId) {
+          throw new Error('No save available to export');
+        }
+        return saveStore.exportSaveZip(targetId, {
+          defaultViewport: DEFAULT_FALLBACK_VIEWPORT,
+          stageScenarioRevs: registry.getAllScenarioRevs(),
+        });
+      });
+    },
+
+    async importSaveZip(payload: ImportSaveZipPayload): Promise<WorkspaceSnapshotDto> {
+      return enqueueOp(async () => {
+        const viewport = payload.viewport ?? DEFAULT_FALLBACK_VIEWPORT;
+        const targetSaveId =
+          payload.mode === 'overwrite' ? (payload.targetSaveId ?? activeSaveId ?? DEFAULT_SAVE_ID) : undefined;
+        const mode = payload.mode === 'overwrite' && targetSaveId ? 'overwrite' : 'new';
+
+        const loaded = await saveStore.importSaveZip(payload.zipBytes, {
+          mode,
+          targetSaveId,
+          saveName: payload.saveName,
+          viewport,
+          overlayFiles: SYSTEM_OVERLAY_FILES,
+          starterFiles: STARTER_FILES,
+          stageScenarioRevs: registry.getAllScenarioRevs(),
+          setActive: true,
+        });
+
+        return activateSaveState({
+          saveId: loaded.manifest.id,
+          saveName: loaded.manifest.name,
+          vfs: loaded.vfs,
+          buildConfig: loaded.buildConfig,
+          layout: loaded.layout,
+          stageProgress: loaded.stageProgress,
+          milestoneSnapshots: loaded.milestoneSnapshots,
+        });
       });
     },
 

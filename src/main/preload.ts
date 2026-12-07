@@ -7,6 +7,7 @@ import type {
   AuxiliaryWindowTarget,
   CreateSavePayload,
   IPC_CHANNELS as IpcChannelsContract,
+  ImportSaveZipPayload,
   WorkspaceBridgeApi,
   WorkspaceSavePayload,
 } from './ipcContract';
@@ -25,6 +26,8 @@ const IPC_CHANNELS: typeof IpcChannelsContract = {
   SAVES_RENAME: 'charge-craft:saves:rename',
   SAVES_DUPLICATE: 'charge-craft:saves:duplicate',
   SAVES_DELETE: 'charge-craft:saves:delete',
+  SAVES_EXPORT_ZIP: 'charge-craft:saves:export-zip',
+  SAVES_IMPORT_ZIP: 'charge-craft:saves:import-zip',
   BUILD_RUN: 'charge-craft:build:run',
   BUILD_VERIFY: 'charge-craft:build:verify',
   AUX_OPEN: 'charge-craft:aux:open',
@@ -71,6 +74,9 @@ const api: WorkspaceBridgeApi = {
   duplicateSave: (saveId: string, newName?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.SAVES_DUPLICATE, saveId, newName),
   deleteSave: (saveId: string) => ipcRenderer.invoke(IPC_CHANNELS.SAVES_DELETE, saveId),
+  exportSaveZip: (saveId?: string) => ipcRenderer.invoke(IPC_CHANNELS.SAVES_EXPORT_ZIP, saveId),
+  importSaveZip: (payload: ImportSaveZipPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SAVES_IMPORT_ZIP, payload),
   buildProject: (
     playerFiles: PlayerFileRecord[],
     stageId?: string,

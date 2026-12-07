@@ -11,6 +11,7 @@ import {
   type AuxiliarySyncState,
   type AuxiliaryWindowTarget,
   type CreateSavePayload,
+  type ImportSaveZipPayload,
   type WorkspaceSavePayload,
 } from './ipcContract';
 import { createWorkspaceService } from './workspaceService';
@@ -78,6 +79,14 @@ export function registerWorkspaceIpcHandlers(
 
   ipc.handle(IPC_CHANNELS.SAVES_DELETE, async (_event, saveId: string) => {
     return service.deleteSave(saveId);
+  });
+
+  ipc.handle(IPC_CHANNELS.SAVES_EXPORT_ZIP, async (_event, saveId?: string) => {
+    return service.exportSaveZip(saveId);
+  });
+
+  ipc.handle(IPC_CHANNELS.SAVES_IMPORT_ZIP, async (_event, payload: ImportSaveZipPayload) => {
+    return service.importSaveZip(payload);
   });
 
   ipc.handle(

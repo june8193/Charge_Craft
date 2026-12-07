@@ -5,6 +5,7 @@ import type {
   WorkspaceSnapshotDto,
 } from '../../main/ipcContract';
 import { getViewportSize } from './viewport';
+import { downloadZipBlob } from './zipDownload';
 
 export const CERT_LABEL_BY_ID: Record<string, string> = {
   'ch1-cert': 'Ch 1 Certified',
@@ -123,6 +124,33 @@ export function useSaveManager({
     [activeSaveId, bridge, onUpdateHasSavedWorkspace],
   );
 
+  const exportSaveZipFromManager = useCallback(
+    async (saveId: string) => {
+      if (!bridge.exportSaveZip) {
+        return;
+      }
+      const result = await bridge.exportSaveZip(saveId);
+      downloadZipBlob(result.zipBytes, result.fileName);
+    },
+    [bridge],
+  );
+
+  const importSaveZipFromManager = useCallback(
+    async (zipBytes: Uint8Array) => {
+      if (!bridge.importSaveZip) {
+        return;
+      }
+      await bridge.importSaveZip({
+        zipBytes,
+        mode: 'new',
+        viewport: getViewportSize(),
+      });
+      await refreshSaveList();
+      onUpdateHasSavedWorkspace(true);
+    },
+    [bridge, onUpdateHasSavedWorkspace, refreshSaveList],
+  );
+
   return {
     activeSaveId,
     activeSaveName,
@@ -138,5 +166,7 @@ export function useSaveManager({
     renameSaveFromManager,
     duplicateSaveFromManager,
     deleteSaveFromManager,
+    exportSaveZipFromManager,
+    importSaveZipFromManager,
   };
 }
