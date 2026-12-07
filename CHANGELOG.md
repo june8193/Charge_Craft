@@ -5,6 +5,11 @@
 
 ---
 
+## [2.4.1] - 2026-12-07
+
+### Fixed
+- **렌더러 유닛 테스트 비동기 경합 수정**: `SpotlightWalkthrough.test.tsx`와 `WorkbenchShell.test.tsx`에서 `CodeMirrorEditor` 마운트(`.cm-content`) 완료 전 `EditorView.findFromDOM`을 조회하던 타이밍 경합과 `BuildDiagnosticsDrawer.test.tsx`의 하단 패널 토글 경합을 수정해 CI 테스트 안정성 확보
+
 ## [2.4.0] - 2026-12-06
 
 ### Added
