@@ -12,6 +12,7 @@ import type { SimulationSnapshot } from '../../core/simulation/SimulationSession
 import { hasAdc0AnalogStage } from '../../core/starter/systemOverlay';
 import { TestbedPcbBoard } from './TestbedPcbBoard';
 import { buildTestbedBoardViewModel } from './testbedBoardModel';
+import { VerifyRegressionBanner } from './VerifyRegressionBanner';
 import { VerifyScenarioList } from './VerifyScenarioList';
 import {
   getScenarioPassCounts,
@@ -180,6 +181,15 @@ function VerifyFeedbackCard({
           scenarios={feedback.scenarios}
           className="cc-verify-feedback-scenarios"
           testIdPrefix="verify-feedback-scenario"
+        />
+      )}
+
+      {feedback.outcome === 'pass' && (
+        <VerifyRegressionBanner
+          regressedStageIds={feedback.regressedStageIds}
+          testIdPrefix="verify-feedback"
+          onNavigateToStage={onNavigateToStage}
+          onOpenTechTree={onOpenTechTree}
         />
       )}
 

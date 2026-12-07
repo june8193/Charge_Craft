@@ -213,4 +213,55 @@ describe('TestbedStage inline verify feedback card', () => {
     renderTestbed({ verifyFeedback: feedback });
     expect(screen.queryByTestId('testbed-verify-feedback-card')).not.toBeInTheDocument();
   });
+
+  it('renders regression warning banner in inline PASS card only when regressedStageIds is non-empty', () => {
+    const onNavigateToStage = vi.fn();
+    const onOpenTechTree = vi.fn();
+    const baseFeedback: VerifyFeedbackState = {
+      stageId: '1-2',
+      outcome: 'pass',
+      scenarios: [{ id: 1, name: '시나리오 1', status: 'passed' }],
+      isStale: false,
+      isInlineDismissed: false,
+      isModalOpen: false,
+      regressedStageIds: [],
+    };
+
+    const { rerender } = renderTestbed({
+      stageId: '1-2',
+      verifyFeedback: baseFeedback,
+      onNavigateToStage,
+      onOpenTechTree,
+    });
+    expect(screen.queryByTestId('verify-feedback-regression-banner')).not.toBeInTheDocument();
+
+    rerender(
+      <TestbedStage
+        stageId="1-2"
+        snapshot={BASE_SNAPSHOT}
+        speed={1}
+        isBuilding={false}
+        isVerifying={false}
+        onRun={vi.fn()}
+        onPause={vi.fn()}
+        onReset={vi.fn()}
+        onVerify={vi.fn()}
+        onChangeSpeed={vi.fn()}
+        onToggleAux={vi.fn()}
+        verifyFeedback={{ ...baseFeedback, regressedStageIds: ['1-1'] }}
+        onNavigateToStage={onNavigateToStage}
+        onOpenTechTree={onOpenTechTree}
+      />,
+    );
+
+    const banner = screen.getByTestId('verify-feedback-regression-banner');
+    expect(banner).toBeInTheDocument();
+    expect(banner).toHaveTextContent('1-1');
+
+    fireEvent.click(screen.getByTestId('verify-feedback-regression-stage-1-1'));
+    expect(onNavigateToStage).toHaveBeenCalledWith('1-1');
+
+    fireEvent.click(screen.getByTestId('verify-feedback-regression-tech-tree-btn'));
+    expect(onOpenTechTree).toHaveBeenCalledTimes(1);
+  });
 });

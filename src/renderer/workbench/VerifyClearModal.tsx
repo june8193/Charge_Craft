@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { VerifyRegressionBanner } from './VerifyRegressionBanner';
 import { VerifyScenarioList } from './VerifyScenarioList';
 import {
   getScenarioPassCounts,
@@ -99,6 +100,13 @@ export function VerifyClearModal({
           scenarios={feedback.scenarios}
           className="cc-verify-clear-modal-scenarios"
           testIdPrefix="verify-clear-modal-scenario"
+        />
+
+        <VerifyRegressionBanner
+          regressedStageIds={feedback.regressedStageIds}
+          testIdPrefix="verify-clear-modal"
+          onNavigateToStage={onNavigateToStage}
+          onOpenTechTree={onOpenTechTree}
         />
 
         <div className="cc-verify-clear-modal-next-box">

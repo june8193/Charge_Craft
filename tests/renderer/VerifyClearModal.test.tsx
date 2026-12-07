@@ -164,4 +164,47 @@ describe('VerifyClearModal', () => {
     fireEvent.click(screen.getByTestId('verify-clear-modal-tech-tree-btn'));
     expect(onOpenTechTree).toHaveBeenCalledTimes(1);
   });
+
+  it('renders regression warning banner only when regressedStageIds is non-empty and wires quick actions', () => {
+    const onNavigateToStage = vi.fn();
+    const onOpenTechTree = vi.fn();
+
+    const { rerender } = render(
+      <VerifyClearModal
+        feedback={PASS_FEEDBACK}
+        stageTitle="1-3. 보조 스위치 입력"
+        recommendedNextStage={{ id: '1-4', title: '1-4. ADC' }}
+        onClose={vi.fn()}
+        onNavigateToStage={onNavigateToStage}
+        onOpenTechTree={onOpenTechTree}
+      />,
+    );
+    expect(screen.queryByTestId('verify-clear-modal-regression-banner')).not.toBeInTheDocument();
+
+    rerender(
+      <VerifyClearModal
+        feedback={{
+          ...PASS_FEEDBACK,
+          stageId: '1-3',
+          regressedStageIds: ['1-1', '1-2'],
+        }}
+        stageTitle="1-3. 보조 스위치 입력"
+        recommendedNextStage={{ id: '1-4', title: '1-4. ADC' }}
+        onClose={vi.fn()}
+        onNavigateToStage={onNavigateToStage}
+        onOpenTechTree={onOpenTechTree}
+      />,
+    );
+
+    const banner = screen.getByTestId('verify-clear-modal-regression-banner');
+    expect(banner).toBeInTheDocument();
+    expect(banner).toHaveTextContent('1-1');
+    expect(banner).toHaveTextContent('1-2');
+
+    fireEvent.click(screen.getByTestId('verify-clear-modal-regression-stage-1-1'));
+    expect(onNavigateToStage).toHaveBeenCalledWith('1-1');
+
+    fireEvent.click(screen.getByTestId('verify-clear-modal-regression-tech-tree-btn'));
+    expect(onOpenTechTree).toHaveBeenCalledTimes(1);
+  });
 });

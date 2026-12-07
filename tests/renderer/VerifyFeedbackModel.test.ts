@@ -9,6 +9,7 @@ import {
   applyVerifyBuildError,
   dismissVerifyFeedbackInline,
   dismissVerifyFeedbackModal,
+  extractRegressedStageIds,
   markVerifyFeedbackStale,
   mergeVerifyRegressions,
   recommendNextStage,
@@ -134,6 +135,24 @@ describe('verifyFeedbackModel', () => {
 
     const mergedRegression = mergeVerifyRegressions(inlineDismissed, '1-1', ['0-1', '1-1', '0-1']);
     expect(mergedRegression?.regressedStageIds).toEqual(['0-1', '1-1']);
+
+    const failFeedback = applyVerificationResult(
+      makeVerificationResult({ stageId: '1-2', passed: false, haltReason: 'ebreak_fail' }),
+    );
+    expect(mergeVerifyRegressions(failFeedback, '1-2', ['1-1'])?.regressedStageIds).toEqual([]);
+  });
+
+  it('extracts needs_reverify stage IDs from rechecked progress excluding current stage', () => {
+    const progress: Record<string, StageProgressEntry> = {
+      '0-1': { status: 'cleared' },
+      '1-1': { status: 'needs_reverify' },
+      '1-2': { status: 'cleared' },
+      '1-3': { status: 'needs_reverify' },
+    };
+
+    expect(extractRegressedStageIds(progress, '1-3')).toEqual(['1-1']);
+    expect(extractRegressedStageIds(progress)).toEqual(['1-1', '1-3']);
+    expect(extractRegressedStageIds({ '0-1': { status: 'cleared' } }, '0-1')).toEqual([]);
   });
 });
 

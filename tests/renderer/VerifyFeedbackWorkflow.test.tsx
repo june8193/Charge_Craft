@@ -75,6 +75,14 @@ int main(void) {
 }
 `;
 
+const GOLDEN_1_2_FIRMWARE = `${GOLDEN_1_1_FIRMWARE}
+#define GPIO_IN (*(volatile uint32_t *)0x40001008u)
+
+bool gpio_read_aux(void) {
+  return (GPIO_IN & (1u << 8)) != 0u;
+}
+`;
+
 describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
   it('shows PASS inline card on 0-1 Verify pass, marks stale on code edit, navigates to 1-1 and resets card', async () => {
     const storage = new InMemoryStorage();
@@ -298,5 +306,160 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
     });
     expect(screen.queryByTestId('verify-clear-modal')).not.toBeInTheDocument();
     expect(screen.queryByTestId('testbed-verify-feedback-card')).not.toBeInTheDocument();
+  });
+
+  it('merges background needs_reverify into clear modal and inline PASS card in real time and navigates to regressed stage', async () => {
+    const storage = new InMemoryStorage();
+    const baseBridge = createPersistentRealBridge(storage);
+    let resolveRecheck!: () => void;
+    const recheckGate = new Promise<void>((resolve) => {
+      resolveRecheck = resolve;
+    });
+
+    const bridge: WorkspaceBridgeApi = {
+      ...baseBridge,
+      buildVerify: async (playerFiles, stageId, cachedMainObjectBytes, buildConfig) => {
+        if (stageId === '1-1') {
+          await recheckGate;
+          return {
+            ok: false,
+            failedStage: 'compile',
+            rawLog: 'simulated regression on 1-1',
+            diagnostics: [],
+          };
+        }
+        return baseBridge.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig);
+      },
+    };
+
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: { ...initial.layout, activeStageId: '1-2' },
+      playerFiles: [{ path: 'src/main.c', content: GOLDEN_1_2_FIRMWARE, mtimeSeq: 2 }],
+      stageProgress: {
+        '0-1': { status: 'cleared', clearedAt: '2026-12-01T00:00:00Z' },
+        '1-1': { status: 'cleared', clearedAt: '2026-12-01T00:00:00Z' },
+      },
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('verify-btn')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('verify-btn'));
+
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('verify-clear-modal')).toBeInTheDocument();
+      },
+      { timeout: 10000 },
+    );
+
+    // Before background recheck finishes, no regression banner is shown
+    expect(screen.queryByTestId('verify-clear-modal-regression-banner')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('verify-feedback-regression-banner')).not.toBeInTheDocument();
+
+    // Release delayed background recheck which marks 1-1 as needs_reverify
+    await act(async () => {
+      resolveRecheck();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('verify-clear-modal-regression-banner')).toHaveTextContent('1-1');
+      expect(screen.getByTestId('verify-feedback-regression-banner')).toHaveTextContent('1-1');
+    });
+
+    // Clicking regressed stage button in modal navigates directly to 1-1
+    fireEvent.click(screen.getByTestId('verify-clear-modal-regression-stage-1-1'));
+    await waitFor(() => {
+      expect(screen.getByTestId('testbed-stage')).toHaveTextContent('TESTBED // STAGE 1-1');
+    });
+    expect(screen.queryByTestId('verify-clear-modal')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('testbed-verify-feedback-card')).not.toBeInTheDocument();
+  });
+
+  it('does not show regression banner on clean PASS and does not pollute new stage if background recheck finishes after stage switch', async () => {
+    const storage = new InMemoryStorage();
+    const baseBridge = createPersistentRealBridge(storage);
+    let resolveDelayedRecheck!: () => void;
+    const delayedRecheckGate = new Promise<void>((resolve) => {
+      resolveDelayedRecheck = resolve;
+    });
+    let shouldDelayRecheck = false;
+
+    const bridge: WorkspaceBridgeApi = {
+      ...baseBridge,
+      buildVerify: async (playerFiles, stageId, cachedMainObjectBytes, buildConfig) => {
+        if (stageId === '1-1' && shouldDelayRecheck) {
+          await delayedRecheckGate;
+          return {
+            ok: false,
+            failedStage: 'compile',
+            rawLog: 'late regression on 1-1',
+            diagnostics: [],
+          };
+        }
+        return baseBridge.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig);
+      },
+    };
+
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: { ...initial.layout, activeStageId: '1-2' },
+      playerFiles: [{ path: 'src/main.c', content: GOLDEN_1_2_FIRMWARE, mtimeSeq: 2 }],
+      stageProgress: {
+        '0-1': { status: 'cleared', clearedAt: '2026-12-01T00:00:00Z' },
+        '1-1': { status: 'cleared', clearedAt: '2026-12-01T00:00:00Z' },
+      },
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('verify-btn')).toBeInTheDocument();
+    });
+
+    // 1) Clean PASS where 1-1 recheck succeeds -> no regression banner
+    fireEvent.click(screen.getByTestId('verify-btn'));
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('verify-clear-modal')).toBeInTheDocument();
+      },
+      { timeout: 10000 },
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    expect(screen.queryByTestId('verify-clear-modal-regression-banner')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('verify-feedback-regression-banner')).not.toBeInTheDocument();
+
+    // 2) Re-run Verify on 1-2 with delayed failing recheck, switch to 1-3 before recheck completes
+    shouldDelayRecheck = true;
+    fireEvent.click(screen.getByTestId('verify-clear-modal-keep-coding-btn'));
+    fireEvent.click(screen.getByTestId('verify-btn'));
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('verify-clear-modal')).toBeInTheDocument();
+      },
+      { timeout: 10000 },
+    );
+
+    fireEvent.click(screen.getByTestId('verify-clear-modal-next-stage-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('testbed-stage')).toHaveTextContent('TESTBED // STAGE 1-3');
+    });
+
+    // Now resolve the stale 1-2 background recheck -> must NOT pollute 1-3
+    await act(async () => {
+      resolveDelayedRecheck();
+    });
+
+    expect(screen.queryByTestId('verify-clear-modal')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('testbed-verify-feedback-card')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('verify-feedback-regression-banner')).not.toBeInTheDocument();
   });
 });

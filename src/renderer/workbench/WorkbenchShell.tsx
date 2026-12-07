@@ -127,7 +127,9 @@ import {
   applyVerifyBuildError,
   dismissVerifyFeedbackInline,
   dismissVerifyFeedbackModal,
+  extractRegressedStageIds,
   markVerifyFeedbackStale,
+  mergeVerifyRegressions,
   recommendNextStage,
   type VerifyFeedbackState,
 } from './verifyFeedbackModel';
@@ -222,6 +224,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   const [isBuilding, setIsBuilding] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [verifyFeedback, setVerifyFeedback] = useState<VerifyFeedbackState | null>(null);
+  const verifyRunSeqRef = useRef(0);
   const recommendedNextStage = useMemo(
     () =>
       verifyFeedback?.outcome === 'pass'
@@ -488,6 +491,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
 
     let disposed = false;
     const unsubVerify = client.subscribeVerify((result) => {
+      const runSeq = verifyRunSeqRef.current;
       setIsVerifying(false);
       setSimSnapshot(result.snapshot);
       setVerifyFeedback(applyVerificationResult(result));
@@ -584,8 +588,21 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             recheckedCh1To3 ?? recheckCh4Stages(result.stageId, nextProgress, runRecheckBuild),
         )
         .then((recheckedProgress) => {
-          if (!disposed && recheckedProgress) {
-            commitProgress(recheckedProgress, nextSnapshots);
+          if (disposed || !recheckedProgress) {
+            return;
+          }
+          commitProgress(recheckedProgress, nextSnapshots);
+          if (
+            result.passed &&
+            verifyRunSeqRef.current === runSeq &&
+            latestWorkspaceRef.current.layout?.activeStageId === result.stageId
+          ) {
+            const regressedIds = extractRegressedStageIds(recheckedProgress, result.stageId);
+            if (regressedIds.length > 0) {
+              setVerifyFeedback((prev) =>
+                mergeVerifyRegressions(prev, result.stageId, regressedIds),
+              );
+            }
           }
         });
     });
@@ -1032,6 +1049,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
   }, []);
 
   const handleVerify = useCallback(async () => {
+    verifyRunSeqRef.current += 1;
     setIsVerifying(true);
     setVerifyFeedback(null);
     setCursorSnapshot(null);
@@ -1279,6 +1297,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         setBuildConfig(injected.buildConfig);
       }
       setManualSectionId(nextStage.defaultManualSectionId ?? 'mcu-gpio');
+      verifyRunSeqRef.current += 1;
       setVerifyFeedback(null);
       setSpotlightState(
         createInitialSpotlightState(

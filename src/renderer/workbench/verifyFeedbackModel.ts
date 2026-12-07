@@ -142,14 +142,31 @@ export function dismissVerifyFeedbackModal(
 }
 
 /**
- * Merges background cumulative regression stage IDs into the active feedback state.
+ * Extracts stage IDs currently marked as needs_reverify from a progress map.
+ */
+export function extractRegressedStageIds(
+  progress: Record<string, StageProgressEntry>,
+  excludeStageId?: string,
+): string[] {
+  return Object.entries(progress)
+    .filter(([id, entry]) => id !== excludeStageId && entry.status === 'needs_reverify')
+    .map(([id]) => id);
+}
+
+/**
+ * Merges background cumulative regression stage IDs into the active PASS feedback state.
  */
 export function mergeVerifyRegressions(
   state: VerifyFeedbackState | null,
   stageId: string,
   regressedStageIds: readonly string[],
 ): VerifyFeedbackState | null {
-  if (!state || state.stageId !== stageId || regressedStageIds.length === 0) {
+  if (
+    !state ||
+    state.outcome !== 'pass' ||
+    state.stageId !== stageId ||
+    regressedStageIds.length === 0
+  ) {
     return state;
   }
   const merged = Array.from(new Set([...state.regressedStageIds, ...regressedStageIds]));
