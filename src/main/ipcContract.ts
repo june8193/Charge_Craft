@@ -86,7 +86,6 @@ export interface AuxiliarySyncState {
   displayedSnapshot: SimulationSnapshot;
   cursorSnapshot: SimulationSnapshot | null;
   isSnapshotCursorActive: boolean;
-  liveRegisters: Record<string, number>;
   scopeFrames: readonly ScopeWaveformFrame[];
 }
 

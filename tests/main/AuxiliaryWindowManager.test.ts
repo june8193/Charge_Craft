@@ -201,7 +201,6 @@ describe('AuxiliaryWindowManager', () => {
       displayedSnapshot: INITIAL_SIM_SNAPSHOT,
       cursorSnapshot: null,
       isSnapshotCursorActive: false,
-      liveRegisters: { GPIO_OUT: 0x01 },
       scopeFrames: [],
     };
     bridge.syncAuxiliaryState!(sampleState);

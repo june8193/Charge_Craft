@@ -149,6 +149,12 @@ describe('Bottom Panel Oscilloscope, Split Watch & Read-Only Snapshot Cursor (Re
       expect(screen.getByTestId('snapshot-cursor-banner')).toBeInTheDocument();
       expect(screen.getByTestId('watch-var-g_phase')).toHaveTextContent('1');
       expect(screen.getByTestId('mmio-reg-GPIO_OUT')).toHaveTextContent('0x00000002');
+      expect(screen.getByTestId('mmio-reg-GPIO_OUT')).toHaveTextContent('P1[1]=1');
+      expect(screen.getByTestId('mmio-reg-UART0_SR')).toBeInTheDocument();
+      expect(screen.getByTestId('mmio-reg-ADC0_CR')).toBeInTheDocument();
+      expect(screen.getByTestId('mmio-reg-TIM0_CNT')).toBeInTheDocument();
+      expect(screen.getByTestId('mmio-reg-EXTI_CR')).toBeInTheDocument();
+      expect(screen.getByTestId('mmio-reg-WDT_RLR')).toBeInTheDocument();
       expect(editorHost.getAttribute('data-execution-line')).toBe('7');
     });
 

@@ -39,12 +39,7 @@ describe('Docs & Help copy all button', () => {
     const section = registry.getManualSection('mcu-gpio', '0-1')!;
     expect(section.unlocked).toBe(true);
 
-    render(
-      <SectionDetailView
-        section={section}
-        liveRegisters={{ '0x4000_1000': 0x0000_0002 }}
-      />,
-    );
+    render(<SectionDetailView section={section} />);
 
     const copyBtn = screen.getByTestId('doc-copy-all-btn');
     expect(copyBtn).toHaveTextContent('📋 전체 복사');

@@ -83,7 +83,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **진단 카드 탭** | `Auto-Error / Diag (N)`, `Datasheet: ...`, `⚡ Quick Fix` | `DiagnosticsDrawer.tsx` (`activeTab === 'diag'`) | 빌드/런타임 에러 카드 목록. 클릭 시 해당 파일·줄로 이동하고 인라인 용어 강조(툴팁·팝오버)·매뉴얼 링크·Quick Fix 제공 |
 | **원본 빌드 로그 탭** | `Raw Log` | `DiagnosticsDrawer.tsx` (`activeTab === 'raw'`) | 컴파일러·링커의 원본 텍스트 출력 로그 뷰 |
 | **전처리 미리보기 탭** | `.i Preview` | `DiagnosticsDrawer.tsx` (`activeTab === 'preprocessed'`) | 마지막 성공 빌드의 전처리(`.i`) 결과 코드 뷰 |
-| **워치 · MMIO 패널 (DebugWatchPanel)** | `Watch & MMIO`, `32-bit MMIO (SYS / GPIO / IRQ_CTRL)`, `Global Variables (.symtab)` | `src/renderer/workbench/DebugWatchPanel.tsx` | 현재(또는 스냅샷 커서) 시점의 PC, MMIO 레지스터·비트필드, `.symtab` 전역변수(`uint`/`int`/`hex` 순환) 표시 |
+| **워치 · MMIO 패널 (DebugWatchPanel)** | `Watch & MMIO`, `32-bit MMIO (SYS / GPIO / UART0 / ADC0 / TIM0 / IRQ_CTRL / EXTI / WDT)`, `Global Variables (.symtab)` | `src/renderer/workbench/DebugWatchPanel.tsx` | 현재(또는 스냅샷 커서) 시점의 PC, 전 주변장치(`SYS`·`GPIO`·`UART0`·`ADC0`·`TIM0`·`IRQ_CTRL`·`EXTI`·`WDT`) 32비트 MMIO 레지스터·비트필드(범용 GPIO 핀 `P8`/`P2`/`P1`/`P0` 등 표기), `.symtab` 전역변수(`uint`/`int`/`hex` 순환) 표시 |
 | **UART 시리얼 모니터 탭** | `UART0` (`UART0 Serial Console`), `Clear` | `DiagnosticsDrawer.tsx` (`activeTab === 'uart0'`) | 가상 MCU `UART0` 송신 텍스트 출력 뷰 (스테이지 `1-3` 클리어 시 해금) |
 
 ### 도킹 문서 & 도움말 (`FloatingDatasheet` & 에디터 문서 탭)
@@ -93,7 +93,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **도킹 문서 & 도움말 (FloatingDatasheet)** | `DOCS & HELP` | `src/renderer/workbench/FloatingDatasheet.tsx` | 왼쪽 사이드바 `Docs & Help` 뷰에 도킹된 4탭 전환·통합 검색·목차(TOC) 패널. 항목 클릭 시 중앙 `PaneWorkspace`에 전용 문서 탭을 열어 코드와 나란히 열람함 |
 | **매뉴얼 툴바** | `Virtual MCU Datasheet`, `IEC 61851-1 & Testbed Spec`, `C & Build Guide`, `Concepts & Help`, 통합 검색 입력창 | `FloatingDatasheet.tsx` (`.cc-ds-toolbar`) | 4개 매뉴얼·개념 탭 전환 및 4탭 통합 키워드·레지스터 검색 필터 |
 | **매뉴얼 목차 사이드바 (TOC)** | `현재 스테이지 핵심` / `전체` 필터(`Concepts & Help` 탭), 섹션·용어 목록 (잠금 항목 포함) | `FloatingDatasheet.tsx` (`.cc-ds-toc`) | 현재 탭 또는 4탭 통합 검색 결과의 섹션·용어 목차 리스트 |
-| **매뉴얼 본문 뷰 (SectionDetailView)** | 설명, 코드 예제, 메모리 맵, `📋 전체 복사` / `✓ 복사됨!`, `📖 데이터시트 읽는 법`, 레지스터 카드 (`Live: 0x...`), 32-bit 시각 다이어그램 (`DIR`/`OUT`) | `FloatingDatasheet.tsx`, `docMarkdownFormatter.ts`, `PaneWorkspace.tsx` (`.cc-editor-doc-view`) | 중앙 에디터 문서 탭에 렌더링되는 기술 문서 본문, 헤더 우측 Markdown 전체 클립보드 복사 버튼(해금 항목 전용·정적 스펙만 복사), 접이식 데이터시트 읽는 법 4항목 가이드, 컬럼 헤더 툴팁, GPIO `DIR`/`OUT` 인터랙티브 32비트 비트 다이어그램 및 실시간 MMIO 레지스터 값 표시 뷰 |
+| **매뉴얼 본문 뷰 (SectionDetailView)** | 설명, 관련 보드 핀 배정 열기 딥링크, 코드 예제, 메모리 맵, `📋 전체 복사` / `✓ 복사됨!`, `📖 데이터시트 읽는 법`, 정적 레지스터 스펙 카드 (`Reset: 0x...`), 32-bit 비트 배치도 (`DIR`/`OUT`/`IN`/`BSRR`) | `FloatingDatasheet.tsx`, `docMarkdownFormatter.ts`, `PaneWorkspace.tsx` (`.cc-editor-doc-view`) | 중앙 에디터 문서 탭에 렌더링되는 순수 정적 기술 문서 본문, 연관 섹션 딥링크 버튼(`Testbed I/O 및 핀 배정` 등), 헤더 우측 Markdown 전체 클립보드 복사 버튼(해금 항목 전용·정적 스펙만 복사), 접이식 데이터시트 읽는 법 4항목 가이드, 컬럼 헤더 툴팁, GPIO `DIR`/`OUT`/`IN`/`BSRR` 정적 32비트 비트 배치도 표시 뷰 (`Live` 값·열·행 하이라이트 없음) |
 | **개념 상세 카드 (ConceptDetailView)** | `📋 전체 복사` / `✓ 복사됨!`, `한 줄 요약`, `쉬운 비유`, `Charge Craft에서는?`, `간단 예시`, `관련 기술 문서 열기` | `FloatingDatasheet.tsx`, `docMarkdownFormatter.ts`, `PaneWorkspace.tsx` (`.cc-concept-card`) | 중앙 에디터 문서 탭에 렌더링되는 `Concepts & Help` 5-섹션 용어 설명 카드, 헤더 우측 Markdown 전체 클립보드 복사 버튼 및 관련 기술 문서 딥링크 |
 
 ### 미션 브리핑 (`MissionBriefingPanel` — 왼쪽 사이드바 `Briefing` 뷰 단독 배치)

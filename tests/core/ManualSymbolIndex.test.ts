@@ -52,4 +52,22 @@ describe('ManualSymbolIndex', () => {
     const voidOffset = code.indexOf('void') + 1;
     expect(findManualSymbolAtOffset(code, voidOffset)).toBeNull();
   });
+
+  it('resolves GPIO and GPIO->* registers to mcu-gpio while resolving board wiring symbols to testbed-1-1', () => {
+    for (const gpioSym of ['GPIO', 'GPIO->DIR', 'GPIO->OUT', 'GPIO->IN', 'GPIO->BSRR']) {
+      const match = resolveManualSymbol(gpioSym);
+      expect(match, `expected ${gpioSym} to resolve`).not.toBeNull();
+      expect(match!.manualSectionId).toBe('mcu-gpio');
+    }
+
+    for (const boardSym of ['CONTACTOR_COIL', 'STATUS_LED', 'FAULT_LED', 'CONTACTOR_AUX']) {
+      const match = resolveManualSymbol(boardSym);
+      expect(match, `expected ${boardSym} to resolve`).not.toBeNull();
+      expect(match!.manualSectionId).toBe('testbed-1-1');
+    }
+
+    const snippet = 'GPIO->OUT |= (1u << 0); // CONTACTOR_COIL';
+    expect(findManualSymbolAtOffset(snippet, snippet.indexOf('GPIO->OUT') + 2)?.manualSectionId).toBe('mcu-gpio');
+    expect(findManualSymbolAtOffset(snippet, snippet.indexOf('CONTACTOR_COIL') + 3)?.manualSectionId).toBe('testbed-1-1');
+  });
 });

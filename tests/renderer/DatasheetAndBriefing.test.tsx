@@ -50,7 +50,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     expect(gpioDocView).toHaveTextContent(/0x4000_100C/);
     expect(gpioDocView).toHaveTextContent('15:0');
     expect(gpioDocView).toHaveTextContent('31:16');
-    expect(gpioDocView).toHaveTextContent(/CONTACTOR_COIL/i);
+    expect(gpioDocView).not.toHaveTextContent(/CONTACTOR_COIL|STATUS_LED|FAULT_LED|CONTACTOR_AUX/i);
 
     // Persists open sidebar & open doc tab across remount
     unmount();
@@ -393,7 +393,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     expect(popover).toHaveTextContent('MMIO');
   });
 
-  it('renders doc tab side-by-side with C code in split pane and shows live MMIO register values', async () => {
+  it('renders doc tab side-by-side with C code in split pane as static datasheet without live MMIO values', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     const initial = await bridge.loadWorkspace({ width: 1280, height: 800 });
     await bridge.saveWorkspace({
@@ -418,8 +418,12 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
 
     expect(await screen.findByTestId('codemirror-editor')).toBeInTheDocument();
     expect(await screen.findByTestId('editor-pane-secondary')).toBeInTheDocument();
-    expect(screen.getByTestId('editor-doc-view-secondary')).toHaveTextContent(/0x4000_100C/);
-    expect(screen.getByTestId('ds-live-DIR')).toHaveTextContent(/Live: 0x00000000/);
+    const secondaryDocView = screen.getByTestId('editor-doc-view-secondary');
+    expect(secondaryDocView).toHaveTextContent(/0x4000_100C/);
+    expect(screen.queryByTestId('ds-live-DIR')).not.toBeInTheDocument();
+    expect(secondaryDocView).not.toHaveTextContent(/Live:/);
+    expect(within(secondaryDocView).queryByRole('columnheader', { name: 'Live' })).not.toBeInTheDocument();
+    expect(secondaryDocView.querySelector('[data-bitfield-active], .is-bitfield-active')).toBeNull();
   });
 
   it('renders collapsible 4-item datasheet reading guide and register table header tooltips on register sections', async () => {
@@ -468,7 +472,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     expect(resetHeader.getAttribute('title')).toBeTruthy();
   });
 
-  it('renders interactive 32-bit GPIO bit diagram under DIR and OUT that toggles bits and updates hex + C snippet', async () => {
+  it('renders static 32-bit GPIO bit layout diagrams under DIR, OUT, IN, and BSRR without toggle buttons or hex/C snippet output', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     render(<WorkbenchShell bridge={bridge} />);
 
@@ -482,48 +486,26 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
 
     const gpioView = await screen.findByTestId('editor-doc-view-primary');
 
-    const dirDiagram = within(gpioView).getByTestId('gpio-bit-diagram-DIR');
-    const outDiagram = within(gpioView).getByTestId('gpio-bit-diagram-OUT');
-    expect(within(gpioView).queryByTestId('gpio-bit-diagram-IN')).not.toBeInTheDocument();
-    expect(within(gpioView).queryByTestId('gpio-bit-diagram-BSRR')).not.toBeInTheDocument();
+    for (const regName of ['DIR', 'OUT', 'IN'] as const) {
+      const diagram = within(gpioView).getByTestId(`gpio-bit-diagram-${regName}`);
+      expect(diagram).toHaveTextContent('31:16 RESERVED');
+      expect(diagram).toHaveTextContent(`15:3 ${regName}[15:3]`);
+      expect(diagram).toHaveTextContent('Bit 2');
+      expect(diagram).toHaveTextContent('Bit 1');
+      expect(diagram).toHaveTextContent('Bit 0');
+      expect(within(diagram).queryAllByRole('button')).toHaveLength(0);
+      expect(diagram.querySelector('[aria-pressed]')).toBeNull();
+      expect(within(diagram).queryByTestId(`gpio-bit-diagram-${regName}-hex`)).not.toBeInTheDocument();
+      expect(within(diagram).queryByTestId(`gpio-bit-diagram-${regName}-code`)).not.toBeInTheDocument();
+    }
 
-    // Static segments + clickable Pin 2, 1, 0 segments
-    expect(dirDiagram).toHaveTextContent('31:9 RESERVED');
-    expect(dirDiagram).toHaveTextContent('8 AUX');
-    expect(dirDiagram).toHaveTextContent('7:3 예비');
-    expect(within(dirDiagram).getByTestId('gpio-bit-diagram-DIR-hex')).toHaveTextContent('0x0000_0000');
-
-    // Click Bit 1 STATUS on DIR -> 0x0000_0002 & C snippet updates
-    const dirBit1 = within(dirDiagram).getByRole('button', { name: /Bit 1 STATUS/i });
-    const dirBit0 = within(dirDiagram).getByRole('button', { name: /Bit 0 COIL/i });
-    expect(dirBit1).toHaveAttribute('aria-pressed', 'false');
-
-    fireEvent.click(dirBit1);
-    expect(dirBit1).toHaveAttribute('aria-pressed', 'true');
-    expect(within(dirDiagram).getByTestId('gpio-bit-diagram-DIR-hex')).toHaveTextContent('0x0000_0002');
-    expect(within(dirDiagram).getByTestId('gpio-bit-diagram-DIR-code')).toHaveTextContent(
-      '*(volatile uint32_t *)0x40001000 |= (1u << 1);',
-    );
-
-    // Click Bit 0 COIL as well -> 0x0000_0003
-    fireEvent.click(dirBit0);
-    expect(within(dirDiagram).getByTestId('gpio-bit-diagram-DIR-hex')).toHaveTextContent('0x0000_0003');
-    expect(within(dirDiagram).getByTestId('gpio-bit-diagram-DIR-code')).toHaveTextContent(
-      '(1u << 1) | (1u << 0)',
-    );
-
-    // Toggle Bit 1 back off -> 0x0000_0001
-    fireEvent.click(dirBit1);
-    expect(dirBit1).toHaveAttribute('aria-pressed', 'false');
-    expect(within(dirDiagram).getByTestId('gpio-bit-diagram-DIR-hex')).toHaveTextContent('0x0000_0001');
-
-    // OUT diagram updates independently with 0x40001004
-    const outBit1 = within(outDiagram).getByRole('button', { name: /Bit 1 STATUS/i });
-    fireEvent.click(outBit1);
-    expect(within(outDiagram).getByTestId('gpio-bit-diagram-OUT-hex')).toHaveTextContent('0x0000_0002');
-    expect(within(outDiagram).getByTestId('gpio-bit-diagram-OUT-code')).toHaveTextContent(
-      '*(volatile uint32_t *)0x40001004 |= (1u << 1);',
-    );
+    const bsrrDiagram = within(gpioView).getByTestId('gpio-bit-diagram-BSRR');
+    expect(bsrrDiagram).toHaveTextContent('31:16 BR[15:0] (Bit Reset)');
+    expect(bsrrDiagram).toHaveTextContent('15:0 BS[15:0] (Bit Set)');
+    expect(within(bsrrDiagram).queryAllByRole('button')).toHaveLength(0);
+    expect(bsrrDiagram.querySelector('[aria-pressed]')).toBeNull();
+    expect(within(bsrrDiagram).queryByTestId('gpio-bit-diagram-BSRR-hex')).not.toBeInTheDocument();
+    expect(within(bsrrDiagram).queryByTestId('gpio-bit-diagram-BSRR-code')).not.toBeInTheDocument();
   });
 
   it('opens GPIO datasheet and stage essential C syntax guide directly from MissionBriefingPanel shortcuts', async () => {
@@ -549,5 +531,26 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     expect(await screen.findByTestId('docs-sidebar-pane')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'C & Build Guide' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByTestId('editor-doc-view-primary')).toHaveTextContent(/0\. 임베디드 C 기초 문법/);
+  });
+
+  it('provides a deep-link button in mcu-gpio that opens the Testbed I/O & pin assignment section in the editor doc tab', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('activity-bar-docs'));
+    const docsPane = await screen.findByTestId('docs-sidebar-pane');
+    fireEvent.click(within(docsPane).getByRole('button', { name: /3\. GPIO/i }));
+
+    const gpioView = await screen.findByTestId('editor-doc-view-primary');
+    const deeplinkBtn = within(gpioView).getByRole('button', { name: /Testbed I\/O 및 핀 배정/i });
+    fireEvent.click(deeplinkBtn);
+
+    const testbedView = await screen.findByTestId('editor-doc-view-primary');
+    expect(testbedView).toHaveTextContent(/1\. Stage 1-1 Testbed I\/O 및 핀 배정/);
+    expect(testbedView).toHaveTextContent(/Pin 0 \(CONTACTOR_COIL, Output\)/);
   });
 });

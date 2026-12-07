@@ -164,12 +164,12 @@ describe('CurriculumRegistry', () => {
     expect(bsrr?.bitfields.some((b) => b.bits === '31:16' && b.access === 'W')).toBe(true);
 
     const dir = gpioRegs.find((r) => r.name === 'DIR');
-    expect(dir?.bitfields.some((b) => b.bits === '0' && b.name.includes('CONTACTOR_COIL'))).toBe(true);
-    expect(dir?.bitfields.some((b) => b.bits === '1' && b.name.includes('STATUS_LED'))).toBe(true);
-    expect(dir?.bitfields.some((b) => b.bits === '2' && b.name.includes('FAULT_LED'))).toBe(true);
+    expect(dir?.bitfields.some((b) => b.bits === '31:16' && b.name === 'RESERVED')).toBe(true);
+    expect(dir?.bitfields.some((b) => b.bits === '15:0' && b.name === 'DIR[15:0]')).toBe(true);
 
     const inReg = gpioRegs.find((r) => r.name === 'IN');
-    expect(inReg?.bitfields.some((b) => b.bits === '8' && b.name.includes('CONTACTOR_AUX'))).toBe(true);
+    expect(inReg?.bitfields.some((b) => b.bits === '31:16' && b.name === 'RESERVED')).toBe(true);
+    expect(inReg?.bitfields.some((b) => b.bits === '15:0' && b.name === 'IN[15:0]')).toBe(true);
 
     // Locked future sections exist
     const uartSec = registry.getManualSection('mcu-uart0');
@@ -620,5 +620,53 @@ describe('CurriculumRegistry', () => {
     expect(searchHits.sections.some((s) => s.id === 'c-basics')).toBe(true);
     const hexHits = registry.searchManualSections('16진수', '0-1');
     expect(hexHits.some((s) => s.id === 'c-basics')).toBe(true);
+  });
+
+  it('defines mcu-gpio as a pure 16-pin generic MCU spec without board part names and links to testbed-1-1', () => {
+    const gpio = registry.getManualSection('mcu-gpio', '0-1');
+    expect(gpio).toBeDefined();
+    expect(gpio?.relatedSectionId).toBe('testbed-1-1');
+
+    const linkedTestbed = registry.resolveManualSection(gpio!.relatedSectionId!, '0-1');
+    expect(linkedTestbed?.id).toBe('testbed-1-1');
+    expect(linkedTestbed?.title).toContain('Testbed I/O 및 핀 배정');
+
+    const boardPartPattern = /CONTACTOR_COIL|STATUS_LED|FAULT_LED|CONTACTOR_AUX/i;
+    expect(gpio!.summary).not.toMatch(boardPartPattern);
+    for (const paragraph of gpio!.paragraphs) {
+      expect(paragraph).not.toMatch(boardPartPattern);
+    }
+    for (const kw of gpio!.keywords) {
+      expect(kw).not.toMatch(boardPartPattern);
+    }
+    for (const example of gpio!.codeExamples ?? []) {
+      expect(example.label).not.toMatch(boardPartPattern);
+      expect(example.code).not.toMatch(boardPartPattern);
+    }
+
+    const byReg = new Map(gpio!.registers?.map((r) => [r.name, r]));
+    expect(Array.from(byReg.keys())).toEqual(['DIR', 'OUT', 'IN', 'BSRR']);
+
+    for (const regName of ['DIR', 'OUT', 'IN'] as const) {
+      const reg = byReg.get(regName)!;
+      expect(reg.bitfields.map((b) => [b.bits, b.name])).toEqual([
+        ['31:16', 'RESERVED'],
+        ['15:0', `${regName}[15:0]`],
+      ]);
+      for (const bf of reg.bitfields) {
+        expect(bf.name).not.toMatch(boardPartPattern);
+        expect(bf.description).not.toMatch(boardPartPattern);
+      }
+    }
+
+    const bsrr = byReg.get('BSRR')!;
+    expect(bsrr.bitfields.map((b) => [b.bits, b.name])).toEqual([
+      ['31:16', 'BR[15:0]'],
+      ['15:0', 'BS[15:0]'],
+    ]);
+    for (const bf of bsrr.bitfields) {
+      expect(bf.name).not.toMatch(boardPartPattern);
+      expect(bf.description).not.toMatch(boardPartPattern);
+    }
   });
 });

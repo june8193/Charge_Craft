@@ -192,7 +192,20 @@ export function AuxiliaryWindowView({
             ) : docEntry.section ? (
               <SectionDetailView
                 section={docEntry.section}
-                liveRegisters={syncState.liveRegisters}
+                relatedSection={
+                  docEntry.section.relatedSectionId
+                    ? registry.resolveManualSection(
+                        docEntry.section.relatedSectionId,
+                        syncState.activeStageId,
+                      )
+                    : undefined
+                }
+                onOpenRelatedSection={(sec) =>
+                  bridge.sendAuxiliaryCommand?.({
+                    type: 'open-manual-section',
+                    manualSectionId: sec.id,
+                  })
+                }
               />
             ) : (
               <div className="cc-ds-empty">문서 섹션을 찾을 수 없습니다.</div>

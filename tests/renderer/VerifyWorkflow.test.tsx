@@ -518,17 +518,20 @@ describe('Stage 1-4 Testbed CP/PP Presets, Oscilloscope Analog Channels & Verify
     expect(scope).toHaveTextContent('PP_VOLT');
     expect(scope).not.toHaveTextContent('🔒 CP/PP');
 
-    // Docs & Help unlocks ADC0 section with live bitfield registers
+    // Docs & Help unlocks ADC0 section as pure static datasheet (no Live values)
     fireEvent.click(screen.getByTestId('activity-bar-docs'));
     await waitFor(() => {
       expect(screen.getByTestId('docs-sidebar-pane')).toBeInTheDocument();
     });
     fireEvent.click(screen.getByText(/5\. ADC0/));
-    await waitFor(() => {
-      expect(screen.getByTestId('ds-live-CR')).toBeInTheDocument();
-    });
-    expect(screen.getByTestId('ds-live-SR')).toBeInTheDocument();
-    expect(screen.getByTestId('ds-live-DR')).toBeInTheDocument();
+    const adc0DocView = await screen.findByTestId('editor-doc-view-primary');
+    expect(adc0DocView).toHaveTextContent('0x4000_3000');
+    expect(adc0DocView).toHaveTextContent('0x4000_3004');
+    expect(adc0DocView).toHaveTextContent('0x4000_3008');
+    expect(screen.queryByTestId('ds-live-CR')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ds-live-SR')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ds-live-DR')).not.toBeInTheDocument();
+    expect(adc0DocView).not.toHaveTextContent(/Live:/);
 
     // Verify 1-4 passes
     fireEvent.click(screen.getByTestId('verify-btn'));
