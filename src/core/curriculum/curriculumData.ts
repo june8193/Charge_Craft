@@ -54,6 +54,7 @@ export interface ManualSection {
   codeExamples?: readonly { label: string; code: string }[];
   memoryMap?: readonly MemoryMapRegion[];
   registers?: readonly RegisterSpec[];
+  relatedSectionId?: string;
 }
 
 export interface ManualTabMeta {
@@ -237,15 +238,16 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
     tabId: 'mcu',
     title: '3. GPIO — 범용 입출력 (0x4000_1000)',
     unlocked: true,
-    summary: 'LED 및 컨택터 코일 출력 제어와 보조 접점(AUX) 입력 감지를 담당하는 32비트 GPIO 포트입니다.',
-    keywords: ['gpio', 'dir', 'out', 'in', 'bsrr', '0x4000_1000', 'pin 0', 'pin 1', 'pin 2', 'pin 8', 'contactor_coil', 'status_led', 'fault_led', 'contactor_aux'],
+    summary: '16개의 입출력 핀(Pin 0~15)을 제어하고 핀 상태를 감지하는 32비트 GPIO 포트입니다.',
+    keywords: ['gpio', 'dir', 'out', 'in', 'bsrr', '0x4000_1000', 'pin 0', 'pin 1', 'pin 2', 'pin 8', '16-pin'],
+    relatedSectionId: 'testbed-1-1',
     paragraphs: [
       '1-1 스테이지에서는 mcu.h 없이 0x4000_1000 베이스 주소와 오프셋을 volatile uint32_t * 포인터로 직접 참조합니다.',
       '출력 핀을 제어할 때는 다른 핀의 비트를 덮어쓰지 않도록 RMW(|=, &= ~) 또는 원자적 BSRR 레지스터를 사용해야 합니다.',
     ],
     codeExamples: [
       {
-        label: '포인터 기반 GPIO 기본 C 코드 예제 (Pin 1 STATUS_LED)',
+        label: '포인터 기반 GPIO 기본 C 코드 예제 (Pin 1 출력 제어)',
         code: `#define GPIO_DIR (*(volatile uint32_t *)0x40001000)
 #define GPIO_OUT (*(volatile uint32_t *)0x40001004)
 
@@ -267,12 +269,8 @@ GPIO_OUT &= ~(1u << 1);`,
         resetValue: '0x0000_0000',
         summary: '핀 입출력 방향 설정 (1 = Output, 0 = Input)',
         bitfields: [
-          { bits: '31:9', name: 'RESERVED', access: 'R', resetValue: '0', description: '미사용/예약' },
-          { bits: '8', name: 'PIN8_DIR (CONTACTOR_AUX)', access: 'RW', resetValue: '0', description: 'Pin 8 입력 전용(0 유지 권장)' },
-          { bits: '7:3', name: 'GPIO_DIR[7:3]', access: 'RW', resetValue: '0', description: '예비 GPIO 방향 비트' },
-          { bits: '2', name: 'PIN2_DIR (FAULT_LED)', access: 'RW', resetValue: '0', description: 'Pin 2 Fault LED 출력 방향 (1=Output)' },
-          { bits: '1', name: 'PIN1_DIR (STATUS_LED)', access: 'RW', resetValue: '0', description: 'Pin 1 Status LED 출력 방향 (1=Output)' },
-          { bits: '0', name: 'PIN0_DIR (CONTACTOR_COIL)', access: 'RW', resetValue: '0', description: 'Pin 0 Contactor Coil 출력 방향 (1=Output)' },
+          { bits: '31:16', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (0 유지)' },
+          { bits: '15:0', name: 'DIR[15:0]', access: 'RW', resetValue: '0x0000', description: 'Pin n 입출력 방향 설정 (n = 0..15, 0 = Input, 1 = Output)' },
         ],
       },
       {
@@ -284,10 +282,8 @@ GPIO_OUT &= ~(1u << 1);`,
         resetValue: '0x0000_0000',
         summary: '출력 래치 레지스터 (DIR=1인 핀에 논리 레벨 출력)',
         bitfields: [
-          { bits: '31:3', name: 'OUT_UPPER', access: 'RW', resetValue: '0', description: '상위 비트 보존 필수 (Read-Modify-Write 시 클로버 금지)' },
-          { bits: '2', name: 'FAULT_LED', access: 'RW', resetValue: '0', description: 'Pin 2 적색 Fault LED (1=ON, 0=OFF)' },
-          { bits: '1', name: 'STATUS_LED', access: 'RW', resetValue: '0', description: 'Pin 1 녹색 Status LED (1=ON, 0=OFF)' },
-          { bits: '0', name: 'CONTACTOR_COIL', access: 'RW', resetValue: '0', description: 'Pin 0 AC 컨택터 코일 구동 (1=ON, 0=OFF)' },
+          { bits: '31:16', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (0 유지)' },
+          { bits: '15:0', name: 'OUT[15:0]', access: 'RW', resetValue: '0x0000', description: 'Pin n 출력 래치 값 (DIR[n] = 1인 핀에 논리 레벨 출력, RMW 시 인접 비트 보존 필수)' },
         ],
       },
       {
@@ -297,12 +293,10 @@ GPIO_OUT &= ~(1u << 1);`,
         address: '0x4000_1008',
         access: 'R',
         resetValue: '0x0000_0000',
-        summary: '핀 입력 상태 레지스터 (Testbed 외부 입력 및 활성 출력 반영)',
+        summary: '핀 입력 상태 레지스터 (외부 핀 입력 및 활성 출력 반영)',
         bitfields: [
-          { bits: '31:9', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트' },
-          { bits: '8', name: 'CONTACTOR_AUX', access: 'R', resetValue: '0', description: 'Pin 8 컨택터 보조 접점 피드백 (Input)' },
-          { bits: '7:3', name: 'GPIO_IN[7:3]', access: 'R', resetValue: '0', description: '예비 GPIO 입력' },
-          { bits: '2:0', name: 'OUT_ECHO[2:0]', access: 'R', resetValue: '0', description: 'DIR=1 출력 핀의 현재 구동 상태 반영' },
+          { bits: '31:16', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트 (항상 0)' },
+          { bits: '15:0', name: 'IN[15:0]', access: 'R', resetValue: '0x0000', description: 'Pin n 현재 입력 상태 (DIR[n] = 0이면 외부 핀 입력, DIR[n] = 1이면 현재 출력 구동 레벨 반영)' },
         ],
       },
       {
@@ -314,8 +308,8 @@ GPIO_OUT &= ~(1u << 1);`,
         resetValue: '0x0000_0000',
         summary: '비트 단위 원자적 Set/Reset 레지스터 (읽기 시 항상 0 반환, Set 우선)',
         bitfields: [
-          { bits: '31:16', name: 'BR[15:0] (Bit Reset)', access: 'W', resetValue: '0', description: 'bit (16 + n)에 1을 쓰면 OUT의 bit n을 0으로 클리어 (0 쓰기는 무시)' },
-          { bits: '15:0', name: 'BS[15:0] (Bit Set)', access: 'W', resetValue: '0', description: 'bit n에 1을 쓰면 OUT의 bit n을 1로 세트 (동시 Set/Reset 시 Set 우선)' },
+          { bits: '31:16', name: 'BR[15:0]', access: 'W', resetValue: '0x0000', description: 'Bit Reset — bit (16 + n)에 1을 쓰면 OUT[n]을 0으로 원자적 클리어 (0 쓰기는 무시)' },
+          { bits: '15:0', name: 'BS[15:0]', access: 'W', resetValue: '0x0000', description: 'Bit Set — bit n에 1을 쓰면 OUT[n]을 1로 원자적 세트 (동시 Set/Reset 시 Set 우선)' },
         ],
       },
     ],
@@ -849,7 +843,7 @@ int main(void) {
     title: '1. Stage 1-1 Testbed I/O 및 핀 배정',
     unlocked: true,
     summary: 'EVSE Testbed의 LED 표시등, 컨택터 코일 및 AUX 보조 접점 연동 규격입니다.',
-    keywords: ['testbed', 'led', 'contactor', 'aux', 'pin', '1-1'],
+    keywords: ['testbed', 'led', 'contactor', 'aux', 'pin', '1-1', 'contactor_coil', 'status_led', 'fault_led', 'contactor_aux'],
     paragraphs: [
       'Pin 0 (CONTACTOR_COIL, Output): 1을 출력하면 AC 메인 컨택터 코일이 여자(ON)됩니다.',
       'Pin 1 (STATUS_LED, Output): 1을 출력하면 녹색 상태 LED가 점등됩니다.',

@@ -192,6 +192,20 @@ export function AuxiliaryWindowView({
             ) : docEntry.section ? (
               <SectionDetailView
                 section={docEntry.section}
+                relatedSection={
+                  docEntry.section.relatedSectionId
+                    ? registry.resolveManualSection(
+                        docEntry.section.relatedSectionId,
+                        syncState.activeStageId,
+                      )
+                    : undefined
+                }
+                onOpenRelatedSection={(sec) =>
+                  bridge.sendAuxiliaryCommand?.({
+                    type: 'open-manual-section',
+                    manualSectionId: sec.id,
+                  })
+                }
                 liveRegisters={syncState.liveRegisters}
               />
             ) : (

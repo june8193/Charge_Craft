@@ -74,41 +74,33 @@ function CopyDocButton({
   );
 }
 
-const GPIO_INTERACTIVE_BITS = [
-  { bit: 2, label: 'Bit 2 FAULT' },
-  { bit: 1, label: 'Bit 1 STATUS' },
-  { bit: 0, label: 'Bit 0 COIL' },
-] as const;
+type GpioDiagramRegName = 'DIR' | 'OUT' | 'IN' | 'BSRR';
 
-function formatUnderscoreHex32(value: number): string {
-  const hex = (value >>> 0).toString(16).toUpperCase().padStart(8, '0');
-  return `0x${hex.slice(0, 4)}_${hex.slice(4)}`;
+interface GpioDiagramSegment {
+  readonly bits: string;
+  readonly label: string;
+  readonly muted?: boolean;
+  readonly wide?: boolean;
 }
 
-function buildGpioBitSnippet(regAddress: string, bitMask: number): string {
-  const cAddress = regAddress.replace(/_/g, '');
-  const activeBits = GPIO_INTERACTIVE_BITS
-    .filter(({ bit }) => (bitMask & (1 << bit)) !== 0)
-    .map(({ bit }) => `(1u << ${bit})`);
-
-  if (activeBits.length === 0) {
-    return `*(volatile uint32_t *)${cAddress} &= ~((1u << 2) | (1u << 1) | (1u << 0));`;
+function getGpioDiagramSegments(regName: GpioDiagramRegName): readonly GpioDiagramSegment[] {
+  if (regName === 'BSRR') {
+    return [
+      { bits: '31:16', label: '31:16 BR[15:0] (Bit Reset)', wide: true },
+      { bits: '15:0', label: '15:0 BS[15:0] (Bit Set)', wide: true },
+    ];
   }
-  return `*(volatile uint32_t *)${cAddress} |= ${activeBits.join(' | ')};`;
+  return [
+    { bits: '31:16', label: '31:16 RESERVED', muted: true, wide: true },
+    { bits: '15:3', label: `15:3 ${regName}[15:3]`, wide: true },
+    { bits: '2', label: 'Bit 2' },
+    { bits: '1', label: 'Bit 1' },
+    { bits: '0', label: 'Bit 0' },
+  ];
 }
 
-function Gpio32BitDiagram({
-  regName,
-  regAddress,
-}: {
-  regName: 'DIR' | 'OUT';
-  regAddress: string;
-}) {
-  const [bitMask, setBitMask] = useState(0);
-
-  const toggleBit = (bit: number) => {
-    setBitMask((prev) => prev ^ (1 << bit));
-  };
+function Gpio32BitDiagram({ regName }: { regName: GpioDiagramRegName }) {
+  const segments = getGpioDiagramSegments(regName);
 
   return (
     <div
@@ -116,35 +108,17 @@ function Gpio32BitDiagram({
       data-testid={`gpio-bit-diagram-${regName}`}
     >
       <div className="cc-ds-bit-diagram-title">
-        32-bit 시각 다이어그램 ({regName}) — Bit 0~2를 클릭해 0/1을 토글하세요
+        32-bit 비트 배치도 ({regName})
       </div>
       <div className="cc-ds-bit-bar" role="group" aria-label={`${regName} 32-bit diagram`}>
-        <span className="cc-ds-bit-seg is-static is-wide">31:9 RESERVED</span>
-        <span className="cc-ds-bit-seg is-static">8 AUX</span>
-        <span className="cc-ds-bit-seg is-static">7:3 예비</span>
-        {GPIO_INTERACTIVE_BITS.map(({ bit, label }) => {
-          const isSet = (bitMask & (1 << bit)) !== 0;
-          return (
-            <button
-              key={bit}
-              type="button"
-              aria-pressed={isSet}
-              className={`cc-ds-bit-seg is-clickable ${isSet ? 'is-set' : ''}`}
-              onClick={() => toggleBit(bit)}
-            >
-              <span>{label}</span>
-              <span className="cc-ds-bit-val">{isSet ? '1' : '0'}</span>
-            </button>
-          );
-        })}
-      </div>
-      <div className="cc-ds-bit-output">
-        <span className="cc-mono cc-ds-bit-hex" data-testid={`gpio-bit-diagram-${regName}-hex`}>
-          {formatUnderscoreHex32(bitMask)}
-        </span>
-        <code className="cc-ds-bit-code" data-testid={`gpio-bit-diagram-${regName}-code`}>
-          {buildGpioBitSnippet(regAddress, bitMask)}
-        </code>
+        {segments.map((seg) => (
+          <span
+            key={seg.bits}
+            className={`cc-ds-bit-seg ${seg.muted ? 'is-static' : ''} ${seg.wide ? 'is-wide' : ''}`}
+          >
+            {seg.label}
+          </span>
+        ))}
       </div>
     </div>
   );
@@ -165,9 +139,13 @@ interface FloatingDatasheetProps {
 
 export function SectionDetailView({
   section,
+  relatedSection,
+  onOpenRelatedSection,
   liveRegisters,
 }: {
   section: ManualSection;
+  relatedSection?: ManualSection;
+  onOpenRelatedSection?: (section: ManualSection) => void;
   liveRegisters?: Record<string, number>;
 }) {
   const [isGuideOpen, setIsGuideOpen] = useState(false);
@@ -199,6 +177,25 @@ export function SectionDetailView({
           <InlineConceptText text={text} />
         </p>
       ))}
+
+      {relatedSection && onOpenRelatedSection && (
+        <div className="cc-concept-actions">
+          <button
+            type="button"
+            className="cc-concept-deeplink-btn"
+            data-testid="manual-related-section-btn"
+            disabled={!relatedSection.unlocked}
+            title={
+              relatedSection.unlocked
+                ? `${relatedSection.title} 열기`
+                : `${relatedSection.unlockMilestone ?? '추후'} 해금`
+            }
+            onClick={() => onOpenRelatedSection(relatedSection)}
+          >
+            관련 보드 핀 배정 열기: {relatedSection.title} →
+          </button>
+        </div>
+      )}
 
       {section.codeExamples?.map((example) => (
         <div key={example.label} className="cc-ds-code-block">
@@ -330,9 +327,10 @@ export function SectionDetailView({
                 })}
               </tbody>
             </table>
-            {section.id === 'mcu-gpio' && (reg.name === 'DIR' || reg.name === 'OUT') && (
-              <Gpio32BitDiagram regName={reg.name} regAddress={reg.address} />
-            )}
+            {section.id === 'mcu-gpio' &&
+              (reg.name === 'DIR' || reg.name === 'OUT' || reg.name === 'IN' || reg.name === 'BSRR') && (
+                <Gpio32BitDiagram regName={reg.name} />
+              )}
           </section>
         );
       })}

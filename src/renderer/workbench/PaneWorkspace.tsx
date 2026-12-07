@@ -676,7 +676,17 @@ export function PaneWorkspace({
                   if (!section) {
                     return <div className="cc-ds-empty">문서 섹션을 찾을 수 없습니다.</div>;
                   }
-                  return <SectionDetailView section={section} liveRegisters={liveRegisters} />;
+                  const relatedSection = section.relatedSectionId
+                    ? registry.resolveManualSection(section.relatedSectionId, activeStageId)
+                    : undefined;
+                  return (
+                    <SectionDetailView
+                      section={section}
+                      relatedSection={relatedSection}
+                      onOpenRelatedSection={(sec) => onOpenManualSection(sec.id)}
+                      liveRegisters={liveRegisters}
+                    />
+                  );
                 })()
               )}
             </div>
