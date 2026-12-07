@@ -62,9 +62,9 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **테스트베드 스테이지 (TestbedStage)** | `TESTBED // STAGE {id}`, `? 사용법`, `›` | `src/renderer/workbench/TestbedStage.tsx` (`.cc-testbed-stage`) | 오른쪽 사이드바 100%를 차지하는 시뮬레이션 무대 컨테이너, 헤더 사용법 토글(`? 사용법`), 접기(`›`) 컨트롤 |
 | **테스트베드 헤더 / 클럭 표시부 · 미니 가이드** | `TESTBED // STAGE {id}`, `? 사용법`, `IDLE`/`RUNNING`/`PAUSED`, `10 MHz · ... ms (... cyc)`, `Testbed 2단계 사용 흐름` | `TestbedStage.tsx` (`.cc-testbed-header`, `.cc-testbed-usage-guide`) | 현재 스테이지, 가상 MCU 실행 상태, 경과 시간(ms), 누적 사이클 표시 및 `? 사용법` 클릭 시 펼치기/접기되는 2단계(`Sandbox Run` → `Verify`) 미니 가이드 |
 | **테스트베드 실행 · 채점 컨트롤 바** | `실험실 실행 (Sandbox)` (`Sandbox Run`, `Pause`, `Reset`, `Speed` `1x`~), `미션 채점 · 제출 (Verify)` (`Verify`) | `TestbedStage.tsx` (`.cc-sandbox-controls`, `.cc-testbed-control-group`) | 자유 실행·관찰 그룹(`Sandbox`)과 자동 채점·제출 그룹(`Verify`)으로 분리된 컨트롤 바 및 버튼별 역할 설명 호버 툴팁(`title`) |
-| **테스트베드 PCB 그래픽 보드 (TestbedPcbBoard)** | `RV32IM MCU`, `FAULT`, `STATUS LED`, `FAULT LED`, `COIL (OPEN/CLOSED)`, `AUX ON/OFF`, `Hi-Z!`, `EXPANSION SLOT` | `TestbedPcbBoard.tsx`, `testbedBoardModel.ts` (`.cc-pcb-board-wrap`) | Stage 1-1 기준 Virtual MCU와 4개 부품(`P0`/`P1`/`P2`/`P8`) 구리 트레이스 신호 흐름(단발 펄스·연속 흐름·`GPIO_DIR` Hi-Z 경고), `PAUSED`/스냅샷 커서 일시정지, 배속(`0.1x~5x`) 클램핑 속도 스케일링, `HARDFAULT` 붉은 경고/`FAULT` 배지, `AUX SW` 직접 클릭 토글 및 부품 호버 핀/MMIO 툴팁(`.cc-pcb-tooltip`) 제공 |
+| **테스트베드 PCB 그래픽 보드 (TestbedPcbBoard)** | `RV32IM MCU`, `FAULT`, `STATUS LED`, `FAULT LED`, `COIL (OPEN/CLOSED)`, `AUX ON/OFF`, `Hi-Z!`, `EXPANSION SLOT` | `TestbedPcbBoard.tsx`, `testbedBoardModel.ts` (`.cc-pcb-board-wrap`) | Stage 1-2 기준 Virtual MCU와 4개 부품(`P0`/`P1`/`P2`/`P8`) 구리 트레이스 신호 흐름(단발 펄스·연속 흐름·`GPIO_DIR` Hi-Z 경고), `PAUSED`/스냅샷 커서 일시정지, 배속(`0.1x~5x`) 클램핑 속도 스케일링, `HARDFAULT` 붉은 경고/`FAULT` 배지, `AUX SW` 직접 클릭 토글 및 부품 호버 핀/MMIO 툴팁(`.cc-pcb-tooltip`) 제공 |
 | **하드웨어 LED · 입출력 카드** | `STATUS LED (Pin 1)`, `FAULT LED (Pin 2)`, `CONTACTOR COIL (Pin 0)`, `AUX INPUT (Pin 8)` | `TestbedStage.tsx` (`.cc-testbed-leds`) | GPIO 출력 상태 시각화 카드 및 `AUX INPUT` 수동 `ON/OFF` 토글 버튼 |
-| **아날로그 전압 프리셋 패널** | `CP VOLTAGE (CH0)`, `PP VOLTAGE (CH1)` | `TestbedStage.tsx` (`VoltagePresetGroup`) | ADC0 채널별 전압 프리셋 버튼 및 현재 mV 수치 표시 (스테이지 `1-4` 이후 표시) |
+| **아날로그 전압 프리셋 패널** | `CP VOLTAGE (CH0)`, `PP VOLTAGE (CH1)` | `TestbedStage.tsx` (`VoltagePresetGroup`) | ADC0 채널별 전압 프리셋 버튼 및 현재 mV 수치 표시 (스테이지 `1-5` 이후 표시) |
 | **EVSE 상태 배지 · 결함 주입 패널** | `EVSE CP / PP STATE`, `D1 Diode Short`, `Inject CP Glitch`, `RCD Trip`, `Relay Weld`, `Overcurrent`, `Over-Temp` | `TestbedStage.tsx` (`testbed-evse-controls`) | IEC 61851-1 CP/PP 상태·PWM 듀티 배지 및 하드웨어 결함 주입 토글/버튼 (Ch 4 이후 표시) |
 
 ### 에디터 · 파일 탐색기 · 하단 패널 (`ExplorerSidebar`, `CodeMirrorEditor`, `DiagnosticsDrawer`)
@@ -77,13 +77,13 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **디버그 툴바 (Debug Toolbar)** | `Continue`, `Step Over`, `Step Into`, `Inst Step (1 cyc)`, `Snapshot Cursor (Read-Only)` | `PaneWorkspace.tsx` (`.cc-debug-toolbar`) | 시뮬레이션 일시정지(`paused`) 상태에서 소스·명령어 단위 단계 실행 및 스냅샷 커서 읽기 전용 상태를 표시하는 툴바 |
 | **코드 에디터 본문 (CodeMirrorEditor)** | — | `src/renderer/workbench/CodeMirrorEditor.tsx` | C/Makefile 구문 강조, 브레이크포인트 거터(`●`), 실행 줄 하이라이트, 심볼→매뉴얼 이동 제공 |
 | **진단·디버그 드로어 (DiagnosticsDrawer)** | `Oscilloscope` / `🔒 Oscilloscope`, `Auto-Error / Diag (N)`, `Raw Log`, `.i Preview`, `Watch & MMIO`, `UART0` / `🔒 UART0`, `↗ 새 창으로 분리`, `◫ Split Watch`, `□`/`❐`, `×` | `src/renderer/workbench/DiagnosticsDrawer.tsx` | 하단 패널(`cc-bottom-panel`)에 표시되는 6탭 통합 드로어. 상단 경계 드래그 리사이즈·최대화·좌·우 분할(`Oscilloscope` + `Watch & MMIO`) 및 `Oscilloscope` 보조 창 분리 지원 |
-| **오실로스코프 패널 (OscilloscopePanel)** | `CONTACTOR_COIL`, `STATUS_LED`, `FAULT_LED`, `CONTACTOR_AUX`, `UART_TX`, `CP_VOLT`, `PP_VOLT`, `Read-Only Snapshot`, `Live Head` | `src/renderer/workbench/OscilloscopePanel.tsx` | 60Hz Min-Max 파형 캔버스 및 파형 클릭 시 스냅샷 커서(`Read-Only Snapshot`) 선택 뷰 (스테이지 `1-2`부터 해금) |
+| **오실로스코프 패널 (OscilloscopePanel)** | `CONTACTOR_COIL`, `STATUS_LED`, `FAULT_LED`, `CONTACTOR_AUX`, `UART_TX`, `CP_VOLT`, `PP_VOLT`, `Read-Only Snapshot`, `Live Head` | `src/renderer/workbench/OscilloscopePanel.tsx` | 60Hz Min-Max 파형 캔버스 및 파형 클릭 시 스냅샷 커서(`Read-Only Snapshot`) 선택 뷰 (스테이지 `1-3`부터 해금) |
 | **보조 창 뷰 (AuxiliaryWindowView)** | `{파일명}` / `{문서 제목}` / `Oscilloscope`, `●`, `Snapshot Cursor (Read-Only)`, `× 메인으로 복귀` | `src/renderer/workbench/AuxiliaryWindowView.tsx` (`.cc-aux-window`) | 별도 Electron 보조 창으로 분리된 에디터 탭(`file`/`doc`) 또는 `Oscilloscope`를 렌더링하고 메인 창과 실시간 IPC 동기화하는 뷰 |
 | **진단 카드 탭** | `Auto-Error / Diag (N)`, `Datasheet: ...`, `⚡ Quick Fix` | `DiagnosticsDrawer.tsx` (`activeTab === 'diag'`) | 빌드/런타임 에러 카드 목록. 클릭 시 해당 파일·줄로 이동하고 인라인 용어 강조(툴팁·팝오버)·매뉴얼 링크·Quick Fix 제공 |
 | **원본 빌드 로그 탭** | `Raw Log` | `DiagnosticsDrawer.tsx` (`activeTab === 'raw'`) | 컴파일러·링커의 원본 텍스트 출력 로그 뷰 |
 | **전처리 미리보기 탭** | `.i Preview` | `DiagnosticsDrawer.tsx` (`activeTab === 'preprocessed'`) | 마지막 성공 빌드의 전처리(`.i`) 결과 코드 뷰 |
 | **워치 · MMIO 패널 (DebugWatchPanel)** | `Watch & MMIO`, `32-bit MMIO (SYS / GPIO / IRQ_CTRL)`, `Global Variables (.symtab)` | `src/renderer/workbench/DebugWatchPanel.tsx` | 현재(또는 스냅샷 커서) 시점의 PC, MMIO 레지스터·비트필드, `.symtab` 전역변수(`uint`/`int`/`hex` 순환) 표시 |
-| **UART 시리얼 모니터 탭** | `UART0` (`UART0 Serial Console`), `Clear` | `DiagnosticsDrawer.tsx` (`activeTab === 'uart0'`) | 가상 MCU `UART0` 송신 텍스트 출력 뷰 (스테이지 `1-3` 클리어 시 해금) |
+| **UART 시리얼 모니터 탭** | `UART0` (`UART0 Serial Console`), `Clear` | `DiagnosticsDrawer.tsx` (`activeTab === 'uart0'`) | 가상 MCU `UART0` 송신 텍스트 출력 뷰 (스테이지 `1-4` 클리어 시 해금) |
 
 ### 도킹 문서 & 도움말 (`FloatingDatasheet` & 에디터 문서 탭)
 

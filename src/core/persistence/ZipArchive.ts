@@ -10,7 +10,7 @@ import {
   type LoadedDockedWorkspace,
   type LoadedWorkspace,
   type MilestoneSnapshotRecord,
-  type SaveEnvelopeV2,
+  type SaveEnvelopeV3,
   type StageProgressEntry,
   type ViewportSize,
   type WorkbenchLayout,
@@ -262,13 +262,13 @@ export interface ImportWorkspaceZipOptions {
 
 /**
  * Exports player source files (preserving include/, src/, Makefile structure) and
- * .chargecraft/save.json (SaveEnvelopeV2) into a portable .zip archive.
+ * .chargecraft/save.json (SaveEnvelopeV3) into a portable .zip archive.
  */
 export function exportWorkspaceZip(input: ExportWorkspaceZipInput): Uint8Array {
   const sourceFiles = cloneSourceFiles(input.playerFiles);
 
   const envelope = {
-    schemaVersion: 2 as const,
+    schemaVersion: 3 as const,
     playerFiles: sourceFiles,
     stageProgress: input.stageProgress,
     milestoneSnapshots: input.milestoneSnapshots ?? {},
@@ -291,10 +291,10 @@ export function exportWorkspaceZip(input: ExportWorkspaceZipInput): Uint8Array {
 async function parseZipImportPayload(
   zipBytes: Uint8Array,
   options: ImportWorkspaceZipOptions,
-): Promise<{ envelope: SaveEnvelopeV2 | null; extractedFiles: PlayerFileRecord[] }> {
+): Promise<{ envelope: SaveEnvelopeV3 | null; extractedFiles: PlayerFileRecord[] }> {
   const rawEntries = await parseZipArchiveAsync(zipBytes);
   const saveBytes = rawEntries.get(SAVE_JSON_PATH);
-  let envelope: SaveEnvelopeV2 | null = null;
+  let envelope: SaveEnvelopeV3 | null = null;
 
   if (saveBytes) {
     const parsed = JSON.parse(textDecoder.decode(saveBytes)) as unknown;

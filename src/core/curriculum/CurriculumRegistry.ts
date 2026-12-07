@@ -81,10 +81,10 @@ export interface TechTreeSnapshot {
 
 const ACTIVE_PLAYABLE_STAGES = new Set<StageId>([
   DEFAULT_STAGE_ID,
-  '1-1',
   '1-2',
   '1-3',
   '1-4',
+  '1-5',
   'ch1-cert',
   '2-1',
   '2-2',
@@ -164,10 +164,10 @@ function isStageUnlocked(unlockedFromStage: string | undefined, activeStageId?: 
   if (!unlockedFromStage) {
     return false;
   }
-  if (unlockedFromStage === '1-3') {
+  if (unlockedFromStage === '1-4') {
     return isBuildStage2(activeStageId);
   }
-  if (unlockedFromStage === '1-4') {
+  if (unlockedFromStage === '1-5') {
     return hasAdc0AnalogStage(activeStageId);
   }
   return getStageRank(activeStageId) >= getStageRank(unlockedFromStage);

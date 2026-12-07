@@ -149,7 +149,7 @@ describe('VerificationRunner (Stage 0-1 E2E)', () => {
   });
 });
 
-describe('VerificationRunner (Stage 1-1 E2E)', () => {
+describe('VerificationRunner (Stage 1-2 E2E)', () => {
   const toolchain = new NativeCompilerToolchain();
   const engine = new BuildEngine(toolchain);
 
@@ -158,16 +158,16 @@ describe('VerificationRunner (Stage 1-1 E2E)', () => {
       overlayFiles: SYSTEM_OVERLAY_FILES,
       playerFiles: [{ path: 'src/main.c', content: mainC, mtimeSeq: 1 }],
     });
-    const buildResult = await engine.buildVerify(vfs, '1-1');
+    const buildResult = await engine.buildVerify(vfs, '1-2');
     if (!buildResult.ok) {
       throw new Error(`Verify build failed (${buildResult.failedStage}): ${buildResult.rawLog}`);
     }
     const session = new SimulationSession();
     const runner = new VerificationRunner();
-    return runner.runStage(session, buildResult.elf, '1-1', { maxCycles });
+    return runner.runStage(session, buildResult.elf, '1-2', { maxCycles });
   }
 
-  it('passes all 1-1 scenarios for golden raw MMIO bit-masking firmware', async () => {
+  it('passes all 1-2 scenarios for golden raw MMIO bit-masking firmware', async () => {
     const result = await runVerificationForSource(GOLDEN_BITMASK_MAIN_C);
     expect(result.passed).toBe(true);
     expect(result.haltReason).toBe('ebreak_pass');
@@ -250,7 +250,7 @@ bool gpio_read_aux(void) {
 }
 `;
 
-describe('VerificationRunner (Stage 1-2 E2E)', () => {
+describe('VerificationRunner (Stage 1-3 E2E)', () => {
   const toolchain = new NativeCompilerToolchain();
   const engine = new BuildEngine(toolchain);
 
@@ -259,18 +259,18 @@ describe('VerificationRunner (Stage 1-2 E2E)', () => {
       overlayFiles: SYSTEM_OVERLAY_FILES,
       playerFiles: [{ path: 'src/main.c', content: mainC, mtimeSeq: 1 }],
     });
-    const buildResult = await engine.buildVerify(vfs, '1-2');
+    const buildResult = await engine.buildVerify(vfs, '1-3');
     if (!buildResult.ok) {
-      throw new Error(`Verify 1-2 build failed (${buildResult.failedStage}): ${buildResult.rawLog}`);
+      throw new Error(`Verify 1-3 build failed (${buildResult.failedStage}): ${buildResult.rawLog}`);
     }
     const session = new SimulationSession();
     const runner = new VerificationRunner();
-    return runner.runStage(session, buildResult.elf, '1-2', { maxCycles });
+    return runner.runStage(session, buildResult.elf, '1-3', { maxCycles });
   }
 
-  it('passes all 1-2 scenarios for golden gpio_read_aux firmware tracking Aux LOW/HIGH toggles', async () => {
+  it('passes all 1-3 scenarios for golden gpio_read_aux firmware tracking Aux LOW/HIGH toggles', async () => {
     const result = await run12Verification(GOLDEN_1_2_MAIN_C);
-    expect(result.stageId).toBe('1-2');
+    expect(result.stageId).toBe('1-3');
     expect(result.passed).toBe(true);
     expect(result.haltReason).toBe('ebreak_pass');
     expect(result.failureDiagnostic).toBeNull();
@@ -329,26 +329,26 @@ bool gpio_read_aux(void) {
   });
 });
 
-describe('VerificationRunner (Stage 1-3 E2E)', () => {
+describe('VerificationRunner (Stage 1-4 E2E)', () => {
   async function run13Verification(mainC: string) {
     const { getSystemOverlayFilesForStage } = await import(
       '../../src/core/starter/starterFiles'
     );
     const vfs = new WorkspaceVfs({
-      overlayFiles: getSystemOverlayFilesForStage('1-3'),
+      overlayFiles: getSystemOverlayFilesForStage('1-4'),
       playerFiles: [{ path: 'src/main.c', content: mainC, mtimeSeq: 1 }],
     });
     const engine = new BuildEngine(new NativeCompilerToolchain());
-    const build = await engine.buildVerify(vfs, '1-3');
+    const build = await engine.buildVerify(vfs, '1-4');
     expect(build.ok).toBe(true);
     if (!build.ok) {
       throw new Error(build.rawLog);
     }
     const runner = new VerificationRunner();
-    return runner.runStage(new SimulationSession(), build.elf, '1-3');
+    return runner.runStage(new SimulationSession(), build.elf, '1-4');
   }
 
-  it('passes all 1-3 scenarios for golden firmware using #include <mcu.h> and <ch1_contract.h>', async () => {
+  it('passes all 1-4 scenarios for golden firmware using #include <mcu.h> and <ch1_contract.h>', async () => {
     const golden13 = `#include <stdbool.h>
 #include <stdint.h>
 #include <mcu.h>
@@ -436,26 +436,26 @@ void uart0_put_dec(int32_t v) {
   });
 });
 
-describe('VerificationRunner (Stage 1-4 E2E)', () => {
+describe('VerificationRunner (Stage 1-5 E2E)', () => {
   async function run14Verification(mainC: string) {
     const { getSystemOverlayFilesForStage } = await import(
       '../../src/core/starter/starterFiles'
     );
     const vfs = new WorkspaceVfs({
-      overlayFiles: getSystemOverlayFilesForStage('1-4'),
+      overlayFiles: getSystemOverlayFilesForStage('1-5'),
       playerFiles: [{ path: 'src/main.c', content: mainC, mtimeSeq: 1 }],
     });
     const engine = new BuildEngine(new NativeCompilerToolchain());
-    const build = await engine.buildVerify(vfs, '1-4');
+    const build = await engine.buildVerify(vfs, '1-5');
     expect(build.ok).toBe(true);
     if (!build.ok) {
       throw new Error(build.rawLog);
     }
     const runner = new VerificationRunner();
-    return runner.runStage(new SimulationSession(), build.elf, '1-4');
+    return runner.runStage(new SimulationSession(), build.elf, '1-5');
   }
 
-  it('passes all 1-4 scenarios for golden ADC0 polling and integer mV scaling firmware', async () => {
+  it('passes all 1-5 scenarios for golden ADC0 polling and integer mV scaling firmware', async () => {
     const golden14 = `#include <stdbool.h>
 #include <stdint.h>
 #include <mcu.h>

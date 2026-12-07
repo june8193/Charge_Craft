@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createDefaultBuildConfiguration } from '../../src/core/build/BuildConfig';
+import { STAGE_1_1_STARTER_MAIN_C } from '../../src/core/starter/starterFiles';
 import { InMemoryStorage } from '../../src/core/persistence/WorkspacePersistence';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 import { createWorkspaceService } from '../../src/main/workspaceService';
@@ -66,10 +67,16 @@ int main(void) {
 }
 `;
 
-describe('Stage 1-1 Verify & Clear Loop Integration', () => {
+describe('Stage 1-2 Verify & Clear Loop Integration', () => {
   it('auto-opens DiagnosticsDrawer with failure card + Datasheet deep-link and keeps halted Testbed state when Verify fails', async () => {
     const storage = new InMemoryStorage();
     const bridge = createPersistentRealBridge(storage);
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: { ...initial.layout, activeStageId: '1-2' },
+      playerFiles: [{ path: 'src/main.c', content: STAGE_1_1_STARTER_MAIN_C, mtimeSeq: 2 }],
+    });
     render(<WorkbenchShell bridge={bridge} />);
 
     await waitFor(() => {
@@ -96,12 +103,12 @@ describe('Stage 1-1 Verify & Clear Loop Integration', () => {
       expect(screen.getByTestId('editor-doc-view-primary')).toBeInTheDocument();
     });
 
-    // Stage 1-1 remains uncleared (switch to Briefing view)
+    // Stage 1-2 remains uncleared (switch to Briefing view)
     await ensureBriefingOpen();
     expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('ACTIVE');
   });
 
-  it('marks 1-1 cleared in WorkspacePersistence and reflects it in Briefing & Tech Tree after remount when Verify passes', async () => {
+  it('marks 1-2 cleared in WorkspacePersistence and reflects it in Briefing & Tech Tree after remount when Verify passes', async () => {
     const storage = new InMemoryStorage();
     const bridge = createPersistentRealBridge(storage);
 
@@ -109,7 +116,7 @@ describe('Stage 1-1 Verify & Clear Loop Integration', () => {
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
     await bridge.saveWorkspace({
       ...initial,
-      layout: { ...initial.layout, activeStageId: '1-1' },
+      layout: { ...initial.layout, activeStageId: '1-2' },
       playerFiles: [{ path: 'src/main.c', content: GOLDEN_1_1_FIRMWARE, mtimeSeq: 2 }],
     });
 
@@ -133,7 +140,7 @@ describe('Stage 1-1 Verify & Clear Loop Integration', () => {
     );
     await waitFor(async () => {
       const saved = await bridge.loadWorkspace({ width: 1440, height: 900 });
-      expect(saved.stageProgress['1-1']?.status).toBe('cleared');
+      expect(saved.stageProgress['1-2']?.status).toBe('cleared');
     });
 
     unmount();
@@ -147,13 +154,13 @@ describe('Stage 1-1 Verify & Clear Loop Integration', () => {
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
     });
 
-    // Open Tech Tree and verify 1-1 badge is cleared
+    // Open Tech Tree and verify 1-2 badge is cleared
     fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
     await waitFor(() => {
       expect(screen.getByTestId('tech-tree-overlay')).toBeInTheDocument();
     });
-    expect(screen.getByTestId('tech-node-1-1')).toHaveTextContent('CLEARED');
-    expect(screen.getByTestId('tech-node-1-1')).toHaveClass('is-cleared');
+    expect(screen.getByTestId('tech-node-1-2')).toHaveTextContent('CLEARED');
+    expect(screen.getByTestId('tech-node-1-2')).toHaveClass('is-cleared');
   });
 });
 
@@ -171,8 +178,8 @@ bool gpio_read_aux(void) {
 }
 `;
 
-describe('Stage 1-2 Switching, Stub Copy & Verify Loop Integration', () => {
-  it('switches between unlocked 1-1 and 1-2 in Tech Tree without overwriting src/main.c, copies function stub, and persists 1-2 clear + 1-3 unlock', async () => {
+describe('Stage 1-3 Switching, Stub Copy & Verify Loop Integration', () => {
+  it('switches between unlocked 1-2 and 1-3 in Tech Tree without overwriting src/main.c, copies function stub, and persists 1-3 clear + 1-4 unlock', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
@@ -187,10 +194,10 @@ describe('Stage 1-2 Switching, Stub Copy & Verify Loop Integration', () => {
     const seedCode = `${customComment}\n${FAILING_1_2_FIRMWARE}`;
     await bridge.saveWorkspace({
       ...initial,
-      layout: { ...initial.layout, activeStageId: '1-1' },
+      layout: { ...initial.layout, activeStageId: '1-2' },
       playerFiles: [{ path: 'src/main.c', content: seedCode, mtimeSeq: 2 }],
       stageProgress: {
-        '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
+        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
       },
     });
 
@@ -198,25 +205,25 @@ describe('Stage 1-2 Switching, Stub Copy & Verify Loop Integration', () => {
 
     await ensureBriefingOpen();
     await waitFor(() => {
-      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-1. 비트와 LED');
+      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-2. 비트와 LED');
     });
 
-    // Open Tech Tree and double-click unlocked 1-2 node
+    // Open Tech Tree and double-click unlocked 1-3 node
     fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
     await waitFor(() => {
-      expect(screen.getByTestId('tech-node-1-2')).toHaveTextContent('ACTIVE');
+      expect(screen.getByTestId('tech-node-1-3')).toHaveTextContent('ACTIVE');
     });
-    fireEvent.doubleClick(screen.getByTestId('tech-node-1-2'));
+    fireEvent.doubleClick(screen.getByTestId('tech-node-1-3'));
 
-    // Returns to Lab & Code with 1-2 briefing, checklist, and hints
+    // Returns to Lab & Code with 1-3 briefing, checklist, and hints
     await waitFor(() => {
-      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-2. 접점 읽기');
+      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-3. 접점 읽기');
     });
     expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('gpio_read_aux()');
 
     // src/main.c must remain completely intact
-    const afterSwitch12 = await bridge.loadWorkspace({ width: 1440, height: 900 });
-    expect(afterSwitch12.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(seedCode);
+    const afterSwitch13 = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    expect(afterSwitch13.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(seedCode);
 
     // Copy function stub button copies bool gpio_read_aux(void) stub
     fireEvent.click(screen.getByTestId('copy-stub-btn'));
@@ -225,7 +232,7 @@ describe('Stage 1-2 Switching, Stub Copy & Verify Loop Integration', () => {
     });
     expect(writeText.mock.calls[0][0]).toContain('bool gpio_read_aux(void)');
 
-    // Verify failing 1-2 firmware -> halts with Diagnostic card + Datasheet deep-link
+    // Verify failing 1-3 firmware -> halts with Diagnostic card + Datasheet deep-link
     fireEvent.click(screen.getByTestId('verify-btn'));
     await waitFor(
       () => {
@@ -236,27 +243,27 @@ describe('Stage 1-2 Switching, Stub Copy & Verify Loop Integration', () => {
     expect(screen.getByTestId('diagnostic-card-0')).toHaveTextContent('Verify 실패');
     expect(screen.getByTestId('diagnostic-manual-link-0')).toHaveTextContent('mcu-gpio');
 
-    // Switch back to 1-1 and back to 1-2 -> src/main.c still intact
-    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
-    await waitFor(() => {
-      expect(screen.getByTestId('tech-node-1-1')).toBeInTheDocument();
-    });
-    fireEvent.doubleClick(screen.getByTestId('tech-node-1-1'));
-    await waitFor(() => {
-      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-1. 비트와 LED');
-    });
+    // Switch back to 1-2 and back to 1-3 -> src/main.c still intact
     fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
     await waitFor(() => {
       expect(screen.getByTestId('tech-node-1-2')).toBeInTheDocument();
     });
     fireEvent.doubleClick(screen.getByTestId('tech-node-1-2'));
     await waitFor(() => {
-      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-2. 접점 읽기');
+      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-2. 비트와 LED');
+    });
+    fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-node-1-3')).toBeInTheDocument();
+    });
+    fireEvent.doubleClick(screen.getByTestId('tech-node-1-3'));
+    await waitFor(() => {
+      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-3. 접점 읽기');
     });
     const afterRoundTrip = await bridge.loadWorkspace({ width: 1440, height: 900 });
     expect(afterRoundTrip.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(seedCode);
 
-    // Update src/main.c to golden 1-2 firmware and remount to verify persistence + clear
+    // Update src/main.c to golden 1-3 firmware and remount to verify persistence + clear
     unmount();
     await bridge.saveWorkspace({
       ...afterRoundTrip,
@@ -266,7 +273,7 @@ describe('Stage 1-2 Switching, Stub Copy & Verify Loop Integration', () => {
     const { unmount: unmount2 } = render(<WorkbenchShell bridge={bridge} />);
     await ensureBriefingOpen();
     await waitFor(() => {
-      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-2. 접점 읽기');
+      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-3. 접점 읽기');
     });
 
     fireEvent.click(screen.getByTestId('verify-btn'));
@@ -278,18 +285,18 @@ describe('Stage 1-2 Switching, Stub Copy & Verify Loop Integration', () => {
     );
     await waitFor(async () => {
       const saved = await bridge.loadWorkspace({ width: 1440, height: 900 });
-      expect(saved.stageProgress['1-2']?.status).toBe('cleared');
+      expect(saved.stageProgress['1-3']?.status).toBe('cleared');
     });
 
     unmount2();
 
-    // Restart app and confirm 1-2 cleared & 1-3 unlocked in Tech Tree
+    // Restart app and confirm 1-3 cleared & 1-4 unlocked in Tech Tree
     const restartedBridge = createPersistentRealBridge(storage);
     render(<WorkbenchShell bridge={restartedBridge} />);
 
     await ensureBriefingOpen();
     await waitFor(() => {
-      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-2. 접점 읽기');
+      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-3. 접점 읽기');
       expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('CLEARED');
     });
 
@@ -297,10 +304,10 @@ describe('Stage 1-2 Switching, Stub Copy & Verify Loop Integration', () => {
     await waitFor(() => {
       expect(screen.getByTestId('tech-tree-overlay')).toBeInTheDocument();
     });
-    expect(screen.getByTestId('tech-node-1-2')).toHaveTextContent('CLEARED');
-    expect(screen.getByTestId('tech-node-1-2')).toHaveClass('is-cleared');
-    expect(screen.getByTestId('tech-node-1-3')).toHaveTextContent('ACTIVE');
-    expect(screen.getByTestId('tech-node-1-3')).toHaveClass('is-active');
+    expect(screen.getByTestId('tech-node-1-3')).toHaveTextContent('CLEARED');
+    expect(screen.getByTestId('tech-node-1-3')).toHaveClass('is-cleared');
+    expect(screen.getByTestId('tech-node-1-4')).toHaveTextContent('ACTIVE');
+    expect(screen.getByTestId('tech-node-1-4')).toHaveClass('is-active');
   });
 });
 
@@ -343,19 +350,19 @@ int main(void) {
 }
 `;
 
-describe('Stage 1-3 Serial Monitor Unlock, Persistence & Oscilloscope UART_TX', () => {
-  it('permanently unlocks UART0 Serial Monitor on 1-3 clear, persists across remount, and streams Sandbox Run serial output', async () => {
+describe('Stage 1-4 Serial Monitor Unlock, Persistence & Oscilloscope UART_TX', () => {
+  it('permanently unlocks UART0 Serial Monitor on 1-4 clear, persists across remount, and streams Sandbox Run serial output', async () => {
     const storage = new InMemoryStorage();
     const bridge = createPersistentRealBridge(storage);
 
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
     await bridge.saveWorkspace({
       ...initial,
-      layout: { ...initial.layout, activeStageId: '1-3' },
+      layout: { ...initial.layout, activeStageId: '1-4' },
       playerFiles: [{ path: 'src/main.c', content: GOLDEN_1_3_FIRMWARE, mtimeSeq: 2 }],
       stageProgress: {
-        '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
-        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
+        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
+        '1-3': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
       },
     });
 
@@ -363,10 +370,10 @@ describe('Stage 1-3 Serial Monitor Unlock, Persistence & Oscilloscope UART_TX', 
 
     await ensureBriefingOpen();
     await waitFor(() => {
-      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-3. 시리얼 모니터 개통');
+      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-4. 시리얼 모니터 개통');
     });
 
-    // Open bottom panel and switch to Oscilloscope tab to verify UART_TX channel on 1-3
+    // Open bottom panel and switch to Oscilloscope tab to verify UART_TX channel on 1-4
     fireEvent.click(screen.getByTestId('hud-toggle-bottom'));
     await waitFor(() => {
       expect(screen.getByTestId('drawer-tab-scope')).toBeInTheDocument();
@@ -377,7 +384,7 @@ describe('Stage 1-3 Serial Monitor Unlock, Persistence & Oscilloscope UART_TX', 
     });
     expect(screen.getByTestId('oscilloscope-panel')).toHaveTextContent('UART_TX');
 
-    // Verify 1-3 passes and unlocks UART0 Serial Monitor
+    // Verify 1-4 passes and unlocks UART0 Serial Monitor
     fireEvent.click(screen.getByTestId('verify-btn'));
     await waitFor(
       () => {
@@ -387,7 +394,7 @@ describe('Stage 1-3 Serial Monitor Unlock, Persistence & Oscilloscope UART_TX', 
     );
     await waitFor(async () => {
       const saved = await bridge.loadWorkspace({ width: 1440, height: 900 });
-      expect(saved.stageProgress['1-3']?.status).toBe('cleared');
+      expect(saved.stageProgress['1-4']?.status).toBe('cleared');
     });
 
     unmount();
@@ -468,20 +475,20 @@ int main(void) {
 }
 `;
 
-describe('Stage 1-4 Testbed CP/PP Presets, Oscilloscope Analog Channels & Verify E2E', () => {
-  it('supports manual CP/PP voltage presets, unlocks CP_VOLT/PP_VOLT scope channels & ADC0 Datasheet, and clears 1-4', async () => {
+describe('Stage 1-5 Testbed CP/PP Presets, Oscilloscope Analog Channels & Verify E2E', () => {
+  it('supports manual CP/PP voltage presets, unlocks CP_VOLT/PP_VOLT scope channels & ADC0 Datasheet, and clears 1-5', async () => {
     const storage = new InMemoryStorage();
     const bridge = createPersistentRealBridge(storage);
 
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
     await bridge.saveWorkspace({
       ...initial,
-      layout: { ...initial.layout, activeStageId: '1-4' },
+      layout: { ...initial.layout, activeStageId: '1-5' },
       playerFiles: [{ path: 'src/main.c', content: GOLDEN_1_4_FIRMWARE, mtimeSeq: 2 }],
       stageProgress: {
-        '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
-        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
-        '1-3': { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
+        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
+        '1-3': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
+        '1-4': { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
       },
     });
 
@@ -489,7 +496,7 @@ describe('Stage 1-4 Testbed CP/PP Presets, Oscilloscope Analog Channels & Verify
 
     await ensureBriefingOpen();
     await waitFor(() => {
-      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-4. 아날로그 세계');
+      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-5. 아날로그 세계');
     });
 
     // Testbed CP & PP presets
@@ -647,8 +654,8 @@ int main(void) {
 }
 `;
 
-describe('Stage 1-5 Ch 1 Certification & Non-Blocking Regression Badge E2E', () => {
-  it('completes Ch 1 Certification on 1-5 Verify, persists it, and activates Tech Tree & HUD cert badges', async () => {
+describe('Ch 1 Certification & Non-Blocking Regression Badge E2E', () => {
+  it('completes Ch 1 Certification on ch1-cert Verify, persists it, and activates Tech Tree & HUD cert badges', async () => {
     const storage = new InMemoryStorage();
     const bridge = createPersistentRealBridge(storage);
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
@@ -656,10 +663,10 @@ describe('Stage 1-5 Ch 1 Certification & Non-Blocking Regression Badge E2E', () 
       ...initial,
       layout: { ...initial.layout, activeStageId: 'ch1-cert' },
       stageProgress: {
-        '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
-        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
-        '1-3': { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
-        '1-4': { status: 'cleared', clearedAt: '2026-11-24T00:03:00Z' },
+        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
+        '1-3': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
+        '1-4': { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
+        '1-5': { status: 'cleared', clearedAt: '2026-11-24T00:03:00Z' },
       },
       playerFiles: [{ path: 'src/main.c', content: GOLDEN_CH1_CERT_FIRMWARE, mtimeSeq: 5 }],
     });
@@ -668,7 +675,7 @@ describe('Stage 1-5 Ch 1 Certification & Non-Blocking Regression Badge E2E', () 
 
     await ensureBriefingOpen();
     await waitFor(() => {
-      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('1-5. Ch 1 Certification');
+      expect(screen.getByTestId('mission-briefing-panel')).toHaveTextContent('Ch 1 Certification');
     });
 
     fireEvent.click(screen.getByTestId('verify-btn'));
@@ -712,10 +719,10 @@ bool gpio_read_aux(void) {
 
     await bridge.saveWorkspace({
       ...initial,
-      layout: { ...initial.layout, activeStageId: '1-2' },
+      layout: { ...initial.layout, activeStageId: '1-3' },
       stageProgress: {
-        '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
-        '1-2': { status: 'not_started' },
+        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
+        '1-3': { status: 'not_started' },
       },
       playerFiles: [{ path: 'src/main.c', content: regressed11Firmware, mtimeSeq: 6 }],
     });
@@ -728,10 +735,10 @@ bool gpio_read_aux(void) {
 
     fireEvent.click(screen.getByTestId('verify-btn'));
 
-    // 1-2 passes AND non-blocking regression badge warns about 1-1
+    // 1-3 passes AND non-blocking regression badge warns about 1-2
     await waitFor(
       () => {
-        expect(screen.getByTestId('hud-regression-badge')).toHaveTextContent('회귀 경고: 1-1');
+        expect(screen.getByTestId('hud-regression-badge')).toHaveTextContent('회귀 경고: 1-2');
       },
       { timeout: 6000 },
     );
@@ -741,19 +748,19 @@ bool gpio_read_aux(void) {
 
     fireEvent.click(screen.getByText('[3. Tech Tree & Cert]'));
     await waitFor(() => {
-      expect(screen.getByTestId('tech-node-1-1')).toHaveTextContent('회귀 경고');
+      expect(screen.getByTestId('tech-node-1-2')).toHaveTextContent('회귀 경고');
     });
-    // Non-blocking: 1-1 remains selectable and 1-3 is unlocked
-    expect(screen.getByTestId('tech-node-1-1')).not.toBeDisabled();
-    expect(screen.getByTestId('tech-node-1-2')).toHaveTextContent('CLEARED');
-    expect(screen.getByTestId('tech-node-1-3')).not.toBeDisabled();
+    // Non-blocking: 1-2 remains selectable and 1-4 is unlocked
+    expect(screen.getByTestId('tech-node-1-2')).not.toBeDisabled();
+    expect(screen.getByTestId('tech-node-1-3')).toHaveTextContent('CLEARED');
+    expect(screen.getByTestId('tech-node-1-4')).not.toBeDisabled();
 
     unmount();
 
     // Persistence retains needs_reverify after remount
     render(<WorkbenchShell bridge={bridge} />);
     await waitFor(() => {
-      expect(screen.getByTestId('hud-regression-badge')).toHaveTextContent('회귀 경고: 1-1');
+      expect(screen.getByTestId('hud-regression-badge')).toHaveTextContent('회귀 경고: 1-2');
     });
   });
 
@@ -766,10 +773,10 @@ bool gpio_read_aux(void) {
     await bridge.saveWorkspace({
       ...initial,
       stageProgress: {
-        '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
-        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
-        '1-3': { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
-        '1-4': { status: 'cleared', clearedAt: '2026-11-24T00:03:00Z' },
+        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
+        '1-3': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
+        '1-4': { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
+        '1-5': { status: 'cleared', clearedAt: '2026-11-24T00:03:00Z' },
         'ch1-cert': { status: 'cleared', clearedAt: '2026-11-24T00:04:00Z' },
       },
       playerFiles: [{ path: 'src/main.c', content: customMainContent, mtimeSeq: 10 }],
@@ -857,10 +864,10 @@ describe('Stage 2-5 Ch 2 Certification & Non-Blocking Regression Badge E2E', () 
       ...initial,
       layout: { ...initial.layout, activeStageId: 'ch2-cert' },
       stageProgress: {
-        '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
-        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
-        '1-3': { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
-        '1-4': { status: 'cleared', clearedAt: '2026-11-24T00:03:00Z' },
+        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
+        '1-3': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
+        '1-4': { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
+        '1-5': { status: 'cleared', clearedAt: '2026-11-24T00:03:00Z' },
         'ch1-cert': { status: 'cleared', clearedAt: '2026-11-24T00:04:00Z' },
         '2-1': { status: 'cleared', clearedAt: '2026-11-24T00:05:00Z' },
         '2-2': { status: 'cleared', clearedAt: '2026-11-24T00:06:00Z' },
@@ -921,10 +928,10 @@ describe('Stage 2-5 Ch 2 Certification & Non-Blocking Regression Badge E2E', () 
       ...initial,
       layout: { ...initial.layout, activeStageId: '2-4' },
       stageProgress: {
-        '1-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
-        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
-        '1-3': { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
-        '1-4': { status: 'cleared', clearedAt: '2026-11-24T00:03:00Z' },
+        '1-2': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
+        '1-3': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
+        '1-4': { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
+        '1-5': { status: 'cleared', clearedAt: '2026-11-24T00:03:00Z' },
         'ch1-cert': { status: 'cleared', clearedAt: '2026-11-24T00:04:00Z' },
         '2-1': { status: 'cleared', clearedAt: '2026-11-24T00:05:00Z' },
         '2-2': { status: 'cleared', clearedAt: '2026-11-24T00:06:00Z' },
@@ -977,10 +984,10 @@ function createCh2ClearedStageProgress(
   overrides: Record<string, { status: 'cleared' | 'not_started'; clearedAt?: string }> = {},
 ) {
   return {
-    '1-1': { status: 'cleared' as const, clearedAt: '2026-11-24T00:00:00Z' },
-    '1-2': { status: 'cleared' as const, clearedAt: '2026-11-24T00:01:00Z' },
-    '1-3': { status: 'cleared' as const, clearedAt: '2026-11-24T00:02:00Z' },
-    '1-4': { status: 'cleared' as const, clearedAt: '2026-11-24T00:03:00Z' },
+    '1-2': { status: 'cleared' as const, clearedAt: '2026-11-24T00:00:00Z' },
+    '1-3': { status: 'cleared' as const, clearedAt: '2026-11-24T00:01:00Z' },
+    '1-4': { status: 'cleared' as const, clearedAt: '2026-11-24T00:02:00Z' },
+    '1-5': { status: 'cleared' as const, clearedAt: '2026-11-24T00:03:00Z' },
     'ch1-cert': { status: 'cleared' as const, clearedAt: '2026-11-24T00:04:00Z' },
     '2-1': { status: 'cleared' as const, clearedAt: '2026-11-24T00:05:00Z' },
     '2-2': { status: 'cleared' as const, clearedAt: '2026-11-24T00:06:00Z' },

@@ -1297,7 +1297,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     expect(quitAndInstallUpdate).toHaveBeenCalledTimes(2);
   });
 
-  it('transitions 0-1 tutorial src/main.c to 1-1 4-function starter on first 1-1 entry without overwriting existing 1-1+ code', async () => {
+  it('transitions 0-1 tutorial src/main.c to 1-2 4-function starter on first 1-2 entry without overwriting existing 1-2+ code', async () => {
     const baseBridge = createInMemoryWorkspaceBridge();
     const initial = await baseBridge.loadWorkspace({ width: 1440, height: 900 });
     expect(initial.layout.activeStageId).toBe('0-1');
@@ -1305,7 +1305,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
       'tutorial_turn_on_status_led',
     );
 
-    // Mark 0-1 as cleared so 1-1 is unlocked in Tech Tree
+    // Mark 0-1 as cleared so 1-2 is unlocked in Tech Tree
     await baseBridge.saveWorkspace({
       playerFiles: initial.playerFiles,
       layout: initial.layout,
@@ -1321,12 +1321,12 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
       expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
     });
 
-    // Open Tech Tree and navigate to 1-1
+    // Open Tech Tree and navigate to 1-2
     fireEvent.click(screen.getByRole('button', { name: '[3. Tech Tree & Cert]' }));
     await waitFor(() => {
-      expect(screen.getByTestId('tech-node-1-1')).toBeInTheDocument();
+      expect(screen.getByTestId('tech-node-1-2')).toBeInTheDocument();
     });
-    fireEvent.doubleClick(screen.getByTestId('tech-node-1-1'));
+    fireEvent.doubleClick(screen.getByTestId('tech-node-1-2'));
 
     await waitFor(() => {
       const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
@@ -1335,12 +1335,12 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
       expect(cmContent?.textContent).not.toContain('tutorial_turn_on_status_led');
     });
 
-    // Edit 1-1 code and switch back to 0-1 then 1-1: must NOT overwrite player's 1-1 code
+    // Edit 1-2 code and switch back to 0-1 then 1-2: must NOT overwrite player's 1-2 code
     const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
     const view = EditorView.findFromDOM(cmContent as HTMLElement)!;
     act(() => {
       view.dispatch({
-        changes: { from: 0, insert: '// player-1-1-custom-marker\n' },
+        changes: { from: 0, insert: '// player-1-2-custom-marker\n' },
       });
     });
 
@@ -1352,13 +1352,13 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '[3. Tech Tree & Cert]' }));
     await waitFor(() => {
-      expect(screen.getByTestId('tech-node-1-1')).toBeInTheDocument();
+      expect(screen.getByTestId('tech-node-1-2')).toBeInTheDocument();
     });
-    fireEvent.doubleClick(screen.getByTestId('tech-node-1-1'));
+    fireEvent.doubleClick(screen.getByTestId('tech-node-1-2'));
 
     await waitFor(() => {
       const updatedText = screen.getByTestId('codemirror-editor').querySelector('.cm-content')?.textContent ?? '';
-      expect(updatedText).toContain('player-1-1-custom-marker');
+      expect(updatedText).toContain('player-1-2-custom-marker');
       expect(updatedText).toContain('gpio_init_outputs');
     });
   });

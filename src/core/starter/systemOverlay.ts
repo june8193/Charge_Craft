@@ -1526,28 +1526,28 @@ const STAGE_PROGRESS_RANK: Record<string, number> = {
   '1-3': 3,
   '1-4': 4,
   '1-5': 5,
-  'ch1-cert': 5,
-  '2-1': 6,
-  '2-2': 7,
-  b1: 8,
-  '2-3': 9,
-  '2-4': 10,
-  '2-5': 11,
-  'ch2-cert': 11,
-  '3-1': 12,
-  b2: 13,
-  '3-2': 14,
-  '3-3': 15,
-  '3-4': 16,
-  'ch3-cert': 16,
-  '4-1': 17,
-  '4-2': 18,
-  '4-3': 19,
-  '4-4': 20,
-  'ch4-cert': 20,
-  '5-1': 21,
-  '5-2': 22,
-  'ch5-cert': 22,
+  'ch1-cert': 6,
+  '2-1': 7,
+  '2-2': 8,
+  b1: 9,
+  '2-3': 10,
+  '2-4': 11,
+  '2-5': 12,
+  'ch2-cert': 12,
+  '3-1': 13,
+  b2: 14,
+  '3-2': 15,
+  '3-3': 16,
+  '3-4': 17,
+  'ch3-cert': 17,
+  '4-1': 18,
+  '4-2': 19,
+  '4-3': 20,
+  '4-4': 21,
+  'ch4-cert': 21,
+  '5-1': 22,
+  '5-2': 23,
+  'ch5-cert': 23,
 };
 
 export function getStageRank(stageId?: string): number {
@@ -1564,11 +1564,11 @@ export function getStageRank(stageId?: string): number {
 }
 
 export function isBuildStage2(stageId?: string): boolean {
-  return getStageRank(stageId) >= STAGE_PROGRESS_RANK['1-3'];
+  return getStageRank(stageId) >= STAGE_PROGRESS_RANK['1-4'];
 }
 
 export function hasAdc0AnalogStage(stageId?: string): boolean {
-  return getStageRank(stageId) >= STAGE_PROGRESS_RANK['1-4'];
+  return getStageRank(stageId) >= STAGE_PROGRESS_RANK['1-5'];
 }
 
 export function hasCh2ContractStage(stageId?: string): boolean {

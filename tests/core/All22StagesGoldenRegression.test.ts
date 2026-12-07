@@ -212,13 +212,13 @@ function buildGoldenFixtureForStage(
           },
         ],
       };
-    case '1-1':
     case '1-2':
+    case '1-3':
       return {
         playerFiles: [{ path: 'src/main.c', content: GOLDEN_1_1_1_2_MAIN_C, mtimeSeq: 1 }],
       };
-    case '1-3':
     case '1-4':
+    case '1-5':
     case 'ch1-cert':
       return {
         playerFiles: [{ path: 'src/main.c', content: GOLDEN_CH1_MAIN_C, mtimeSeq: 1 }],

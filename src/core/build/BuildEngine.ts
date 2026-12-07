@@ -135,19 +135,19 @@ const VERIFY_STAGE_HARNESS: Record<
     harnessSourcePath: 'system/verify_harness_0_1.c',
     contractHeaderPath: 'system/verify_contract_0_1.h',
   },
-  '1-1': {
+  '1-2': {
     harnessSourcePath: 'system/verify_harness_1_1.c',
     contractHeaderPath: 'system/verify_contract_1_1.h',
   },
-  '1-2': {
+  '1-3': {
     harnessSourcePath: 'system/verify_harness_1_2.c',
     contractHeaderPath: 'system/verify_contract_1_2.h',
   },
-  '1-3': {
+  '1-4': {
     harnessSourcePath: 'system/verify_harness_1_3.c',
     contractHeaderPath: 'system/verify_contract_1_3.h',
   },
-  '1-4': {
+  '1-5': {
     harnessSourcePath: 'system/verify_harness_1_4.c',
     contractHeaderPath: 'system/verify_contract_1_4.h',
   },

@@ -180,7 +180,7 @@ export const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
 };
 
 function isScopeUnlockedForStage(stageId?: string): boolean {
-  return getStageRank(stageId ?? DEFAULT_STAGE_ID) >= 2;
+  return getStageRank(stageId ?? DEFAULT_STAGE_ID) >= getStageRank('1-3');
 }
 
 function toDrawerTab(tab: BottomPanelTab, isScopeUnlocked: boolean): DrawerTab {
@@ -1248,7 +1248,7 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
         return;
       }
       const injected = applyStageStarterFiles(playerFiles, buildConfig, nextStage.starterFiles, {
-        replaceStage0TutorialMain: stageId === '1-1',
+        replaceStage0TutorialMain: stageId === '1-2',
       });
       const ensured = ensureStage4Makefile(injected.playerFiles, stageId, injected.buildConfig);
       if (injected.addedPaths.length > 0 || ensured.added) {
@@ -1871,8 +1871,8 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
                     }
                     watchPanelSlot={<DebugWatchPanel snapshot={displayedSnapshot} />}
                     uartMonitorUnlocked={
-                      stageProgress['1-3']?.status === 'cleared' ||
-                      stageProgress['1-3']?.status === 'needs_reverify'
+                      stageProgress['1-4']?.status === 'cleared' ||
+                      stageProgress['1-4']?.status === 'needs_reverify'
                     }
                     uartLog={uartLog}
                     onClearUartLog={() => setUartLog('')}

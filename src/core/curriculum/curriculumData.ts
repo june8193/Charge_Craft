@@ -111,7 +111,6 @@ export const DEFAULT_STAGE_ID = '0-1' as const;
 export type StageId = typeof DEFAULT_STAGE_ID | (string & {});
 
 export function normalizeStageId(stageId: string): string {
-  if (stageId === '1-5') return 'ch1-cert';
   if (stageId === '2-5') return 'ch2-cert';
   if (stageId === '3-4') return 'ch3-cert';
   if (stageId === '4-4') return 'ch4-cert';
@@ -325,8 +324,8 @@ GPIO_OUT &= ~(1u << 1);`,
     tabId: 'mcu',
     title: '4. UART0 — 시리얼 콘솔 (0x4000_2000)',
     unlocked: false,
-    unlockedFromStage: '1-3',
-    unlockMilestone: '1-3 스테이지 진입 시 해금',
+    unlockedFromStage: '1-4',
+    unlockMilestone: '1-4 스테이지 진입 시 해금',
     summary: '단방향 TX 전용 시리얼 콘솔 주변장치입니다. TXDR 쓰기 후 약 100 cycles(10 µs) 동안 SR.TX_READY가 0으로 유지됩니다.',
     keywords: ['uart0', 'uart', 'sr', 'txdr', 'tx_ready', '0x4000_2000', 'serial', 'polling'],
     paragraphs: [
@@ -367,8 +366,8 @@ GPIO_OUT &= ~(1u << 1);`,
     tabId: 'mcu',
     title: '5. ADC0 — 12-bit 아날로그 변환기 (0x4000_3000)',
     unlocked: false,
-    unlockedFromStage: '1-4',
-    unlockMilestone: '1-4 스테이지 진입 시 해금',
+    unlockedFromStage: '1-5',
+    unlockMilestone: '1-5 스테이지 진입 시 해금',
     summary:
       '소프트웨어 START 및 TIM0 TRGO 하드웨어 트리거 기반 12-bit ADC입니다. 트리거 후 약 50 cycles(5 µs) 뒤 SR.EOC가 1이 되며 EOCIE=1일 때 IRQ_CTRL ADC0 IRQ(ISR_ADC0)를 발생시킵니다. DR 읽기 시 EOC가 클리어됩니다.',
     keywords: ['adc0', 'adc', 'cr', 'sr', 'dr', 'eoc', 'eocie', 'trig_src', 'trgo', 'start', 'ch_sel', '0x4000_3000', 'cp', 'pp', 'current', 'overcurrent', 'temp', 'ntc', 'ch2', 'ch3', 'mv', '5us'],
@@ -1070,9 +1069,9 @@ GPIO_OUT &= ~(1u << 1);  // Bit 1만 OFF (인접 비트 보존)`,
     tabId: 'c-guide',
     title: '6-1. Build 2단계: #include <mcu.h> & 계약 헤더',
     unlocked: false,
-    unlockedFromStage: '1-3',
-    unlockMilestone: '1-3 스테이지 진입 시 해금',
-    summary: '스테이지 1-3부터 읽기 전용 시스템 오버레이(include/mcu.h, include/ch1_contract.h)가 마운트됩니다.',
+    unlockedFromStage: '1-4',
+    unlockMilestone: '1-4 스테이지 진입 시 해금',
+    summary: '스테이지 1-4부터 읽기 전용 시스템 오버레이(include/mcu.h, include/ch1_contract.h)가 마운트됩니다.',
     keywords: ['mcu.h', 'ch1_contract.h', 'include', 'build stage 2', 'typedef', 'struct'],
     paragraphs: [
       'Build 2단계에서는 #include <mcu.h>로 SYS, GPIO, UART0, ADC0 레지스터 구조체 포인터를 사용할 수 있으며, #include <ch1_contract.h>로 Ch 1 함수 시그니처 계약을 참조할 수 있습니다.',
@@ -1263,10 +1262,10 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
-  '1-1': {
-    id: '1-1',
+  '1-2': {
+    id: '1-2',
     chapterId: 'ch1',
-    title: '1-1. 비트와 LED',
+    title: '1-2. 비트와 LED',
     starterFiles: {
       'src/main.c': STAGE_1_1_STARTER_MAIN_C,
     },
@@ -1334,10 +1333,10 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
-  '1-2': {
-    id: '1-2',
+  '1-3': {
+    id: '1-3',
     chapterId: 'ch1',
-    title: '1-2. 접점 읽기',
+    title: '1-3. 접점 읽기',
     starterFiles: {},
     defaultManualSectionId: 'mcu-gpio',
     functionStub: [
@@ -1354,7 +1353,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       constraints: [
         'mcu.h 없이 원시 MMIO 포인터(volatile uint32_t *)로 GPIO->IN(0x4000_1008) 접근',
         '매 호출마다 volatile 레지스터를 직접 읽어 실시간 LOW/HIGH 토글 반영',
-        '기존 1-1 함수 시그니처와 구현을 유지하면서 bool gpio_read_aux(void) 추가',
+        '기존 1-2 함수 시그니처와 구현을 유지하면서 bool gpio_read_aux(void) 추가',
       ],
     },
     checklist: [
@@ -1389,10 +1388,10 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
-  '1-3': {
-    id: '1-3',
+  '1-4': {
+    id: '1-4',
     chapterId: 'ch1',
-    title: '1-3. 시리얼 모니터 개통',
+    title: '1-4. 시리얼 모니터 개통',
     starterFiles: {},
     defaultManualSectionId: 'mcu-uart0',
     functionStub: [
@@ -1410,7 +1409,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     ].join('\n'),
     briefing: {
       context:
-        '임베디드 펌웨어의 눈과 귀가 되는 UART0 시리얼 콘솔을 개통합니다. 스테이지 1-3부터 Build 2단계가 활성화되어 #include <mcu.h>와 #include <ch1_contract.h>를 사용할 수 있습니다.',
+        '임베디드 펌웨어의 눈과 귀가 되는 UART0 시리얼 콘솔을 개통합니다. 스테이지 1-4부터 Build 2단계가 활성화되어 #include <mcu.h>와 #include <ch1_contract.h>를 사용할 수 있습니다.',
       summary:
         'UART0->SR.TX_READY(bit 0)를 폴링해 바이트 드롭 없이 uart0_putc(), uart0_puts(), uart0_put_dec()를 구현하세요. 통과 시 에디터 하단 UART0 시리얼 모니터가 영구 해금됩니다.',
       constraints: [
@@ -1451,10 +1450,10 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
-  '1-4': {
-    id: '1-4',
+  '1-5': {
+    id: '1-5',
     chapterId: 'ch1',
-    title: '1-4. 아날로그 세계',
+    title: '1-5. 아날로그 세계',
     starterFiles: {},
     defaultManualSectionId: 'mcu-adc0',
     functionStub: [
@@ -1519,7 +1518,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
   'ch1-cert': {
     id: 'ch1-cert',
     chapterId: 'ch1',
-    title: '1-5. Ch 1 Certification — 보드 자가진단(POST)',
+    title: 'Ch 1 Certification — 보드 자가진단(POST)',
     starterFiles: {},
     defaultManualSectionId: 'mcu-adc0',
     functionStub: [
@@ -1535,7 +1534,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       context:
         'Chapter 1의 모든 HAL 모듈(GPIO 출력·AUX 입력·UART0·ADC0)을 단일 코드베이스로 통합해, 충전기 부팅 시 수행하는 보드 자가진단(POST: Power-On Self Test)을 구현합니다. 통과 시 Ch 1 인증이 완료됩니다.',
       summary:
-        'bool post_run(void)를 구현하고, 기존 1-1 ~ 1-4 모든 누적 계약을 깨뜨리지 않고 Ch 1 Certification을 통과하세요.',
+        'bool post_run(void)를 구현하고, 기존 1-2 ~ 1-5 모든 누적 계약을 깨뜨리지 않고 Ch 1 Certification을 통과하세요.',
       constraints: [
         'CONTACTOR_COIL OFF 후 gpio_read_aux() == 0 확인 (AUX == 1이면 릴레이 고착으로 FAIL)',
         'adc0_read_cp_mv()가 +12V ± 1V (11000 ~ 13000 mV) 범위인지 판정',
@@ -1548,7 +1547,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       { id: 'post-cp', label: 'CP 전압 11000~13000 mV (+12V ± 1V) 범위 판정' },
       { id: 'post-led', label: 'PASS/FAIL에 따른 STATUS_LED, FAULT_LED, COIL 제어' },
       { id: 'post-uart', label: 'UART0 정확 포맷 출력 (POST:PASS / POST:FAIL)' },
-      { id: 'post-cumul', label: '1-1 ~ 1-4 누적 계약 단일 코드베이스 동시 통과' },
+      { id: 'post-cumul', label: '1-2 ~ 1-5 누적 계약 단일 코드베이스 동시 통과' },
     ],
     hints: [
       {
@@ -2486,11 +2485,11 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
     title: 'Chapter 1. 레지스터 제어 & 비트 연산',
     subtitle: '원시 MMIO 포인터에서 사용자 정의 gpio.h HAL까지',
     nodes: [
-      { id: '1-1', title: '1-1. 🔒 비트와 LED', chapterId: 'ch1', unlockMilestone: '0-1 클리어 시 해금', requires: ['0-1'] },
-      { id: '1-2', title: '1-2. 🔒 접점 읽기', chapterId: 'ch1', unlockMilestone: '1-1 클리어 시 해금', requires: ['1-1'] },
-      { id: '1-3', title: '1-3. 🔒 시리얼 모니터 개통', chapterId: 'ch1', unlockMilestone: '1-2 클리어 시 해금', requires: ['1-2'] },
-      { id: '1-4', title: '1-4. 🔒 아날로그 세계', chapterId: 'ch1', unlockMilestone: '1-3 클리어 시 해금', requires: ['1-3'] },
-      { id: 'ch1-cert', title: 'Ch 1 Cert 🔒', chapterId: 'ch1', isCert: true, unlockMilestone: '1-4 클리어 시 해금', requires: ['1-4'] },
+      { id: '1-2', title: '1-2. 🔒 비트와 LED', chapterId: 'ch1', unlockMilestone: '0-1 클리어 시 해금', requires: ['0-1'] },
+      { id: '1-3', title: '1-3. 🔒 접점 읽기', chapterId: 'ch1', unlockMilestone: '1-2 클리어 시 해금', requires: ['1-2'] },
+      { id: '1-4', title: '1-4. 🔒 시리얼 모니터 개통', chapterId: 'ch1', unlockMilestone: '1-3 클리어 시 해금', requires: ['1-3'] },
+      { id: '1-5', title: '1-5. 🔒 아날로그 세계', chapterId: 'ch1', unlockMilestone: '1-4 클리어 시 해금', requires: ['1-4'] },
+      { id: 'ch1-cert', title: 'Ch 1 Cert 🔒', chapterId: 'ch1', isCert: true, unlockMilestone: '1-5 클리어 시 해금', requires: ['1-5'] },
     ],
   },
   {

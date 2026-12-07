@@ -77,7 +77,7 @@ describe('computeVerticalTechTreeLayout', () => {
     expect(related.has('3-2')).toBe(true);
     expect(related.has('3-1')).toBe(true);
     expect(related.has('ch2-cert')).toBe(true);
-    expect(related.has('1-1')).toBe(true);
+    expect(related.has('1-2')).toBe(true);
     expect(related.has('ch3-cert')).toBe(true);
     expect(related.has('4-1')).toBe(true);
     expect(related.has('ch5-cert')).toBe(true);

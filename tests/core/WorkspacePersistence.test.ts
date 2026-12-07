@@ -24,6 +24,7 @@ import {
   withFocusedWindow,
   type SaveEnvelopeV1,
   type SaveEnvelopeV2,
+  type SaveEnvelopeV3,
 } from '../../src/core/persistence/WorkspacePersistence';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
 import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
@@ -61,8 +62,8 @@ describe('WorkspacePersistence', () => {
 
     const raw = await storage.readText('workspace.json');
     expect(raw).not.toBeNull();
-    const parsed = JSON.parse(raw!) as SaveEnvelopeV2;
-    expect(parsed.schemaVersion).toBe(2);
+    const parsed = JSON.parse(raw!) as SaveEnvelopeV3;
+    expect(parsed.schemaVersion).toBe(3);
     expect(parsed.milestoneSnapshots).toEqual({});
     expect(parsed.playerFiles.map((f) => f.path)).toEqual(['src/main.c']);
 
@@ -312,18 +313,78 @@ describe('WorkspacePersistence', () => {
 
     const upcasted = upcastSaveEnvelope(v1Payload, { width: 1280, height: 720 });
     expect(upcasted).not.toBeNull();
-    expect(upcasted?.schemaVersion).toBe(2);
+    expect(upcasted?.schemaVersion).toBe(3);
     expect(upcasted?.playerFiles).toEqual(v1Payload.playerFiles);
-    expect(upcasted?.stageProgress).toEqual(v1Payload.stageProgress);
+    expect(upcasted?.stageProgress).toEqual({
+      '1-2': { status: 'cleared', clearedAt: '2026-11-20T00:00:00Z' },
+    });
     expect(upcasted?.milestoneSnapshots).toEqual({});
     expect(upcasted?.buildConfig).toEqual(v1Payload.buildConfig);
 
     await storage.writeTextAtomic('workspace.json', JSON.stringify(v1Payload));
     const loaded = await persistence.load({ viewport: { width: 1280, height: 720 } });
     expect(loaded.vfs.read('src/main.c')?.content).toBe('int main(void) { return 7; }\n');
-    expect(loaded.stageProgress['1-1']?.status).toBe('cleared');
+    expect(loaded.stageProgress['1-2']?.status).toBe('cleared');
+    expect(loaded.stageProgress['1-1']).toBeUndefined();
     expect(loaded.milestoneSnapshots).toEqual({});
     expect(loaded.buildConfig?.defines).toEqual(['FOO=1']);
+  });
+
+  it('upcasts SaveEnvelope v2 to v3 shifting Ch 1 stageProgress, milestoneSnapshots, and activeStageId without re-shifting v3', async () => {
+    const storage = new InMemoryStorage();
+    const persistence = new WorkspacePersistence(storage);
+    const layout = createDefaultWorkbenchLayout({ width: 1280, height: 720 });
+    layout.activeStageId = '1-3';
+
+    const v2Payload: SaveEnvelopeV2 = {
+      schemaVersion: 2,
+      playerFiles: [{ path: 'src/main.c', content: '// v2\n', mtimeSeq: 5 }],
+      stageProgress: {
+        '0-1': { status: 'cleared', clearedAt: '2026-11-01T00:00:00Z' },
+        '1-1': { status: 'cleared', clearedAt: '2026-11-02T00:00:00Z' },
+        '1-2': { status: 'cleared', clearedAt: '2026-11-03T00:00:00Z' },
+        '1-3': { status: 'needs_reverify', clearedAt: '2026-11-04T00:00:00Z' },
+        '1-4': { status: 'cleared', clearedAt: '2026-11-05T00:00:00Z' },
+        '1-5': { status: 'cleared', clearedAt: '2026-11-06T00:00:00Z' },
+        '2-1': { status: 'cleared', clearedAt: '2026-11-07T00:00:00Z' },
+      },
+      milestoneSnapshots: {
+        '1-5': {
+          certId: '1-5',
+          capturedAt: '2026-11-06T00:00:00Z',
+          files: [{ path: 'src/main.c', content: '// cert\n', mtimeSeq: 4 }],
+        },
+      },
+      workbenchLayout: layout,
+    };
+
+    const upcasted = upcastSaveEnvelope(v2Payload, { width: 1280, height: 720 });
+    expect(upcasted?.schemaVersion).toBe(3);
+    expect(upcasted?.workbenchLayout.activeStageId).toBe('1-4');
+    expect(upcasted?.stageProgress).toEqual({
+      '0-1': { status: 'cleared', clearedAt: '2026-11-01T00:00:00Z' },
+      '1-2': { status: 'cleared', clearedAt: '2026-11-02T00:00:00Z' },
+      '1-3': { status: 'cleared', clearedAt: '2026-11-03T00:00:00Z' },
+      '1-4': { status: 'needs_reverify', clearedAt: '2026-11-04T00:00:00Z' },
+      '1-5': { status: 'cleared', clearedAt: '2026-11-05T00:00:00Z' },
+      'ch1-cert': { status: 'cleared', clearedAt: '2026-11-06T00:00:00Z' },
+      '2-1': { status: 'cleared', clearedAt: '2026-11-07T00:00:00Z' },
+    });
+    expect(upcasted?.milestoneSnapshots['ch1-cert']).toEqual({
+      certId: 'ch1-cert',
+      capturedAt: '2026-11-06T00:00:00Z',
+      files: [{ path: 'src/main.c', content: '// cert\n', mtimeSeq: 4 }],
+    });
+    expect(upcasted?.milestoneSnapshots['1-5']).toBeUndefined();
+
+    // v3 envelope must NOT be re-shifted when loaded again
+    await storage.writeTextAtomic('workspace.json', JSON.stringify(upcasted));
+    const reloaded = await persistence.load({ viewport: { width: 1280, height: 720 } });
+    expect(reloaded.layout.activeStageId).toBe('1-4');
+    expect(reloaded.stageProgress['1-2']?.status).toBe('cleared');
+    expect(reloaded.stageProgress['1-5']?.status).toBe('cleared');
+    expect(reloaded.stageProgress['ch1-cert']?.status).toBe('cleared');
+    expect(reloaded.stageProgress['1-1']).toBeUndefined();
   });
 
   it('transitions cleared stages to needs_reverify non-blockingly when scenarioRev exceeds verifiedScenarioRev', async () => {
@@ -336,31 +397,31 @@ describe('WorkspacePersistence', () => {
       vfs,
       layout: createDefaultWorkbenchLayout({ width: 1280, height: 720 }),
       stageProgress: {
-        '1-1': { status: 'cleared', clearedAt: '2026-11-20T00:00:00Z', verifiedScenarioRev: 1 },
-        '1-2': { status: 'cleared', clearedAt: '2026-11-21T00:00:00Z', verifiedScenarioRev: 1 },
-        '1-3': { status: 'not_started' },
+        '1-2': { status: 'cleared', clearedAt: '2026-11-20T00:00:00Z', verifiedScenarioRev: 1 },
+        '1-3': { status: 'cleared', clearedAt: '2026-11-21T00:00:00Z', verifiedScenarioRev: 1 },
+        '1-4': { status: 'not_started' },
       },
     });
 
     const loaded = await persistence.load({
       viewport: { width: 1280, height: 720 },
-      stageScenarioRevs: { '1-1': 2, '1-2': 1, '1-3': 2 },
+      stageScenarioRevs: { '1-2': 2, '1-3': 1, '1-4': 2 },
     });
 
-    expect(loaded.stageProgress['1-1']).toEqual({
+    expect(loaded.stageProgress['1-2']).toEqual({
       status: 'needs_reverify',
       clearedAt: '2026-11-20T00:00:00Z',
       verifiedScenarioRev: 1,
     });
-    expect(loaded.stageProgress['1-2']?.status).toBe('cleared');
-    expect(loaded.stageProgress['1-3']?.status).toBe('not_started');
+    expect(loaded.stageProgress['1-3']?.status).toBe('cleared');
+    expect(loaded.stageProgress['1-4']?.status).toBe('not_started');
 
     const registry = new CurriculumRegistry();
     const tree = registry.getTechTree(loaded.stageProgress);
     const ch1Nodes = tree.chapters[1]!.nodes;
-    expect(ch1Nodes.find((n) => n.id === '1-1')?.status).toBe('needs_reverify');
-    expect(ch1Nodes.find((n) => n.id === '1-2')?.status).toBe('cleared');
-    expect(ch1Nodes.find((n) => n.id === '1-3')?.status).toBe('active');
+    expect(ch1Nodes.find((n) => n.id === '1-2')?.status).toBe('needs_reverify');
+    expect(ch1Nodes.find((n) => n.id === '1-3')?.status).toBe('cleared');
+    expect(ch1Nodes.find((n) => n.id === '1-4')?.status).toBe('active');
   });
 
   it('captures read-only Chapter Certification milestone snapshots, computes line diffs, and selectively restores files', async () => {
@@ -805,13 +866,14 @@ describe('WorkspacePersistence', () => {
 
     const migratedV1 = await persistence.loadDocked({ viewport });
     expect(migratedV1.layout.schemaVersion).toBe(2);
-    expect(migratedV1.layout.activeStageId).toBe('1-3');
+    expect(migratedV1.layout.activeStageId).toBe('1-4');
     expect(migratedV1.layout.activeMode).toBe('build_pipeline');
     expect(migratedV1.layout.editor.primaryPane.tabs).toEqual([{ kind: 'file', path: 'src/uart.c' }]);
     expect(migratedV1.layout.leftSidebar.view).toBe('briefing');
     expect(migratedV1.layout.rightSidebar.isOpen).toBe(true);
     expect(migratedV1.vfs.read('src/uart.c')?.content).toBe('void uart_init(void) {}\n');
     expect(migratedV1.stageProgress['1-2']?.status).toBe('cleared');
+    expect(migratedV1.stageProgress['1-3']?.status).toBe('cleared');
     expect(migratedV1.buildConfig.optLevel).toBe('-O2');
 
     // 2. Legacy SaveEnvelopeV2 with floating layout + milestoneSnapshots
@@ -832,9 +894,9 @@ describe('WorkspacePersistence', () => {
 
     const migratedV2 = await persistence.loadDocked({ viewport });
     expect(migratedV2.layout.schemaVersion).toBe(2);
-    expect(migratedV2.layout.activeStageId).toBe('1-3');
+    expect(migratedV2.layout.activeStageId).toBe('1-4');
     expect(migratedV2.vfs.read('src/main.c')?.content).toBe('// v2 code\n');
-    expect(migratedV2.stageProgress['1-4']?.status).toBe('cleared');
+    expect(migratedV2.stageProgress['1-5']?.status).toBe('cleared');
     expect(migratedV2.milestoneSnapshots['ch1-cert']?.certId).toBe('ch1-cert');
   });
 
