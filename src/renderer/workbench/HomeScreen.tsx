@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 export type MainSurfaceScreen = 'home' | 'workbench';
 
 export interface HomeCampaignSummary {
@@ -33,6 +35,28 @@ export function HomeScreen({
     totalCount,
     latestCertLabel,
   } = summary;
+  const [isNewGameConfirmOpen, setIsNewGameConfirmOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isNewGameConfirmOpen) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsNewGameConfirmOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isNewGameConfirmOpen]);
+
+  const handleNewGameClick = () => {
+    if (hasSavedWorkspace) {
+      setIsNewGameConfirmOpen(true);
+      return;
+    }
+    onNewGame();
+  };
 
   return (
     <main className="cc-home-screen" data-testid="home-screen">
@@ -76,7 +100,7 @@ export function HomeScreen({
             type="button"
             className={`cc-home-btn ${!hasSavedWorkspace ? 'is-primary' : ''}`}
             data-testid="home-new-game-btn"
-            onClick={onNewGame}
+            onClick={handleNewGameClick}
           >
             <span className="cc-home-btn-label">
               {!hasSavedWorkspace ? '▶ 새로 시작' : '새로 시작'}
@@ -93,6 +117,45 @@ export function HomeScreen({
           </button>
         </nav>
       </div>
+
+      {isNewGameConfirmOpen && (
+        <div
+          className="cc-explorer-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="새로 시작 확인"
+          data-testid="home-new-game-confirm-modal"
+        >
+          <div className="cc-explorer-modal">
+            <h3 className="cc-explorer-modal-title">새로 시작 확인</h3>
+            <p className="cc-explorer-modal-message">
+              저장된 코드와 스테이지 진행도, Chapter Certification 스냅샷이 모두 초기화되고 Stage 0-1부터 다시 시작합니다. 계속하시겠습니까?
+            </p>
+            <div className="cc-explorer-modal-actions">
+              <button
+                type="button"
+                className="cc-tree-mini-btn"
+                data-testid="home-new-game-cancel-btn"
+                onClick={() => setIsNewGameConfirmOpen(false)}
+                autoFocus
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                className="cc-tree-mini-btn cc-tree-danger-btn"
+                data-testid="home-new-game-confirm-btn"
+                onClick={() => {
+                  setIsNewGameConfirmOpen(false);
+                  onNewGame();
+                }}
+              >
+                초기화 후 새로 시작
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

@@ -105,6 +105,7 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
   return {
     loadWorkspace: (viewport) => service.load(viewport),
     saveWorkspace: (payload) => service.save(payload),
+    resetWorkspace: (viewport) => service.reset(viewport),
     buildProject: (playerFiles, stageId, buildConfig) =>
       service.build(playerFiles, stageId, buildConfig),
     buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
@@ -217,6 +218,25 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
         stageProgress: payload.stageProgress,
         ...(payload.milestoneSnapshots ? { milestoneSnapshots: payload.milestoneSnapshots } : {}),
         ...(activeBuildConfig ? { buildConfig: activeBuildConfig } : {}),
+      };
+    },
+
+    async reset(viewport: ViewportSize): Promise<WorkspaceSnapshotDto> {
+      makeCache.targets = {};
+      const resetState = await persistence.resetDocked({
+        overlayFiles: SYSTEM_OVERLAY_FILES,
+        starterFiles: STARTER_FILES,
+        viewport,
+      });
+      activeVfs = resetState.vfs;
+      activeBuildConfig = resetState.buildConfig;
+      return {
+        hasSavedWorkspace: resetState.hasSavedWorkspace,
+        playerFiles: activeVfs.getPlayerFiles(),
+        layout: resetState.layout,
+        stageProgress: resetState.stageProgress,
+        milestoneSnapshots: resetState.milestoneSnapshots,
+        buildConfig: activeBuildConfig,
       };
     },
 

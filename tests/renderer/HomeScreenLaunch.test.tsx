@@ -215,4 +215,119 @@ describe('Home Screen (A-2) Launch & New Game Flow', () => {
     expect(screen.getByTestId('update-banner')).toHaveTextContent(/2\.5\.0/);
     expect(updateListener).not.toBeNull();
   });
+
+  it('opens simple confirm modal when saved workspace exists, cancels cleanly via button or Escape, resets atomically on confirm, and persists across remount', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const viewport = { width: 1280, height: 720 };
+    const initial = await bridge.loadWorkspace(viewport);
+    const starterMainContent =
+      initial.playerFiles.find((f) => f.path === 'src/main.c')?.content ?? '';
+    const customCode = '// saved player firmware\nint main(void) { return 7; }\n';
+
+    await bridge.saveWorkspace({
+      playerFiles: [
+        ...initial.playerFiles.filter((f) => f.path !== 'src/main.c'),
+        { path: 'src/main.c', content: customCode, mtimeSeq: 5 },
+        { path: 'src/custom_driver.c', content: 'void custom_driver(void) {}\n', mtimeSeq: 6 },
+      ],
+      layout: {
+        ...createDefaultDockedWorkbenchLayout(viewport),
+        activeStageId: '2-1',
+        activeMode: 'lab',
+      },
+      stageProgress: {
+        '0-1': { status: 'cleared', verifiedScenarioRev: 1 },
+        '1-1': { status: 'cleared', verifiedScenarioRev: 1 },
+        '1-2': { status: 'cleared', verifiedScenarioRev: 1 },
+        '1-3': { status: 'cleared', verifiedScenarioRev: 1 },
+        '1-4': { status: 'cleared', verifiedScenarioRev: 1 },
+        'ch1-cert': { status: 'cleared', verifiedScenarioRev: 1 },
+      },
+      milestoneSnapshots: {
+        'ch1-cert': {
+          certId: 'ch1-cert',
+          capturedAt: '2026-01-01T00:00:00.000Z',
+          files: [{ path: 'src/main.c', content: customCode, mtimeSeq: 5 }],
+        },
+      },
+      buildConfig: {
+        ...initial.buildConfig!,
+        optLevel: '-O2',
+        wall: true,
+      },
+    });
+
+    const resetSpy = vi.spyOn(bridge, 'resetWorkspace');
+    const saveSpy = vi.spyOn(bridge, 'saveWorkspace');
+    window.chargeCraftApi = bridge;
+
+    const { unmount } = render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('home-screen')).toBeInTheDocument();
+    });
+
+    // 1. Click New Game -> simple confirm modal opens
+    fireEvent.click(screen.getByTestId('home-new-game-btn'));
+    const modal = screen.getByTestId('home-new-game-confirm-modal');
+    expect(modal).toBeInTheDocument();
+
+    // 2. Click 취소 -> modal closes, nothing changes
+    fireEvent.click(screen.getByTestId('home-new-game-cancel-btn'));
+    expect(screen.queryByTestId('home-new-game-confirm-modal')).not.toBeInTheDocument();
+    expect(resetSpy).not.toHaveBeenCalled();
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(screen.getByTestId('home-continue-btn')).toHaveTextContent(/2-1/);
+    expect(screen.getByTestId('home-continue-cert')).toHaveTextContent('Ch 1 Certified');
+
+    // 3. Re-open modal and press Escape -> modal closes, nothing changes
+    fireEvent.click(screen.getByTestId('home-new-game-btn'));
+    expect(screen.getByTestId('home-new-game-confirm-modal')).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByTestId('home-new-game-confirm-modal'), { key: 'Escape' });
+    expect(screen.queryByTestId('home-new-game-confirm-modal')).not.toBeInTheDocument();
+    expect(resetSpy).not.toHaveBeenCalled();
+
+    const untouched = await bridge.loadWorkspace(viewport);
+    expect(untouched.playerFiles.some((f) => f.path === 'src/custom_driver.c')).toBe(true);
+    expect(untouched.stageProgress['ch1-cert']?.status).toBe('cleared');
+    expect(untouched.milestoneSnapshots?.['ch1-cert']).toBeDefined();
+
+    // 4. Re-open modal and click 초기화 후 새로 시작 -> resets and enters Tech Tree (0-1, 0 / N Cleared)
+    fireEvent.click(screen.getByTestId('home-new-game-btn'));
+    fireEvent.click(screen.getByTestId('home-new-game-confirm-btn'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-tree-overlay')).toBeInTheDocument();
+    });
+    expect(resetSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('home-new-game-confirm-modal')).not.toBeInTheDocument();
+    expect(screen.getByTestId('tech-node-inspector')).toHaveTextContent(/0-1/);
+    expect(screen.getByTestId('tech-node-inspector')).toHaveTextContent(/첫 LED 켜기/);
+    expect(screen.getByTestId('tech-tree-overlay')).toHaveTextContent(/0 \/ \d+ Cleared/);
+
+    // 5. Enter Stage 0-1 Lab & Code -> starter code restored, custom file gone, Stage 0-1 Spotlight starts
+    fireEvent.click(screen.getByTestId('tech-inspector-go-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
+      expect(screen.getByTestId('spotlight-overlay')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute('data-phase', 'welcome');
+    expect(screen.getByTestId('codemirror-editor').textContent).not.toContain('saved player firmware');
+    expect(screen.getByTestId('codemirror-editor').textContent).toContain(
+      starterMainContent.trim().split('\n')[0] ?? '',
+    );
+
+    unmount();
+
+    // 6. Remount App with same bridge -> stays reset at Stage 0-1 (no old save resurrection)
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByTestId('home-screen')).toBeInTheDocument();
+    });
+    const remountContinue = screen.getByTestId('home-continue-btn');
+    expect(remountContinue).toBeEnabled();
+    expect(remountContinue).toHaveTextContent(/Stage 0-1/);
+    expect(remountContinue).toHaveTextContent(/0\/\d+ Cleared/);
+    expect(screen.queryByTestId('home-continue-cert')).not.toBeInTheDocument();
+  });
 });

@@ -17,6 +17,7 @@ import type { PlayerFileRecord } from '../core/vfs/WorkspaceVfs';
 const IPC_CHANNELS: typeof IpcChannelsContract = {
   WORKSPACE_LOAD: 'charge-craft:workspace:load',
   WORKSPACE_SAVE: 'charge-craft:workspace:save',
+  WORKSPACE_RESET: 'charge-craft:workspace:reset',
   BUILD_RUN: 'charge-craft:build:run',
   BUILD_VERIFY: 'charge-craft:build:verify',
   AUX_OPEN: 'charge-craft:aux:open',
@@ -50,6 +51,8 @@ const api: WorkspaceBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_LOAD, viewport),
   saveWorkspace: (payload: WorkspaceSavePayload) =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SAVE, payload),
+  resetWorkspace: (viewport: ViewportSize) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_RESET, viewport),
   buildProject: (
     playerFiles: PlayerFileRecord[],
     stageId?: string,

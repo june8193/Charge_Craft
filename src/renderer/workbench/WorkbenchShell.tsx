@@ -1518,9 +1518,45 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     setScreen('workbench');
   }, [updateLayout]);
 
+  const resetTransientSessionState = useCallback(() => {
+    setIsBuilding(false);
+    setIsVerifying(false);
+    setMemoryUsage(null);
+    setDiagnostics([]);
+    setRawLog('');
+    setPreprocessedSource(null);
+    setLastBuildSuccess(null);
+    setJumpToLocation(null);
+    setSimSnapshot(INITIAL_SIM_SNAPSHOT);
+    setCursorSnapshot(null);
+    setScopeFrames([]);
+    setUartLog('');
+    setSimSpeed(1);
+    setBreakpoints([]);
+    setDirtyPaths(new Set());
+    simClientRef.current?.reset();
+    elfDirtyRef.current = true;
+    cachedMainObjectRef.current = null;
+    lastFaultCycleRef.current = null;
+  }, []);
+
   const handleStartNewGameFromHome = useCallback(async () => {
+    if (saveTimerRef.current !== null) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+
+    const viewport = getViewportSize();
+    if (hasSavedWorkspace && bridge.resetWorkspace) {
+      const resetSnapshot = await bridge.resetWorkspace(viewport);
+      applyWorkspaceSnapshot(resetSnapshot);
+      resetTransientSessionState();
+      setScreen('workbench');
+      return;
+    }
+
     const nextLayout: DockedWorkbenchLayout = {
-      ...createDefaultDockedWorkbenchLayout(getViewportSize()),
+      ...createDefaultDockedWorkbenchLayout(viewport),
       activeStageId: DEFAULT_STAGE_ID,
       activeMode: 'tech_tree',
     };
@@ -1534,7 +1570,16 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     });
     applyWorkspaceSnapshot(saved, buildConfig);
     setScreen('workbench');
-  }, [applyWorkspaceSnapshot, bridge, buildConfig, milestoneSnapshots, playerFiles, stageProgress]);
+  }, [
+    applyWorkspaceSnapshot,
+    bridge,
+    buildConfig,
+    hasSavedWorkspace,
+    milestoneSnapshots,
+    playerFiles,
+    resetTransientSessionState,
+    stageProgress,
+  ]);
 
   const titleBarMenus: TitleBarMenu[] = useMemo(() => {
     const helpMenuItems: TitleBarMenu['items'] = [

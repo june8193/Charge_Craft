@@ -51,6 +51,10 @@ export function registerWorkspaceIpcHandlers(
     return service.save(payload);
   });
 
+  ipc.handle(IPC_CHANNELS.WORKSPACE_RESET, async (_event, viewport: ViewportSize) => {
+    return service.reset(viewport);
+  });
+
   ipc.handle(
     IPC_CHANNELS.BUILD_RUN,
     async (
