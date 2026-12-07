@@ -90,12 +90,12 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     const bridge = createInMemoryWorkspaceBridge();
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
 
+    let cmContent: HTMLElement | null = null;
     await waitFor(() => {
       expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
+      cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
+      expect(cmContent).not.toBeNull();
     });
-
-    const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
-    expect(cmContent).not.toBeNull();
     expect(cmContent!.textContent).toContain('tutorial_turn_on_status_led');
 
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });

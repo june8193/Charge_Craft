@@ -281,12 +281,14 @@ describe('Stage 0-1 Spotlight Walkthrough (WorkbenchShell)', () => {
     const bridge = createInMemoryWorkspaceBridge(new NativeCompilerToolchain());
     render(<WorkbenchShell bridge={bridge} />);
 
+    let cmContent: HTMLElement | null = null;
     await waitFor(() => {
       expect(screen.getByTestId('spotlight-welcome-card')).toBeInTheDocument();
+      cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
+      expect(cmContent).not.toBeNull();
     });
 
-    const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
-    const view = EditorView.findFromDOM(cmContent as HTMLElement)!;
+    const view = EditorView.findFromDOM(cmContent!)!;
     act(() => {
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: STAGE_0_1_SOLUTION },

@@ -60,10 +60,13 @@ describe('Editor Build & Dual-View Diagnostics Drawer', () => {
     });
 
     // Open .i preview in DiagnosticsDrawer
-    if (!screen.queryByTestId('bottom-panel')) {
-      fireEvent.click(screen.getByTestId('hud-toggle-bottom'));
-    }
-    const drawer = await screen.findByTestId('diagnostics-drawer');
+    await waitFor(() => {
+      if (!screen.queryByTestId('bottom-panel')) {
+        fireEvent.click(screen.getByTestId('hud-toggle-bottom'));
+      }
+      expect(screen.getByTestId('diagnostics-drawer')).toBeInTheDocument();
+    });
+    const drawer = screen.getByTestId('diagnostics-drawer');
     fireEvent.click(within(drawer).getByRole('button', { name: /\.i Preview/i }));
     expect(screen.getByTestId('preprocessed-preview')).toHaveTextContent(
       'typedef unsigned int uint32_t;',
