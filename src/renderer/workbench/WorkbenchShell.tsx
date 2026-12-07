@@ -121,10 +121,12 @@ import { BuildPipelineOverlay } from './BuildPipelineOverlay';
 import { StatusBar } from './StatusBar';
 import { TechTreeOverlay } from './TechTreeOverlay';
 import { TestbedStage } from './TestbedStage';
+import { VerifyClearModal } from './VerifyClearModal';
 import {
   applyVerificationResult,
   applyVerifyBuildError,
   dismissVerifyFeedbackInline,
+  dismissVerifyFeedbackModal,
   markVerifyFeedbackStale,
   recommendNextStage,
   type VerifyFeedbackState,
@@ -2118,6 +2120,17 @@ export function WorkbenchShell({ bridge }: WorkbenchShellProps) {
             </div>
           </div>
         )}
+        <VerifyClearModal
+          feedback={verifyFeedback}
+          stageTitle={activeStage?.title ?? activeStageId}
+          recommendedNextStage={recommendedNextStage}
+          onClose={() => setVerifyFeedback((prev) => dismissVerifyFeedbackModal(prev))}
+          onNavigateToStage={handleSelectStage}
+          onOpenTechTree={() => {
+            setVerifyFeedback((prev) => dismissVerifyFeedbackModal(prev));
+            updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }));
+          }}
+        />
         {layout.activeMode === 'lab' &&
           activeStageId === SPOTLIGHT_STAGE_ID &&
           spotlightState.isVisible &&

@@ -12,11 +12,12 @@ import type { SimulationSnapshot } from '../../core/simulation/SimulationSession
 import { hasAdc0AnalogStage } from '../../core/starter/systemOverlay';
 import { TestbedPcbBoard } from './TestbedPcbBoard';
 import { buildTestbedBoardViewModel } from './testbedBoardModel';
-import type {
-  NextStageRecommendation,
-  VerifyFeedbackOutcome,
-  VerifyFeedbackScenario,
-  VerifyFeedbackState,
+import { VerifyScenarioList } from './VerifyScenarioList';
+import {
+  getScenarioPassCounts,
+  type NextStageRecommendation,
+  type VerifyFeedbackOutcome,
+  type VerifyFeedbackState,
 } from './verifyFeedbackModel';
 
 interface VoltagePreset {
@@ -106,12 +107,6 @@ function VoltagePresetGroup({
 const VERIFY_ROLE_DESCRIPTION =
   '숨겨진 자동 채점 시나리오로 내 드라이버/함수를 검증하고 스테이지를 클리어합니다.';
 
-const SCENARIO_STATUS_ICON: Record<VerifyFeedbackScenario['status'], string> = {
-  passed: '✓',
-  failed: '✕',
-  pending: '○',
-};
-
 const OUTCOME_BADGE_LABEL: Record<VerifyFeedbackOutcome, string> = {
   pass: 'PASS',
   fail: 'FAIL',
@@ -133,8 +128,7 @@ function VerifyFeedbackCard({
   onOpenDiagnostics?: () => void;
   onDismiss?: () => void;
 }) {
-  const passedCount = feedback.scenarios.filter((s) => s.status === 'passed').length;
-  const totalCount = feedback.scenarios.length;
+  const { passed: passedCount, total: totalCount } = getScenarioPassCounts(feedback.scenarios);
   const outcomeClass = feedback.outcome === 'build_error' ? 'build-error' : feedback.outcome;
 
   return (
@@ -182,20 +176,11 @@ function VerifyFeedbackCard({
           {feedback.buildErrorSummary}
         </div>
       ) : (
-        <ul className="cc-verify-feedback-scenarios">
-          {feedback.scenarios.map((scenario) => (
-            <li
-              key={scenario.id}
-              className={`cc-verify-feedback-scenario is-${scenario.status}`}
-              data-testid={`verify-feedback-scenario-${scenario.id}`}
-            >
-              <span className="cc-verify-feedback-scenario-icon" aria-hidden="true">
-                {SCENARIO_STATUS_ICON[scenario.status]}
-              </span>
-              <span className="cc-verify-feedback-scenario-name">{scenario.name}</span>
-            </li>
-          ))}
-        </ul>
+        <VerifyScenarioList
+          scenarios={feedback.scenarios}
+          className="cc-verify-feedback-scenarios"
+          testIdPrefix="verify-feedback-scenario"
+        />
       )}
 
       <div className="cc-verify-feedback-actions">

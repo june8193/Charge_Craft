@@ -31,6 +31,21 @@ export interface NextStageRecommendation {
   title: string;
 }
 
+/**
+ * Counts passed and total Verification Scenarios in a feedback state.
+ */
+export function getScenarioPassCounts(
+  scenarios: readonly VerifyFeedbackScenario[],
+): { passed: number; total: number } {
+  let passed = 0;
+  for (const scenario of scenarios) {
+    if (scenario.status === 'passed') {
+      passed += 1;
+    }
+  }
+  return { passed, total: scenarios.length };
+}
+
 const DEFAULT_BUILD_ERROR_SUMMARY = '빌드 오류가 발생했습니다.';
 
 function extractBuildErrorSummary(diagnostics: readonly BuildDiagnostic[]): string {
