@@ -15,6 +15,7 @@ const E2E_NATIVE_TESTS = [
   'tests/core/MakefileBuildEngine.test.ts',
   'tests/core/OscilloscopeAndRingBuffer.test.ts',
   'tests/core/PhysicalPinVerification.test.ts',
+  'tests/core/Rv32fE2eAndIsr.test.ts',
   'tests/core/SafetyPeripherals.test.ts',
   'tests/core/SimulationLoopController.test.ts',
   'tests/core/SimulationSession.test.ts',

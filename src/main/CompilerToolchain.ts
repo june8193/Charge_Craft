@@ -279,7 +279,7 @@ export class NativeCompilerToolchain implements ToolchainRunner {
 
       const compileCrtFail = await this.runStepOrFail(
         clangPath,
-        [...request.targetFlags, '-c', request.crt0Path, '-o', crt0ObjRel],
+        [...request.targetFlags, '-x', 'assembler-with-cpp', '-c', request.crt0Path, '-o', crt0ObjRel],
         workDir,
         logs,
         'compile',
@@ -396,7 +396,7 @@ export class NativeCompilerToolchain implements ToolchainRunner {
       // 3. Compile crt0_verify.s and verify_harness
       const compileCrtFail = await this.runStepOrFail(
         clangPath,
-        [...request.targetFlags, '-c', request.crt0VerifyPath, '-o', crt0VerifyObjRel],
+        [...request.targetFlags, '-x', 'assembler-with-cpp', '-c', request.crt0VerifyPath, '-o', crt0VerifyObjRel],
         workDir,
         logs,
         'compile',

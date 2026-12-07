@@ -331,6 +331,13 @@ ${entrySymbol}:
   la t0, _irq_trap_entry
   csrw mtvec, t0
 
+#ifdef __riscv_flen
+  /* Enable FPU (mstatus.FS = Initial) and reset fcsr */
+  li t0, 0x2000
+  csrs mstatus, t0
+  csrw fcsr, zero
+#endif
+
   call ${targetCall}
 ${extraAfterCall}
 5:
@@ -343,7 +350,11 @@ ${extraAfterCall}
 .globl _irq_trap_entry
 .type _irq_trap_entry, @function
 _irq_trap_entry:
+#ifdef __riscv_flen
+  addi sp, sp, -160
+#else
   addi sp, sp, -64
+#endif
   sw ra, 0(sp)
   sw t0, 4(sp)
   sw t1, 8(sp)
@@ -360,6 +371,30 @@ _irq_trap_entry:
   sw a5, 52(sp)
   sw a6, 56(sp)
   sw a7, 60(sp)
+#ifdef __riscv_flen
+  fsw ft0, 64(sp)
+  fsw ft1, 68(sp)
+  fsw ft2, 72(sp)
+  fsw ft3, 76(sp)
+  fsw ft4, 80(sp)
+  fsw ft5, 84(sp)
+  fsw ft6, 88(sp)
+  fsw ft7, 92(sp)
+  fsw fa0, 96(sp)
+  fsw fa1, 100(sp)
+  fsw fa2, 104(sp)
+  fsw fa3, 108(sp)
+  fsw fa4, 112(sp)
+  fsw fa5, 116(sp)
+  fsw fa6, 120(sp)
+  fsw fa7, 124(sp)
+  fsw ft8, 128(sp)
+  fsw ft9, 132(sp)
+  fsw ft10, 136(sp)
+  fsw ft11, 140(sp)
+  csrr t0, fcsr
+  sw t0, 144(sp)
+#endif
 
   csrr t0, mcause
   andi t0, t0, 7
@@ -369,6 +404,30 @@ _irq_trap_entry:
   lw t1, 0(t1)
   jalr ra, t1, 0
 
+#ifdef __riscv_flen
+  lw t0, 144(sp)
+  csrw fcsr, t0
+  flw ft0, 64(sp)
+  flw ft1, 68(sp)
+  flw ft2, 72(sp)
+  flw ft3, 76(sp)
+  flw ft4, 80(sp)
+  flw ft5, 84(sp)
+  flw ft6, 88(sp)
+  flw ft7, 92(sp)
+  flw fa0, 96(sp)
+  flw fa1, 100(sp)
+  flw fa2, 104(sp)
+  flw fa3, 108(sp)
+  flw fa4, 112(sp)
+  flw fa5, 116(sp)
+  flw fa6, 120(sp)
+  flw fa7, 124(sp)
+  flw ft8, 128(sp)
+  flw ft9, 132(sp)
+  flw ft10, 136(sp)
+  flw ft11, 140(sp)
+#endif
   lw ra, 0(sp)
   lw t0, 4(sp)
   lw t1, 8(sp)
@@ -385,7 +444,11 @@ _irq_trap_entry:
   lw a5, 52(sp)
   lw a6, 56(sp)
   lw a7, 60(sp)
+#ifdef __riscv_flen
+  addi sp, sp, 160
+#else
   addi sp, sp, 64
+#endif
   mret
 .size _irq_trap_entry, . - _irq_trap_entry
 
