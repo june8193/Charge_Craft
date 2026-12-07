@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
+import { validateSaveName } from './SaveManagerModal';
 
 export type MainSurfaceScreen = 'home' | 'workbench';
 
 export interface HomeCampaignSummary {
   hasSavedWorkspace: boolean;
+  saveId?: string;
+  saveName?: string;
   activeStageId: string;
   activeStageTitle: string;
   clearedCount: number;
@@ -13,9 +16,20 @@ export interface HomeCampaignSummary {
 
 export interface HomeScreenProps {
   summary: HomeCampaignSummary;
+  existingSaveNames?: readonly string[];
   onContinue: () => void;
-  onNewGame: () => void;
+  onNewGame: (saveName?: string) => void;
+  onOpenSaveManager?: () => void;
   onQuit: () => void;
+}
+
+function suggestDefaultSaveName(existingNames: readonly string[]): string {
+  const taken = new Set(existingNames.map((n) => n.trim()));
+  let index = existingNames.length + 1;
+  while (taken.has(`새 세이브 ${index}`)) {
+    index += 1;
+  }
+  return `새 세이브 ${index}`;
 }
 
 /**
@@ -23,39 +37,57 @@ export interface HomeScreenProps {
  */
 export function HomeScreen({
   summary,
+  existingSaveNames = [],
   onContinue,
   onNewGame,
+  onOpenSaveManager,
   onQuit,
 }: HomeScreenProps) {
   const {
     hasSavedWorkspace,
+    saveName,
     activeStageId,
     activeStageTitle,
     clearedCount,
     totalCount,
     latestCertLabel,
   } = summary;
-  const [isNewGameConfirmOpen, setIsNewGameConfirmOpen] = useState(false);
+  const [isNewSaveModalOpen, setIsNewSaveModalOpen] = useState(false);
+  const [newSaveName, setNewSaveName] = useState('');
+  const [newSaveError, setNewSaveError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isNewGameConfirmOpen) {
+    if (!isNewSaveModalOpen) {
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setIsNewGameConfirmOpen(false);
+        setIsNewSaveModalOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isNewGameConfirmOpen]);
+  }, [isNewSaveModalOpen]);
 
   const handleNewGameClick = () => {
-    if (hasSavedWorkspace) {
-      setIsNewGameConfirmOpen(true);
+    if (hasSavedWorkspace || existingSaveNames.length > 0) {
+      setNewSaveName(suggestDefaultSaveName(existingSaveNames));
+      setNewSaveError(null);
+      setIsNewSaveModalOpen(true);
       return;
     }
     onNewGame();
+  };
+
+  const handleConfirmNewSave = () => {
+    const check = validateSaveName(newSaveName);
+    if (!check.ok) {
+      setNewSaveError(check.error);
+      return;
+    }
+    setIsNewSaveModalOpen(false);
+    setNewSaveError(null);
+    onNewGame(check.name);
   };
 
   return (
@@ -81,6 +113,11 @@ export function HomeScreen({
             <span className="cc-home-btn-meta" data-testid="home-continue-meta">
               {hasSavedWorkspace ? (
                 <>
+                  {saveName && (
+                    <span className="cc-home-save-name" data-testid="home-continue-save-name">
+                      {saveName}
+                    </span>
+                  )}
                   <span>
                     Stage {activeStageId} · {activeStageTitle} ({clearedCount}/{totalCount} Cleared)
                   </span>
@@ -107,6 +144,17 @@ export function HomeScreen({
             </span>
           </button>
 
+          {onOpenSaveManager && (
+            <button
+              type="button"
+              className="cc-home-btn"
+              data-testid="home-save-manager-btn"
+              onClick={onOpenSaveManager}
+            >
+              <span className="cc-home-btn-label">세이브 관리</span>
+            </button>
+          )}
+
           <button
             type="button"
             className="cc-home-btn"
@@ -118,39 +166,62 @@ export function HomeScreen({
         </nav>
       </div>
 
-      {isNewGameConfirmOpen && (
+      {isNewSaveModalOpen && (
         <div
           className="cc-explorer-modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="새로 시작 확인"
-          data-testid="home-new-game-confirm-modal"
+          aria-label="새 세이브 시작"
+          data-testid="home-new-save-modal"
         >
           <div className="cc-explorer-modal">
-            <h3 className="cc-explorer-modal-title">새로 시작 확인</h3>
+            <h3 className="cc-explorer-modal-title">새 세이브 시작</h3>
             <p className="cc-explorer-modal-message">
-              저장된 코드와 스테이지 진행도, Chapter Certification 스냅샷이 모두 초기화되고 Stage 0-1부터 다시 시작합니다. 계속하시겠습니까?
+              기존 세이브는 유지되며 새로운 세이브 프로필을 생성해 Stage 0-1부터 시작합니다.
             </p>
+            <label className="cc-save-modal-field">
+              <span className="cc-save-modal-label">세이브 이름</span>
+              <input
+                type="text"
+                className="cc-save-modal-input"
+                data-testid="home-new-save-name-input"
+                value={newSaveName}
+                onChange={(event) => {
+                  setNewSaveName(event.target.value);
+                  if (newSaveError) {
+                    setNewSaveError(null);
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    handleConfirmNewSave();
+                  }
+                }}
+                autoFocus
+              />
+            </label>
+            {newSaveError && (
+              <p className="cc-save-modal-error" data-testid="home-new-save-error">
+                {newSaveError}
+              </p>
+            )}
             <div className="cc-explorer-modal-actions">
               <button
                 type="button"
                 className="cc-tree-mini-btn"
-                data-testid="home-new-game-cancel-btn"
-                onClick={() => setIsNewGameConfirmOpen(false)}
-                autoFocus
+                data-testid="home-new-save-cancel-btn"
+                onClick={() => setIsNewSaveModalOpen(false)}
               >
                 취소
               </button>
               <button
                 type="button"
-                className="cc-tree-mini-btn cc-tree-danger-btn"
-                data-testid="home-new-game-confirm-btn"
-                onClick={() => {
-                  setIsNewGameConfirmOpen(false);
-                  onNewGame();
-                }}
+                className="cc-tree-mini-btn cc-tree-primary-btn"
+                data-testid="home-new-save-confirm-btn"
+                onClick={handleConfirmNewSave}
               >
-                초기화 후 새로 시작
+                새 세이브로 시작
               </button>
             </div>
           </div>

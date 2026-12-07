@@ -125,6 +125,8 @@ import {
   type HomeCampaignSummary,
   type MainSurfaceScreen,
 } from './HomeScreen';
+import { SaveManagerModal } from './SaveManagerModal';
+import { CERT_LABEL_BY_ID, formatCertLabel, useSaveManager } from './useSaveManager';
 import { TestbedStage } from './TestbedStage';
 import { VerifyClearModal } from './VerifyClearModal';
 import {
@@ -303,6 +305,63 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   if (simClientRef.current === null) {
     simClientRef.current = new SimulationClient();
   }
+
+  const clearPendingSaveTimer = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+  }, []);
+
+  const resetSimulationSession = useCallback(() => {
+    lastFaultCycleRef.current = null;
+    setCursorSnapshot(null);
+    setScopeFrames([]);
+    setUartLog('');
+    setSimSnapshot(INITIAL_SIM_SNAPSHOT);
+    simClientRef.current?.reset();
+  }, []);
+
+  const resetTransientSessionState = useCallback(() => {
+    setIsBuilding(false);
+    setIsVerifying(false);
+    setMemoryUsage(null);
+    setDiagnostics([]);
+    setRawLog('');
+    setPreprocessedSource(null);
+    setLastBuildSuccess(null);
+    setJumpToLocation(null);
+    setSimSpeed(1);
+    setBreakpoints([]);
+    setDirtyPaths(new Set());
+    elfDirtyRef.current = true;
+    cachedMainObjectRef.current = null;
+    resetSimulationSession();
+    verifyRunSeqRef.current += 1;
+    setVerifyFeedback(null);
+  }, [resetSimulationSession]);
+
+  const {
+    activeSaveId,
+    activeSaveName,
+    saveList,
+    lastActiveSaveId,
+    isSaveManagerOpen,
+    setIsSaveManagerOpen,
+    recentOkSave,
+    syncActiveSaveMeta,
+    refreshSaveList,
+    openSaveManager,
+    loadSaveFromManager: loadSaveRawFromManager,
+    renameSaveFromManager: handleRenameSaveFromManager,
+    duplicateSaveFromManager: handleDuplicateSaveFromManager,
+    deleteSaveFromManager: handleDeleteSaveFromManager,
+  } = useSaveManager({
+    bridge,
+    clearPendingSaveTimer,
+    resetTransientSessionState,
+    onUpdateHasSavedWorkspace: setHasSavedWorkspace,
+  });
 
   const persistNow = useCallback(
     (payload: WorkspaceSavePayload) => {
@@ -645,12 +704,13 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       setMilestoneSnapshots(snapshot.milestoneSnapshots ?? {});
       setBuildConfig(resolvedBuildConfig);
       setHasSavedWorkspace(snapshot.hasSavedWorkspace);
+      syncActiveSaveMeta(snapshot);
       const loadedStageId = snapshot.layout.activeStageId ?? DEFAULT_STAGE_ID;
       const isStage01Cleared = snapshot.stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared';
       setSpotlightState(createInitialSpotlightState(loadedStageId, isStage01Cleared));
       return { ensured, resolvedBuildConfig };
     },
-    [],
+    [syncActiveSaveMeta],
   );
 
   useEffect(() => {
@@ -669,6 +729,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
           buildConfig: resolvedBuildConfig,
         });
       }
+      void refreshSaveList();
     });
 
     return () => {
@@ -677,7 +738,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         clearTimeout(saveTimerRef.current);
       }
     };
-  }, [applyWorkspaceSnapshot, bridge]);
+  }, [applyWorkspaceSnapshot, bridge, refreshSaveList]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -1417,35 +1478,35 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     () => [
       {
         certId: 'ch1-cert',
-        certLabel: 'Ch 1 Certified',
+        certLabel: CERT_LABEL_BY_ID['ch1-cert'],
         certTestId: 'hud-ch1-cert-badge',
         generalIds: CH1_GENERAL_STAGE_IDS,
         regressionOkLabel: 'Ch 1 회귀: 통과',
       },
       {
         certId: 'ch2-cert',
-        certLabel: 'Ch 2 Certified',
+        certLabel: CERT_LABEL_BY_ID['ch2-cert'],
         certTestId: 'hud-ch2-cert-badge',
         generalIds: CH2_GENERAL_STAGE_IDS,
         regressionOkLabel: 'Ch 2 회귀: 통과',
       },
       {
         certId: 'ch3-cert',
-        certLabel: 'Ch 3 Certified',
+        certLabel: CERT_LABEL_BY_ID['ch3-cert'],
         certTestId: 'hud-ch3-cert-badge',
         generalIds: CH3_GENERAL_STAGE_IDS,
         regressionOkLabel: 'Ch 3 회귀: 통과',
       },
       {
         certId: 'ch4-cert',
-        certLabel: 'Ch 4 Certified',
+        certLabel: CERT_LABEL_BY_ID['ch4-cert'],
         certTestId: 'hud-ch4-cert-badge',
         generalIds: CH4_GENERAL_STAGE_IDS,
         regressionOkLabel: 'Ch 4 회귀: 통과',
       },
       {
         certId: 'ch5-cert',
-        certLabel: 'Final EVSE Certified',
+        certLabel: CERT_LABEL_BY_ID['ch5-cert'],
         certTestId: 'hud-ch5-cert-badge',
         generalIds: CH5_GENERAL_STAGE_IDS,
         regressionOkLabel: 'Ch 5 회귀: 통과',
@@ -1535,98 +1596,166 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       certifiedBadges.length > 0
         ? certifiedBadges[certifiedBadges.length - 1]?.certLabel
         : undefined;
+
+    if (bridge.listSaves && saveList.length > 0) {
+      if (!recentOkSave) {
+        return {
+          hasSavedWorkspace: false,
+          activeStageId: DEFAULT_STAGE_ID,
+          activeStageTitle: registry.getStage(DEFAULT_STAGE_ID)?.title ?? DEFAULT_STAGE_ID,
+          clearedCount: 0,
+          totalCount: allNodes.length,
+        };
+      }
+      const targetStageId = recentOkSave.activeStageId ?? DEFAULT_STAGE_ID;
+      const targetStageTitle = registry.getStage(targetStageId)?.title ?? targetStageId;
+      const targetCertLabel =
+        formatCertLabel(recentOkSave.latestCertId) ??
+        (recentOkSave.id === activeSaveId ? latestCertLabel : undefined);
+      return {
+        hasSavedWorkspace: true,
+        saveId: recentOkSave.id,
+        saveName: recentOkSave.name,
+        activeStageId: targetStageId,
+        activeStageTitle: targetStageTitle,
+        clearedCount: recentOkSave.clearedCount ?? clearedCount,
+        totalCount: allNodes.length,
+        ...(targetCertLabel ? { latestCertLabel: targetCertLabel } : {}),
+      };
+    }
+
     return {
       hasSavedWorkspace,
+      ...(activeSaveId ? { saveId: activeSaveId } : {}),
+      ...(activeSaveName ? { saveName: activeSaveName } : {}),
       activeStageId,
       activeStageTitle: activeStage?.title ?? activeStageId,
       clearedCount,
       totalCount: allNodes.length,
       ...(latestCertLabel ? { latestCertLabel } : {}),
     };
-  }, [activeStage?.title, activeStageId, certifiedBadges, hasSavedWorkspace, techTree.chapters]);
+  }, [
+    activeSaveId,
+    activeSaveName,
+    activeStage?.title,
+    activeStageId,
+    bridge.listSaves,
+    certifiedBadges,
+    hasSavedWorkspace,
+    recentOkSave,
+    registry,
+    saveList.length,
+    techTree.chapters,
+  ]);
 
-  const handleContinueFromHome = useCallback(() => {
+  const enterSaveInTechTree = useCallback(
+    async (saveId: string) => {
+      const loaded = await loadSaveRawFromManager(saveId);
+      if (!loaded) {
+        return false;
+      }
+      applyWorkspaceSnapshot({
+        ...loaded,
+        layout: {
+          ...loaded.layout,
+          activeMode: 'tech_tree',
+        },
+      });
+      await refreshSaveList();
+      setScreen('workbench');
+      return true;
+    },
+    [applyWorkspaceSnapshot, loadSaveRawFromManager, refreshSaveList],
+  );
+
+  const handleContinueFromHome = useCallback(async () => {
+    if (homeSummary.saveId && homeSummary.saveId !== activeSaveId && bridge.loadSave) {
+      await enterSaveInTechTree(homeSummary.saveId);
+      return;
+    }
     updateLayout((prev) => ({
       ...prev,
       activeMode: 'tech_tree',
     }));
     setScreen('workbench');
-  }, [updateLayout]);
+  }, [activeSaveId, bridge.loadSave, enterSaveInTechTree, homeSummary.saveId, updateLayout]);
 
-  const resetSimulationSession = useCallback(() => {
-    lastFaultCycleRef.current = null;
-    setCursorSnapshot(null);
-    setScopeFrames([]);
-    setUartLog('');
-    setSimSnapshot(INITIAL_SIM_SNAPSHOT);
-    simClientRef.current?.reset();
-  }, []);
+  const handleStartNewGameFromHome = useCallback(
+    async (saveName?: string) => {
+      clearPendingSaveTimer();
 
-  const resetTransientSessionState = useCallback(() => {
-    setIsBuilding(false);
-    setIsVerifying(false);
-    setMemoryUsage(null);
-    setDiagnostics([]);
-    setRawLog('');
-    setPreprocessedSource(null);
-    setLastBuildSuccess(null);
-    setJumpToLocation(null);
-    setSimSpeed(1);
-    setBreakpoints([]);
-    setDirtyPaths(new Set());
-    elfDirtyRef.current = true;
-    cachedMainObjectRef.current = null;
-    resetSimulationSession();
-    verifyRunSeqRef.current += 1;
-    setVerifyFeedback(null);
-  }, [resetSimulationSession]);
+      const viewport = getViewportSize();
+      if (bridge.createSave) {
+        const created = await bridge.createSave({
+          ...(saveName ? { name: saveName } : {}),
+          viewport,
+        });
+        const nextLayout: DockedWorkbenchLayout = {
+          ...created.layout,
+          activeStageId: DEFAULT_STAGE_ID,
+          activeMode: 'tech_tree',
+        };
+        applyWorkspaceSnapshot({
+          ...created,
+          layout: nextLayout,
+        });
+        resetTransientSessionState();
+        await bridge.saveWorkspace({
+          activeSaveId: created.activeSaveId,
+          activeSaveName: created.activeSaveName,
+          playerFiles: created.playerFiles,
+          layout: nextLayout,
+          stageProgress: created.stageProgress,
+          milestoneSnapshots: created.milestoneSnapshots ?? {},
+          buildConfig: created.buildConfig,
+        });
+        await refreshSaveList();
+        setScreen('workbench');
+        return;
+      }
 
-  const handleStartNewGameFromHome = useCallback(async () => {
-    if (saveTimerRef.current !== null) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-
-    const viewport = getViewportSize();
-    if (hasSavedWorkspace && bridge.resetWorkspace) {
-      const resetSnapshot = await bridge.resetWorkspace(viewport);
-      applyWorkspaceSnapshot(resetSnapshot);
+      const nextLayout: DockedWorkbenchLayout = {
+        ...createDefaultDockedWorkbenchLayout(viewport),
+        activeStageId: DEFAULT_STAGE_ID,
+        activeMode: 'tech_tree',
+      };
+      const nextFiles = playerFiles.length > 0 ? playerFiles : [];
+      const saved = await bridge.saveWorkspace({
+        playerFiles: nextFiles,
+        layout: nextLayout,
+        stageProgress,
+        milestoneSnapshots,
+        buildConfig,
+      });
+      applyWorkspaceSnapshot(saved, buildConfig);
       resetTransientSessionState();
       setScreen('workbench');
-      return;
-    }
-
-    const nextLayout: DockedWorkbenchLayout = {
-      ...createDefaultDockedWorkbenchLayout(viewport),
-      activeStageId: DEFAULT_STAGE_ID,
-      activeMode: 'tech_tree',
-    };
-    const nextFiles = playerFiles.length > 0 ? playerFiles : [];
-    const saved = await bridge.saveWorkspace({
-      playerFiles: nextFiles,
-      layout: nextLayout,
-      stageProgress,
-      milestoneSnapshots,
+    },
+    [
+      applyWorkspaceSnapshot,
+      bridge,
       buildConfig,
-    });
-    applyWorkspaceSnapshot(saved, buildConfig);
-    setScreen('workbench');
-  }, [
-    applyWorkspaceSnapshot,
-    bridge,
-    buildConfig,
-    hasSavedWorkspace,
-    milestoneSnapshots,
-    playerFiles,
-    resetTransientSessionState,
-    stageProgress,
-  ]);
+      clearPendingSaveTimer,
+      milestoneSnapshots,
+      playerFiles,
+      refreshSaveList,
+      resetTransientSessionState,
+      stageProgress,
+    ],
+  );
+
+  const handleLoadSaveFromManager = useCallback(
+    async (saveId: string) => {
+      const entered = await enterSaveInTechTree(saveId);
+      if (entered) {
+        setIsSaveManagerOpen(false);
+      }
+    },
+    [enterSaveInTechTree, setIsSaveManagerOpen],
+  );
 
   const handleReturnToHome = useCallback(async () => {
-    if (saveTimerRef.current !== null) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
+    clearPendingSaveTimer();
 
     resetSimulationSession();
     verifyRunSeqRef.current += 1;
@@ -1654,9 +1783,11 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       buildConfig: latest.buildConfig,
     });
     setHasSavedWorkspace(saved.hasSavedWorkspace);
+    syncActiveSaveMeta(saved);
     setDirtyPaths((prev) => (prev.size === 0 ? prev : new Set()));
+    await refreshSaveList();
     setScreen('home');
-  }, [bridge, resetSimulationSession]);
+  }, [bridge, clearPendingSaveTimer, refreshSaveList, resetSimulationSession, syncActiveSaveMeta]);
 
   const titleBarMenus: TitleBarMenu[] = useMemo(() => {
     const helpMenuItems: TitleBarMenu['items'] = [
@@ -1762,9 +1893,23 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         />
         <HomeScreen
           summary={homeSummary}
-          onContinue={handleContinueFromHome}
-          onNewGame={() => void handleStartNewGameFromHome()}
+          existingSaveNames={saveList.map((s) => s.name)}
+          onContinue={() => void handleContinueFromHome()}
+          onNewGame={(saveName) => void handleStartNewGameFromHome(saveName)}
+          onOpenSaveManager={bridge.listSaves ? openSaveManager : undefined}
           onQuit={() => void bridge.quitApp?.()}
+        />
+        <SaveManagerModal
+          isOpen={isSaveManagerOpen}
+          saves={saveList}
+          lastActiveSaveId={lastActiveSaveId}
+          totalStageCount={homeSummary.totalCount}
+          formatCertLabel={formatCertLabel}
+          onClose={() => setIsSaveManagerOpen(false)}
+          onLoadSave={handleLoadSaveFromManager}
+          onRenameSave={handleRenameSaveFromManager}
+          onDuplicateSave={handleDuplicateSaveFromManager}
+          onDeleteSave={handleDeleteSaveFromManager}
         />
       </div>
     );

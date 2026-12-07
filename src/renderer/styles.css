@@ -4973,3 +4973,182 @@ body,
 .cc-verify-regression-tree-btn:hover {
   background: rgba(251, 191, 36, 0.28);
 }
+
+/* ===== Multi-Save Manager & New Save Modal ===== */
+.cc-home-save-name {
+  font-weight: 600;
+  color: var(--cc-text-strong);
+}
+
+.cc-home-btn.is-primary .cc-home-save-name {
+  color: #ffffff;
+}
+
+.cc-save-modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.cc-save-modal-label {
+  font-size: 12px;
+  color: var(--cc-muted);
+}
+
+.cc-save-modal-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border-radius: var(--cc-radius-sm);
+  border: 1px solid var(--cc-border);
+  background: var(--cc-bg);
+  color: var(--cc-text);
+  font-size: 13px;
+}
+
+.cc-save-modal-input:focus {
+  outline: none;
+  border-color: var(--cc-accent-border);
+}
+
+.cc-save-modal-error {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--cc-red, #f87171);
+}
+
+.cc-save-manager-modal {
+  width: min(640px, 92vw);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cc-save-manager-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cc-save-manager-header .cc-explorer-modal-title {
+  margin: 0;
+}
+
+.cc-save-manager-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  max-height: 60vh;
+  padding-right: 4px;
+}
+
+.cc-save-manager-empty {
+  margin: 12px 0;
+  font-size: 13px;
+  color: var(--cc-muted);
+  text-align: center;
+}
+
+.cc-save-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--cc-radius);
+  border: 1px solid var(--cc-border);
+  background: var(--cc-bg);
+}
+
+.cc-save-card.is-active {
+  border-color: var(--cc-accent-border);
+  background: rgba(59, 110, 165, 0.12);
+}
+
+.cc-save-card.is-quarantined {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.06);
+}
+
+.cc-save-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cc-save-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cc-save-card-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--cc-text-strong);
+}
+
+.cc-save-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cc-save-badge.is-active {
+  background: rgba(59, 110, 165, 0.25);
+  border: 1px solid var(--cc-accent-border);
+  color: var(--cc-accent-text);
+}
+
+.cc-save-badge.is-warning {
+  background: rgba(251, 191, 36, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  color: #fde68a;
+}
+
+.cc-save-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--cc-muted);
+}
+
+.cc-save-card-updated {
+  margin-left: auto;
+}
+
+.cc-save-card-warning {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #fde68a;
+}
+
+.cc-save-rename-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.cc-save-card-actions,
+.cc-save-delete-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cc-save-delete-confirm-text {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--cc-red, #f87171);
+}
