@@ -1,6 +1,7 @@
 import { normalizeStageId } from '../curriculum/curriculumData';
 import type { WorkspaceVfs } from '../vfs/WorkspaceVfs';
 import {
+  buildFlagOptionsFromExtraFlags,
   createDefaultBuildConfiguration,
   generateReadOnlyMakefile,
   isBuildStage4Active,
@@ -51,6 +52,12 @@ export const RV32IM_BASE_FLAGS = [
   '-nostdlib',
   '-g',
 ] as const;
+
+export function getRv32TargetFlags(useHwFpu: boolean): readonly string[] {
+  return useHwFpu
+    ? RV32IM_BASE_FLAGS.map((flag) => (flag === '-march=rv32im' ? '-march=rv32imf' : flag))
+    : RV32IM_BASE_FLAGS;
+}
 
 export const RV32IM_TARGET_FLAGS = [...RV32IM_BASE_FLAGS, '-O0'] as const;
 
@@ -108,6 +115,7 @@ export interface BuildSuccessResult {
   memoryMap: ElfMemoryMapSummary;
   makefilePreview: string;
   rawLog: string;
+  diagnostics?: BuildDiagnostic[];
   targetStatuses?: Record<string, TargetBuildStatus>;
   makeGraph?: MakeDependencyGraph;
 }
@@ -207,16 +215,12 @@ export class BuildEngine {
       crt0Path: 'system/crt0.s',
       linkerScriptPath: 'system/linker.ld',
       includeDir: 'system/include',
-      targetFlags: RV32IM_BASE_FLAGS,
     });
 
     return this.toBuildResult(output, effectiveConfig);
   }
 
-  async buildFromMakefile(
-    vfs: WorkspaceVfs,
-    options: MakefileBuildOptions = {},
-  ): Promise<BuildResult> {
+  private prepareMakefileBuildContext(vfs: WorkspaceVfs, options: MakefileBuildOptions = {}) {
     const makefilePath = options.makefilePath ?? 'Makefile';
     const makefileEntry = vfs.read(makefilePath);
     if (!makefileEntry) {
@@ -226,12 +230,20 @@ export class BuildEngine {
         'No such file',
         `${makefilePath} 파일을 찾을 수 없습니다.`,
       );
-      return { ...failure, failedStage: 'makefile' };
+      return { ok: false as const, error: { ...failure, failedStage: 'makefile' as const } };
     }
 
     const parsed = parseMakefile(makefileEntry.content, makefilePath);
     if (!parsed.ok) {
-      return { ok: false, failedStage: 'makefile', rawLog: parsed.rawLog, diagnostics: parsed.diagnostics };
+      return {
+        ok: false as const,
+        error: {
+          ok: false as const,
+          failedStage: 'makefile' as const,
+          rawLog: parsed.rawLog,
+          diagnostics: parsed.diagnostics,
+        },
+      };
     }
 
     const { files, mtimeSeqs } = this.collectVfsFilesAndSeqs(vfs);
@@ -240,14 +252,19 @@ export class BuildEngine {
       availableFiles: Object.keys(files),
     });
     if (!plan.ok) {
-      return { ok: false, failedStage: 'makefile', rawLog: plan.rawLog, diagnostics: plan.diagnostics };
+      return {
+        ok: false as const,
+        error: {
+          ok: false as const,
+          failedStage: 'makefile' as const,
+          rawLog: plan.rawLog,
+          diagnostics: plan.diagnostics,
+        },
+      };
     }
 
-    const cache: IncrementalBuildCache = options.cache ?? { targets: {} };
-    const { statuses } = evaluateIncrementalPlan(plan.steps, mtimeSeqs, cache);
     const objectSteps = plan.steps.filter((s) => !s.phony && s.target.endsWith('.o'));
     const elfStep = plan.steps.find((s) => !s.phony && s.target.endsWith('.elf'));
-
     if (!elfStep) {
       const failure = createMakefileFailure(
         makefilePath,
@@ -255,7 +272,7 @@ export class BuildEngine {
         'No .elf link target found in build plan',
         'Makefile에 최종 .elf 링크 타겟 규칙이 필요합니다.',
       );
-      return { ...failure, failedStage: 'makefile' };
+      return { ok: false as const, error: { ...failure, failedStage: 'makefile' as const } };
     }
 
     const compileFlags = this.mergeMakeCompileFlags(objectSteps);
@@ -265,18 +282,59 @@ export class BuildEngine {
     const sourcePathsAll = objectSteps
       .map((s) => s.prerequisites.find((p) => p.endsWith('.c')))
       .filter((p): p is string => Boolean(p));
-
-    const { rebuiltSources, cachedObjectsByPath, cachedPreprocessedByFile } =
-      this.partitionCachedAndRebuiltObjects(objectSteps, statuses, cache);
-
+    const flagOptions = buildFlagOptionsFromExtraFlags(compileFlags.extraFlags);
     const effectiveConfig: BuildConfiguration = {
       compileSources: sourcePathsAll.length > 0 ? sourcePathsAll : ['src/main.c'],
       linkObjects: linkObjectPaths,
       includeDirs: compileFlags.includeDirs,
       defines: compileFlags.defines,
-      wall: compileFlags.extraFlags.includes('-Wall'),
-      optLevel: compileFlags.extraFlags.includes('-O2') ? '-O2' : '-O0',
+      ...flagOptions,
     };
+
+    return {
+      ok: true as const,
+      makefilePath,
+      makefileContent: makefileEntry.content,
+      files,
+      mtimeSeqs,
+      plan,
+      objectSteps,
+      elfStep,
+      compileFlags,
+      linkObjectPaths,
+      sourcePathsAll,
+      flagOptions,
+      effectiveConfig,
+    };
+  }
+
+  async buildFromMakefile(
+    vfs: WorkspaceVfs,
+    options: MakefileBuildOptions = {},
+  ): Promise<BuildResult> {
+    const prep = this.prepareMakefileBuildContext(vfs, options);
+    if (!prep.ok) {
+      return prep.error;
+    }
+
+    const {
+      makefileContent,
+      files,
+      mtimeSeqs,
+      plan,
+      objectSteps,
+      elfStep,
+      compileFlags,
+      linkObjectPaths,
+      flagOptions,
+      effectiveConfig,
+    } = prep;
+
+    const cache: IncrementalBuildCache = options.cache ?? { targets: {} };
+    const { statuses } = evaluateIncrementalPlan(plan.steps, mtimeSeqs, cache);
+
+    const { rebuiltSources, cachedObjectsByPath, cachedPreprocessedByFile } =
+      this.partitionCachedAndRebuiltObjects(objectSteps, statuses, cache);
 
     const cachedElf = cache.targets[elfStep.target];
     if (statuses[elfStep.target] === 'Cached' && cachedElf) {
@@ -293,7 +351,7 @@ export class BuildEngine {
         },
         effectiveConfig,
         {
-          makefilePreview: makefileEntry.content,
+          makefilePreview: makefileContent,
           targetStatuses: statuses,
           makeGraph: plan.graph,
         },
@@ -308,11 +366,11 @@ export class BuildEngine {
       cachedObjectsByPath,
       includeDirs: compileFlags.includeDirs,
       defines: compileFlags.defines,
-      extraFlags: compileFlags.extraFlags,
+      extraFlags: compileFlags.extraFlags.filter((f) => !f.startsWith('-march=')),
       crt0Path: 'system/crt0.s',
       linkerScriptPath: 'system/linker.ld',
       includeDir: 'system/include',
-      targetFlags: RV32IM_BASE_FLAGS,
+      targetFlags: getRv32TargetFlags(Boolean(flagOptions.useHwFpu)),
     });
 
     const mergedOutput: ToolchainBuildOutput = output.ok
@@ -326,7 +384,7 @@ export class BuildEngine {
       : output;
 
     const result = this.toBuildResult(mergedOutput, effectiveConfig, {
-      makefilePreview: makefileEntry.content,
+      makefilePreview: makefileContent,
       targetStatuses: statuses,
       makeGraph: plan.graph,
     });
@@ -498,6 +556,66 @@ export class BuildEngine {
     };
   }
 
+  /**
+   * Builds the B3 cycle-benchmark verification harness using CFLAGS and module rules
+   * extracted from the player's Makefile (without requiring edits to main.c).
+   */
+  private async buildB3VerifyFromMakefile(vfs: WorkspaceVfs): Promise<BuildResult> {
+    const prep = this.prepareMakefileBuildContext(vfs);
+    if (!prep.ok) {
+      return prep.error;
+    }
+
+    const {
+      makefilePath,
+      makefileContent,
+      files,
+      mtimeSeqs,
+      plan,
+      objectSteps,
+      compileFlags,
+      linkObjectPaths,
+      sourcePathsAll,
+      flagOptions,
+      effectiveConfig,
+    } = prep;
+
+    const b3ObjStep = objectSteps.find((step) => step.prerequisites.includes('src/b3_filter_lab.c'));
+    if (!b3ObjStep || !linkObjectPaths.includes(b3ObjStep.target)) {
+      const failure = createMakefileFailure(
+        makefilePath,
+        1,
+        'Missing b3_filter_lab object rule or link prerequisite (build/src/b3_filter_lab.o)',
+        'B3 Verify를 실행하려면 Makefile의 OBJS 및 빌드 규칙에 build/src/b3_filter_lab.o (src/b3_filter_lab.c)가 포함되어야 합니다.',
+      );
+      return { ...failure, failedStage: 'makefile' };
+    }
+
+    const { statuses } = evaluateIncrementalPlan(plan.steps, mtimeSeqs, { targets: {} });
+    const output = await this.toolchain.runVerifyPipeline({
+      files,
+      entrySourcePath: 'src/b3_filter_lab.c',
+      sourcePaths: sourcePathsAll,
+      linkObjectPaths,
+      includeDirs: compileFlags.includeDirs,
+      defines: compileFlags.defines,
+      extraFlags: compileFlags.extraFlags.filter((f) => !f.startsWith('-march=')),
+      targetFlags: getRv32TargetFlags(Boolean(flagOptions.useHwFpu)),
+      crt0VerifyPath: 'system/crt0_verify.s',
+      harnessSourcePath: 'system/verify_harness_b3.c',
+      contractHeaderPath: 'system/verify_contract_b3.h',
+      linkerScriptPath: 'system/linker.ld',
+      includeDir: 'system/include',
+      entrySymbol: '__verify_main',
+    });
+
+    return this.toBuildResult(output, effectiveConfig, {
+      makefilePreview: makefileContent,
+      targetStatuses: statuses,
+      makeGraph: plan.graph,
+    });
+  }
+
   async buildVerify(
     vfs: WorkspaceVfs,
     stageId: string,
@@ -505,6 +623,9 @@ export class BuildEngine {
     buildConfig?: BuildConfiguration,
   ): Promise<BuildResult> {
     const normalizedStage = normalizeStageId(stageId);
+    if (normalizedStage === 'b3') {
+      return this.buildB3VerifyFromMakefile(vfs);
+    }
     if (isBuildStage4Active(normalizedStage)) {
       return this.buildFromMakefile(vfs);
     }
@@ -539,7 +660,6 @@ export class BuildEngine {
       linkerScriptPath: 'system/linker.ld',
       includeDir: 'system/include',
       entrySymbol: '__verify_main',
-      targetFlags: RV32IM_BASE_FLAGS,
       cachedMainObjectBytes,
     });
 
@@ -556,7 +676,11 @@ export class BuildEngine {
       compileSources: sourcePaths,
       linkObjects: linkObjectPaths,
     };
-    const extraFlags = [config.optLevel, ...(config.wall ? ['-Wall'] : [])];
+    const extraFlags = [
+      config.optLevel,
+      ...(config.wall ? ['-Wall'] : []),
+      ...(config.wDoublePromotion ? ['-Wdouble-promotion'] : []),
+    ];
     return {
       effectiveConfig,
       requestOptions: {
@@ -566,6 +690,7 @@ export class BuildEngine {
         includeDirs: config.includeDirs,
         defines: config.defines,
         extraFlags,
+        targetFlags: getRv32TargetFlags(Boolean(config.useHwFpu)),
       },
     };
   }
@@ -642,6 +767,11 @@ export class BuildEngine {
           parseObjectSymbols(output.objectBytes);
       }
 
+      const warnings =
+        output.rawLog.trim().length > 0
+          ? parseBuildDiagnostics('compile', output.rawLog).filter((d) => d.severity === 'warning')
+          : [];
+
       return {
         ok: true,
         preprocessedSource: output.preprocessedSource ?? '',
@@ -654,6 +784,7 @@ export class BuildEngine {
         memoryMap: summarizeElfMemoryMap(elf),
         makefilePreview: extras.makefilePreview ?? generateReadOnlyMakefile(effectiveConfig),
         rawLog: output.rawLog,
+        ...(warnings.length > 0 ? { diagnostics: warnings } : {}),
         ...(extras.targetStatuses ? { targetStatuses: extras.targetStatuses } : {}),
         ...(extras.makeGraph ? { makeGraph: extras.makeGraph } : {}),
       };

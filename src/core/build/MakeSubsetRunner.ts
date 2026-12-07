@@ -1,3 +1,4 @@
+import { buildFlagOptionsFromExtraFlags, type BuildConfiguration } from './BuildConfig';
 import type { BuildDiagnostic } from './DiagnosticsParser';
 
 export type VariableFlavor = 'simple' | 'recursive';
@@ -133,7 +134,6 @@ export function evaluateIncrementalPlan(
 
 const BASE_COMPILER_FLAGS = new Set([
   '--target=riscv32-unknown-elf',
-  '-march=rv32im',
   '-mabi=ilp32',
   '-ffreestanding',
   '-nostdlib',
@@ -609,5 +609,50 @@ export function resolveMakePlan(
       defaultGoal: goal,
       nodes,
     },
+  };
+}
+
+/**
+ * Derives a read-only BuildConfiguration snapshot from Makefile contents for UI inspection.
+ */
+export function deriveBuildConfigFromMakefile(
+  makefileContent: string,
+  fallback: BuildConfiguration,
+  availableSources: readonly string[],
+): BuildConfiguration {
+  const parsed = parseMakefile(makefileContent);
+  if (!parsed.ok) {
+    return fallback;
+  }
+  const plan = resolveMakePlan(parsed.ast, { availableFiles: availableSources });
+  const compileCommands: string[] = [];
+  if (plan.ok) {
+    for (const step of plan.steps) {
+      if (!step.phony && step.target.endsWith('.o')) {
+        compileCommands.push(...step.commands);
+      }
+    }
+  }
+  if (compileCommands.length === 0 && parsed.ast.variables.CFLAGS) {
+    compileCommands.push(`clang ${parsed.ast.variables.CFLAGS.value}`);
+  }
+  if (compileCommands.length === 0) {
+    return fallback;
+  }
+
+  const includeDirs = new Set<string>();
+  const defines = new Set<string>();
+  const extraFlags: string[] = [];
+  for (const cmd of compileCommands) {
+    const extracted = extractCompileFlagsFromCommand(cmd);
+    extracted.includeDirs.forEach((d) => includeDirs.add(d));
+    extracted.defines.forEach((def) => defines.add(def));
+    extraFlags.push(...extracted.extraFlags);
+  }
+  return {
+    ...fallback,
+    includeDirs: includeDirs.size > 0 ? [...includeDirs] : fallback.includeDirs,
+    defines: [...defines],
+    ...buildFlagOptionsFromExtraFlags(extraFlags),
   };
 }

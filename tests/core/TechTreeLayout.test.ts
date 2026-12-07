@@ -11,7 +11,7 @@ describe('computeVerticalTechTreeLayout', () => {
     const tree = registry.getTechTree({});
     const layout = computeVerticalTechTreeLayout(tree);
 
-    expect(layout.nodes).toHaveLength(24);
+    expect(layout.nodes).toHaveLength(25);
     expect(layout.chapterBands).toHaveLength(6);
     expect(layout.width).toBeGreaterThan(0);
     expect(layout.height).toBeGreaterThan(0);
@@ -51,15 +51,17 @@ describe('computeVerticalTechTreeLayout', () => {
     const tree = registry.getTechTree({});
     const layout = computeVerticalTechTreeLayout(tree);
 
-    expect(layout.edges).toHaveLength(26);
+    expect(layout.edges).toHaveLength(27);
 
     const b1Edge = layout.edges.find((e) => e.fromId === '2-2' && e.toId === 'b1');
     const b2Edge = layout.edges.find((e) => e.fromId === '3-1' && e.toId === 'b2');
+    const b3Edge = layout.edges.find((e) => e.fromId === '4-2' && e.toId === 'b3');
     const cert3From32 = layout.edges.find((e) => e.fromId === '3-2' && e.toId === 'ch3-cert');
     const cert3From33 = layout.edges.find((e) => e.fromId === '3-3' && e.toId === 'ch3-cert');
 
     expect(b1Edge?.isBonus).toBe(true);
     expect(b2Edge?.isBonus).toBe(true);
+    expect(b3Edge?.isBonus).toBe(true);
     expect(cert3From32?.isBonus).toBe(false);
     expect(cert3From33?.isBonus).toBe(false);
 
@@ -86,5 +88,7 @@ describe('computeVerticalTechTreeLayout', () => {
     expect(related.has('3-3')).toBe(false);
     expect(related.has('b1')).toBe(false);
     expect(related.has('b2')).toBe(false);
+    expect(related.has('b3')).toBe(true);
+    expect(getRelatedNodeIds(tree, '4-1').has('b3')).toBe(false);
   });
 });

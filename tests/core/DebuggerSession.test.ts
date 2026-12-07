@@ -174,4 +174,90 @@ describe('SimulationSession Step Debugger, Breakpoints & Watch', () => {
     expect(vBuf!.isScalar).toBe(false);
     expect(formatWatchValue(vBuf!, 'hex')).toBe('aa 02 03 04 05 06');
   });
+
+  it('supports 4-byte float and 8-byte double IEEE-754 watch formatting including NaN, Inf, and -0.0', async () => {
+    const source = [
+      'volatile float g_flt = 0.85f;',
+      'volatile double g_dbl = 3.141592653589793;',
+      'int main(void) {',
+      '  g_flt = g_flt + 0.0f;',
+      '  return 0;',
+      '}',
+    ].join('\n');
+
+    const elf = await compileC(source);
+    const session = new SimulationSession();
+    session.loadElf(elf);
+    session.step(10_000);
+
+    const vars = session.getWatchVariables();
+    const byName = new Map(vars.map((v) => [v.name, v]));
+
+    const vFlt = byName.get('g_flt');
+    expect(vFlt).toBeDefined();
+    expect(vFlt!.size).toBe(4);
+    expect(vFlt!.isScalar).toBe(true);
+    expect(formatWatchValue(vFlt!, 'float')).toBe('0.85');
+
+    const vDbl = byName.get('g_dbl');
+    expect(vDbl).toBeDefined();
+    expect(vDbl!.size).toBe(8);
+    expect(vDbl!.isScalar).toBe(true);
+    expect(formatWatchValue(vDbl!, 'double')).toBe('3.141592653589793');
+
+    const f32Bytes = (val: number) => {
+      const buf = new ArrayBuffer(4);
+      new DataView(buf).setFloat32(0, val, true);
+      return [...new Uint8Array(buf)];
+    };
+    const f64Bytes = (val: number) => {
+      const buf = new ArrayBuffer(8);
+      new DataView(buf).setFloat64(0, val, true);
+      return [...new Uint8Array(buf)];
+    };
+
+    expect(
+      formatWatchValue(
+        { name: 'f_neg_zero', address: 0x20000000, size: 4, rawBytes: f32Bytes(-0.0), isScalar: true },
+        'float',
+      ),
+    ).toBe('-0.0');
+    expect(
+      formatWatchValue(
+        { name: 'f_nan', address: 0x20000000, size: 4, rawBytes: f32Bytes(Number.NaN), isScalar: true },
+        'float',
+      ),
+    ).toBe('NaN');
+    expect(
+      formatWatchValue(
+        { name: 'f_inf', address: 0x20000000, size: 4, rawBytes: f32Bytes(Number.POSITIVE_INFINITY), isScalar: true },
+        'float',
+      ),
+    ).toBe('Inf');
+    expect(
+      formatWatchValue(
+        { name: 'f_ninf', address: 0x20000000, size: 4, rawBytes: f32Bytes(Number.NEGATIVE_INFINITY), isScalar: true },
+        'float',
+      ),
+    ).toBe('-Inf');
+
+    expect(
+      formatWatchValue(
+        { name: 'd_neg_zero', address: 0x20000000, size: 8, rawBytes: f64Bytes(-0.0), isScalar: true },
+        'double',
+      ),
+    ).toBe('-0.0');
+    expect(
+      formatWatchValue(
+        { name: 'd_nan', address: 0x20000000, size: 8, rawBytes: f64Bytes(Number.NaN), isScalar: true },
+        'double',
+      ),
+    ).toBe('NaN');
+    expect(
+      formatWatchValue(
+        { name: 'd_inf', address: 0x20000000, size: 8, rawBytes: f64Bytes(Number.POSITIVE_INFINITY), isScalar: true },
+        'double',
+      ),
+    ).toBe('Inf');
+  });
 });

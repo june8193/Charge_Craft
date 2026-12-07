@@ -275,6 +275,8 @@ describe('WorkspacePersistence', () => {
       defines: ['USE_HAL=1'],
       wall: true,
       optLevel: '-O2' as const,
+      useHwFpu: false,
+      wDoublePromotion: false,
     };
 
     await persistence.save({

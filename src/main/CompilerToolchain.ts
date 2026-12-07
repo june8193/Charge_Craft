@@ -25,6 +25,7 @@ export interface ResolvedToolchainPaths {
   source: 'env' | 'sidecar' | 'path';
   clangPath: string;
   lldPath: string;
+  builtinsRuntimePath?: string;
 }
 
 export interface ResolveToolchainOptions {
@@ -36,6 +37,22 @@ export interface ResolveToolchainOptions {
 
 function exeName(base: string): string {
   return process.platform === 'win32' ? `${base}.exe` : base;
+}
+
+function resolveBuiltinsRuntimePath(lldPath: string): string | undefined {
+  const candidate = resolve(dirname(lldPath), '..', 'lib', 'rv32im', 'ilp32', 'libclang_rt.builtins.a');
+  return existsSync(candidate) ? candidate : undefined;
+}
+
+function makeResolvedToolchain(
+  source: ResolvedToolchainPaths['source'],
+  pair: { clangPath: string; lldPath: string },
+): ResolvedToolchainPaths {
+  return {
+    source,
+    ...pair,
+    builtinsRuntimePath: resolveBuiltinsRuntimePath(pair.lldPath),
+  };
 }
 
 function hasToolPair(dir: string): { clangPath: string; lldPath: string } | null {
@@ -91,14 +108,14 @@ export function resolveToolchainPaths(
   if (envBin) {
     const pair = hasToolPair(envBin);
     if (pair) {
-      return { source: 'env', ...pair };
+      return makeResolvedToolchain('env', pair);
     }
   }
 
   for (const dir of sidecarDirs) {
     const pair = hasToolPair(dir);
     if (pair) {
-      return { source: 'sidecar', ...pair };
+      return makeResolvedToolchain('sidecar', pair);
     }
   }
 
@@ -106,7 +123,7 @@ export function resolveToolchainPaths(
     const clangPath = findInSystemPath('clang', env.PATH);
     const lldPath = findInSystemPath('ld.lld', env.PATH);
     if (clangPath && lldPath) {
-      return { source: 'path', clangPath, lldPath };
+      return makeResolvedToolchain('path', { clangPath, lldPath });
     }
   }
 
@@ -187,7 +204,7 @@ export class NativeCompilerToolchain implements ToolchainRunner {
   }
 
   async runBuildPipeline(request: ToolchainCompileRequest): Promise<ToolchainBuildOutput> {
-    const { clangPath, lldPath } = resolveToolchainPaths(this.resolveOptions);
+    const { clangPath, lldPath, builtinsRuntimePath } = resolveToolchainPaths(this.resolveOptions);
     const workDir = mkdtempSync(join(tmpdir(), 'chargecraft-build-'));
     const logs: string[] = [];
 
@@ -262,7 +279,7 @@ export class NativeCompilerToolchain implements ToolchainRunner {
 
       const compileCrtFail = await this.runStepOrFail(
         clangPath,
-        [...request.targetFlags, '-c', request.crt0Path, '-o', crt0ObjRel],
+        [...request.targetFlags, '-x', 'assembler-with-cpp', '-c', request.crt0Path, '-o', crt0ObjRel],
         workDir,
         logs,
         'compile',
@@ -272,10 +289,19 @@ export class NativeCompilerToolchain implements ToolchainRunner {
 
       const objectBytes = firstObjectBytes ?? new Uint8Array(0);
 
-      // 3. Link (crt0.o + selected .o -> firmware.elf)
+      // 3. Link (crt0.o + selected .o + soft-float builtins -> firmware.elf)
+      const linkArgs = [
+        '-T',
+        request.linkerScriptPath,
+        crt0ObjRel,
+        ...linkObjects,
+        ...(builtinsRuntimePath ? [builtinsRuntimePath] : []),
+        '-o',
+        elfRel,
+      ];
       const linkFail = await this.runStepOrFail(
         lldPath,
-        ['-T', request.linkerScriptPath, crt0ObjRel, ...linkObjects, '-o', elfRel],
+        linkArgs,
         workDir,
         logs,
         'link',
@@ -300,7 +326,7 @@ export class NativeCompilerToolchain implements ToolchainRunner {
   }
 
   async runVerifyPipeline(request: ToolchainVerifyRequest): Promise<ToolchainBuildOutput> {
-    const { clangPath, lldPath } = resolveToolchainPaths(this.resolveOptions);
+    const { clangPath, lldPath, builtinsRuntimePath } = resolveToolchainPaths(this.resolveOptions);
     const workDir = mkdtempSync(join(tmpdir(), 'chargecraft-verify-'));
     const logs: string[] = [];
 
@@ -370,7 +396,7 @@ export class NativeCompilerToolchain implements ToolchainRunner {
       // 3. Compile crt0_verify.s and verify_harness
       const compileCrtFail = await this.runStepOrFail(
         clangPath,
-        [...request.targetFlags, '-c', request.crt0VerifyPath, '-o', crt0VerifyObjRel],
+        [...request.targetFlags, '-x', 'assembler-with-cpp', '-c', request.crt0VerifyPath, '-o', crt0VerifyObjRel],
         workDir,
         logs,
         'compile',
@@ -405,19 +431,21 @@ export class NativeCompilerToolchain implements ToolchainRunner {
       if (compileHarnessFail) return compileHarnessFail;
 
       // 4. Link with ld.lld -e __verify_main
+      const verifyLinkArgs = [
+        '-T',
+        request.linkerScriptPath,
+        '-e',
+        request.entrySymbol,
+        crt0VerifyObjRel,
+        ...linkObjects,
+        harnessObjRel,
+        ...(builtinsRuntimePath ? [builtinsRuntimePath] : []),
+        '-o',
+        elfRel,
+      ];
       const linkFail = await this.runStepOrFail(
         lldPath,
-        [
-          '-T',
-          request.linkerScriptPath,
-          '-e',
-          request.entrySymbol,
-          crt0VerifyObjRel,
-          ...linkObjects,
-          harnessObjRel,
-          '-o',
-          elfRel,
-        ],
+        verifyLinkArgs,
         workDir,
         logs,
         'link',

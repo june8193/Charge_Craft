@@ -9,6 +9,20 @@ import {
   SRAM_SIZE,
 } from './MemoryMap';
 import type { PeripheralBus } from './Peripherals';
+import {
+  faddF32,
+  fclassF32,
+  fcmpF32,
+  fcvtFromIntF32,
+  fcvtToIntF32,
+  fdivF32,
+  fmaF32,
+  fminmaxF32,
+  fmulF32,
+  fsgnjF32,
+  fsqrtF32,
+  type RoundingMode,
+} from './Rv32fMath';
 
 export type HardFaultKind =
   | 'unmapped_access'
@@ -63,10 +77,12 @@ export class Rv32imCore {
   private readonly flashView = new DataView(this.flashBytes.buffer);
   private readonly sramView = new DataView(this.sramBytes.buffer);
   readonly regs = new Uint32Array(32);
+  readonly fregs = new Uint32Array(32);
 
   pc = FLASH_BASE;
   entryPoint = FLASH_BASE;
   cycleCount = 0;
+  fcsr = 0;
 
   halted = false;
   ebreakHit = false;
@@ -78,6 +94,7 @@ export class Rv32imCore {
   private readonly peripherals: PeripheralBus;
   private mtvec = 0;
   private mcause = 0;
+  private mstatus = 0;
   private activeIrqStack: Array<{ returnPc: number; priority: number; prevMcause: number }> = [];
 
   constructor(peripherals: PeripheralBus) {
@@ -162,6 +179,7 @@ export class Rv32imCore {
   hardwareReset(entryPoint = this.entryPoint): void {
     this.entryPoint = entryPoint >>> 0;
     this.regs.fill(0);
+    this.fregs.fill(0);
     this.sramBytes.fill(0);
     this.pc = this.entryPoint;
     this.halted = false;
@@ -172,6 +190,8 @@ export class Rv32imCore {
     this.faultPc = 0;
     this.mtvec = 0;
     this.mcause = 0;
+    this.mstatus = 0;
+    this.fcsr = 0;
     this.activeIrqStack = [];
   }
 
@@ -199,22 +219,84 @@ export class Rv32imCore {
     this.pc = this.mtvec >>> 0;
   }
 
-  private readCsr(csr: number): number {
-    if (csr === 0x305) {
-      return this.mtvec >>> 0;
-    }
-    if (csr === 0x342) {
-      return this.mcause >>> 0;
-    }
-    return 0;
+  private readonly csrHandlers: Record<
+    number,
+    { fp?: boolean; read: () => number; write: (val: number) => void }
+  > = {
+    0x001: {
+      fp: true,
+      read: () => this.fcsr & 0x1f,
+      write: (v) => {
+        this.fcsr = (this.fcsr & 0xe0) | (v & 0x1f);
+        this.markFpuDirty();
+      },
+    },
+    0x002: {
+      fp: true,
+      read: () => (this.fcsr >>> 5) & 0x7,
+      write: (v) => {
+        this.fcsr = (this.fcsr & 0x1f) | ((v & 0x7) << 5);
+        this.markFpuDirty();
+      },
+    },
+    0x003: {
+      fp: true,
+      read: () => this.fcsr & 0xff,
+      write: (v) => {
+        this.fcsr = v & 0xff;
+        this.markFpuDirty();
+      },
+    },
+    0x300: {
+      read: () => this.mstatus >>> 0,
+      write: (v) => {
+        this.mstatus = v >>> 0;
+      },
+    },
+    0x305: {
+      read: () => this.mtvec >>> 0,
+      write: (v) => {
+        this.mtvec = v >>> 0;
+      },
+    },
+    0x342: {
+      read: () => this.mcause >>> 0,
+      write: (v) => {
+        this.mcause = v >>> 0;
+      },
+    },
+  };
+
+  private isFpuEnabled(): boolean {
+    return (this.mstatus & 0x6000) !== 0;
   }
 
-  private writeCsr(csr: number, val: number): void {
-    const uval = val >>> 0;
-    if (csr === 0x305) {
-      this.mtvec = uval;
-    } else if (csr === 0x342) {
-      this.mcause = uval;
+  private markFpuDirty(): void {
+    this.mstatus = (this.mstatus | 0x6000) >>> 0;
+  }
+
+  private requireRoundingMode(rmField: number, pc: number): RoundingMode | null {
+    const rm = rmField === 7 ? (this.fcsr >>> 5) & 0x7 : rmField;
+    if (rm > 4) {
+      this.triggerFault('illegal_instruction', pc);
+      return null;
+    }
+    return rm as RoundingMode;
+  }
+
+  private commitFpResult(rd: number, bits: number, flags: number): void {
+    this.fregs[rd] = bits >>> 0;
+    this.fcsr = (this.fcsr | (flags & 0x1f)) & 0xff;
+    this.markFpuDirty();
+  }
+
+  private commitIntFpResult(rd: number, value: number, flags: number): void {
+    if (rd !== 0) {
+      this.regs[rd] = value >>> 0;
+    }
+    if (flags !== 0) {
+      this.fcsr = (this.fcsr | (flags & 0x1f)) & 0xff;
+      this.markFpuDirty();
     }
   }
 
@@ -606,6 +688,141 @@ export class Rv32imCore {
         // FENCE -> NOP
         break;
       }
+      case 0x07: {
+        // LOAD-FP (RV32F: FLW)
+        if (!this.isFpuEnabled() || funct3 !== 2) {
+          this.triggerFault('illegal_instruction', pc);
+          return;
+        }
+        const imm = signExtend(insn >>> 20, 12);
+        const addr = (this.regs[rs1] + imm) >>> 0;
+        const val = this.readMem(addr, 4);
+        if (this.faultKind !== null) {
+          return;
+        }
+        this.fregs[rd] = val >>> 0;
+        this.markFpuDirty();
+        break;
+      }
+      case 0x27: {
+        // STORE-FP (RV32F: FSW)
+        if (!this.isFpuEnabled() || funct3 !== 2) {
+          this.triggerFault('illegal_instruction', pc);
+          return;
+        }
+        const imm = signExtend(((insn >>> 20) & 0xfe0) | ((insn >>> 7) & 0x1f), 12);
+        const addr = (this.regs[rs1] + imm) >>> 0;
+        this.writeMem(addr, 4, this.fregs[rs2]);
+        if (this.faultKind !== null) {
+          return;
+        }
+        break;
+      }
+      case 0x43:
+      case 0x47:
+      case 0x4b:
+      case 0x4f: {
+        // FMADD.S / FMSUB.S / FNMSUB.S / FNMADD.S
+        const fmt = funct7 & 0x3;
+        if (!this.isFpuEnabled() || fmt !== 0) {
+          this.triggerFault('illegal_instruction', pc);
+          return;
+        }
+        const rm = this.requireRoundingMode(funct3, pc);
+        if (rm === null) return;
+        const rs3 = (insn >>> 27) & 0x1f;
+        const negProd = opcode === 0x4b || opcode === 0x4f;
+        const negC = opcode === 0x47 || opcode === 0x4f;
+        const res = fmaF32(this.fregs[rs1], this.fregs[rs2], this.fregs[rs3], rm, negProd, negC);
+        this.commitFpResult(rd, res.bits, res.flags);
+        break;
+      }
+      case 0x53: {
+        // OP-FP (RV32F)
+        if (!this.isFpuEnabled()) {
+          this.triggerFault('illegal_instruction', pc);
+          return;
+        }
+        if (funct7 === 0x00 || funct7 === 0x04 || funct7 === 0x08 || funct7 === 0x0c) {
+          const rm = this.requireRoundingMode(funct3, pc);
+          if (rm === null) return;
+          const a = this.fregs[rs1];
+          const b = this.fregs[rs2];
+          const res =
+            funct7 === 0x00
+              ? faddF32(a, b, rm, false)
+              : funct7 === 0x04
+                ? faddF32(a, b, rm, true)
+                : funct7 === 0x08
+                  ? fmulF32(a, b, rm)
+                  : fdivF32(a, b, rm);
+          this.commitFpResult(rd, res.bits, res.flags);
+          break;
+        }
+        if (funct7 === 0x2c && rs2 === 0) {
+          const rm = this.requireRoundingMode(funct3, pc);
+          if (rm === null) return;
+          const res = fsqrtF32(this.fregs[rs1], rm);
+          this.commitFpResult(rd, res.bits, res.flags);
+          break;
+        }
+        if (funct7 === 0x10 && (funct3 === 0 || funct3 === 1 || funct3 === 2)) {
+          // FSGNJ.S / FSGNJN.S / FSGNJX.S
+          const mode = funct3 === 0 ? 'copy' : funct3 === 1 ? 'negate' : 'xor';
+          const bits = fsgnjF32(this.fregs[rs1], this.fregs[rs2], mode);
+          this.commitFpResult(rd, bits, 0);
+          break;
+        }
+        if (funct7 === 0x14 && (funct3 === 0 || funct3 === 1)) {
+          // FMIN.S / FMAX.S
+          const res = fminmaxF32(this.fregs[rs1], this.fregs[rs2], funct3 === 1);
+          this.commitFpResult(rd, res.bits, res.flags);
+          break;
+        }
+        if (funct7 === 0x50 && (funct3 === 0 || funct3 === 1 || funct3 === 2)) {
+          // FLE.S / FLT.S / FEQ.S
+          const op = funct3 === 2 ? 'eq' : funct3 === 1 ? 'lt' : 'le';
+          const res = fcmpF32(this.fregs[rs1], this.fregs[rs2], op);
+          this.commitIntFpResult(rd, res.value, res.flags);
+          break;
+        }
+        if (funct7 === 0x60 && (rs2 === 0 || rs2 === 1)) {
+          // FCVT.W.S / FCVT.WU.S
+          const rm = this.requireRoundingMode(funct3, pc);
+          if (rm === null) return;
+          const res = fcvtToIntF32(this.fregs[rs1], rm, rs2 === 1);
+          this.commitIntFpResult(rd, res.value, res.flags);
+          break;
+        }
+        if (funct7 === 0x68 && (rs2 === 0 || rs2 === 1)) {
+          // FCVT.S.W / FCVT.S.WU
+          const rm = this.requireRoundingMode(funct3, pc);
+          if (rm === null) return;
+          const res = fcvtFromIntF32(this.regs[rs1], rm, rs2 === 1);
+          this.commitFpResult(rd, res.bits, res.flags);
+          break;
+        }
+        if (funct7 === 0x70 && rs2 === 0 && funct3 === 1) {
+          // FCLASS.S
+          this.commitIntFpResult(rd, fclassF32(this.fregs[rs1]), 0);
+          break;
+        }
+        if (funct7 === 0x70 && rs2 === 0 && funct3 === 0) {
+          // FMV.X.W
+          if (rd !== 0) {
+            this.regs[rd] = this.fregs[rs1] >>> 0;
+          }
+          break;
+        }
+        if (funct7 === 0x78 && rs2 === 0 && funct3 === 0) {
+          // FMV.W.X
+          this.fregs[rd] = this.regs[rs1] >>> 0;
+          this.markFpuDirty();
+          break;
+        }
+        this.triggerFault('illegal_instruction', pc);
+        return;
+      }
       case 0x73: {
         // SYSTEM (ECALL / EBREAK / MRET / CSR*)
         const imm12 = insn >>> 20;
@@ -630,15 +847,31 @@ export class Rv32imCore {
           nextPc = frame.returnPc >>> 0;
           break;
         }
-        if (funct3 === 1 || funct3 === 2 || funct3 === 3) {
-          const oldVal = this.readCsr(imm12);
-          const src = this.regs[rs1] >>> 0;
-          if (funct3 === 1) {
-            this.writeCsr(imm12, src);
-          } else if (funct3 === 2 && rs1 !== 0) {
-            this.writeCsr(imm12, oldVal | src);
-          } else if (funct3 === 3 && rs1 !== 0) {
-            this.writeCsr(imm12, oldVal & ~src);
+        if (
+          funct3 === 1 ||
+          funct3 === 2 ||
+          funct3 === 3 ||
+          funct3 === 5 ||
+          funct3 === 6 ||
+          funct3 === 7
+        ) {
+          const handler = this.csrHandlers[imm12];
+          if (handler?.fp && !this.isFpuEnabled()) {
+            this.triggerFault('illegal_instruction', pc);
+            return;
+          }
+          const oldVal = handler ? handler.read() : 0;
+          const isImm = funct3 >= 5;
+          const src = isImm ? rs1 : this.regs[rs1] >>> 0;
+          const op = funct3 & 0x3;
+          if (handler) {
+            if (op === 1) {
+              handler.write(src);
+            } else if (op === 2 && rs1 !== 0) {
+              handler.write(oldVal | src);
+            } else if (op === 3 && rs1 !== 0) {
+              handler.write(oldVal & ~src);
+            }
           }
           if (rd !== 0) {
             this.regs[rd] = oldVal >>> 0;

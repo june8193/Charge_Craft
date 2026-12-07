@@ -130,6 +130,166 @@ const LIMITS_H = `#ifndef _CHARGECRAFT_LIMITS_H
 #endif
 `;
 
+const FLOAT_H = `#ifndef _CHARGECRAFT_FLOAT_H
+#define _CHARGECRAFT_FLOAT_H
+
+#define FLT_RADIX       __FLT_RADIX__
+#define FLT_ROUNDS      1
+#define FLT_EVAL_METHOD __FLT_EVAL_METHOD__
+#define DECIMAL_DIG     __DECIMAL_DIG__
+
+#define FLT_MANT_DIG    __FLT_MANT_DIG__
+#define FLT_DIG         __FLT_DIG__
+#define FLT_DECIMAL_DIG __FLT_DECIMAL_DIG__
+#define FLT_MIN_EXP     __FLT_MIN_EXP__
+#define FLT_MIN_10_EXP  __FLT_MIN_10_EXP__
+#define FLT_MAX_EXP     __FLT_MAX_EXP__
+#define FLT_MAX_10_EXP  __FLT_MAX_10_EXP__
+#define FLT_MIN         __FLT_MIN__
+#define FLT_MAX         __FLT_MAX__
+#define FLT_EPSILON     __FLT_EPSILON__
+#define FLT_TRUE_MIN    __FLT_DENORM_MIN__
+
+#define DBL_MANT_DIG    __DBL_MANT_DIG__
+#define DBL_DIG         __DBL_DIG__
+#define DBL_DECIMAL_DIG __DBL_DECIMAL_DIG__
+#define DBL_MIN_EXP     __DBL_MIN_EXP__
+#define DBL_MIN_10_EXP  __DBL_MIN_10_EXP__
+#define DBL_MAX_EXP     __DBL_MAX_EXP__
+#define DBL_MAX_10_EXP  __DBL_MAX_10_EXP__
+#define DBL_MIN         __DBL_MIN__
+#define DBL_MAX         __DBL_MAX__
+#define DBL_EPSILON     __DBL_EPSILON__
+#define DBL_TRUE_MIN    __DBL_DENORM_MIN__
+
+#define LDBL_MANT_DIG    __LDBL_MANT_DIG__
+#define LDBL_DIG         __LDBL_DIG__
+#define LDBL_DECIMAL_DIG __LDBL_DECIMAL_DIG__
+#define LDBL_MIN_EXP     __LDBL_MIN_EXP__
+#define LDBL_MIN_10_EXP  __LDBL_MIN_10_EXP__
+#define LDBL_MAX_EXP     __LDBL_MAX_EXP__
+#define LDBL_MAX_10_EXP  __LDBL_MAX_10_EXP__
+#define LDBL_MIN         __LDBL_MIN__
+#define LDBL_MAX         __LDBL_MAX__
+#define LDBL_EPSILON     __LDBL_EPSILON__
+#define LDBL_TRUE_MIN    __LDBL_DENORM_MIN__
+
+#endif
+`;
+
+const MATH_H = `#ifndef _CHARGECRAFT_MATH_H
+#define _CHARGECRAFT_MATH_H
+
+#include <stdint.h>
+
+#define NAN       (__builtin_nanf(""))
+#define INFINITY  (__builtin_inff())
+#define HUGE_VALF (__builtin_inff())
+#define HUGE_VAL  (__builtin_inf())
+
+#define isnan(x)    __builtin_isnan(x)
+#define isinf(x)    __builtin_isinf(x)
+#define isfinite(x) __builtin_isfinite(x)
+#define isnormal(x) __builtin_isnormal(x)
+#define signbit(x)  __builtin_signbit(x)
+
+static inline float fabsf(float x) {
+  return __builtin_fabsf(x);
+}
+
+static inline double fabs(double x) {
+  return __builtin_fabs(x);
+}
+
+static inline float __cc_fminmaxf(float a, float b, int is_max) {
+  if (__builtin_isnan(a)) {
+    return b;
+  }
+  if (__builtin_isnan(b)) {
+    return a;
+  }
+  if (a == 0.0f && b == 0.0f) {
+    int choose_a = is_max ? !__builtin_signbit(a) : __builtin_signbit(a);
+    return choose_a ? a : b;
+  }
+  return (is_max ? (a > b) : (a < b)) ? a : b;
+}
+
+static inline float fminf(float a, float b) {
+  return __cc_fminmaxf(a, b, 0);
+}
+
+static inline float fmaxf(float a, float b) {
+  return __cc_fminmaxf(a, b, 1);
+}
+
+static inline float sqrtf(float x) {
+#ifdef __riscv_flen
+  float result;
+  __asm__("fsqrt.s %0, %1" : "=f"(result) : "f"(x));
+  return result;
+#else
+  union {
+    float f;
+    uint32_t u;
+  } v = {x};
+  uint32_t ux = v.u;
+  if (ux == 0U || ux == 0x80000000U) {
+    return x;
+  }
+  if ((ux & 0x7fffffffU) > 0x7f800000U || (ux & 0x80000000U) != 0U) {
+    return NAN;
+  }
+  if (ux == 0x7f800000U) {
+    return x;
+  }
+
+  int32_t exp = (int32_t)(ux >> 23);
+  uint32_t sig = ux & 0x007fffffU;
+  if (exp == 0) {
+    while ((sig & 0x00800000U) == 0U) {
+      sig <<= 1;
+      exp--;
+    }
+    exp++;
+  } else {
+    sig |= 0x00800000U;
+  }
+  exp -= 127;
+  if ((exp & 1) != 0) {
+    sig <<= 1;
+    exp--;
+  }
+  exp = (exp >> 1) + 127;
+
+  uint64_t op = (uint64_t)sig << 27;
+  uint64_t res = 0;
+  uint64_t one = 1ULL << 50;
+  while (one != 0ULL) {
+    if (op >= res + one) {
+      op -= res + one;
+      res += 2ULL * one;
+    }
+    res >>= 1;
+    one >>= 2;
+  }
+
+  uint32_t q = (uint32_t)((res + 2ULL) >> 2);
+  if ((res & 3ULL) == 2ULL && op == 0ULL) {
+    q &= ~1U;
+  }
+  if (q >= 0x01000000U) {
+    q >>= 1;
+    exp++;
+  }
+  v.u = ((uint32_t)exp << 23) | (q & 0x007fffffU);
+  return v.f;
+#endif
+}
+
+#endif
+`;
+
 function buildCrt0Assembly(
   entrySymbol: string,
   targetCall: string,
@@ -171,6 +331,13 @@ ${entrySymbol}:
   la t0, _irq_trap_entry
   csrw mtvec, t0
 
+#ifdef __riscv_flen
+  /* Enable FPU (mstatus.FS = Initial) and reset fcsr */
+  li t0, 0x2000
+  csrs mstatus, t0
+  csrw fcsr, zero
+#endif
+
   call ${targetCall}
 ${extraAfterCall}
 5:
@@ -183,7 +350,11 @@ ${extraAfterCall}
 .globl _irq_trap_entry
 .type _irq_trap_entry, @function
 _irq_trap_entry:
+#ifdef __riscv_flen
+  addi sp, sp, -160
+#else
   addi sp, sp, -64
+#endif
   sw ra, 0(sp)
   sw t0, 4(sp)
   sw t1, 8(sp)
@@ -200,6 +371,30 @@ _irq_trap_entry:
   sw a5, 52(sp)
   sw a6, 56(sp)
   sw a7, 60(sp)
+#ifdef __riscv_flen
+  fsw ft0, 64(sp)
+  fsw ft1, 68(sp)
+  fsw ft2, 72(sp)
+  fsw ft3, 76(sp)
+  fsw ft4, 80(sp)
+  fsw ft5, 84(sp)
+  fsw ft6, 88(sp)
+  fsw ft7, 92(sp)
+  fsw fa0, 96(sp)
+  fsw fa1, 100(sp)
+  fsw fa2, 104(sp)
+  fsw fa3, 108(sp)
+  fsw fa4, 112(sp)
+  fsw fa5, 116(sp)
+  fsw fa6, 120(sp)
+  fsw fa7, 124(sp)
+  fsw ft8, 128(sp)
+  fsw ft9, 132(sp)
+  fsw ft10, 136(sp)
+  fsw ft11, 140(sp)
+  csrr t0, fcsr
+  sw t0, 144(sp)
+#endif
 
   csrr t0, mcause
   andi t0, t0, 7
@@ -209,6 +404,30 @@ _irq_trap_entry:
   lw t1, 0(t1)
   jalr ra, t1, 0
 
+#ifdef __riscv_flen
+  lw t0, 144(sp)
+  csrw fcsr, t0
+  flw ft0, 64(sp)
+  flw ft1, 68(sp)
+  flw ft2, 72(sp)
+  flw ft3, 76(sp)
+  flw ft4, 80(sp)
+  flw ft5, 84(sp)
+  flw ft6, 88(sp)
+  flw ft7, 92(sp)
+  flw fa0, 96(sp)
+  flw fa1, 100(sp)
+  flw fa2, 104(sp)
+  flw fa3, 108(sp)
+  flw fa4, 112(sp)
+  flw fa5, 116(sp)
+  flw fa6, 120(sp)
+  flw fa7, 124(sp)
+  flw ft8, 128(sp)
+  flw ft9, 132(sp)
+  flw ft10, 136(sp)
+  flw ft11, 140(sp)
+#endif
   lw ra, 0(sp)
   lw t0, 4(sp)
   lw t1, 8(sp)
@@ -225,7 +444,11 @@ _irq_trap_entry:
   lw a5, 52(sp)
   lw a6, 56(sp)
   lw a7, 60(sp)
+#ifdef __riscv_flen
+  addi sp, sp, 160
+#else
   addi sp, sp, 64
+#endif
   mret
 .size _irq_trap_entry, . - _irq_trap_entry
 
@@ -1147,6 +1370,55 @@ int verify_main(void) {
 }
 `;
 
+const VERIFY_CONTRACT_B3_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_B3_H
+#define _CHARGECRAFT_VERIFY_CONTRACT_B3_H
+
+#include "b3_filter_lab.h"
+
+void b3_filter_init(B3FilterState *state, float init_current_a, float init_temp_c);
+void b3_filter_step(B3FilterState *state, uint16_t raw_current_adc, uint16_t raw_temp_adc);
+
+#endif
+`;
+
+const VERIFY_HARNESS_B3_C = `#include <stdint.h>
+#include <mcu.h>
+#include "verify_contract_b3.h"
+
+extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+
+#define B3_CYCLE_BUDGET 30000u
+
+int verify_main(void) {
+  B3FilterState st;
+  b3_filter_init(&st, 0.0f, 25.0f);
+
+  /* 64-sample step response: 800 * 0.02 = 16.0 A, (1400 - 500) * 0.05 = 45.0 C */
+  uint32_t start_cyc = SYS->CYCLE_LO;
+  for (uint32_t i = 0u; i < 64u; ++i) {
+    b3_filter_step(&st, 800u, 1400u);
+  }
+  uint32_t end_cyc = SYS->CYCLE_LO;
+  uint32_t elapsed = end_cyc - start_cyc;
+
+  /* Scenario 1: Filter convergence accuracy */
+  if (st.current_a < 15.8f || st.current_a > 16.2f) {
+    __verify_report(1u, 1u, 16000u, (uint32_t)(st.current_a * 1000.0f));
+  }
+  if (st.temp_c < 44.5f || st.temp_c > 45.5f) {
+    __verify_report(1u, 1u, 45000u, (uint32_t)(st.temp_c * 1000.0f));
+  }
+
+  /* Scenario 2: Cycle budget (Soft-Float or double promotion exceeds 30,000 cycles) */
+  if (elapsed > B3_CYCLE_BUDGET) {
+    __verify_report(1u, 2u, B3_CYCLE_BUDGET, elapsed);
+  }
+
+  __verify_report(0u, 2u, 0u, elapsed);
+  return 0;
+}
+`;
+
 const VERIFY_CONTRACT_2_3_H = `#ifndef _CHARGECRAFT_VERIFY_CONTRACT_2_3_H
 #define _CHARGECRAFT_VERIFY_CONTRACT_2_3_H
 
@@ -1577,6 +1849,8 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/include/stdbool.h': STDBOOL_H,
   'system/include/stddef.h': STDDEF_H,
   'system/include/limits.h': LIMITS_H,
+  'system/include/float.h': FLOAT_H,
+  'system/include/math.h': MATH_H,
   'system/crt0.s': CRT0_S,
   'system/crt0_verify.s': CRT0_VERIFY_S,
   'system/verify_contract_0_1.h': VERIFY_CONTRACT_0_1_H,
@@ -1598,6 +1872,8 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/verify_harness_2_2.c': VERIFY_HARNESS_2_2_C,
   'system/verify_contract_b1.h': VERIFY_CONTRACT_B1_H,
   'system/verify_harness_b1.c': VERIFY_HARNESS_B1_C,
+  'system/verify_contract_b3.h': VERIFY_CONTRACT_B3_H,
+  'system/verify_harness_b3.c': VERIFY_HARNESS_B3_C,
   'system/verify_contract_2_3.h': VERIFY_CONTRACT_2_3_H,
   'system/verify_harness_2_3.c': VERIFY_HARNESS_2_3_C,
   'system/verify_contract_2_4.h': VERIFY_CONTRACT_2_4_H,
@@ -1638,12 +1914,13 @@ const STAGE_PROGRESS_RANK: Record<string, number> = {
   'ch3-cert': 17,
   '4-1': 18,
   '4-2': 19,
-  '4-3': 20,
-  '4-4': 21,
-  'ch4-cert': 21,
-  '5-1': 22,
-  '5-2': 23,
-  'ch5-cert': 23,
+  b3: 20,
+  '4-3': 21,
+  '4-4': 22,
+  'ch4-cert': 22,
+  '5-1': 23,
+  '5-2': 24,
+  'ch5-cert': 24,
 };
 
 export function getStageRank(stageId?: string): number {

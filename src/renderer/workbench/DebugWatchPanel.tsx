@@ -234,11 +234,20 @@ const WATCHED_MMIO_REGISTERS: readonly MmioWatchSpec[] = [
   },
 ];
 
-const FORMAT_CYCLE: readonly WatchVariableFormat[] = ['uint', 'int', 'hex'];
+const FORMAT_CYCLE_DEFAULT: readonly WatchVariableFormat[] = ['uint', 'int', 'hex'];
+const FORMAT_CYCLE_4B: readonly WatchVariableFormat[] = ['uint', 'int', 'hex', 'float'];
+const FORMAT_CYCLE_8B: readonly WatchVariableFormat[] = ['uint', 'int', 'hex', 'double'];
 
-function nextFormat(current: WatchVariableFormat): WatchVariableFormat {
-  const idx = FORMAT_CYCLE.indexOf(current);
-  return FORMAT_CYCLE[(idx + 1) % FORMAT_CYCLE.length];
+function getFormatCycle(size: number): readonly WatchVariableFormat[] {
+  if (size === 4) return FORMAT_CYCLE_4B;
+  if (size === 8) return FORMAT_CYCLE_8B;
+  return FORMAT_CYCLE_DEFAULT;
+}
+
+function nextFormat(current: WatchVariableFormat, size: number): WatchVariableFormat {
+  const cycle = getFormatCycle(size);
+  const idx = cycle.indexOf(current);
+  return cycle[(idx + 1) % cycle.length];
 }
 
 export function DebugWatchPanel({ snapshot }: DebugWatchPanelProps) {
@@ -322,7 +331,7 @@ export function DebugWatchPanel({ snapshot }: DebugWatchPanelProps) {
                       onClick={() =>
                         setFormats((prev) => ({
                           ...prev,
-                          [v.name]: nextFormat(fmt),
+                          [v.name]: nextFormat(fmt, v.size),
                         }))
                       }
                     >

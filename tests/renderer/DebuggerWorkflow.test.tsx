@@ -8,6 +8,8 @@ import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
+import { DebugWatchPanel } from '../../src/renderer/workbench/DebugWatchPanel';
+import type { SimulationSnapshot } from '../../src/core/simulation/SimulationSession';
 
 function createDebuggerTestBridge(initialCode: string): WorkspaceBridgeApi {
   const base = createInMemoryWorkspaceBridge();
@@ -190,4 +192,87 @@ describe('Step Debugger, Gutter Breakpoints, MMIO Bitfields & Global Watch (Rend
     expect(gpioDocView).not.toHaveTextContent(/Live:/);
     expect(gpioDocView.querySelector('[data-bitfield-active], .is-bitfield-active')).toBeNull();
   }, 15_000);
+
+  it('cycles 4-byte scalars through float and 8-byte scalars through double in DebugWatchPanel', () => {
+    const f32Buf = new ArrayBuffer(4);
+    new DataView(f32Buf).setFloat32(0, 0.85, true);
+    const f64Buf = new ArrayBuffer(8);
+    new DataView(f64Buf).setFloat64(0, 3.141592653589793, true);
+
+    const snapshot: SimulationSnapshot = {
+      status: 'paused',
+      cycleCount: 10,
+      elapsedMs: 0.001,
+      pc: 0,
+      location: { file: 'src/main.c', line: 5, column: 1 },
+      sysRstSr: 1,
+      sysCycleLo: 10,
+      sysCycleHi: 0,
+      gpioDir: 0,
+      gpioOut: 0,
+      gpioIn: 0,
+      uart0Sr: 1,
+      adc0Cr: 0,
+      adc0Sr: 0,
+      adc0Dr: 0,
+      irqCtrlIer: 0,
+      irqCtrlIpr: 0,
+      irqCtrlPrio0: 0,
+      irqCtrlGie: 0,
+      tim0Cr: 0,
+      tim0Psc: 0,
+      tim0Arr: 1000,
+      tim0Ccr: 500,
+      tim0Sr: 0,
+      tim0Ier: 0,
+      tim0Cnt: 0,
+      cpVoltageMv: 12000,
+      ppVoltageMv: 4500,
+      contactorCoilOn: false,
+      statusLedOn: false,
+      faultLedOn: false,
+      auxInputOn: false,
+      diodeShort: false,
+      cpGlitchActive: false,
+      hardFault: null,
+      watchVariables: [
+        { name: 'g_flt', address: 0x20000000, size: 4, rawBytes: [...new Uint8Array(f32Buf)], isScalar: true },
+        { name: 'g_dbl', address: 0x20000008, size: 8, rawBytes: [...new Uint8Array(f64Buf)], isScalar: true },
+        { name: 'g_byte', address: 0x20000010, size: 1, rawBytes: [42], isScalar: true },
+      ],
+    };
+
+    render(<DebugWatchPanel snapshot={snapshot} />);
+
+    // 4-byte: uint -> int -> hex -> float -> uint
+    const fltBtn = screen.getByTestId('watch-format-g_flt');
+    expect(fltBtn).toHaveTextContent('uint');
+    fireEvent.click(fltBtn);
+    expect(fltBtn).toHaveTextContent('int');
+    fireEvent.click(fltBtn);
+    expect(fltBtn).toHaveTextContent('hex');
+    fireEvent.click(fltBtn);
+    expect(fltBtn).toHaveTextContent('float');
+    expect(screen.getByTestId('watch-var-g_flt')).toHaveTextContent('0.85');
+    fireEvent.click(fltBtn);
+    expect(fltBtn).toHaveTextContent('uint');
+
+    // 8-byte: uint -> int -> hex -> double -> uint
+    const dblBtn = screen.getByTestId('watch-format-g_dbl');
+    expect(dblBtn).toHaveTextContent('uint');
+    fireEvent.click(dblBtn);
+    fireEvent.click(dblBtn);
+    fireEvent.click(dblBtn);
+    expect(dblBtn).toHaveTextContent('double');
+    expect(screen.getByTestId('watch-var-g_dbl')).toHaveTextContent('3.141592653589793');
+    fireEvent.click(dblBtn);
+    expect(dblBtn).toHaveTextContent('uint');
+
+    // 1-byte: uint -> int -> hex -> uint (no float/double)
+    const byteBtn = screen.getByTestId('watch-format-g_byte');
+    fireEvent.click(byteBtn);
+    fireEvent.click(byteBtn);
+    fireEvent.click(byteBtn);
+    expect(byteBtn).toHaveTextContent('uint');
+  });
 });

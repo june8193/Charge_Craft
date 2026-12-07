@@ -86,7 +86,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **진단 카드 탭** | `Auto-Error / Diag (N)`, `Datasheet: ...`, `⚡ Quick Fix` | `DiagnosticsDrawer.tsx` (`activeTab === 'diag'`) | 빌드/런타임 에러 카드 목록. 클릭 시 해당 파일·줄로 이동하고 인라인 용어 강조(툴팁·팝오버)·매뉴얼 링크·Quick Fix 제공 |
 | **원본 빌드 로그 탭** | `Raw Log` | `DiagnosticsDrawer.tsx` (`activeTab === 'raw'`) | 컴파일러·링커의 원본 텍스트 출력 로그 뷰 |
 | **전처리 미리보기 탭** | `.i Preview` | `DiagnosticsDrawer.tsx` (`activeTab === 'preprocessed'`) | 마지막 성공 빌드의 전처리(`.i`) 결과 코드 뷰 |
-| **워치 · MMIO 패널 (DebugWatchPanel)** | `Watch & MMIO`, `32-bit MMIO (SYS / GPIO / UART0 / ADC0 / TIM0 / IRQ_CTRL / EXTI / WDT)`, `Global Variables (.symtab)` | `src/renderer/workbench/DebugWatchPanel.tsx` | 현재(또는 스냅샷 커서) 시점의 PC, 전 주변장치(`SYS`·`GPIO`·`UART0`·`ADC0`·`TIM0`·`IRQ_CTRL`·`EXTI`·`WDT`) 32비트 MMIO 레지스터·비트필드(범용 GPIO 핀 `P8`/`P2`/`P1`/`P0` 등 표기), `.symtab` 전역변수(`uint`/`int`/`hex` 순환) 표시 |
+| **워치 · MMIO 패널 (DebugWatchPanel)** | `Watch & MMIO`, `32-bit MMIO (SYS / GPIO / UART0 / ADC0 / TIM0 / IRQ_CTRL / EXTI / WDT)`, `Global Variables (.symtab)` | `src/renderer/workbench/DebugWatchPanel.tsx` | 현재(또는 스냅샷 커서) 시점의 PC, 전 주변장치(`SYS`·`GPIO`·`UART0`·`ADC0`·`TIM0`·`IRQ_CTRL`·`EXTI`·`WDT`) 32비트 MMIO 레지스터·비트필드(범용 GPIO 핀 `P8`/`P2`/`P1`/`P0` 등 표기), `.symtab` 전역변수(4B 스칼라 `uint`/`int`/`hex`/`float`, 8B 스칼라 `uint`/`int`/`hex`/`double`, 1B·2B 스칼라 `uint`/`int`/`hex` 순환) 표시 |
 | **UART 시리얼 모니터 탭** | `UART0` (`UART0 Serial Console`), `Clear` | `DiagnosticsDrawer.tsx` (`activeTab === 'uart0'`) | 가상 MCU `UART0` 송신 텍스트 출력 뷰 (스테이지 `1-4` 클리어 시 해금) |
 
 ### 도킹 문서 & 도움말 (`FloatingDatasheet` & 에디터 문서 탭)
@@ -114,10 +114,10 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | --- | --- | --- | --- |
 | **빌드 파이프라인 오버레이 (BuildPipelineOverlay)** | `[2. Build Pipeline]`, `Build Now`, `Lab & Code로 돌아가기`, `Makefile SSOT` | `src/renderer/workbench/BuildPipelineOverlay.tsx` | 스테이지 `2-2` 이후 해금되는 전처리→컴파일→링킹 시각화·설정 오버레이 |
 | **컴파일 타겟 카드** | `1. Compile Targets (.c → .o)` | `BuildPipelineOverlay.tsx` | 컴파일 대상 `.c` 소스 체크박스 목록 (Ch 4에서는 읽기 전용) |
-| **컴파일러 플래그 카드** | `2. Compiler Flags`, `-Wall`, `-O2`, `Include Paths (-I)`, `Macro Defines (-D)` | `BuildPipelineOverlay.tsx` | 경고/최적화 옵션 및 `-I`/`-D` 태그 에디터 |
+| **컴파일러 플래그 카드** | `2. Compiler Flags (-I / -D / -Wall / -O2 / FPU)`, `-Wall`, `-O2`, `-march=rv32imf (단정밀도 HW FPU)`, `-Wdouble-promotion (double 암묵적 승격 경고)`, `Include Paths (-I)`, `Macro Defines (-D)` | `BuildPipelineOverlay.tsx` | 경고/최적화/단정밀도 FPU/`-Wdouble-promotion` 옵션 및 `-I`/`-D` 태그 에디터 (Ch 3+ `Makefile SSOT` 구간에서는 `Makefile`에 선언된 플래그 상태를 읽기 전용으로 반영) |
 | **링크 타겟 카드** | `3. Link Targets (.o → .elf)` | `BuildPipelineOverlay.tsx` | 최종 `.elf`에 링크할 `.o` 오브젝트 선택 목록 |
 | **아티팩트 파이프라인 노드** | `4. Artifact Pipeline Nodes (.i / .o / .elf)`, `Rebuilt`/`Cached` | `BuildPipelineOverlay.tsx` (`.cc-pipeline-nodes`) | `.c → .i → .o → .elf` 흐름 버튼 및 증분 빌드 상태 배지 |
-| **아티팩트 인스펙터 패널** | `.i Preprocessed Inspector`, `.o Symbol Table`, `.elf Memory Map` | `BuildPipelineOverlay.tsx` (`artifact-inspector-panel`) | 선택한 `.i` 코드, `.o` 심볼 테이블(`T/U/t`), `.elf` Flash/SRAM 섹션 맵 표시 |
+| **아티팩트 인스펙터 패널** | `.i Preprocessed Inspector`, `.o Symbol Table`, `Soft-Float`, `.elf Memory Map` | `BuildPipelineOverlay.tsx` (`artifact-inspector-panel`) | 선택한 `.i` 코드, `.o` 심볼 테이블(`T/U/t` 및 Soft-Float 런타임 헬퍼 심볼 `Soft-Float` 배지), `.elf` Flash/SRAM 섹션 맵 표시 |
 | **Makefile 미리보기 / SSOT 카드** | `5. Active Makefile (SSOT)` / `5. Read-Only Makefile Preview` | `BuildPipelineOverlay.tsx` (`build-makefile-preview`) | 생성된 Makefile 또는 Ch 4 활성 Makefile 내용 표시 카드 |
 | **테크 트리 오버레이 (TechTreeOverlay)** | `Abstraction Ladder — 5-Chapter Tech Tree & Certification`, `.zip 백업 내보내기`/`가져오기`, `Lab & Code로 돌아가기`, `← 홈 화면` | `src/renderer/workbench/TechTreeOverlay.tsx` | 5개 챕터 진행도, 수직 PCB 의존성 트리, 스테이지 선택/이동, 마일스톤 스냅샷·백업 및 홈 화면 복귀(`[← 홈 화면]`)를 관리하는 전체 화면 오버레이 |
 | **테크 트리 툴바 · 조작 안내** | `CH 1`~`CH 5`, `이동: 휠 스크롤 / 빈 공간 드래그 \| 줌: Ctrl + 휠 또는 좌측 하단 버튼 \| 열기: 더블클릭` | `TechTreeOverlay.tsx` (`.cc-tech-toolbar`) | 챕터별 퀵 점프 버튼(`cleared/total`)과 트리 이동·줌·열기 조작 안내 바 |

@@ -53,11 +53,23 @@ describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)
 
     const treeAfterCh3 = registry.getTechTree(afterCh3);
     const ch4AfterCh3 = treeAfterCh3.chapters.find((c) => c.id === 'ch4');
-    expect(ch4AfterCh3?.nodes.map((n) => n.id)).toEqual(['4-1', '4-2', '4-3', 'ch4-cert']);
+    expect(ch4AfterCh3?.nodes.map((n) => n.id)).toEqual(['4-1', '4-2', '4-3', 'b3', 'ch4-cert']);
     expect(ch4AfterCh3?.nodes.find((n) => n.id === '4-1')?.status).toBe('active');
     expect(ch4AfterCh3?.nodes.find((n) => n.id === '4-2')?.status).toBe('active');
     expect(ch4AfterCh3?.nodes.find((n) => n.id === '4-3')?.status).toBe('active');
+    expect(ch4AfterCh3?.nodes.find((n) => n.id === 'b3')?.status).toBe('locked');
     expect(ch4AfterCh3?.nodes.find((n) => n.id === 'ch4-cert')?.status).toBe('locked');
+
+    // Clearing 4-2 unlocks optional bonus b3, while ch4-cert remains locked without 4-1 & 4-3
+    const after42 = registry.withUnlockedDefaults({
+      ...afterCh3,
+      '4-2': { status: 'cleared' },
+    });
+    expect(after42.b3).toEqual({ status: 'not_started' });
+    const treeAfter42 = registry.getTechTree(after42);
+    expect(
+      treeAfter42.chapters.find((c) => c.id === 'ch4')?.nodes.find((n) => n.id === 'b3')?.status,
+    ).toBe('active');
 
     // Partial completion (4-1 & 4-2 only) must keep ch4-cert locked
     const partialTree = registry.getTechTree({
@@ -79,10 +91,9 @@ describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)
     });
     expect(readyForCert['ch4-cert']).toEqual({ status: 'not_started' });
     const readyTree = registry.getTechTree(readyForCert);
-    expect(
-      readyTree.chapters.find((c) => c.id === 'ch4')?.nodes.find((n) => n.id === 'ch4-cert')
-        ?.status,
-    ).toBe('active');
+    const ch4CertNode = readyTree.chapters.find((c) => c.id === 'ch4')?.nodes.find((n) => n.id === 'ch4-cert');
+    expect(ch4CertNode?.status).toBe('active');
+    expect(ch4CertNode?.requires).not.toContain('b3');
   });
 
   it('4-1 verifies 100ms cutoff (with ~20ms mechanical delay) and relay weld permanent State F latch, rejecting missing weld/latch checks', async () => {
@@ -202,6 +213,7 @@ describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)
 
   it('re-verifies cleared Ch 4 stages via recheckCh4Stages and marks regressions non-blocking', async () => {
     expect(CH4_GENERAL_STAGE_IDS).toEqual(['4-1', '4-2', '4-3']);
+    expect(CH4_GENERAL_STAGE_IDS).not.toContain('b3');
 
     const engine = new BuildEngine(new NativeCompilerToolchain());
     const regressedVfs = createCh4Vfs('4-2', { checkOvertemp: 0 });

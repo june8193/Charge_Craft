@@ -9,6 +9,8 @@ export interface BuildConfiguration {
   defines: string[];
   wall: boolean;
   optLevel: OptimizationLevel;
+  useHwFpu?: boolean;
+  wDoublePromotion?: boolean;
 }
 
 export function sourceToObjectPath(sourcePath: string): string {
@@ -17,6 +19,39 @@ export function sourceToObjectPath(sourcePath: string): string {
 
 export function sourceToPreprocessedPath(sourcePath: string): string {
   return `build/${sourcePath.replace(/\.c$/i, '.i')}`;
+}
+
+const SOFT_FLOAT_HELPER_RE =
+  /^__(?:add|sub|mul|div|neg|eq|ne|le|lt|ge|gt|unord|cmp|powi)[sd]f[23]$|^__(?:fix|fixuns)[sd]f[sd]i$|^__(?:float|floatun)[sd]i[sd]f$|^__(?:extendsfdf2|truncdfsf2)$/;
+
+/**
+ * Returns true if the symbol name is a compiler-rt / libgcc Soft-Float runtime helper.
+ */
+export function isSoftFloatHelperSymbol(symbolName: string): boolean {
+  return SOFT_FLOAT_HELPER_RE.test(symbolName);
+}
+
+/**
+ * Returns true if the last -march= flag in the list enables single-precision HW FPU (-march=rv32imf).
+ */
+export function hasHwFpuMarchFlag(flags: readonly string[]): boolean {
+  const marchFlags = flags.filter((f) => f.startsWith('-march='));
+  return marchFlags.length > 0 && marchFlags[marchFlags.length - 1] === '-march=rv32imf';
+}
+
+/**
+ * Maps extracted compiler extra flags into BuildConfiguration flag options.
+ */
+export function buildFlagOptionsFromExtraFlags(
+  extraFlags: readonly string[],
+): Pick<BuildConfiguration, 'wall' | 'optLevel' | 'useHwFpu' | 'wDoublePromotion'> {
+  const flagSet = new Set(extraFlags);
+  return {
+    wall: flagSet.has('-Wall'),
+    optLevel: flagSet.has('-O2') ? '-O2' : '-O0',
+    useHwFpu: hasHwFpuMarchFlag(extraFlags),
+    wDoublePromotion: flagSet.has('-Wdouble-promotion'),
+  };
 }
 
 export function createDefaultBuildConfiguration(
@@ -34,6 +69,8 @@ export function createDefaultBuildConfiguration(
     defines: [],
     wall: false,
     optLevel: '-O0',
+    useHwFpu: false,
+    wDoublePromotion: false,
   };
 }
 
@@ -63,6 +100,8 @@ export function normalizeBuildConfiguration(
     defines,
     wall: Boolean(raw.wall),
     optLevel: raw.optLevel === '-O2' ? '-O2' : '-O0',
+    useHwFpu: Boolean(raw.useHwFpu),
+    wDoublePromotion: Boolean(raw.wDoublePromotion),
   };
 }
 
@@ -236,13 +275,14 @@ export function applyStageStarterFiles<
 function formatMakefileContent(config: BuildConfiguration, headerComment: string): string {
   const cflags = [
     '--target=riscv32-unknown-elf',
-    '-march=rv32im',
+    config.useHwFpu ? '-march=rv32imf' : '-march=rv32im',
     '-mabi=ilp32',
     '-ffreestanding',
     '-nostdlib',
     '-g',
     config.optLevel,
     ...(config.wall ? ['-Wall'] : []),
+    ...(config.wDoublePromotion ? ['-Wdouble-promotion'] : []),
     ...config.includeDirs.map((dir) => `-I${dir}`),
     ...config.defines.map((def) => `-D${def}`),
   ];

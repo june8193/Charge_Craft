@@ -255,5 +255,14 @@ describe('recommendNextStage', () => {
       'ch5-cert': { status: 'cleared' },
     };
     expect(recommendNextStage('2-2', progress, registry)?.id).toBe('b1');
+
+    // After 4-2 is cleared while 4-3 is still active, main stage 4-3 is preferred over bonus b3
+    const ch4Progress: Record<string, StageProgressEntry> = {
+      ...progress,
+      '4-2': { status: 'cleared' },
+      '4-3': { status: 'not_started' },
+    };
+    delete ch4Progress['ch4-cert'];
+    expect(recommendNextStage('4-2', ch4Progress, registry)?.id).toBe('4-3');
   });
 });

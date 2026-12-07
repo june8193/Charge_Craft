@@ -1,3 +1,5 @@
+import { isSoftFloatHelperSymbol } from './BuildConfig';
+
 export type BuildStage = 'makefile' | 'preprocess' | 'compile' | 'link' | 'runtime';
 export type DiagnosticSeverity = 'error' | 'warning';
 
@@ -90,6 +92,13 @@ function explainClangMessage(
       manualSectionId: 'c-syntax',
     };
   }
+  if (/-Wdouble-promotion|implicit conversion increases floating-point precision/i.test(message)) {
+    return {
+      explanation:
+        '단정밀도 FPU(-march=rv32imf) 환경에서 f 접미사가 없는 실수 리터럴(예: 0.85)은 double로 처리되어 float 값이 double로 암묵적 승격되고 느린 Soft-Float 루틴으로 폴백됩니다. 리터럴 끝에 f 접미사(예: 0.85f)를 붙이거나 float 캐스팅을 사용하세요.',
+      manualSectionId: 'c-fpu-guide',
+    };
+  }
   if (/incompatible|passing .* to parameter/i.test(message)) {
     return {
       explanation: '변수 또는 포인터의 자료형(타입)이 일치하지 않습니다. 캐스팅이나 포인터 타입(volatile uint32_t *)을 확인하세요.',
@@ -111,8 +120,15 @@ function explainClangMessage(
 function explainLinkerMessage(message: string): { explanation: string; manualSectionId: string } {
   const undefMatch = /undefined symbol:\s*(.+)$/i.exec(message);
   if (undefMatch) {
+    const symName = undefMatch[1].trim();
+    if (isSoftFloatHelperSymbol(symName)) {
+      return {
+        explanation: `심볼 '${symName}'은(는) 컴파일러가 생성한 Soft-Float 실수 연산 런타임 헬퍼 심볼입니다. libclang_rt.builtins.a 링크 상태나 단정밀도 FPU(-march=rv32imf) 및 f 접미사(0.85f) 사용 여부를 확인하세요.`,
+        manualSectionId: 'linker-symbols',
+      };
+    }
     return {
-      explanation: `심볼 '${undefMatch[1].trim()}'의 정의를 찾을 수 없습니다. 함수 이름 오타나 본문 구현 누락이 없는지 확인하세요.`,
+      explanation: `심볼 '${symName}'의 정의를 찾을 수 없습니다. 함수 이름 오타나 본문 구현 누락이 없는지 확인하세요.`,
       manualSectionId: 'linker-symbols',
     };
   }

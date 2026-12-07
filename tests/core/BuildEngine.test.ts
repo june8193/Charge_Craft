@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generateReadOnlyMakefile } from '../../src/core/build/BuildConfig';
 import { BuildEngine } from '../../src/core/build/BuildEngine';
 import { resolveAddressToLocation } from '../../src/core/build/ElfParser';
+import { SimulationSession } from '../../src/core/simulation/SimulationSession';
 import { STAGE_1_1_STARTER_MAIN_C, SYSTEM_OVERLAY_FILES } from '../../src/core/starter/starterFiles';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
@@ -335,5 +336,226 @@ describe('BuildEngine (Real Native Clang/LLD Integration)', () => {
     ]);
     expect(result.memoryMap.sections.find((s) => s.name === '.text')?.size).toBeGreaterThan(0);
     expect(result.memoryMap.flashUsedBytes).toBeGreaterThan(0);
+  });
+
+  it('links soft-float runtime automatically across build and Makefile paths and executes IEEE-754 ops on Virtual MCU', async () => {
+    const mainC = `#include <stdint.h>
+volatile float f_in1 = 3.5f;
+volatile float f_in2 = -1.25f;
+volatile float f_add, f_sub, f_mul, f_div, f_neg;
+volatile double d_in1 = 10.5;
+volatile double d_in2 = 2.0;
+volatile double d_add, d_sub, d_mul, d_div, d_from_f;
+volatile float f_from_d;
+volatile int32_t i32_from_f, i32_from_d;
+volatile uint32_t u32_from_f;
+volatile int64_t i64_from_d;
+volatile uint64_t u64_from_d;
+volatile float f_from_i32, f_from_i64;
+volatile double d_from_i32, d_from_u64;
+volatile uint32_t cmp_mask = 0;
+
+int main(void) {
+  float a = f_in1;
+  float b = f_in2;
+  f_add = a + b;
+  f_sub = a - b;
+  f_mul = a * b;
+  f_div = a / b;
+  f_neg = -b;
+
+  double da = d_in1;
+  double db = d_in2;
+  d_add = da + db;
+  d_sub = da - db;
+  d_mul = da * db;
+  d_div = da / db;
+
+  d_from_f = (double)a;
+  f_from_d = (float)da;
+
+  i32_from_f = (int32_t)b;
+  u32_from_f = (uint32_t)a;
+  i32_from_d = (int32_t)(-da);
+  i64_from_d = (int64_t)(-123456789012.0);
+  u64_from_d = (uint64_t)(987654321098.0);
+
+  f_from_i32 = (float)(-42);
+  f_from_i64 = (float)(1000000000000LL);
+  d_from_i32 = (double)(-42);
+  d_from_u64 = (double)(1234567890123ULL);
+
+  if (a > b) cmp_mask |= 1u << 0;
+  if (b < a) cmp_mask |= 1u << 1;
+  if (a != b) cmp_mask |= 1u << 2;
+  if (a == 3.5f) cmp_mask |= 1u << 3;
+  if (da >= db) cmp_mask |= 1u << 4;
+  if (db <= da) cmp_mask |= 1u << 5;
+  if (-0.0f == 0.0f) cmp_mask |= 1u << 6;
+
+  __asm__ volatile("ebreak");
+  return 0;
+}
+`;
+    const vfs = createVfs(mainC);
+    const buildRes = await engine.build(vfs);
+    if (!buildRes.ok) {
+      throw new Error(`Expected soft-float build ok, got (${buildRes.failedStage}): ${buildRes.rawLog}`);
+    }
+
+    const session = new SimulationSession();
+    session.loadElf(buildRes.elf);
+    const stepRes = session.step(200_000);
+    expect(stepRes.status).toBe('halted');
+    const snap = session.getSnapshot();
+    expect(snap.hardFault).toBeNull();
+
+    const watchByName = new Map(snap.watchVariables.map((w) => [w.name, w]));
+    const readBytes = (symName: string, expectedSize: number): DataView => {
+      const entry = watchByName.get(symName);
+      expect(entry).toBeDefined();
+      expect(entry!.rawBytes.length).toBeGreaterThanOrEqual(expectedSize);
+      return new DataView(Uint8Array.from(entry!.rawBytes).buffer);
+    };
+    const readF32 = (symName: string): number => readBytes(symName, 4).getFloat32(0, true);
+    const readF64 = (symName: string): number => readBytes(symName, 8).getFloat64(0, true);
+    const readU32 = (symName: string): number => readBytes(symName, 4).getUint32(0, true);
+    const readI64 = (symName: string): bigint => readBytes(symName, 8).getBigInt64(0, true);
+    const readU64 = (symName: string): bigint => readBytes(symName, 8).getBigUint64(0, true);
+
+    expect(readF32('f_add')).toBeCloseTo(2.25, 6);
+    expect(readF32('f_sub')).toBeCloseTo(4.75, 6);
+    expect(readF32('f_mul')).toBeCloseTo(-4.375, 6);
+    expect(readF32('f_div')).toBeCloseTo(-2.8, 6);
+    expect(readF32('f_neg')).toBeCloseTo(1.25, 6);
+
+    expect(readF64('d_add')).toBeCloseTo(12.5, 12);
+    expect(readF64('d_sub')).toBeCloseTo(8.5, 12);
+    expect(readF64('d_mul')).toBeCloseTo(21.0, 12);
+    expect(readF64('d_div')).toBeCloseTo(5.25, 12);
+    expect(readF64('d_from_f')).toBeCloseTo(3.5, 12);
+    expect(readF32('f_from_d')).toBeCloseTo(10.5, 6);
+
+    expect(readU32('i32_from_f') | 0).toBe(-1);
+    expect(readU32('u32_from_f')).toBe(3);
+    expect(readU32('i32_from_d') | 0).toBe(-10);
+    expect(readI64('i64_from_d')).toBe(-123456789012n);
+    expect(readU64('u64_from_d')).toBe(987654321098n);
+
+    expect(readF32('f_from_i32')).toBe(-42.0);
+    expect(readF32('f_from_i64')).toBeCloseTo(1e12, -6);
+    expect(readF64('d_from_i32')).toBe(-42.0);
+    expect(readF64('d_from_u64')).toBe(1234567890123);
+    expect(readU32('cmp_mask')).toBe(0x7f);
+
+    // Makefile path also links soft-float cleanly
+    const mkVfs = new WorkspaceVfs({
+      overlayFiles: SYSTEM_OVERLAY_FILES,
+      playerFiles: [
+        { path: 'src/main.c', content: mainC, mtimeSeq: 1 },
+        {
+          path: 'Makefile',
+          content: generateReadOnlyMakefile({
+            compileSources: ['src/main.c'],
+            linkObjects: ['build/src/main.o'],
+            includeDirs: [],
+            defines: [],
+            wall: true,
+            optLevel: '-O0',
+          }),
+          mtimeSeq: 2,
+        },
+      ],
+    });
+    const mkRes = await engine.buildFromMakefile(mkVfs);
+    expect(mkRes.ok).toBe(true);
+
+    // Integer-only program does not pull in unused soft-float symbols
+    const intOnlyRes = await engine.build(createVfs('int main(void) { return 0; }\n'));
+    expect(intOnlyRes.ok).toBe(true);
+    if (intOnlyRes.ok) {
+      expect(intOnlyRes.elf.symbols.some((s) => s.name === '__addsf3' || s.name === '__adddf3')).toBe(false);
+    }
+  });
+
+  it('provides freestanding <float.h> and lightweight <math.h> without external libm dependencies', async () => {
+    const mainC = `#include <stdint.h>
+#include <float.h>
+#include <math.h>
+
+volatile int32_t flt_radix = FLT_RADIX;
+volatile int32_t flt_mant = FLT_MANT_DIG;
+volatile int32_t flt_dig = FLT_DIG;
+volatile int32_t dbl_mant = DBL_MANT_DIG;
+volatile float flt_eps = FLT_EPSILON;
+volatile float flt_max = FLT_MAX;
+volatile double dbl_max = DBL_MAX;
+
+volatile float out_fabsf, out_fminf, out_fmaxf, out_fmin_nan, out_sqrt2, out_sqrt9, out_sqrt0, out_sqrt_neg;
+volatile double out_fabs;
+volatile uint32_t checks_mask = 0;
+
+int main(void) {
+  float neg = -4.5f;
+  double dneg = -7.25;
+  out_fabsf = fabsf(neg);
+  out_fabs = fabs(dneg);
+  out_fminf = fminf(3.0f, -2.0f);
+  out_fmaxf = fmaxf(3.0f, -2.0f);
+  out_fmin_nan = fminf(NAN, 3.0f);
+  out_sqrt2 = sqrtf(2.0f);
+  out_sqrt9 = sqrtf(9.0f);
+  out_sqrt0 = sqrtf(0.0f);
+  out_sqrt_neg = sqrtf(-1.0f);
+
+  if (isnan(NAN)) checks_mask |= 1u << 0;
+  if (!isnan(1.0f)) checks_mask |= 1u << 1;
+  if (isinf(INFINITY)) checks_mask |= 1u << 2;
+  if (!isinf(1.0f)) checks_mask |= 1u << 3;
+  if (isfinite(1.0f) && !isfinite(INFINITY) && !isfinite(NAN)) checks_mask |= 1u << 4;
+  if (isnan(out_sqrt_neg)) checks_mask |= 1u << 5;
+  if (FLT_MIN > 0.0f && FLT_MAX > 1e30f && DBL_MIN > 0.0) checks_mask |= 1u << 6;
+
+  __asm__ volatile("ebreak");
+  return 0;
+}
+`;
+    const buildRes = await engine.build(createVfs(mainC));
+    if (!buildRes.ok) {
+      throw new Error(`Expected <float.h>/<math.h> build ok, got (${buildRes.failedStage}): ${buildRes.rawLog}`);
+    }
+
+    const session = new SimulationSession();
+    session.loadElf(buildRes.elf);
+    const stepRes = session.step(200_000);
+    expect(stepRes.status).toBe('halted');
+    const snap = session.getSnapshot();
+    expect(snap.hardFault).toBeNull();
+
+    const watchByName = new Map(snap.watchVariables.map((w) => [w.name, w]));
+    const readView = (name: string): DataView => {
+      const entry = watchByName.get(name);
+      expect(entry).toBeDefined();
+      return new DataView(Uint8Array.from(entry!.rawBytes).buffer);
+    };
+
+    expect(readView('flt_radix').getInt32(0, true)).toBe(2);
+    expect(readView('flt_mant').getInt32(0, true)).toBe(24);
+    expect(readView('flt_dig').getInt32(0, true)).toBe(6);
+    expect(readView('dbl_mant').getInt32(0, true)).toBe(53);
+    expect(readView('flt_eps').getFloat32(0, true)).toBeCloseTo(1.1920929e-7, 12);
+    expect(readView('flt_max').getFloat32(0, true)).toBeGreaterThan(3.4e38);
+    expect(readView('dbl_max').getFloat64(0, true)).toBeGreaterThan(1.7e308);
+
+    expect(readView('out_fabsf').getFloat32(0, true)).toBe(4.5);
+    expect(readView('out_fabs').getFloat64(0, true)).toBe(7.25);
+    expect(readView('out_fminf').getFloat32(0, true)).toBe(-2.0);
+    expect(readView('out_fmaxf').getFloat32(0, true)).toBe(3.0);
+    expect(readView('out_fmin_nan').getFloat32(0, true)).toBe(3.0);
+    expect(readView('out_sqrt2').getFloat32(0, true)).toBeCloseTo(Math.SQRT2, 6);
+    expect(readView('out_sqrt9').getFloat32(0, true)).toBe(3.0);
+    expect(readView('out_sqrt0').getFloat32(0, true)).toBe(0.0);
+    expect(Number.isNaN(readView('out_sqrt_neg').getFloat32(0, true))).toBe(true);
+    expect(readView('checks_mask').getUint32(0, true)).toBe(0x7f);
   });
 });

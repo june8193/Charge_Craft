@@ -4,6 +4,7 @@ import {
   DEFAULT_STAGE_ID,
 } from '../../src/core/curriculum/CurriculumRegistry';
 import { computeVerticalTechTreeLayout } from '../../src/core/curriculum/techTreeLayout';
+import { resolveManualSymbol } from '../../src/core/curriculum/ManualSymbolIndex';
 
 describe('CurriculumRegistry', () => {
   const registry = new CurriculumRegistry();
@@ -773,5 +774,56 @@ describe('CurriculumRegistry', () => {
     const staticInlineConcept = concepts11.find((c) => c.id === 'concept-static-inline');
     expect(staticInlineConcept?.unlocked).toBe(true);
     expect(staticInlineConcept?.unlockedFromStage).toBe('1-1');
+  });
+
+  it('relaxes 1-5/ADC0 float wording and provides NXP S32K FPU comparison manual, concepts, and B3 briefing without answer code', () => {
+    const registry = new CurriculumRegistry();
+
+    const adc0 = registry.getManualSection('mcu-adc0', '1-5')!;
+    const adc0Text = adc0.paragraphs.join('\n');
+    expect(adc0Text).not.toContain('금지');
+    expect(adc0Text).toContain('Soft-Float');
+
+    const stage15 = registry.getStage('1-5')!;
+    expect(stage15.briefing.constraints.join('\n')).not.toContain('금지');
+    expect(stage15.briefing.constraints.join('\n')).toContain('Soft-Float');
+
+    const fpuGuide = registry.getManualSection('c-fpu-guide', 'b3')!;
+    expect(fpuGuide.unlocked).toBe(true);
+    expect(fpuGuide.unlockedFromStage).toBe('2-2');
+    const fpuText = [...fpuGuide.paragraphs, fpuGuide.summary].join('\n');
+    expect(fpuText).toContain('S32K11x');
+    expect(fpuText).toContain('S32K14x');
+    expect(fpuText).toContain('CPACR');
+    expect(fpuText).toContain('mstatus.FS');
+    expect(fpuText).toContain('ISR Stacking');
+    expect(fpuText).toContain('-Wdouble-promotion');
+    expect(fpuText).toContain('NaN');
+
+    const b3Concepts = registry.getConceptEntries('b3');
+    for (const id of [
+      'concept-soft-float',
+      'concept-rv32f',
+      'concept-double-promotion',
+      'concept-fpu-isr-stacking',
+      'concept-nan-safety',
+    ]) {
+      const entry = b3Concepts.find((c) => c.id === id);
+      expect(entry?.unlocked).toBe(true);
+      expect(entry?.relatedManualSectionId).toBe('c-fpu-guide');
+    }
+
+    for (const sym of ['isnan', 'isfinite', 'sqrtf', 'NAN', 'FLT_EPSILON']) {
+      expect(resolveManualSymbol(sym)?.manualSectionId).toBe('c-fpu-guide');
+    }
+
+    const b3 = registry.getStage('b3')!;
+    expect(b3.chapterId).toBe('ch4');
+    expect(b3.hints).toHaveLength(3);
+    for (const hint of b3.hints) {
+      expect(hint.penalty).toBe(0);
+      expect(hint.body).not.toContain('0.85f');
+      expect(hint.body).not.toContain('0.15f');
+    }
   });
 });
