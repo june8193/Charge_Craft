@@ -1,5 +1,7 @@
 # 03 — 누적 회귀 경고 실시간 연동 및 UI 용어 사전 최신화
 
+Status: resolved
+
 **Spec:** [spec.md](../spec.md)
 
 **What to build:** `Verify` 통과 직후 백그라운드에서 실행되는 누적 회귀 재검증 결과(`needs_reverify`)를 열려 있는 클리어 모달과 `Testbed` 인라인 `PASS` 카드의 경고 배너에 실시간 반영하고, `docs/ui-glossary.md`를 최신화한다.

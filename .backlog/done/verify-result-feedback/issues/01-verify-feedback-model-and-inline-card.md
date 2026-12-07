@@ -1,5 +1,7 @@
 # 01 — Verify 결과 상태 모델 및 Testbed 인라인 결과 카드
 
+Status: resolved
+
 **Spec:** [spec.md](../spec.md)
 
 **What to build:** Verify 결과 피드백 순수 상태·추천 모델과 `Testbed` 내 인라인 결과 카드(`PASS` / `FAIL` / `BUILD ERROR`, 시나리오별 체크리스트, stale 배지, CTA 버튼, `×` 닫기)를 구현해 사용자가 Verify 직후 결과를 즉시 파악할 수 있는 E2E 경로를 만든다.
