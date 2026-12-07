@@ -543,6 +543,39 @@ export function hydrateLoadedDockedWorkspace(
   };
 }
 
+export function createSeededWorkspaceVfs(
+  overlayFiles?: Record<string, string>,
+  starterFiles?: Record<string, string>,
+  playerFiles?: readonly PlayerFileRecord[],
+): WorkspaceVfs {
+  const vfs = new WorkspaceVfs({
+    overlayFiles,
+    playerFiles,
+  });
+  if (starterFiles) {
+    for (const [path, content] of Object.entries(starterFiles)) {
+      vfs.seedIfAbsent(path, content);
+    }
+  }
+  return vfs;
+}
+
+export function createInitialDockedLayout(viewport: ViewportSize): DockedWorkbenchLayout {
+  const defaultLayout = createDefaultDockedWorkbenchLayout(viewport);
+  return clampDockedWorkbenchLayout(
+    {
+      ...defaultLayout,
+      activeMode: 'tech_tree',
+      leftSidebar: {
+        ...defaultLayout.leftSidebar,
+        view: 'briefing',
+        isOpen: true,
+      },
+    },
+    viewport,
+  );
+}
+
 /**
  * Persists and restores player workspace files (excluding build artifacts),
  * stage progress, milestone snapshots, and viewport-clamped workbench layout as SaveEnvelope v3.
@@ -605,29 +638,9 @@ export class WorkspacePersistence {
   }
 
   async resetDocked(options: ResetDockedWorkspaceOptions): Promise<LoadedDockedWorkspace> {
-    const vfs = new WorkspaceVfs({
-      overlayFiles: options.overlayFiles,
-    });
-    if (options.starterFiles) {
-      for (const [path, content] of Object.entries(options.starterFiles)) {
-        vfs.seedIfAbsent(path, content);
-      }
-    }
-
+    const vfs = createSeededWorkspaceVfs(options.overlayFiles, options.starterFiles);
     const buildConfig = normalizeBuildConfiguration(undefined, vfs.getPlayerFiles());
-    const defaultLayout = createDefaultDockedWorkbenchLayout(options.viewport);
-    const layout = clampDockedWorkbenchLayout(
-      {
-        ...defaultLayout,
-        activeMode: 'tech_tree',
-        leftSidebar: {
-          ...defaultLayout.leftSidebar,
-          view: 'briefing',
-          isOpen: true,
-        },
-      },
-      options.viewport,
-    );
+    const layout = createInitialDockedLayout(options.viewport);
     const stageProgress: Record<string, StageProgressEntry> = {};
     const milestoneSnapshots: Record<string, MilestoneSnapshotRecord> = {};
 

@@ -11,6 +11,8 @@ import {
   applyScenarioRevisionMigration,
   cloneSourceFiles,
   compareStorageKeys,
+  createInitialDockedLayout,
+  createSeededWorkspaceVfs,
   isBinaryArtifact,
   migrateLegacyLayoutToDocked,
   type DockedWorkbenchLayout,
@@ -23,6 +25,9 @@ import {
 import {
   BACKUPS_ROOT_PREFIX,
   CURRENT_SCHEMA_VERSION,
+  DEFAULT_FALLBACK_VIEWPORT,
+  DEFAULT_SAVE_ID,
+  DEFAULT_SAVE_NAME,
   LEGACY_WORKSPACE_KEY,
   SAVES_INDEX_KEY,
   SAVES_ROOT_PREFIX,
@@ -80,6 +85,7 @@ export interface LoadSaveOptions {
   starterFiles?: Record<string, string>;
   viewport: ViewportSize;
   stageScenarioRevs?: Record<string, number>;
+  setActive?: boolean;
 }
 
 export interface LoadedSaveV4 {
@@ -103,6 +109,13 @@ export interface ListSavesResult {
   saves: SaveSummary[];
 }
 
+export interface CreateSaveOptions {
+  name?: string;
+  viewport: ViewportSize;
+  overlayFiles?: Record<string, string>;
+  starterFiles?: Record<string, string>;
+}
+
 export interface LegacyMigrationResult {
   migrated: boolean;
   saveId?: string;
@@ -118,8 +131,8 @@ type ClassifiedManifest =
   | { kind: 'legacy'; schemaVersion: number; parsed: Record<string, unknown>; name?: string }
   | { kind: 'v4'; manifest: SaveManifestV4 };
 
-const DEFAULT_FALLBACK_VIEWPORT: ViewportSize = { width: 1280, height: 720 };
 let backupSeq = 0;
+let saveIdSeq = 0;
 
 function createBackupId(prefix: string): string {
   backupSeq += 1;
@@ -265,6 +278,29 @@ export class SaveDirectoryStore {
     this.migrationRegistry = migrationRegistry;
   }
 
+  private async allocateUniqueSaveId(prefix = 'save'): Promise<string> {
+    const existingKeys = await this.storage.listKeys(SAVES_ROOT_PREFIX);
+    const existingIds = new Set<string>();
+    for (const key of existingKeys) {
+      if (key === SAVES_INDEX_KEY) {
+        continue;
+      }
+      const rest = key.slice(`${SAVES_ROOT_PREFIX}/`.length);
+      const slashIdx = rest.indexOf('/');
+      if (slashIdx > 0) {
+        existingIds.add(rest.slice(0, slashIdx));
+      }
+    }
+
+    let candidate = '';
+    do {
+      saveIdSeq += 1;
+      candidate = `${prefix}-${Date.now()}-${saveIdSeq}`;
+    } while (existingIds.has(candidate));
+
+    return validateSingleSegmentId(candidate, 'saveId');
+  }
+
   private async readIndex(): Promise<SaveIndex> {
     const raw = await this.storage.readText(SAVES_INDEX_KEY);
     if (!raw) {
@@ -386,6 +422,40 @@ export class SaveDirectoryStore {
     return bundle.manifest;
   }
 
+  async createSave(options: CreateSaveOptions): Promise<LoadedSaveV4> {
+    const index = await this.readIndex();
+    const saveId = await this.allocateUniqueSaveId('save');
+    const trimmedName = options.name?.trim();
+    const existingCount = Object.keys(index.saves).length;
+    const name = trimmedName && trimmedName.length > 0 ? trimmedName : `새 세이브 ${existingCount + 1}`;
+
+    const vfs = createSeededWorkspaceVfs(options.overlayFiles, options.starterFiles);
+
+    const buildConfig = normalizeBuildConfiguration(undefined, vfs.getPlayerFiles());
+    const layout = createInitialDockedLayout(options.viewport);
+    const stageProgress: Record<string, StageProgressEntry> = {};
+    const milestoneSnapshots: Record<string, MilestoneSnapshotRecord> = {};
+
+    const manifest = await this.saveSave(saveId, {
+      name,
+      activeStageId: layout.activeStageId,
+      vfs,
+      layout,
+      stageProgress,
+      milestoneSnapshots,
+      buildConfig,
+    });
+
+    return {
+      manifest,
+      vfs,
+      layout,
+      stageProgress,
+      milestoneSnapshots,
+      buildConfig,
+    };
+  }
+
   async saveSave(saveId: string, input: SaveWorkspaceV4Input): Promise<SaveManifestV4> {
     const id = validateSingleSegmentId(saveId, 'saveId');
     const now = input.updatedAt ?? new Date().toISOString();
@@ -504,8 +574,8 @@ export class SaveDirectoryStore {
       classified.kind === 'legacy' ? classified.schemaVersion : CURRENT_SCHEMA_VERSION;
     const rawData = classified.kind === 'legacy' ? classified.parsed : classified.manifest;
 
-    const saveId = validateSingleSegmentId(options?.defaultSaveId ?? 'default', 'saveId');
-    const saveName = options?.defaultSaveName ?? '기본 세이브';
+    const saveId = validateSingleSegmentId(options?.defaultSaveId ?? DEFAULT_SAVE_ID, 'saveId');
+    const saveName = options?.defaultSaveName ?? DEFAULT_SAVE_NAME;
     const now = new Date().toISOString();
     const backupId = createBackupId(`legacy-v${schemaVersion}`);
 
@@ -531,6 +601,7 @@ export class SaveDirectoryStore {
   private async inspectSaveSummary(
     saveId: string,
     indexEntry?: SaveIndexEntry,
+    isActive = false,
   ): Promise<SaveSummary> {
     const id = validateSingleSegmentId(saveId, 'saveId');
     const raw = await this.storage.readText(saveManifestKey(id));
@@ -541,6 +612,7 @@ export class SaveDirectoryStore {
         id,
         name: indexEntry?.name ?? id,
         status: 'corrupt',
+        isActive,
         error: `Missing save.json for save "${id}"`,
       };
     }
@@ -549,6 +621,7 @@ export class SaveDirectoryStore {
         id,
         name: classified.name ?? indexEntry?.name ?? id,
         status: 'corrupt',
+        isActive,
         ...(classified.schemaVersion !== undefined ? { schemaVersion: classified.schemaVersion } : {}),
         error: classified.error,
       };
@@ -558,6 +631,7 @@ export class SaveDirectoryStore {
         id,
         name: classified.name ?? indexEntry?.name ?? id,
         status: 'future_version',
+        isActive,
         schemaVersion: classified.schemaVersion,
         error: classified.error,
       };
@@ -571,6 +645,7 @@ export class SaveDirectoryStore {
         id,
         name: classified.name ?? indexEntry?.name ?? id,
         status: 'ok',
+        isActive,
         schemaVersion: classified.schemaVersion,
         activeStageId:
           typeof legacyLayout?.activeStageId === 'string' ? legacyLayout.activeStageId : '1-1',
@@ -587,6 +662,7 @@ export class SaveDirectoryStore {
       id: manifest.id,
       name: manifest.name,
       status: 'ok',
+      isActive,
       schemaVersion: manifest.schemaVersion,
       createdAt: manifest.createdAt,
       updatedAt: manifest.updatedAt,
@@ -619,7 +695,13 @@ export class SaveDirectoryStore {
 
     const saves: SaveSummary[] = [];
     for (const saveId of [...discoveredIds].sort(compareStorageKeys)) {
-      saves.push(await this.inspectSaveSummary(saveId, index.saves[saveId]));
+      saves.push(
+        await this.inspectSaveSummary(
+          saveId,
+          index.saves[saveId],
+          saveId === index.lastActiveSaveId,
+        ),
+      );
     }
 
     return {
@@ -660,15 +742,11 @@ export class SaveDirectoryStore {
       manifest.domains?.firmware?.fileMeta,
     );
 
-    const vfs = new WorkspaceVfs({
-      overlayFiles: options.overlayFiles,
+    const vfs = createSeededWorkspaceVfs(
+      options.overlayFiles,
+      options.starterFiles,
       playerFiles,
-    });
-    if (options.starterFiles) {
-      for (const [path, content] of Object.entries(options.starterFiles)) {
-        vfs.seedIfAbsent(path, content);
-      }
-    }
+    );
 
     const milestoneSnapshots: Record<string, MilestoneSnapshotRecord> = {};
     if (manifest.milestoneSnapshots && typeof manifest.milestoneSnapshots === 'object') {
@@ -707,6 +785,10 @@ export class SaveDirectoryStore {
       options.stageScenarioRevs,
     );
 
+    if (options.setActive) {
+      await this.upsertIndexEntry(manifest, true);
+    }
+
     return {
       manifest,
       vfs,
@@ -717,5 +799,124 @@ export class SaveDirectoryStore {
       ...(manifest.domains?.hardware ? { hardware: manifest.domains.hardware } : {}),
       ...(circuitFiles ? { circuitFiles } : {}),
     };
+  }
+
+  private async readNonQuarantinedManifest(
+    saveId: string,
+  ): Promise<{ id: string; classified: Exclude<ClassifiedManifest, { kind: 'missing' | 'corrupt' | 'future_version' }> }> {
+    const id = validateSingleSegmentId(saveId, 'saveId');
+    const raw = await this.storage.readText(saveManifestKey(id));
+    const classified = classifySaveManifestRaw(id, raw);
+    if (classified.kind === 'missing') {
+      throw new SaveQuarantineError(id, 'corrupt', `Missing save.json for save "${id}"`);
+    }
+    assertNotQuarantined(id, classified);
+    return { id, classified };
+  }
+
+  private async writeUpdatedOrMigratedManifest(
+    targetId: string,
+    classified: Exclude<ClassifiedManifest, { kind: 'missing' | 'corrupt' | 'future_version' }>,
+    options: { name: string; createdAt?: string; now: string },
+  ): Promise<SaveManifestV4> {
+    if (classified.kind === 'legacy') {
+      const bundle = this.migrationRegistry.run(classified.parsed, {
+        defaultViewport: DEFAULT_FALLBACK_VIEWPORT,
+        saveId: targetId,
+        saveName: options.name,
+        now: options.now,
+      });
+      return this.writeMigratedBundle(targetId, bundle, false);
+    }
+
+    const manifest: SaveManifestV4 = {
+      ...classified.manifest,
+      id: targetId,
+      name: options.name,
+      ...(options.createdAt ? { createdAt: options.createdAt } : {}),
+      updatedAt: options.now,
+    };
+    await this.storage.writeTextAtomic(
+      saveManifestKey(targetId),
+      JSON.stringify(manifest, null, 2),
+    );
+    await this.upsertIndexEntry(manifest, false);
+    return manifest;
+  }
+
+  private async readAndInspectSaveSummary(saveId: string): Promise<SaveSummary> {
+    const index = await this.readIndex();
+    return this.inspectSaveSummary(saveId, index.saves[saveId], index.lastActiveSaveId === saveId);
+  }
+
+  async renameSave(saveId: string, newName: string): Promise<SaveSummary> {
+    const trimmedName = newName.trim();
+    if (!trimmedName) {
+      throw new Error('Save name must not be empty');
+    }
+
+    const { id, classified } = await this.readNonQuarantinedManifest(saveId);
+    const now = new Date().toISOString();
+    if (classified.kind === 'legacy') {
+      const backupId = createBackupId(`save-${id}-v${classified.schemaVersion}`);
+      await this.storage.copyTree(saveRootPrefix(id), `${BACKUPS_ROOT_PREFIX}/${backupId}`);
+    }
+    await this.writeUpdatedOrMigratedManifest(id, classified, {
+      name: trimmedName,
+      now,
+    });
+
+    return this.readAndInspectSaveSummary(id);
+  }
+
+  async duplicateSave(saveId: string, newName?: string): Promise<SaveSummary> {
+    const { id, classified } = await this.readNonQuarantinedManifest(saveId);
+
+    const sourceName =
+      classified.kind === 'v4'
+        ? classified.manifest.name
+        : classified.name ?? (await this.readIndex()).saves[id]?.name ?? id;
+    const trimmedName = newName?.trim();
+    const targetName =
+      trimmedName && trimmedName.length > 0 ? trimmedName : `${sourceName} (복사본)`;
+
+    const newId = await this.allocateUniqueSaveId('save');
+    await this.storage.copyTree(saveRootPrefix(id), saveRootPrefix(newId));
+
+    const now = new Date().toISOString();
+    await this.writeUpdatedOrMigratedManifest(newId, classified, {
+      name: targetName,
+      createdAt: now,
+      now,
+    });
+
+    return this.readAndInspectSaveSummary(newId);
+  }
+
+  async deleteSave(saveId: string): Promise<ListSavesResult> {
+    const id = validateSingleSegmentId(saveId, 'saveId');
+    await this.storage.deleteTree(saveRootPrefix(id));
+
+    const index = await this.readIndex();
+    delete index.saves[id];
+
+    if (index.lastActiveSaveId === id) {
+      index.lastActiveSaveId = null;
+      await this.writeIndex(index);
+      const listed = await this.listSaves();
+      const okSaves = listed.saves.filter((s) => s.status === 'ok');
+      okSaves.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+      const nextActive = okSaves[0]?.id ?? null;
+      if (nextActive) {
+        const refreshed = await this.readIndex();
+        refreshed.lastActiveSaveId = nextActive;
+        await this.writeIndex(refreshed);
+        return this.listSaves();
+      }
+      return listed;
+    }
+
+    await this.writeIndex(index);
+    return this.listSaves();
   }
 }

@@ -11,6 +11,9 @@ export const SAVES_ROOT_PREFIX = 'saves';
 export const SAVES_INDEX_KEY = 'saves/index.json';
 export const BACKUPS_ROOT_PREFIX = 'backups';
 export const LEGACY_WORKSPACE_KEY = 'workspace.json';
+export const DEFAULT_SAVE_ID = 'default';
+export const DEFAULT_SAVE_NAME = '기본 세이브';
+export const DEFAULT_FALLBACK_VIEWPORT = { width: 1280, height: 720 } as const;
 
 export type SaveHealthStatus = 'ok' | 'future_version' | 'corrupt';
 
@@ -69,6 +72,7 @@ export interface SaveSummary {
   id: string;
   name: string;
   status: SaveHealthStatus;
+  isActive?: boolean;
   error?: string;
   schemaVersion?: number;
   createdAt?: string;

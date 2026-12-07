@@ -5,6 +5,7 @@ import type {
   AuxiliaryCommand,
   AuxiliarySyncState,
   AuxiliaryWindowTarget,
+  CreateSavePayload,
   IPC_CHANNELS as IpcChannelsContract,
   WorkspaceBridgeApi,
   WorkspaceSavePayload,
@@ -18,6 +19,12 @@ const IPC_CHANNELS: typeof IpcChannelsContract = {
   WORKSPACE_LOAD: 'charge-craft:workspace:load',
   WORKSPACE_SAVE: 'charge-craft:workspace:save',
   WORKSPACE_RESET: 'charge-craft:workspace:reset',
+  SAVES_LIST: 'charge-craft:saves:list',
+  SAVES_CREATE: 'charge-craft:saves:create',
+  SAVES_LOAD: 'charge-craft:saves:load',
+  SAVES_RENAME: 'charge-craft:saves:rename',
+  SAVES_DUPLICATE: 'charge-craft:saves:duplicate',
+  SAVES_DELETE: 'charge-craft:saves:delete',
   BUILD_RUN: 'charge-craft:build:run',
   BUILD_VERIFY: 'charge-craft:build:verify',
   AUX_OPEN: 'charge-craft:aux:open',
@@ -54,6 +61,16 @@ const api: WorkspaceBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SAVE, payload),
   resetWorkspace: (viewport: ViewportSize) =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_RESET, viewport),
+  listSaves: () => ipcRenderer.invoke(IPC_CHANNELS.SAVES_LIST),
+  createSave: (payload?: CreateSavePayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SAVES_CREATE, payload),
+  loadSave: (saveId: string, viewport?: ViewportSize) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SAVES_LOAD, saveId, viewport),
+  renameSave: (saveId: string, newName: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SAVES_RENAME, saveId, newName),
+  duplicateSave: (saveId: string, newName?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SAVES_DUPLICATE, saveId, newName),
+  deleteSave: (saveId: string) => ipcRenderer.invoke(IPC_CHANNELS.SAVES_DELETE, saveId),
   buildProject: (
     playerFiles: PlayerFileRecord[],
     stageId?: string,
