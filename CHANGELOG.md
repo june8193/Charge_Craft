@@ -5,6 +5,19 @@
 
 ---
 
+## [2.5.0] - 2026-12-08
+
+### Added
+- **다중 세이브 프로필 · 디렉토리 저장 구조(`v4`) · 선언적 마이그레이션**: 세이브별 독립 디렉토리(`saves/<saveId>/`, `files/` SSOT, `circuits/` 확장 슬롯)와 순차 마이그레이션 파이프라인(`v1→v2→v3→v4`, 사전 백업 및 상위 버전·손상 세이브 격리, ADR-0010), 홈 화면 `세이브 관리` 모달(불러오기·이름 변경·복제·삭제·ZIP 내보내기/가져오기), 비파괴적 `새 세이브 시작` 모달 및 v1~v4 ZIP 백업 호환·안전한 가져오기 확인 모달 추가 ([상세 스펙](.backlog/done/multi-save-migration-system/spec.md))
+- **게임 타이틀 홈 화면(`HomeScreen`) & 인게임 복귀 흐름**: 앱 실행 시 최근 세이브 요약·진행도 바·최신 `Chapter Certification` 배지를 표시하는 타이틀 홈 화면(`D2`)과 `이어하기`/`새로 시작`→테크 트리 진입 흐름, 인게임 `File > 홈 화면으로`·테크 트리 `[← 홈 화면]` 복귀 시 자동 저장 플러시·시뮬레이션 정지·보조 창 정리 기능 추가 ([상세 스펙](.backlog/done/gamified-home-screen-onboarding/spec.md))
+- **RV32IM Soft-Float 런타임 · 선택적 RV32F 하드웨어 FPU · Ch 4 보너스 Stage `B3`**: 순수 RV32IM Soft-Float 빌트인 라이브러리(`libsoftfloat.a`) 및 `<float.h>`/`<math.h>` 헤더, 선택적 단정밀도 하드웨어 FPU(`-march=rv32imf -mabi=ilp32`)와 `crt0` ISR FPU 컨텍스트 보호(ADR-0009), 빌드 파이프라인 FPU/`-Wdouble-promotion` 플래그·`Soft-Float` 심볼 배지·`float`/`double` Watch 표시, Ch 4 보너스 스테이지 `B3` 및 S32K FPU 매뉴얼 추가 ([상세 스펙](.backlog/done/float-and-fpu-operations/spec.md))
+- **Ch 1 Stage `1-1` 비트마스킹 공용 함수**: `include/bit_utils.h` 4종 공용 함수를 구현·검증하는 Stage `1-1` 및 자동 채점 하네스를 신설하고, 기존 Ch 1 스테이지를 `1-2`~`1-5`로 재번호화하며 `v2→v3` 세이브 자동 마이그레이션과 `1-2` 이중 해법(직접 비트 연산/`bit_utils.h` 재사용) 지원 추가 ([상세 스펙](.backlog/done/bitmask-common-functions/spec.md))
+- **Verify 인라인 결과 카드 · 클리어 모달 · 백그라운드 누적 회귀 경고**: `Testbed` 인라인 `PASS`/`FAIL`/`BUILD ERROR` 결과 카드(코드 수정 시 `코드 수정됨 · 재검증 필요` stale 배지), `PASS` 클리어 모달과 다음 스테이지 이동 CTA, 백그라운드 누적 회귀 재검증(`needs_reverify`) 실시간 경고 배너 및 회귀 스테이지 바로가기 추가 ([상세 스펙](.backlog/done/verify-result-feedback/spec.md))
+
+### Changed
+- **앱 다크 테마 토큰 통일 · 단색 SVG 아이콘 · UI 크롬 폴리싱**: CSS 디자인 토큰 및 다크 `color-scheme`·E1 스크롤바를 통일하고 OS 이모지를 1.5px 단색 SVG 아이콘(`WorkbenchIcons`)으로 전면 교체했으며, A2 세그먼트 Top HUD·Testbed B1·Briefing C1·HomeScreen D2 레이아웃을 다듬고 `docs/ui-glossary.md`를 최신화 ([상세 스펙](.backlog/done/refine-app-theme/spec.md))
+- **GPIO 데이터시트 정적화 및 `Watch & MMIO` 전체 주변장치 확장**: GPIO 데이터시트를 범용 16핀 명세·핀 할당 딥링크·정적 4레지스터 비트 레이아웃으로 분리하고 Live 표시를 제거하는 대신 하단 `Watch & MMIO` 패널을 전체 주변장치 레지스터로 확장 ([상세 스펙](.backlog/done/gpio-datasheet-refinement/spec.md))
+
 ## [2.4.1] - 2026-12-07
 
 ### Fixed
