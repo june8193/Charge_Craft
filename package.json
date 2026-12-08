@@ -16,6 +16,9 @@
     "electron:start": "npm run electron:build && electron .",
     "electron:dist": "npm run electron:build && electron-builder",
     "electron:dist:dir": "npm run electron:build && electron-builder --dir",
+    "promo:dev": "vite --config vite.promo.config.ts",
+    "promo:build": "vite build --config vite.promo.config.ts",
+    "promo:preview": "vite preview --config vite.promo.config.ts",
     "toolchain:setup": "node scripts/setup-llvm-sidecar.mjs"
   },
   "dependencies": {
