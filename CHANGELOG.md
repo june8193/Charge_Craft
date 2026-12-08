@@ -5,6 +5,15 @@
 
 ---
 
+## [2.6.0] - 2026-12-08
+
+### Added
+- **스테이지 진입 목표 설명 다이얼로그(`StageGoalDialog`)**: Stage `0-1`의 기존 `SpotlightOverlay` 온보딩은 유지하면서 `1-1`~`ch5-cert` 24개 전 스테이지(보너스 `b1`~`b3`, `Chapter Certification` 포함) 진입 시 전용 짧은 인트로(`headline`, `oneLiner`, 핵심 포인트 3줄, 목표 콜아웃)와 단일 기본 버튼(`미션 시작하기 →` / 클리어 재진입 시 `CLEARED` 배지 및 `확인`)을 표시하고, `Build Pipeline`/`Tech Tree` 단순 모드 복귀 시 재오픈을 방지하는 중앙 목표 다이얼로그 추가 ([상세 스펙](.backlog/done/stage-goal-dialog/spec.md))
+- **공식 홍보 웹사이트 · 전용 `업데이트 소식` 페이지(`/changelog/`) · GitHub Pages 자동 배포**: Electron 데스크톱 번들과 완전 격리된 다크 에디토리얼 정적 멀티페이지(`promo:build`)를 구축해 4탭 UI 쇼케이스 슬롯, GitHub Releases `latest` API 기반 Windows 인스톨러(`.exe`) 직접 다운로드 및 SmartScreen 3단계 설치 안내, `CHANGELOG.md` 정제 파서 연동 전용 `/changelog/` 페이지, `master` 푸시 시 자동 배포되는 GitHub Actions 워크플로우(`.github/workflows/deploy-pages.yml`) 추가 ([상세 스펙](.backlog/done/promotional-page/spec.md))
+
+### Changed
+- **에디터 탭 타이포그래피 통일 · 에디터 연결형(Style A) UI · 2패인 포커스 구분**: 에디터 탭과 보조 창(`AuxiliaryWindowView`) 헤더 타이틀을 `Pretendard Variable`(`--cc-font-ui`, `12.5px`) 및 `210px` 1줄 말줄임으로 통일하고, `.c`/`.h`/`Makefile`/일반 파일·`Reference Manual` 문서·`Oscilloscope` 구분 순수 벡터 SVG 아이콘, 상단 `2px` 스틸블루 액센트와 바닥선 없는 연결형 활성 탭, 비활성 탭 호버 닫기 버튼 노출, 2패인 비활성 패인 액센트 톤다운을 적용하며 `docs/ui-glossary.md`를 최신화 ([상세 스펙](.backlog/done/editor-tab-font-redesign/spec.md))
+
 ## [2.5.0] - 2026-12-08
 
 ### Added
