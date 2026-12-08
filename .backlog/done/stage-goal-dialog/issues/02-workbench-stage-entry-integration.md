@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-stage-intro-schema-and-dialog-model
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 테크 트리에서 `1-1` 이상 스테이지 진입 시(미클리어·클리어 재진입 모두) `StageGoalDialog`가 자동 표시된다.
 - [ ] `VerifyClearModal`, 인라인 결과 카드, 회귀 경고 배너의 스테이지 이동 CTA 클릭 시 대상 스테이지의 `StageGoalDialog`가 표시된다.

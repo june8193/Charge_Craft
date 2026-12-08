@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-stage-intro-schema-and-dialog-model, 02-workbench-stage-entry-integration
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `0-1`을 제외한 24개 모든 플레이 가능 스테이지(`1-1` ~ `ch5-cert`)에 `intro`(`headline`, `oneLiner`, `bullets` 3개, `goal`) 데이터를 작성한다.
 - [ ] 각 스테이지의 `intro` 문구가 `GLOSSARY.md` 도메인 용어를 준수하고 왼쪽 `Briefing` 본문을 단순 복붙하지 않은 간결한 요약으로 구성된다.

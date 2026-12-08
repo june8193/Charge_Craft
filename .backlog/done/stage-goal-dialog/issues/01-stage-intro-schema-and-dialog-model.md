@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `StageDefinition`에 선택적 `intro` 타입(`headline`, `oneLiner`, `bullets`, `goal`)을 정의하고 대표 스테이지(`1-1`, `ch1-cert`) 인트로 데이터를 반영한다.
 - [ ] 순수 상태/뷰모델이 `0-1` 진입 시 다이얼로그를 열지 않고, `1-1` 이상 진입 시 열림 상태로 전이하는 것을 단위 테스트로 검증한다.
