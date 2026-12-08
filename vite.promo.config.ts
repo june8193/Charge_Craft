@@ -26,6 +26,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'promo/index.html'),
+        changelog: resolve(__dirname, 'promo/changelog/index.html'),
       },
     },
   },

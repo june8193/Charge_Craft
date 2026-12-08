@@ -77,6 +77,9 @@ describe('PromoHomePage integration', () => {
       'href',
       'https://github.com/june8193/Charge_Craft/releases/download/v2.5.0/Charge-Craft-Setup-2.5.0.exe',
     );
+    expect(
+      within(downloadSection).getByRole('link', { name: '버전별 업데이트 소식 보기' }),
+    ).toHaveAttribute('href', './changelog/');
 
     // Footer: quick links + email only
     const footer = screen.getByRole('contentinfo');

@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
 import {
   GITHUB_REPO_URL,
-  createInitialInstallerInfo,
-  resolveLatestInstallerInfo,
   type InstallerDownloadInfo,
 } from './installerResolver';
 import { ShowcaseFrame } from './ShowcaseFrame';
 import type { ShowcaseTabItem } from './showcaseData';
-import { PromoFooter, PromoHeader, getPromoLinks } from './promoLayout';
+import {
+  PromoFooter,
+  PromoHeader,
+  getPromoLinks,
+  useLatestInstallerInfo,
+} from './promoLayout';
 
 export interface PromoHomePageProps {
   initialVersion?: string;
@@ -122,24 +124,7 @@ export function PromoHomePage({
   fetchFn,
   showcaseTabs,
 }: PromoHomePageProps) {
-  const [installerInfo, setInstallerInfo] = useState<InstallerDownloadInfo>(() =>
-    createInitialInstallerInfo(initialVersion),
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-    setInstallerInfo(createInitialInstallerInfo(initialVersion));
-
-    void resolveLatestInstallerInfo(initialVersion, fetchFn).then((resolved) => {
-      if (!cancelled) {
-        setInstallerInfo(resolved);
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [initialVersion, fetchFn]);
+  const installerInfo = useLatestInstallerInfo(initialVersion, fetchFn);
 
   const links = getPromoLinks('home');
   const downloadCtaLabel = installerInfo.isFallbackReleasesPage

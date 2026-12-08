@@ -1,9 +1,39 @@
+import { useEffect, useState } from 'react';
 import {
   CONTACT_EMAIL,
   GITHUB_ISSUES_URL,
   GITHUB_RELEASES_PAGE_URL,
   GITHUB_REPO_URL,
+  createInitialInstallerInfo,
+  resolveLatestInstallerInfo,
+  type InstallerDownloadInfo,
 } from './installerResolver';
+
+export function useLatestInstallerInfo(
+  initialVersion: string,
+  fetchFn?: typeof fetch,
+): InstallerDownloadInfo {
+  const [installerInfo, setInstallerInfo] = useState<InstallerDownloadInfo>(() =>
+    createInitialInstallerInfo(initialVersion),
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    setInstallerInfo(createInitialInstallerInfo(initialVersion));
+
+    void resolveLatestInstallerInfo(initialVersion, fetchFn).then((resolved) => {
+      if (!cancelled) {
+        setInstallerInfo(resolved);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialVersion, fetchFn]);
+
+  return installerInfo;
+}
 
 export type PromoPageKind = 'home' | 'changelog';
 
