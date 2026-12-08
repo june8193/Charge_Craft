@@ -21,6 +21,7 @@ import type { SimulationSnapshot, SimulationStatus } from '../../core/simulation
 import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
 import { ConceptDetailView, SectionDetailView } from './FloatingDatasheet';
 import { getViewportSize } from './viewport';
+import { EditorTabIcon, WorkbenchIcon } from './WorkbenchIcons';
 
 const DEFAULT_EDITOR_SPLIT_RATIO = 0.5;
 const SPLIT_EDGE_THRESHOLD = 0.28;
@@ -488,6 +489,9 @@ export function PaneWorkspace({
                       )
                     }
                   >
+                    <EditorTabIcon
+                      target={tab.kind === 'file' ? { kind: 'file', path: tab.path } : { kind: 'doc' }}
+                    />
                     <span
                       className="cc-editor-tab-label"
                       data-testid={isActivePane && isActiveTab ? 'active-editor-file' : undefined}
@@ -516,7 +520,7 @@ export function PaneWorkspace({
                       );
                     }}
                   >
-                    ×
+                    <WorkbenchIcon name="close" size={12} />
                   </button>
                 </div>
               );

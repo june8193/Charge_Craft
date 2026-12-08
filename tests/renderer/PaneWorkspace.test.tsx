@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
 import { splitEditorPane, type DockedWorkbenchLayout } from '../../src/core/persistence/DockedWorkbenchLayout';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import { PaneWorkspace } from '../../src/renderer/workbench/PaneWorkspace';
@@ -564,5 +565,88 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
     expect(screen.queryByTestId('tab-popout-drop-badge')).not.toBeInTheDocument();
     expect(onPopOutTab).toHaveBeenCalledTimes(1);
     expect(onPopOutTab).toHaveBeenCalledWith('primary', 0);
+  });
+
+  it('renders pure vector SVG file/doc icons and monochrome close SVG without polluting tab label textContent', () => {
+    const registry = new CurriculumRegistry();
+    const docSection = registry.getManualSection('mcu-gpio', '0-1');
+    expect(docSection).toBeDefined();
+    const onUpdateLayout = vi.fn();
+
+    render(
+      <PaneWorkspace
+        editorLayout={{
+          primaryPane: {
+            tabs: [
+              { kind: 'file', path: 'src/main.c' },
+              { kind: 'file', path: 'include/hal_led.h' },
+              { kind: 'file', path: 'Makefile' },
+              { kind: 'file', path: 'notes.txt' },
+              { kind: 'doc', tab: 'datasheet', sectionId: 'mcu-gpio' },
+            ],
+            activeTabIndex: 0,
+          },
+          secondaryPane: null,
+          activePane: 'primary',
+          splitRatio: 0.5,
+        }}
+        playerFiles={[
+          { path: 'src/main.c', content: 'int main(void) { return 0; }\n', mtimeSeq: 1 },
+          { path: 'include/hal_led.h', content: '#pragma once\n', mtimeSeq: 2 },
+          { path: 'Makefile', content: 'all:\n', mtimeSeq: 3 },
+          { path: 'notes.txt', content: 'readme\n', mtimeSeq: 4 },
+        ]}
+        dirtyPaths={new Set()}
+        registry={registry}
+        activeStageId="0-1"
+        simStatus="idle"
+        displayedSnapshot={INITIAL_SIM_SNAPSHOT}
+        isSnapshotCursorActive={false}
+        breakpoints={[]}
+        jumpToLocation={null}
+        onUpdateLayout={onUpdateLayout}
+        onCodeChange={vi.fn()}
+        onToggleBreakpoint={vi.fn()}
+        onDebugContinue={vi.fn()}
+        onDebugStepOver={vi.fn()}
+        onDebugStepInto={vi.fn()}
+        onDebugStepInstruction={vi.fn()}
+        onOpenManualSection={vi.fn()}
+        onPopOutTab={vi.fn()}
+      />,
+    );
+
+    const expected: Array<{ index: number; variant: string; label: string }> = [
+      { index: 0, variant: 'c-source', label: 'src/main.c' },
+      { index: 1, variant: 'header', label: 'include/hal_led.h' },
+      { index: 2, variant: 'makefile', label: 'Makefile' },
+      { index: 3, variant: 'generic', label: 'notes.txt' },
+      { index: 4, variant: 'doc', label: docSection!.title },
+    ];
+
+    for (const item of expected) {
+      const tabBtn = screen.getByTestId(`editor-tab-primary-${item.index}`);
+      expect(tabBtn.textContent).toBe(item.label);
+      expect(tabBtn).toHaveAttribute('title', item.label);
+
+      const icon = tabBtn.querySelector(`svg[data-tab-icon-variant="${item.variant}"]`);
+      expect(icon).not.toBeNull();
+      expect(icon).toHaveAttribute('aria-hidden', 'true');
+      expect(icon!.querySelectorAll('path').length).toBeGreaterThan(0);
+      expect(icon!.querySelectorAll('text').length).toBe(0);
+
+      const closeBtn = screen.getByTestId(`close-tab-primary-${item.index}`);
+      expect(closeBtn).toHaveAttribute('aria-label', `Close ${item.label}`);
+      expect(closeBtn.textContent).toBe('');
+      const closeIcon = closeBtn.querySelector('svg[data-icon="close"]');
+      expect(closeIcon).not.toBeNull();
+      expect(closeIcon).toHaveAttribute('aria-hidden', 'true');
+      expect(closeIcon!.querySelectorAll('path').length).toBeGreaterThan(0);
+    }
+
+    expect(screen.getByTestId('active-editor-file').textContent).toBe('src/main.c');
+
+    fireEvent.click(screen.getByTestId('close-tab-primary-1'));
+    expect(onUpdateLayout).toHaveBeenCalledTimes(1);
   });
 });
