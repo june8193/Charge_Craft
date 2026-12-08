@@ -15,7 +15,8 @@ export type WorkbenchIconName =
   | 'copy'
   | 'check'
   | 'bolt'
-  | 'star';
+  | 'star'
+  | 'close';
 
 const ICON_PATHS: Record<WorkbenchIconName, ReactNode> = {
   explorer: (
@@ -82,6 +83,7 @@ const ICON_PATHS: Record<WorkbenchIconName, ReactNode> = {
   star: (
     <path d="M8 2.25 9.75 5.8l3.9.57-2.82 2.75.67 3.88L8 11.17 4.5 13l.67-3.88L2.35 6.37l3.9-.57L8 2.25Z" />
   ),
+  close: <path d="M4 4l8 8M12 4l-8 8" />,
 };
 
 interface WorkbenchIconProps {
@@ -109,6 +111,105 @@ export function WorkbenchIcon({ name, size = 14, className }: WorkbenchIconProps
       aria-hidden="true"
     >
       {ICON_PATHS[name]}
+    </svg>
+  );
+}
+
+export type EditorTabIconTarget =
+  | { kind: 'file'; path: string }
+  | { kind: 'doc' }
+  | { kind: 'scope' };
+
+export type EditorTabIconVariant =
+  | 'c-source'
+  | 'header'
+  | 'makefile'
+  | 'generic'
+  | 'doc'
+  | 'scope';
+
+function resolveFileTabIconVariant(filePath: string): EditorTabIconVariant {
+  const baseName = (filePath.split('/').pop() ?? filePath).toLowerCase();
+  if (baseName === 'makefile') {
+    return 'makefile';
+  }
+  if (baseName.endsWith('.h')) {
+    return 'header';
+  }
+  if (baseName.endsWith('.c')) {
+    return 'c-source';
+  }
+  return 'generic';
+}
+
+const FILE_PAGE_OUTLINE_PATHS = (
+  <>
+    <path d="M3 2h6.5L13 5.5V14H3V2Z" />
+    <path d="M9.5 2v3.5H13" />
+  </>
+);
+
+const TAB_ICON_PATHS: Record<EditorTabIconVariant, ReactNode> = {
+  'c-source': (
+    <>
+      {FILE_PAGE_OUTLINE_PATHS}
+      <path d="M9.75 7.75a2.1 2.1 0 1 0 0 3.1" />
+    </>
+  ),
+  header: (
+    <>
+      {FILE_PAGE_OUTLINE_PATHS}
+      <path d="M6.25 7.25v4.25M9.75 7.25v4.25M6.25 9.35h3.5" />
+    </>
+  ),
+  makefile: (
+    <>
+      {FILE_PAGE_OUTLINE_PATHS}
+      <path d="M5.75 11.5V7.25L8 9.75l2.25-2.5v4.25" />
+    </>
+  ),
+  generic: (
+    <>
+      {FILE_PAGE_OUTLINE_PATHS}
+      <path d="M5.5 8.5h5M5.5 11h3.5" />
+    </>
+  ),
+  doc: ICON_PATHS.docs,
+  scope: <path d="M1.5 8h2.5l1.5-4.25 2.5 8.5 2-5.75 1.5 1.5H14.5" />,
+};
+
+interface EditorTabIconProps {
+  target: EditorTabIconTarget;
+  size?: number;
+  className?: string;
+}
+
+/**
+ * Renders a pure-vector SVG icon for editor tabs and auxiliary window headers
+ * without <text> nodes so label textContent remains unpolluted.
+ */
+export function EditorTabIcon({ target, size = 14, className }: EditorTabIconProps) {
+  const variant: EditorTabIconVariant =
+    target.kind === 'file' ? resolveFileTabIconVariant(target.path) : target.kind;
+  const classes = className
+    ? `cc-icon cc-tab-icon cc-tab-icon-${variant} ${className}`
+    : `cc-icon cc-tab-icon cc-tab-icon-${variant}`;
+
+  return (
+    <svg
+      className={classes}
+      data-tab-icon-variant={variant}
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {TAB_ICON_PATHS[variant]}
     </svg>
   );
 }

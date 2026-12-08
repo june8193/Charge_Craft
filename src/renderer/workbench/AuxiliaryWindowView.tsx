@@ -10,6 +10,7 @@ import { CodeMirrorEditor } from './CodeMirrorEditor';
 import { ConceptDetailView, SectionDetailView } from './FloatingDatasheet';
 import { OscilloscopePanel } from './OscilloscopePanel';
 import { TitleBar } from './TitleBar';
+import { EditorTabIcon, type EditorTabIconTarget } from './WorkbenchIcons';
 import { formatWindowTitle } from '../../main/windowChrome';
 
 export interface AuxiliaryWindowViewProps {
@@ -104,11 +105,19 @@ export function AuxiliaryWindowView({
       ? syncState.displayedSnapshot.location.line
       : null;
 
+  const iconTarget: EditorTabIconTarget =
+    target.kind === 'file'
+      ? { kind: 'file', path: target.path }
+      : target.kind === 'doc'
+        ? { kind: 'doc' }
+        : { kind: 'scope' };
+
   return (
     <div className="cc-aux-window" data-testid="auxiliary-window-view">
       <TitleBar title={`${formatWindowTitle(appVersion)} — ${title}`} />
       <header className="cc-aux-header">
         <div className="cc-aux-title-group">
+          <EditorTabIcon target={iconTarget} />
           <span className="cc-aux-title" data-testid="aux-editor-title">
             {title}
           </span>

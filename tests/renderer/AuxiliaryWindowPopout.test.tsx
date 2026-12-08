@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
+import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
+import type { AuxiliaryWindowTarget, WorkspaceBridgeApi } from '../../src/main/ipcContract';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import { AuxiliaryWindowView } from '../../src/renderer/workbench/AuxiliaryWindowView';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
@@ -187,5 +188,50 @@ describe('Auxiliary Window Pop-out & Real-Time Sync', () => {
     });
 
     unmount();
+  });
+
+  it('renders pure vector SVG target icons (file/doc/scope) in auxiliary header without polluting aux-editor-title textContent', async () => {
+    const bridge = createInMemoryWorkspaceBridge() as Required<WorkspaceBridgeApi>;
+    const registry = new CurriculumRegistry();
+    const docSection = registry.getManualSection('mcu-gpio', '0-1');
+    expect(docSection).toBeDefined();
+
+    const cases: Array<{ target: AuxiliaryWindowTarget; variant: string; expectedTitle: string }> = [
+      { target: { kind: 'file', path: 'src/main.c' }, variant: 'c-source', expectedTitle: 'src/main.c' },
+      { target: { kind: 'file', path: 'include/hal_led.h' }, variant: 'header', expectedTitle: 'include/hal_led.h' },
+      { target: { kind: 'file', path: 'Makefile' }, variant: 'makefile', expectedTitle: 'Makefile' },
+      { target: { kind: 'doc', tab: 'datasheet', sectionId: 'mcu-gpio' }, variant: 'doc', expectedTitle: docSection!.title },
+      { target: { kind: 'scope' }, variant: 'scope', expectedTitle: 'Oscilloscope' },
+    ];
+
+    for (const item of cases) {
+      const opened = await bridge.openAuxiliaryWindow!(item.target);
+      const closeSpy = vi.spyOn(bridge, 'closeAuxiliaryWindow');
+      const { unmount } = render(
+        <AuxiliaryWindowView
+          bridge={bridge}
+          windowId={opened.windowId}
+          target={item.target}
+        />,
+      );
+
+      const titleEl = await screen.findByTestId('aux-editor-title');
+      expect(titleEl.textContent).toBe(item.expectedTitle);
+
+      const titleGroup = titleEl.closest('.cc-aux-title-group');
+      expect(titleGroup).not.toBeNull();
+      const icon = titleGroup!.querySelector(`svg[data-tab-icon-variant="${item.variant}"]`);
+      expect(icon).not.toBeNull();
+      expect(icon).toHaveAttribute('aria-hidden', 'true');
+      expect(icon!.querySelectorAll('path').length).toBeGreaterThan(0);
+      expect(icon!.querySelectorAll('text').length).toBe(0);
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('aux-close-tab-btn'));
+      });
+      expect(closeSpy).toHaveBeenCalledWith(opened.windowId);
+      closeSpy.mockRestore();
+      unmount();
+    }
   });
 });

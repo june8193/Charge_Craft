@@ -171,4 +171,68 @@ describe('Theme CSS tokens and dark color-scheme integrity', () => {
       /\.cc-home-secondary-actions\s*\{[^}]*display:\s*grid\s*;[^}]*grid-auto-flow:\s*column\s*;[^}]*grid-auto-columns:\s*minmax\(0,\s*1fr\)\s*;/s,
     );
   });
+
+  it('applies Pretendard UI typography, 210px 1-line ellipsis, Style A seamless chrome, unified hover, and file/doc icon colors to editor tabs', () => {
+    const css = readText(STYLES_CSS_PATH);
+
+    // Tab bar height 36px and inset bottom border to avoid overflow-x clipping
+    expect(css).toMatch(
+      /\.cc-tab-bar\s*\{[^}]*height:\s*36px\s*;[^}]*box-shadow:\s*inset\s+0\s+-1px\s+0\s+var\(--cc-border-subtle\)\s*;/s,
+    );
+    expect(css).toMatch(/\.cc-tab-list\s*\{[^}]*gap:\s*0\s*;[^}]*overflow-x:\s*auto\s*;/s);
+
+    // Seamless active tab merges into --cc-code-bg without box-shadow bottom line
+    expect(css).toMatch(/\.cc-editor-tab\s*\{[^}]*height:\s*100%\s*;/s);
+    const editorTabRule = css.match(/\.cc-editor-tab\s*\{([^}]*)\}/s)?.[1] ?? '';
+    expect(editorTabRule).not.toMatch(/border-right\s*:\s*1px/);
+    expect(css).toMatch(
+      /\.cc-editor-tab\.is-active\s*\{[^}]*background:\s*var\(--cc-code-bg\)\s*;[^}]*border-top-color:\s*var\(--cc-accent-border\)\s*;[^}]*box-shadow:\s*none\s*;/s,
+    );
+
+    // Pretendard Variable (--cc-font-ui) typography & active weight
+    const tabBtnRule = css.match(/\.cc-editor-tab-btn\s*\{([^}]*)\}/s)?.[1] ?? '';
+    expect(tabBtnRule).toMatch(/font-family:\s*var\(--cc-font-ui\)\s*;/);
+    expect(tabBtnRule).toMatch(/font-size:\s*12\.5px\s*;/);
+    expect(tabBtnRule).toMatch(/letter-spacing:\s*-0\.01em\s*;/);
+    expect(tabBtnRule).toMatch(/font-weight:\s*400\s*;/);
+    expect(css).toMatch(
+      /\.cc-editor-tab\.is-active\s+\.cc-editor-tab-btn\s*\{[^}]*color:\s*var\(--cc-text-strong\)\s*;[^}]*font-weight:\s*500\s*;/s,
+    );
+
+    // 1-line nowrap + 210px ellipsis truncation
+    const tabLabelRule = css.match(/\.cc-editor-tab-label\s*\{([^}]*)\}/s)?.[1] ?? '';
+    expect(tabLabelRule).toMatch(/white-space:\s*nowrap\s*;/);
+    expect(tabLabelRule).toMatch(/max-width:\s*210px\s*;/);
+    expect(tabLabelRule).toMatch(/overflow:\s*hidden\s*;/);
+    expect(tabLabelRule).toMatch(/text-overflow:\s*ellipsis\s*;/);
+
+    // Unified tab hover and close button visibility (hidden on inactive, shown on active/hover/focus)
+    expect(css).toMatch(/\.cc-editor-tab:hover\s*\{[^}]*background:\s*var\(--cc-hover\)\s*;/s);
+    expect(css).toMatch(/\.cc-editor-tab-close\s*\{[^}]*opacity:\s*0\s*;/s);
+    expect(css).toMatch(
+      /\.cc-editor-tab\.is-active\s+\.cc-editor-tab-close[^}]*\.cc-editor-tab:hover\s+\.cc-editor-tab-close[^}]*\.cc-editor-tab:focus-within\s+\.cc-editor-tab-close[^}]*\{[^}]*opacity:\s*1\s*;/s,
+    );
+
+    // Icon variant colors matching Explorer
+    expect(css).toMatch(/\.cc-tab-icon-c-source\s*\{[^}]*color:\s*var\(--cc-accent-text\)\s*;/s);
+    expect(css).toMatch(/\.cc-tab-icon-header\s*\{[^}]*color:\s*#c084fc\s*;/s);
+    expect(css).toMatch(/\.cc-tab-icon-makefile\s*\{[^}]*color:\s*#fb923c\s*;/s);
+    expect(css).toMatch(/\.cc-tab-icon-generic\s*\{[^}]*color:\s*var\(--cc-muted\)\s*;/s);
+
+    // 2-pane split focus differentiation: unfocused pane dims active tab top accent and label
+    expect(css).toMatch(
+      /\.cc-editor-pane:not\(\.is-active-pane\)\s+\.cc-editor-tab\.is-active\s*\{[^}]*border-top-color:\s*var\(--cc-border-strong\)\s*;/s,
+    );
+    expect(css).toMatch(
+      /\.cc-editor-pane:not\(\.is-active-pane\)\s+\.cc-editor-tab\.is-active\s+\.cc-editor-tab-btn\s*\{[^}]*color:\s*var\(--cc-text\)\s*;/s,
+    );
+
+    // Auxiliary window header typography unified with Pretendard UI (--cc-font-ui, 12.5px) & scope icon color
+    const auxTitleRule = css.match(/\.cc-aux-title\s*\{([^}]*)\}/s)?.[1] ?? '';
+    expect(auxTitleRule).toMatch(/font-family:\s*var\(--cc-font-ui\)\s*;/);
+    expect(auxTitleRule).toMatch(/font-size:\s*12\.5px\s*;/);
+    expect(auxTitleRule).toMatch(/font-weight:\s*500\s*;/);
+    expect(auxTitleRule).toMatch(/letter-spacing:\s*-0\.01em\s*;/);
+    expect(css).toMatch(/\.cc-tab-icon-scope\s*\{[^}]*color:\s*var\(--cc-accent-text\)\s*;/s);
+  });
 });
