@@ -52,6 +52,7 @@ export type {
   StageChecklistItem,
   StageDefinition,
   StageHint,
+  StageIntroMeta,
   TechTreeChapterDefinition,
   TechTreeNodeDefinition,
 } from './curriculumData';

@@ -149,6 +149,13 @@ import { formatUpdateProgressLabel, UpdateBanner } from './UpdateBanner';
 import { formatWindowTitle } from '../../main/windowChrome';
 import { useDatasheetNavigation } from './useDatasheetNavigation';
 import { SpotlightOverlay } from './SpotlightOverlay';
+import { StageGoalDialog } from './StageGoalDialog';
+import {
+  INITIAL_STAGE_GOAL_DIALOG_STATE,
+  closeStageGoalDialog,
+  openStageGoalDialog,
+  type StageGoalDialogState,
+} from './stageGoalDialogModel';
 import {
   SPOTLIGHT_STAGE_ID,
   SPOTLIGHT_STEPS,
@@ -270,6 +277,15 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const [spotlightState, setSpotlightState] = useState<SpotlightWalkthroughState>(() =>
     createInitialSpotlightState(DEFAULT_STAGE_ID, true),
   );
+  const [stageGoalDialogState, setStageGoalDialogState] = useState<StageGoalDialogState>(
+    INITIAL_STAGE_GOAL_DIALOG_STATE,
+  );
+
+  useEffect(() => {
+    if (layout && layout.activeMode !== 'lab') {
+      setStageGoalDialogState((prev) => closeStageGoalDialog(prev));
+    }
+  }, [layout?.activeMode]);
   const breakpointsRef = useRef<SourceBreakpoint[]>([]);
   breakpointsRef.current = breakpoints;
 
@@ -326,6 +342,13 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     simClientRef.current?.reset();
   }, []);
 
+  const resetSimulationAndFeedbackState = useCallback(() => {
+    resetSimulationSession();
+    verifyRunSeqRef.current += 1;
+    setVerifyFeedback(null);
+    setStageGoalDialogState(INITIAL_STAGE_GOAL_DIALOG_STATE);
+  }, [resetSimulationSession]);
+
   const resetTransientSessionState = useCallback(() => {
     setIsBuilding(false);
     setIsVerifying(false);
@@ -340,10 +363,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     setDirtyPaths(new Set());
     elfDirtyRef.current = true;
     cachedMainObjectRef.current = null;
-    resetSimulationSession();
-    verifyRunSeqRef.current += 1;
-    setVerifyFeedback(null);
-  }, [resetSimulationSession]);
+    resetSimulationAndFeedbackState();
+  }, [resetSimulationAndFeedbackState]);
 
   const {
     activeSaveId,
@@ -1141,6 +1162,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     verifyRunSeqRef.current += 1;
     setIsVerifying(true);
     setVerifyFeedback(null);
+    setStageGoalDialogState((prev) => closeStageGoalDialog(prev));
     setCursorSnapshot(null);
     setScopeFrames([]);
     try {
@@ -1387,6 +1409,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
           stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared',
         ),
       );
+      setStageGoalDialogState(openStageGoalDialog(stageId));
       updateLayout((prev) => ({
         ...prev,
         activeStageId: stageId,
@@ -1765,10 +1788,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const handleReturnToHome = useCallback(async () => {
     clearPendingSaveTimer();
-
-    resetSimulationSession();
-    verifyRunSeqRef.current += 1;
-    setVerifyFeedback(null);
+    resetSimulationAndFeedbackState();
 
     const pendingPopped = [...poppedOutTabsRef.current.values()];
     await bridge.closeAllAuxiliaryWindows?.();
@@ -1796,7 +1816,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     setDirtyPaths((prev) => (prev.size === 0 ? prev : new Set()));
     await refreshSaveList();
     setScreen('home');
-  }, [bridge, clearPendingSaveTimer, refreshSaveList, resetSimulationSession, syncActiveSaveMeta]);
+  }, [bridge, clearPendingSaveTimer, refreshSaveList, resetSimulationAndFeedbackState, syncActiveSaveMeta]);
 
   const titleBarMenus: TitleBarMenu[] = useMemo(() => {
     const helpMenuItems: TitleBarMenu['items'] = [
@@ -2467,6 +2487,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               setStageProgress(imported.stageProgress);
               setMilestoneSnapshots(imported.milestoneSnapshots);
               setBuildConfig(imported.buildConfig);
+              setStageGoalDialogState(INITIAL_STAGE_GOAL_DIALOG_STATE);
               await bridge.saveWorkspace({
                 playerFiles: importedFiles,
                 layout: { ...imported.layout, activeMode: 'tech_tree' },
@@ -2533,6 +2554,21 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
             updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }));
           }}
         />
+        {layout.activeMode === 'lab' && !verifyFeedback?.isModalOpen && (
+          <StageGoalDialog
+            isOpen={stageGoalDialogState.isOpen}
+            stage={
+              stageGoalDialogState.stageId
+                ? (registry.getStage(stageGoalDialogState.stageId) ?? null)
+                : null
+            }
+            isCleared={
+              stageGoalDialogState.stageId !== null &&
+              stageProgress[stageGoalDialogState.stageId]?.status === 'cleared'
+            }
+            onClose={() => setStageGoalDialogState((prev) => closeStageGoalDialog(prev))}
+          />
+        )}
         {layout.activeMode === 'lab' &&
           activeStageId === SPOTLIGHT_STAGE_ID &&
           spotlightState.isVisible &&
