@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 코드 파일 탭과 `Reference Manual` 문서·개념 탭 라벨이 모두 `--cc-font-ui` (`Pretendard Variable`, `12.5px`, `letter-spacing: -0.01em`)로 렌더링되어 한글·영문 혼용 제목에서 고정폭 폰트 폴백 이질감이 사라진다.
 - [ ] 탭 라벨에 `white-space: nowrap`, `max-width: 210px`, `overflow: hidden`, `text-overflow: ellipsis`가 적용되어 긴 문서 제목도 2줄로 줄바꿈되지 않고 1줄 말줄임(`...`)으로 표시되며, 호버 시 `title` 속성으로 전체 제목을 확인할 수 있고 다중 탭 초과 시 가로 스크롤이 동작한다.

@@ -6,7 +6,7 @@
 
 **Blocked by:** `01-seamless-editor-tabs-typography-and-icons`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 좌·우 2패인 분할 상태에서 포커스된 패인(`is-active-pane`)의 활성 탭은 스틸블루 상단 `2px` 액센트(`--cc-accent-border`)와 밝은 텍스트(`--cc-text-strong`)를 유지하고, 비활성 패인(`:not(.is-active-pane)`)의 활성 탭은 상단 라인(`--cc-border-strong`)과 라벨 텍스트(`--cc-text`)가 톤다운되어 현재 포커스 패인을 즉시 구분할 수 있다.
 - [ ] `보조 창 뷰 (AuxiliaryWindowView)` 헤더 타이틀이 `--cc-font-ui` (`12.5px`)로 통일되어 한글 `Reference Manual` 문서를 새 창으로 분리했을 때도 메인 탭과 동일한 타이포그래피로 표시된다.
