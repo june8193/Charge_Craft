@@ -1431,6 +1431,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       'src/main.c': STAGE_1_2_STARTER_MAIN_C,
     },
     defaultManualSectionId: 'mcu-gpio',
+    intro: {
+      headline: 'GPIO 출력과 LED·코일 제어',
+      oneLiner: '가상 MCU의 원시 GPIO MMIO 포인터로 LED와 컨택터 코일을 직접 구동합니다.',
+      bullets: [
+        'Pin 0(코일)·Pin 1(STATUS_LED)·Pin 2(FAULT_LED) 출력 방향(DIR) 설정',
+        'bit_utils.h 또는 비트 마스킹·BSRR로 인접 비트를 보존하며 ON/OFF 제어',
+        'gpio_init_outputs 및 3개 출력 제어 함수 시그니처 구현',
+      ],
+      goal: '인접 핀을 훼손하지 않는 안전한 GPIO 출력 제어 함수를 완성하세요.',
+    },
     functionStub: [
       'void gpio_init_outputs(void) {',
       '  // TODO: Pin 0, 1, 2 DIR(0x40001000) 출력 설정',
@@ -1500,6 +1510,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '1-3. 접점 읽기',
     starterFiles: {},
     defaultManualSectionId: 'mcu-gpio',
+    intro: {
+      headline: '보조 접점(AUX) 입력 읽기',
+      oneLiner: '컨택터 코일 명령뿐 아니라 실제 기계식 접점 상태를 GPIO 입력으로 확인합니다.',
+      bullets: [
+        'GPIO->IN(0x4000_1008) 레지스터의 Pin 8(CONTACTOR_AUX) 비트 판독',
+        'volatile 읽기로 실시간 LOW/HIGH 토글 변화를 캐싱 없이 반영',
+        '기존 1-2 출력 함수를 유지한 채 gpio_read_aux() 추가',
+      ],
+      goal: 'Testbed의 AUX 접점 토글에 즉각 반응하는 gpio_read_aux()를 구현하세요.',
+    },
     functionStub: [
       'bool gpio_read_aux(void) {',
       '  // TODO: GPIO->IN(0x40001008) Pin 8 (CONTACTOR_AUX) 읽기',
@@ -1555,6 +1575,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '1-4. 시리얼 모니터 개통',
     starterFiles: {},
     defaultManualSectionId: 'mcu-uart0',
+    intro: {
+      headline: 'UART0 시리얼 콘솔 개통',
+      oneLiner: '가상 MCU의 UART0 송신 레지스터로 펌웨어 로그를 출력하는 디버그 통로를 엽니다.',
+      bullets: [
+        'UART0->SR.TX_READY(bit 0) 폴링 후 TXDR에 바이트 전송',
+        'NULL 안전 문자열 출력(uart0_puts) 및 10진 정수 출력(uart0_put_dec) 구현',
+        'INT32_MIN(-2147483648)을 부호 오버플로 없이 정확히 출력',
+      ],
+      goal: '바이트 드롭 없는 UART0 드라이버를 완성해 시리얼 모니터를 해금하세요.',
+    },
     functionStub: [
       'void uart0_putc(char c) {',
       '  // TODO: UART0->SR bit 0 (TX_READY) 폴링 후 UART0->TXDR에 바이트 쓰기',
@@ -1617,6 +1647,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '1-5. 아날로그 세계',
     starterFiles: {},
     defaultManualSectionId: 'mcu-adc0',
+    intro: {
+      headline: 'ADC0 아날로그 전압 계측',
+      oneLiner: 'ADC0 변환기를 폴링해 EVSE의 CP·PP 아날로그 전압을 정수 mV로 환산합니다.',
+      bullets: [
+        'ADC0->CR(CH_SEL | START) 설정 및 SR.EOC 폴링으로 12-bit 원시값 읽기',
+        'CH0(CP 양극성, 0V=2048, 1 LSB=8mV)을 부호 있는 mV 정수로 변환',
+        'CH1(PP 단극성, 1 LSB=1mV)을 0~3.3V 정수 mV로 환산',
+      ],
+      goal: '정수 연산만으로 오차 없는 CP/PP 전압 계측 HAL을 완성하세요.',
+    },
     functionStub: [
       'uint16_t adc0_read_raw(uint8_t ch) {',
       '  // TODO: ADC0->CR(CH_SEL | START) 쓰기 -> SR.EOC 폴링 -> DR[11:0] 반환',
@@ -1757,6 +1797,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '2-1. 깨진 헤더 고치기 (전처리 트러블슈팅)',
     starterFiles: STAGE_2_1_STARTER_FILES,
     defaultManualSectionId: 'c-header-guards',
+    intro: {
+      headline: '전처리 오류와 헤더 가드 진단',
+      oneLiner: '중복 포함과 경로·매크로 충돌로 깨진 헤더 구조를 진단 카드로 복구합니다.',
+      bullets: [
+        'include/hal/board_defs.h에 #ifndef/#define/#endif 헤더 가드 추가',
+        '-I include 기준 "hal/..." 상대 경로로 #include 경로 수정',
+        'PREP_CP_SCALE_MV 매크로 재정의 충돌 제거 및 기존 main.c 보존',
+      ],
+      goal: '전처리 경계 오류를 모두 제거해 클린 빌드와 검증을 통과하세요.',
+    },
     functionStub: [
       '// include/hal/board_defs.h: #ifndef HAL_BOARD_DEFS_H / #define HAL_BOARD_DEFS_H / #endif 추가',
       '// include/hal/board_helper.h & src/prep_lab.c: #include "hal/board_defs.h" 경로 수정 및 PREP_CP_SCALE_MV 충돌 제거',
@@ -1813,6 +1863,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '2-2. 모듈 쪼개기와 링킹 (Build 3단계 UI 해금)',
     starterFiles: STAGE_2_2_STARTER_FILES,
     defaultManualSectionId: 'c-hal-headers',
+    intro: {
+      headline: '분할 컴파일과 링킹 심볼 해결',
+      oneLiner: 'Build Pipeline을 열고 여러 .c/.h 펌웨어 모듈의 심볼 충돌과 누락을 해결합니다.',
+      bullets: [
+        '해금된 Build Pipeline에서 .o 심볼 테이블(T / U / t) 상태 관찰',
+        '헤더의 전역 변수 정의를 extern 선언으로 옮겨 duplicate symbol 해소',
+        '외부 호출 함수(hal_status_get_count)의 static 제거 및 전체 .o 링크',
+      ],
+      goal: '다중 파일 분할 컴파일·링킹을 정상화해 모듈화 기반을 다지세요.',
+    },
     functionStub: [
       '// include/hal_status.h: extern uint32_t g_hal_duplicate_flag; 선언으로 변경',
       '// src/hal_status.c: g_hal_duplicate_flag = 1u; / g_hal_status_count = 0u; 정의 및 hal_status_get_count의 static 제거',
@@ -1870,6 +1930,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '⭐ B1. -O2 최적화와 volatile의 배신 (선택 보너스)',
     starterFiles: STAGE_B1_STARTER_FILES,
     defaultManualSectionId: 'c-volatile-o2',
+    intro: {
+      headline: '-O2 최적화와 volatile 함정',
+      oneLiner: '컴파일러 최적화가 하드웨어 폴링 루프를 무한 루프로 바꾸는 원인을 해결합니다.',
+      bullets: [
+        'Build Pipeline의 -O2 최적화 활성화 시 타임아웃 발생 현상 관찰',
+        'SYS->CYCLE_LO 접근 포인터에 volatile uint32_t * 한정자 적용',
+        '-O2 최적화 빌드 상태에서 모든 Verification Scenario 통과',
+      ],
+      goal: 'volatile 한 줄로 -O2 최적화와 하드웨어 레지스터 읽기를 양립시키세요.',
+    },
     functionStub: [
       '// src/b1_volatile.c: -O2 최적화에서 무한 루프를 막기 위해 volatile uint32_t * 사용',
       'uint32_t b1_wait_sys_cycle_delta(uint32_t min_delta);',
@@ -1917,6 +1987,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '2-3. 1kHz 심장박동 (TIM0 PWM & ISR_TIM0)',
     starterFiles: STAGE_2_3_STARTER_FILES,
     defaultManualSectionId: 'mcu-tim0',
+    intro: {
+      headline: 'TIM0 1 kHz PWM과 타이머 인터럽트',
+      oneLiner: '10 MHz 클럭을 분주해 EVSE CP용 1 kHz PWM과 1 ms ISR 틱을 구현합니다.',
+      bullets: [
+        'TIM0->PSC(9)와 ARR(1000) 계산으로 1 kHz 주기 및 CCR 듀티 제어',
+        'tim0_set_dc_mode()로 고정 DC(+12V/-12V)와 PWM 모드 전환',
+        'ISR_TIM0에서 TIM0->SR 및 IRQ_CTRL->IPR W1C 클리어와 volatile 틱 누적',
+      ],
+      goal: '오실로스코프에서 안정된 1 kHz PWM 파형과 인터럽트 틱을 검증하세요.',
+    },
     functionStub: [
       'void tim0_init_pwm_1khz(uint16_t duty_permille);',
       'void tim0_set_duty_permille(uint16_t duty_permille);',
@@ -1973,6 +2053,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '2-4. 5µs의 함정 (TIM0 TRGO ↔ ADC0 동기)',
     starterFiles: STAGE_2_4_STARTER_FILES,
     defaultManualSectionId: 'mcu-adc0',
+    intro: {
+      headline: 'TRGO 하드웨어 동기와 5 µs 정착',
+      oneLiner: 'PWM 에지 과도구간을 피해 TIM0 TRGO로 ADC0 변환을 자동 트리거합니다.',
+      bullets: [
+        'TIM0->CR.TRGO_MODE와 ADC0->CR(TRIG_SRC=TIM0_TRGO, EOCIE=1) 연동',
+        'ISR_ADC0에서 TIM0->CNT < TIM0->CCR 기준으로 양(+)/음(-) 피크 분리 기록',
+        '소프트웨어 폴링 없이 인터럽트 기반 실시간 CP 피크 계측 구현',
+      ],
+      goal: '5 µs 슬루 오차 없이 양전압(+9V/+6V)과 음전압(-12V)을 정확히 캡처하세요.',
+    },
     functionStub: [
       'void cp_adc_sync_init(uint16_t duty_permille);',
       'int32_t cp_adc_get_pos_peak_mv(void);',
@@ -2028,6 +2118,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '2-5. Ch 2 Certification — 나만의 HAL 팩 완성',
     starterFiles: {},
     defaultManualSectionId: 'mcu-adc0',
+    intro: {
+      headline: 'Chapter 2 통합 HAL 팩 인증',
+      oneLiner: 'TIM0 PWM과 TRGO-ADC0 인터럽트 모듈을 다중 파일 HAL 프로젝트로 통합합니다.',
+      bullets: [
+        '<ch2_contract.h> 계약을 만족하는 다중 .h/.c 펌웨어 모듈 구성',
+        'Build Pipeline에서 모든 HAL .c 파일이 누락 없이 컴파일·링킹되도록 설정',
+        'volatile 공유 상태와 IRQ_CTRL W1C 클리어로 2-3·2-4 계약 동시 통과',
+      ],
+      goal: '다중 파일 HAL 코드베이스로 Chapter 2 Certification을 획득하세요.',
+    },
     functionStub: [
       '#include <ch2_contract.h>',
       '',
@@ -2079,6 +2179,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '3-1. Makefile 첫 출항 & Stale .o 버그',
     starterFiles: STAGE_3_1_STARTER_FILES,
     defaultManualSectionId: 'c-make-ssot',
+    intro: {
+      headline: 'Makefile SSOT와 Stale .o 해결',
+      oneLiner: '루트 Makefile을 빌드 진실의 원천(SSOT)으로 삼아 헤더 의존성 누락을 고칩니다.',
+      bullets: [
+        'Makefile 레시피 선행 Tab(\\t)과 패턴 규칙(build/%.o: %.c) 점검',
+        'build/src/make_lab.o: include/make_lab.h 의존성 추가로 stale .o 방지',
+        'MAKE_LAB_PWM_DUTY_PERMILLE(500u) 50% PWM 및 State C 코일 구동 검증',
+      ],
+      goal: '헤더 변경이 즉시 재컴파일되는 Makefile SSOT를 구축해 3-2·3-3을 해금하세요.',
+    },
     functionStub: [
       '#include "make_lab.h"',
       '',
@@ -2130,6 +2240,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '⭐ B2. 64KB SRAM의 한계 (Linker Overflow 진단)',
     starterFiles: STAGE_B2_STARTER_FILES,
     defaultManualSectionId: 'c-sram-overflow',
+    intro: {
+      headline: '64 KB SRAM 한계와 링커 오버플로',
+      oneLiner: '가상 MCU의 64 KB SRAM을 초과한 전역 배열이 링커 단계에서 실패하는 원인을 해결합니다.',
+      bullets: [
+        '과대 전역 버퍼 링크 시 ld.lld RAM Overflow 진단 카드 확인',
+        'Build Pipeline의 .elf 메모리 맵(.text/.rodata/.data/.bss) 점유율 분석',
+        'B2_TRACE_CAP을 64 KB 이내로 최적화해 정상 ELF 실행 검증',
+      ],
+      goal: '메모리 맵을 읽고 .data + .bss 합계를 64 KB SRAM 한계 내로 줄이세요.',
+    },
     functionStub: [
       '#include "b2_sram_lab.h"',
       '',
@@ -2179,6 +2299,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '3-2. Control Pilot 프로토콜',
     starterFiles: {},
     defaultManualSectionId: 'iec-cp-states',
+    intro: {
+      headline: 'IEC 61851-1 Control Pilot 프로토콜',
+      oneLiner: '직접 설계한 펌웨어 모듈로 CP 전압 상태 판별과 1 kHz PWM 핸드셰이크를 구현합니다.',
+      bullets: [
+        'CP State A(+12V) · B(+9V) · C(+6V) 및 비규격(E/F/+3V) 상태 판별',
+        '200 µs 단기 스파이크 글리치를 3 ms 이상 디바운싱으로 오트립 방지',
+        '32A 정격 기준 1 kHz 53.3% PWM 출력 및 D1 다이오드(-12V) 감시',
+      ],
+      goal: '노이즈에 흔들리지 않고 정상·결함 CP 상태를 정확히 제어하는 프로토콜을 완성하세요.',
+    },
     functionStub: [
       '// Ch 3부터는 내부 .h/.c 시그니처를 자유롭게 설계·리팩토링할 수 있습니다.',
       '// 정식 _start -> main ELF가 Virtual MCU 물리 핀으로 채점됩니다.',
@@ -2230,6 +2360,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '3-3. Proximity Pilot 케이블 용량 감지',
     starterFiles: {},
     defaultManualSectionId: 'iec-pp-table',
+    intro: {
+      headline: 'Proximity Pilot 케이블 용량 감지',
+      oneLiner: '커넥터의 PP 저항 분압을 읽어 케이블 정격에 맞게 충전 전류를 제한합니다.',
+      bullets: [
+        'ADC0 CH1(PP) 분압으로 Type 2 코딩 저항(13A/20A/32A/63A) 판독',
+        'min(I_EVSE_rated=32A, I_PP_cable) 규칙으로 1 kHz CP PWM 듀티 제한',
+        '단선(Open) 및 비규격(Invalid) 저항 입력 시 컨택터 코일 즉시 차단',
+      ],
+      goal: '연결된 케이블 허용 전류를 넘지 않도록 CP PWM 듀티를 안전하게 클램핑하세요.',
+    },
     functionStub: [
       '// Ch 3부터는 내부 .h/.c 시그니처를 자유롭게 설계·리팩토링할 수 있습니다.',
       '// 1) ADC0_CH_PP(CH 1)에서 Type 2 코딩 저항 분압(mV)을 판독해 13A/20A/32A/63A/Open/Invalid 구분',
@@ -2280,6 +2420,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '3-4. Ch 3 Certification — CP·PP 연동 핸드셰이크',
     starterFiles: {},
     defaultManualSectionId: 'iec-cp-states',
+    intro: {
+      headline: 'Chapter 3 CP·PP 연동 인증',
+      oneLiner: 'Control Pilot과 Proximity Pilot 모듈을 단일 Makefile SSOT 빌드로 통합합니다.',
+      bullets: [
+        '13A~63A 케이블 정격별 min(32A, I_PP) 듀티 제어와 A→B→C 핸드셰이크',
+        '충전 중 200 µs CP 스파이크 글리치 디바운싱 유지',
+        'D1 다이오드 단락, State E/F/+3V, Open/Invalid PP 결함 시 즉시 차단',
+      ],
+      goal: '단일 정식 ELF로 CP·PP 복합 검증 시나리오를 통과해 Chapter 3 인증을 획득하세요.',
+    },
     functionStub: [
       '// Ch 3 Certification: 단일 Makefile SSOT 코드베이스로 CP·PP 연동 핸드셰이크를 완성하세요.',
       '// 정식 _start -> main ELF가 Virtual MCU 물리 핀으로 채점됩니다.',
@@ -2333,6 +2483,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '4-1. 100ms 차단 & 릴레이 융착(Fault Latch)',
     starterFiles: {},
     defaultManualSectionId: 'iec-fault-latch',
+    intro: {
+      headline: '100 ms 차단과 릴레이 융착 래치',
+      oneLiner: '기계식 컨택터 지연을 고려한 100 ms 이내 차단과 릴레이 융착 영구 잠금을 구현합니다.',
+      bullets: [
+        'S2/PP 개방 시 ~20 ms 접점 지연을 포함해 100 ms 이내 주 접점 차단',
+        '코일 OFF 후 기계식 지연 경과 뒤에도 AUX==1 고착 시 릴레이 융착 판정',
+        '융착 감지 시 영구 State F(-12V) Fault Latch로 전원 리셋 전까지 재충전 차단',
+      ],
+      goal: '신속한 차단 타이밍과 치명적 릴레이 융착 영구 보호를 완성하세요.',
+    },
     functionStub: [
       '// 4-1: ~20 ms 기계식 컨택터 지연을 감안한 100 ms 이내 차단(t_ACoff1)과 릴레이 융착 감지를 구현하세요.',
       '// 1) S2/PP 개방 시 100 ms(1,000,000 cycles) 이내 CONTACTOR_COIL OFF 및 주 접점 차단',
@@ -2385,6 +2545,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '4-2. EXTI RCD & 과전류/과온도 차단',
     starterFiles: {},
     defaultManualSectionId: 'mcu-exti',
+    intro: {
+      headline: 'EXTI 누전 차단 및 과전류·과온도 보호',
+      oneLiner: '고우선순위 EXTI 인터럽트와 ADC0 감시로 감전·과열 위험을 즉각 차단합니다.',
+      bullets: [
+        'IRQ_CTRL 최고 우선순위(0) ISR_EXTI로 RCD 누전 트립 즉시 선점 차단',
+        'ADC0 CH2(>35 A 과전류) 및 CH3(>85 °C NTC 과온도) 임계 초과 감지',
+        '결함 발생 시 즉시 코일 차단 후 영구 State F(-12V) Fault Latch 진입',
+      ],
+      goal: '전기·열적 위험을 밀리초 지연 없이 차단하는 다중 안전 인터록을 구축하세요.',
+    },
     functionStub: [
       '// 4-2: EXTI(0x4000_6000) RCD 고우선순위 즉시 차단 및 ADC0 과전류(CH2)/과온도(CH3) 보호를 구현하세요.',
       '// 1) EXTI CR(EN|RISING), IER=1, IRQ_CTRL PRIO0에서 EXTI(IRQ2) 최고 우선순위(0) 설정 및 ISR_EXTI 구현',
@@ -2437,6 +2607,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '⭐ B3. 단정밀도 FPU와 double 승격의 함정',
     starterFiles: STAGE_B3_STARTER_FILES,
     defaultManualSectionId: 'c-fpu-guide',
+    intro: {
+      headline: '단정밀도 FPU와 double 승격 함정',
+      oneLiner: '하드웨어 FPU와 리터럴 타입 제어를 활용해 실시간 센서 필터를 사이클 예산 내로 최적화합니다.',
+      bullets: [
+        'Build Pipeline에서 -march=rv32imf 및 -Wdouble-promotion 플래그 확인',
+        'double 암묵적 승격으로 생기는 Soft-Float 심볼 폴백(__muldf3 등) 제거',
+        '64샘플 IIR 필터 루프를 30,000 cycles 예산 이내로 수렴 검증',
+      ],
+      goal: '불필요한 double 승격을 없애 하드웨어 FPU(또는 고정소수점) 성능을 확보하세요.',
+    },
     functionStub: [
       '#include "b3_filter_lab.h"',
       '',
@@ -2488,6 +2668,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '4-3. WDT 워치독 & 리셋 안전 복구',
     starterFiles: {},
     defaultManualSectionId: 'mcu-wdt',
+    intro: {
+      headline: 'WDT 워치독과 리셋 안전 복구',
+      oneLiner: '펌웨어 행(Hang) 발생 시 독립 워치독 리셋 후 안전 상태로 복구하도록 구현합니다.',
+      bullets: [
+        '부팅 직후 SYS->RST_SR 읽기 및 W1C 클리어로 POR과 WDT 리셋 구분',
+        '정상 POR 부팅 시 WDT 언락(0x5555)·시작(0xCCCC) 및 루프 킥(0xAAAA)',
+        'WDT 리셋으로 재부팅된 경우 충전을 재개하지 않고 State F 안전 상태 유지',
+      ],
+      goal: '소프트웨어 정지 상황에서도 하드웨어 리셋과 안전 잠금을 보장하세요.',
+    },
     functionStub: [
       '// 4-3: WDT(0x4000_7000) 활성화·주기적 킥 및 SYS->RST_SR 판별 기반 안전 상태 복구를 구현하세요.',
       '// 1) 부팅 직후 SYS->RST_SR을 읽고 W1C 클리어해 WDT 리셋(bit 1)과 POR(bit 0) 구분',
@@ -2540,6 +2730,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '4-4. Ch 4 Certification — 안전 보호 완전체 스트레스 테스트',
     starterFiles: {},
     defaultManualSectionId: 'iec-fault-latch',
+    intro: {
+      headline: 'Chapter 4 안전 보호 스트레스 인증',
+      oneLiner: 'Ch 3 프로토콜과 Ch 4 전체 안전 보호 메커니즘을 단일 펌웨어로 동시 검증합니다.',
+      bullets: [
+        'Ch 3 누적 CP/PP 프로토콜과 100 ms 차단·릴레이 융착 감지 통합',
+        'EXTI RCD, 과전류·과온도 2단계 Fault Latch 및 일시 오류 구분 동작',
+        'WDT 정상 킥 유지 및 행 리셋 후 SYS->RST_SR 안전 상태 복구 통과',
+      ],
+      goal: '모든 안전 스트레스 시나리오를 통과해 Chapter 4 Certification을 획득하세요.',
+    },
     functionStub: [
       '// Ch 4 Certification: 단일 정식 ELF로 Ch 3 프로토콜 + Ch 4 안전 보호 전체 시나리오를 동시 통과하세요.',
       '// 1) Ch 3 누적: 13A~63A PP 제한, A->B->C, 200us 글리치 디바운싱, D1 단락 및 State E/F/+3V 차단',
@@ -2593,6 +2793,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '5-1. 통합 EVSE 상태 머신 & 2단계 Fault Latch',
     starterFiles: {},
     defaultManualSectionId: 'iec-fault-latch',
+    intro: {
+      headline: '통합 EVSE 상태 머신과 2단계 래치',
+      oneLiner: '일시 오류 복구와 치명적 결함 영구 잠금을 구분하는 통합 EVSE 상태 머신을 완성합니다.',
+      bullets: [
+        'State A ↔ B ↔ C ↔ E ↔ F 통합 상태 전이 및 정상 충전 주기 구현',
+        '1단계 일시 오류(D1 단락·비규격 PP·+3V)는 State A(+12V) 복귀 시 해제',
+        '2단계 치명적 결함(융착·RCD·과전류·과온도)은 전원 리셋 전까지 영구 State F 유지',
+      ],
+      goal: '복구 가능 오류와 영구 안전 잠금을 명확히 분리한 최종 상태 머신을 완성하세요.',
+    },
     functionStub: [
       '// 5-1: State A <-> B <-> C <-> E <-> F 통합 EVSE 상태 머신을 완성하세요.',
       '// 1단계 일시 오류(D1 단락, 비규격 PP, +3V)는 State A(+12V) 복귀 시 해제되어 재충전을 허용합니다.',
@@ -2645,6 +2855,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: '5-2. Final Certification — AC EVSE 마스터 인증',
     starterFiles: {},
     defaultManualSectionId: 'iec-fault-latch',
+    intro: {
+      headline: 'Final EVSE 마스터 인증',
+      oneLiner: 'Ch 3~5의 모든 프로토콜·안전 보호·상태 머신 계약을 단일 정식 ELF로 증명합니다.',
+      bullets: [
+        '정상 충전 전 주기(A→B→C→B→A) 및 충전 중 PP 전류 제한 동적 갱신',
+        '1단계 일시 오류 State A 복구 vs 2단계 치명적 결함 영구 State F 래치',
+        '돌발 PP 개방 100 ms 차단 및 WDT 행 리셋 복구까지 회귀 없이 동시 통과',
+      ],
+      goal: '누적된 모든 Verification Scenario를 단일 빌드로 통과해 최종 EVSE 인증을 달성하세요.',
+    },
     functionStub: [
       '// Final EVSE Certification: Ch 3~5 전체 누적 스트레스 시나리오를 단일 정식 ELF로 통과하세요.',
       '// - 정상 충전 전 주기(A->B->C->B->A) 및 충전 중 전류 제한 동적 변경(13A/20A/32A/63A 클램프)',

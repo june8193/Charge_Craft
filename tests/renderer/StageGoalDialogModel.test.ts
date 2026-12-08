@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { STAGE_DEFINITIONS, type StageIntroMeta } from '../../src/core/curriculum/curriculumData';
+import {
+  DEFAULT_STAGE_ID,
+  STAGE_DEFINITIONS,
+  type StageIntroMeta,
+} from '../../src/core/curriculum/curriculumData';
 import {
   INITIAL_STAGE_GOAL_DIALOG_STATE,
   buildStageGoalDialogViewModel,
@@ -7,20 +11,58 @@ import {
   openStageGoalDialog,
 } from '../../src/renderer/workbench/stageGoalDialogModel';
 
+const EXPECTED_NON_TUTORIAL_STAGE_IDS = [
+  '1-1',
+  '1-2',
+  '1-3',
+  '1-4',
+  '1-5',
+  'ch1-cert',
+  '2-1',
+  '2-2',
+  'b1',
+  '2-3',
+  '2-4',
+  'ch2-cert',
+  '3-1',
+  'b2',
+  '3-2',
+  '3-3',
+  'ch3-cert',
+  '4-1',
+  '4-2',
+  'b3',
+  '4-3',
+  'ch4-cert',
+  '5-1',
+  'ch5-cert',
+] as const;
+
 describe('StageDefinition intro contract', () => {
-  it('defines intro metadata (headline, oneLiner, bullets, goal) for representative stages 1-1 and ch1-cert', () => {
-    for (const stageId of ['1-1', 'ch1-cert'] as const) {
+  it('covers all 24 non-0-1 playable stages with non-empty headline, oneLiner, 3 bullets, and goal distinct from briefing summary', () => {
+    const nonTutorialStageIds = Object.keys(STAGE_DEFINITIONS).filter((id) => id !== DEFAULT_STAGE_ID);
+    expect(nonTutorialStageIds).toHaveLength(24);
+    expect(new Set(nonTutorialStageIds)).toEqual(new Set(EXPECTED_NON_TUTORIAL_STAGE_IDS));
+    expect(STAGE_DEFINITIONS[DEFAULT_STAGE_ID].intro).toBeUndefined();
+
+    for (const stageId of EXPECTED_NON_TUTORIAL_STAGE_IDS) {
       const stage = STAGE_DEFINITIONS[stageId];
-      expect(stage).toBeDefined();
+      expect(stage, `Missing stage definition for ${stageId}`).toBeDefined();
       const intro: StageIntroMeta | undefined = stage.intro;
-      expect(intro).toBeDefined();
-      expect(intro!.headline.trim().length).toBeGreaterThan(0);
-      expect(intro!.oneLiner.trim().length).toBeGreaterThan(0);
-      expect(intro!.bullets.length).toBe(3);
-      for (const bullet of intro!.bullets) {
-        expect(bullet.trim().length).toBeGreaterThan(0);
+      expect(intro, `Missing intro for ${stageId}`).toBeDefined();
+      expect(intro!.headline.trim().length, `Empty headline for ${stageId}`).toBeGreaterThan(0);
+      expect(intro!.oneLiner.trim().length, `Empty oneLiner for ${stageId}`).toBeGreaterThan(0);
+      expect(intro!.bullets.length, `Expected 3 bullets for ${stageId}`).toBe(3);
+      for (const [index, bullet] of intro!.bullets.entries()) {
+        expect(bullet.trim().length, `Empty bullet[${index}] for ${stageId}`).toBeGreaterThan(0);
       }
-      expect(intro!.goal.trim().length).toBeGreaterThan(0);
+      expect(intro!.goal.trim().length, `Empty goal for ${stageId}`).toBeGreaterThan(0);
+      expect(intro!.oneLiner.trim(), `oneLiner duplicates briefing.summary for ${stageId}`).not.toBe(
+        stage.briefing.summary.trim(),
+      );
+      expect(intro!.goal.trim(), `goal duplicates briefing.summary for ${stageId}`).not.toBe(
+        stage.briefing.summary.trim(),
+      );
     }
   });
 });

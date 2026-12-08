@@ -33,6 +33,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 - Build Pipeline 선택 → 빌드 파이프라인 오버레이 (BuildPipelineOverlay)
 - Tech Tree & Cert 선택 → 테크 트리 오버레이 (TechTreeOverlay)
 - Stage 0-1 활성 시 → 웰컴 오리엔테이션 카드 + 7단계 스포트라이트 워크스루 (SpotlightOverlay: 딤 백드롭 + 컷아웃 + 말풍선)
+- Stage 1-1 ~ ch5-cert 진입 시 → 스테이지 목표 다이얼로그 (StageGoalDialog: 중앙 목표 설명 모달)
 ```
 
 ---
