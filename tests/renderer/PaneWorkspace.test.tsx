@@ -649,4 +649,29 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
     fireEvent.click(screen.getByTestId('close-tab-primary-1'));
     expect(onUpdateLayout).toHaveBeenCalledTimes(1);
   });
+
+  it('switches is-active-pane class between primary and secondary panes when clicking tabs in 2-pane split mode', async () => {
+    const bridge = await createBridgeWithHalLed(true);
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-pane-primary')).toBeInTheDocument();
+      expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
+    });
+
+    expect(screen.getByTestId('editor-pane-primary')).toHaveClass('is-active-pane');
+    expect(screen.getByTestId('editor-pane-secondary')).not.toHaveClass('is-active-pane');
+
+    fireEvent.click(screen.getByTestId('editor-tab-secondary-0'));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-pane-primary')).not.toHaveClass('is-active-pane');
+      expect(screen.getByTestId('editor-pane-secondary')).toHaveClass('is-active-pane');
+    });
+
+    fireEvent.click(screen.getByTestId('editor-tab-primary-0'));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-pane-primary')).toHaveClass('is-active-pane');
+      expect(screen.getByTestId('editor-pane-secondary')).not.toHaveClass('is-active-pane');
+    });
+  });
 });

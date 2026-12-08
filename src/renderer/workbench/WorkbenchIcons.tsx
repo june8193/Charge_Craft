@@ -117,14 +117,16 @@ export function WorkbenchIcon({ name, size = 14, className }: WorkbenchIconProps
 
 export type EditorTabIconTarget =
   | { kind: 'file'; path: string }
-  | { kind: 'doc' };
+  | { kind: 'doc' }
+  | { kind: 'scope' };
 
 export type EditorTabIconVariant =
   | 'c-source'
   | 'header'
   | 'makefile'
   | 'generic'
-  | 'doc';
+  | 'doc'
+  | 'scope';
 
 function resolveFileTabIconVariant(filePath: string): EditorTabIconVariant {
   const baseName = (filePath.split('/').pop() ?? filePath).toLowerCase();
@@ -173,6 +175,7 @@ const TAB_ICON_PATHS: Record<EditorTabIconVariant, ReactNode> = {
     </>
   ),
   doc: ICON_PATHS.docs,
+  scope: <path d="M1.5 8h2.5l1.5-4.25 2.5 8.5 2-5.75 1.5 1.5H14.5" />,
 };
 
 interface EditorTabIconProps {

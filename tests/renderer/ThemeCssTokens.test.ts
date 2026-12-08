@@ -218,5 +218,21 @@ describe('Theme CSS tokens and dark color-scheme integrity', () => {
     expect(css).toMatch(/\.cc-tab-icon-header\s*\{[^}]*color:\s*#c084fc\s*;/s);
     expect(css).toMatch(/\.cc-tab-icon-makefile\s*\{[^}]*color:\s*#fb923c\s*;/s);
     expect(css).toMatch(/\.cc-tab-icon-generic\s*\{[^}]*color:\s*var\(--cc-muted\)\s*;/s);
+
+    // 2-pane split focus differentiation: unfocused pane dims active tab top accent and label
+    expect(css).toMatch(
+      /\.cc-editor-pane:not\(\.is-active-pane\)\s+\.cc-editor-tab\.is-active\s*\{[^}]*border-top-color:\s*var\(--cc-border-strong\)\s*;/s,
+    );
+    expect(css).toMatch(
+      /\.cc-editor-pane:not\(\.is-active-pane\)\s+\.cc-editor-tab\.is-active\s+\.cc-editor-tab-btn\s*\{[^}]*color:\s*var\(--cc-text\)\s*;/s,
+    );
+
+    // Auxiliary window header typography unified with Pretendard UI (--cc-font-ui, 12.5px) & scope icon color
+    const auxTitleRule = css.match(/\.cc-aux-title\s*\{([^}]*)\}/s)?.[1] ?? '';
+    expect(auxTitleRule).toMatch(/font-family:\s*var\(--cc-font-ui\)\s*;/);
+    expect(auxTitleRule).toMatch(/font-size:\s*12\.5px\s*;/);
+    expect(auxTitleRule).toMatch(/font-weight:\s*500\s*;/);
+    expect(auxTitleRule).toMatch(/letter-spacing:\s*-0\.01em\s*;/);
+    expect(css).toMatch(/\.cc-tab-icon-scope\s*\{[^}]*color:\s*var\(--cc-accent-text\)\s*;/s);
   });
 });

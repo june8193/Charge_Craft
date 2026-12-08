@@ -3432,6 +3432,14 @@ body,
   font-weight: 500;
 }
 
+.cc-editor-pane:not(.is-active-pane) .cc-editor-tab.is-active {
+  border-top-color: var(--cc-border-strong);
+}
+
+.cc-editor-pane:not(.is-active-pane) .cc-editor-tab.is-active .cc-editor-tab-btn {
+  color: var(--cc-text);
+}
+
 .cc-editor-tab-label {
   display: inline-block;
   max-width: 210px;
@@ -3461,6 +3469,10 @@ body,
 }
 
 .cc-tab-icon-doc {
+  color: var(--cc-accent-text);
+}
+
+.cc-tab-icon-scope {
   color: var(--cc-accent-text);
 }
 
@@ -3912,9 +3924,10 @@ body,
 }
 
 .cc-aux-title {
-  font-family: var(--cc-font-mono);
+  font-family: var(--cc-font-ui);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
+  letter-spacing: -0.01em;
   color: var(--cc-text-strong);
   overflow: hidden;
   text-overflow: ellipsis;
