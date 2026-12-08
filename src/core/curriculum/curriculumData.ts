@@ -78,6 +78,13 @@ export interface StageChecklistItem {
   label: string;
 }
 
+export interface StageIntroMeta {
+  headline: string;
+  oneLiner: string;
+  bullets: readonly [string, string, string] | readonly string[];
+  goal: string;
+}
+
 export interface StageDefinition {
   id: string;
   chapterId: string;
@@ -86,6 +93,7 @@ export interface StageDefinition {
   starterFiles: Record<string, string>;
   functionStub: string;
   defaultManualSectionId?: string;
+  intro?: StageIntroMeta;
   briefing: {
     context: string;
     summary: string;
@@ -1353,6 +1361,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       'src/main.c': STAGE_1_1_DEMO_MAIN_C,
     },
     defaultManualSectionId: 'c-bitwise',
+    intro: {
+      headline: '비트마스킹 공용 함수 만들기',
+      oneLiner: '0-1에서 직접 쓴 비트 연산을 재사용 가능한 static inline 유틸리티로 분리합니다.',
+      bullets: [
+        'include/bit_utils.h에 reg_set_bit, reg_clear_bit, reg_write_bit, reg_read_bit 구현',
+        '1u << bit 부호 없는 시프트로 bit 0~31 경계 및 인접 비트 보존 보장',
+        'src/main.c 데모로 STATUS_LED 점등 확인 후 Verify 제출',
+      ],
+      goal: '모든 챕터에서 재사용할 안전한 32비트 레지스터 비트 조작 함수를 완성하세요.',
+    },
     functionStub: [
       'static inline void reg_set_bit(volatile uint32_t *reg, uint8_t bit);',
       'static inline void reg_clear_bit(volatile uint32_t *reg, uint8_t bit);',
@@ -1664,6 +1682,16 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     title: 'Ch 1 Certification — 보드 자가진단(POST)',
     starterFiles: {},
     defaultManualSectionId: 'mcu-adc0',
+    intro: {
+      headline: 'Chapter 1 통합 보드 자가진단(POST)',
+      oneLiner: 'GPIO·AUX·UART0·ADC0 HAL을 하나로 통합해 충전기 부팅 자가진단을 통과합니다.',
+      bullets: [
+        'COIL OFF 상태에서 AUX == 0 확인으로 릴레이 고착 여부 검사',
+        'ADC0 CP 전압이 +12V ± 1V (11000~13000 mV) 범위인지 판정',
+        'PASS/FAIL LED·COIL 제어 및 UART0 진단 메시지(POST:PASS / POST:FAIL) 출력',
+      ],
+      goal: '1-2 ~ 1-5 누적 계약을 깨뜨리지 않고 post_run()으로 Chapter 1 인증을 획득하세요.',
+    },
     functionStub: [
       'bool post_run(void) {',
       '  // TODO: 1) COIL OFF 상태에서 AUX==0 확인 (고착 시 FAIL)',
