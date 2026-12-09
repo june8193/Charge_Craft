@@ -19,6 +19,20 @@ import {
 import type { BuildSuccessResult } from '../../core/build/BuildEngine';
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
 import type { MemoryUsageSummary } from '../../core/build/ElfParser';
+import { WorkspaceSymbolIndexer } from '../../core/editor/CSymbolIndexer';
+import {
+  findReferencesAt,
+  findReferencesForSymbol,
+  type FindReferencesResult,
+  type SymbolReference,
+} from '../../core/editor/FindReferences';
+import {
+  resolveDefinitionAt,
+  resolveHoverLinkRange as resolveSymbolHoverLinkRange,
+} from '../../core/editor/GoToDefinition';
+import type { CompletionContext } from '@codemirror/autocomplete';
+import { resolveSymbolHoverInfo } from '../../core/editor/SymbolHover';
+import { resolveCodeMirrorWorkspaceCompletions } from '../../core/editor/WorkspaceAutocomplete';
 import {
   CurriculumRegistry,
   DEFAULT_STAGE_ID,
@@ -49,6 +63,7 @@ import {
   getActiveFilePathFromDockedLayout,
   mergeEditorPanesSelectingTab,
   openEditorTab,
+  openLeftSidebarView,
   openSideBySideEditorTabs,
   removeFileFromDockedLayout,
   removeFilesFromDockedLayout,
@@ -90,7 +105,12 @@ import {
   unpackScopeBuffer,
 } from '../../core/simulation/OscilloscopeTrace';
 import { SYSTEM_OVERLAY_FILES } from '../../core/starter/starterFiles';
-import { getStageRank } from '../../core/starter/systemOverlay';
+import {
+  getPublicSystemHeadersForStage,
+  getStageRank,
+  isPublicSystemHeaderPath,
+  resolveEditorFile,
+} from '../../core/starter/systemOverlay';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
 import {
   formatAuxiliaryResourceKey,
@@ -122,6 +142,8 @@ import {
 } from './explorerTreeModel';
 import { FloatingDatasheet } from './FloatingDatasheet';
 import { MissionBriefingPanel } from './MissionBriefingPanel';
+import { SearchSidebar } from './SearchSidebar';
+import type { WorkspaceSearchMatch } from '../../core/editor/WorkspaceSearch';
 import { InlineConceptProvider } from './InlineConceptText';
 import { BuildPipelineOverlay } from './BuildPipelineOverlay';
 import { StatusBar } from './StatusBar';
@@ -171,6 +193,18 @@ import {
   startSpotlightSteps,
   type SpotlightWalkthroughState,
 } from './spotlightWalkthroughModel';
+import {
+  buildLineStarts,
+  offsetToLineColumn,
+} from '../../core/editor/CSymbolIndexer';
+import {
+  createNavigationHistory,
+  goBack,
+  goForward,
+  recordNavigationJump,
+  type NavigationHistoryState,
+  type NavigationLocation,
+} from '../../core/editor/NavigationHistory';
 
 export const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   status: 'idle',
@@ -261,6 +295,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const [preprocessedSource, setPreprocessedSource] = useState<string | null>(null);
   const [lastBuildSuccess, setLastBuildSuccess] = useState<BuildSuccessResult | null>(null);
   const [jumpToLocation, setJumpToLocation] = useState<EditorJumpLocation | null>(null);
+  const [searchFocusSeq, setSearchFocusSeq] = useState(0);
   const [simSnapshot, setSimSnapshot] = useState<SimulationSnapshot>(INITIAL_SIM_SNAPSHOT);
   const [cursorSnapshot, setCursorSnapshot] = useState<SimulationSnapshot | null>(null);
   const [scopeFrames, setScopeFrames] = useState<ScopeWaveformFrame[]>([]);
@@ -365,6 +400,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     setDirtyPaths(new Set());
     elfDirtyRef.current = true;
     cachedMainObjectRef.current = null;
+    navigationHistoryRef.current = createNavigationHistory();
+    cursorLocationsRef.current.clear();
+    setReferencesPeek(null);
     resetSimulationAndFeedbackState();
   }, [resetSimulationAndFeedbackState]);
 
@@ -823,7 +861,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const updateFileContent = useCallback(
     (targetPath: string, nextCode: string) => {
-      if (!layout) {
+      if (!layout || targetPath.startsWith('system/')) {
         return;
       }
       elfDirtyRef.current = true;
@@ -894,6 +932,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const handleSelectFile = useCallback(
     (path: string) => {
+      if (path.startsWith('system/') && !isPublicSystemHeaderPath(path)) {
+        return;
+      }
       updateLayout((prev) => openEditorTab(prev, { kind: 'file', path }, getViewportSize()));
     },
     [updateLayout],
@@ -1343,23 +1384,326 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     openAndSyncAuxiliaryWindow({ kind: 'scope' });
   }, [bridge.openAuxiliaryWindow, openAndSyncAuxiliaryWindow]);
 
+  const navigationHistoryRef = useRef<NavigationHistoryState>(createNavigationHistory());
+  const cursorLocationsRef = useRef<Map<string, { line: number; column: number }>>(new Map());
+  const handleEditorCursorChange = useCallback(
+    (filePath: string, line: number, column: number) => {
+      cursorLocationsRef.current.set(filePath, { line, column });
+    },
+    [],
+  );
+
+  const publicSystemHeaders = useMemo(
+    () => getPublicSystemHeadersForStage(activeStageId),
+    [activeStageId],
+  );
+
+  const getCurrentActiveLocation = useCallback((): NavigationLocation | null => {
+    if (!layout) {
+      return null;
+    }
+    const activePane =
+      layout.editor.activePane === 'secondary' && layout.editor.secondaryPane
+        ? layout.editor.secondaryPane
+        : layout.editor.primaryPane;
+    const activeTab = activePane.tabs[activePane.activeTabIndex];
+    if (!activeTab || activeTab.kind !== 'file') {
+      return null;
+    }
+    const cursor = cursorLocationsRef.current.get(activeTab.path);
+    return {
+      file: activeTab.path,
+      line: cursor?.line ?? 1,
+      column: cursor?.column ?? 1,
+    };
+  }, [layout]);
+
+  const applyNavigationTarget = useCallback(
+    (target: NavigationLocation): boolean => {
+      const resolved = resolveEditorFile(target.file, playerFiles, publicSystemHeaders);
+      if (resolved.content === null) {
+        return false;
+      }
+      setReferencesPeek(null);
+      updateLayout(
+        (prev) => openEditorTab(prev, { kind: 'file', path: target.file }, getViewportSize()),
+        false,
+      );
+      setJumpToLocation((prev) => ({
+        line: target.line,
+        column: target.column,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+      return true;
+    },
+    [playerFiles, publicSystemHeaders, updateLayout],
+  );
+
+  const navigateWithHistory = useCallback(
+    (target: NavigationLocation, originOverride?: NavigationLocation | null) => {
+      const origin = originOverride !== undefined ? originOverride : getCurrentActiveLocation();
+      if (!applyNavigationTarget(target)) {
+        return;
+      }
+      navigationHistoryRef.current = recordNavigationJump(
+        navigationHistoryRef.current,
+        origin,
+        target,
+      );
+    },
+    [applyNavigationTarget, getCurrentActiveLocation],
+  );
+
+  const stepNavigationHistory = useCallback(
+    (direction: 'back' | 'forward') => {
+      const step =
+        direction === 'back'
+          ? goBack(navigationHistoryRef.current)
+          : goForward(navigationHistoryRef.current);
+      navigationHistoryRef.current = step.state;
+      if (step.location) {
+        applyNavigationTarget(step.location);
+      }
+    },
+    [applyNavigationTarget],
+  );
+
+  useEffect(() => {
+    if (screen !== 'workbench' || layout?.activeMode !== 'lab') {
+      return;
+    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) {
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        stepNavigationHistory('back');
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        stepNavigationHistory('forward');
+      }
+    };
+    const handleMouseDown = (e: MouseEvent) => {
+      if (e.button === 3 || e.button === 4) {
+        e.preventDefault();
+      }
+    };
+    const handleMouseUp = (e: MouseEvent) => {
+      if (e.button === 3) {
+        e.preventDefault();
+        stepNavigationHistory('back');
+      } else if (e.button === 4) {
+        e.preventDefault();
+        stepNavigationHistory('forward');
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('mousedown', handleMouseDown);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('mousedown', handleMouseDown);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [layout?.activeMode, screen, stepNavigationHistory]);
+
+  useEffect(() => {
+    if (screen !== 'workbench' || layout?.activeMode !== 'lab') {
+      return;
+    }
+    const handleSearchShortcut = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey) {
+        return;
+      }
+      if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        e.stopPropagation();
+        updateLayout((prev) => openLeftSidebarView(prev, 'search', getViewportSize()));
+        setSearchFocusSeq((prev) => prev + 1);
+      }
+    };
+    window.addEventListener('keydown', handleSearchShortcut, true);
+    return () => {
+      window.removeEventListener('keydown', handleSearchShortcut, true);
+    };
+  }, [layout?.activeMode, screen, updateLayout]);
+
+  const handleSelectSearchMatch = useCallback(
+    (match: WorkspaceSearchMatch) => {
+      navigateWithHistory({
+        file: match.file,
+        line: match.line,
+        column: match.column,
+      });
+    },
+    [navigateWithHistory],
+  );
+
   const handleSelectDiagnostic = useCallback(
     (diag: BuildDiagnostic) => {
+      if (diag.file && diag.line) {
+        navigateWithHistory({
+          file: diag.file,
+          line: diag.line,
+          column: diag.column ?? 1,
+        });
+        return;
+      }
       if (diag.file) {
         updateLayout(
           (prev) => openEditorTab(prev, { kind: 'file', path: diag.file! }, getViewportSize()),
           false,
         );
       }
-      if (diag.line) {
-        setJumpToLocation((prev) => ({
-          line: diag.line!,
-          column: diag.column,
-          seq: (prev?.seq ?? 0) + 1,
-        }));
+    },
+    [navigateWithHistory, updateLayout],
+  );
+
+  const symbolIndexerRef = useRef<WorkspaceSymbolIndexer | null>(null);
+  const symbolIndexCacheRef = useRef<{
+    playerFiles: readonly PlayerFileRecord[];
+    publicSystemHeaders: Record<string, string>;
+    index: ReturnType<WorkspaceSymbolIndexer['indexWorkspace']>;
+  } | null>(null);
+  const getSymbolIndex = useCallback(() => {
+    const cached = symbolIndexCacheRef.current;
+    if (
+      cached &&
+      cached.playerFiles === playerFiles &&
+      cached.publicSystemHeaders === publicSystemHeaders
+    ) {
+      return cached.index;
+    }
+    if (!symbolIndexerRef.current) {
+      symbolIndexerRef.current = new WorkspaceSymbolIndexer();
+    }
+    const index = symbolIndexerRef.current.indexWorkspace(playerFiles, publicSystemHeaders);
+    symbolIndexCacheRef.current = { playerFiles, publicSystemHeaders, index };
+    return index;
+  }, [playerFiles, publicSystemHeaders]);
+  const goToDefinitionOptions = useMemo(
+    () => ({
+      includeDirs: buildConfig.includeDirs,
+      playerFilePaths: playerFiles.map((f) => f.path),
+      publicSystemHeaders,
+    }),
+    [buildConfig.includeDirs, playerFiles, publicSystemHeaders],
+  );
+
+  const [referencesPeek, setReferencesPeek] = useState<FindReferencesResult | null>(null);
+
+  const handleGoToDefinition = useCallback(
+    (filePath: string, offset: number) => {
+      const resolved = resolveEditorFile(filePath, playerFiles, publicSystemHeaders);
+      if (resolved.content === null) {
+        return;
+      }
+      const index = getSymbolIndex();
+      const result = resolveDefinitionAt(
+        filePath,
+        resolved.content,
+        offset,
+        index,
+        goToDefinitionOptions,
+      );
+      if (result.kind === 'no-toggle-available') {
+        const refs = findReferencesForSymbol(result.symbolName, {
+          index,
+          playerFiles,
+          publicSystemHeaders,
+        });
+        if (refs) {
+          setReferencesPeek(refs);
+        }
+        return;
+      }
+      if (result.kind !== 'jumped') {
+        return;
+      }
+      const lineStarts = buildLineStarts(resolved.content);
+      const originPos = offsetToLineColumn(lineStarts, offset);
+      navigateWithHistory(
+        {
+          file: result.target.file,
+          line: result.target.line,
+          column: result.target.column,
+        },
+        {
+          file: filePath,
+          line: originPos.line,
+          column: originPos.column,
+        },
+      );
+    },
+    [getSymbolIndex, goToDefinitionOptions, navigateWithHistory, playerFiles, publicSystemHeaders],
+  );
+
+  const handleFindReferences = useCallback(
+    (filePath: string, offset: number) => {
+      const resolved = resolveEditorFile(filePath, playerFiles, publicSystemHeaders);
+      if (resolved.content === null) {
+        return;
+      }
+      const refs = findReferencesAt(resolved.content, offset, {
+        index: getSymbolIndex(),
+        playerFiles,
+        publicSystemHeaders,
+      });
+      if (refs) {
+        setReferencesPeek(refs);
       }
     },
-    [updateLayout],
+    [getSymbolIndex, playerFiles, publicSystemHeaders],
+  );
+
+  const handleSelectReference = useCallback(
+    (ref: SymbolReference) => {
+      navigateWithHistory({
+        file: ref.file,
+        line: ref.line,
+        column: ref.column,
+      });
+    },
+    [navigateWithHistory],
+  );
+
+  const handleGetHoverLinkRange = useCallback(
+    (filePath: string, offset: number) => {
+      const resolved = resolveEditorFile(filePath, playerFiles, publicSystemHeaders);
+      if (resolved.content === null) {
+        return null;
+      }
+      return resolveSymbolHoverLinkRange(
+        filePath,
+        resolved.content,
+        offset,
+        getSymbolIndex(),
+        goToDefinitionOptions,
+      );
+    },
+    [getSymbolIndex, goToDefinitionOptions, playerFiles, publicSystemHeaders],
+  );
+
+  const handleGetSymbolHoverInfo = useCallback(
+    (filePath: string, offset: number) => {
+      const resolved = resolveEditorFile(filePath, playerFiles, publicSystemHeaders);
+      if (resolved.content === null) {
+        return null;
+      }
+      return resolveSymbolHoverInfo(filePath, resolved.content, offset, getSymbolIndex());
+    },
+    [getSymbolIndex, playerFiles, publicSystemHeaders],
+  );
+
+  const handleGetCompletions = useCallback(
+    (filePath: string, context: CompletionContext) => {
+      return resolveCodeMirrorWorkspaceCompletions(filePath, context, {
+        index: getSymbolIndex(),
+        ...goToDefinitionOptions,
+      });
+    },
+    [getSymbolIndex, goToDefinitionOptions],
   );
 
   const handleApplyQuickFix = useCallback(
@@ -2129,6 +2473,29 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
             <button
               type="button"
               className={`cc-activity-btn ${
+                layout.leftSidebar.isOpen && layout.leftSidebar.view === 'search'
+                  ? 'is-active'
+                  : ''
+              }`}
+              data-testid="activity-bar-search"
+              aria-label="Search"
+              title="Search (Ctrl+Shift+F)"
+              onClick={() => {
+                const willOpenSearch =
+                  !layout.leftSidebar.isOpen || layout.leftSidebar.view !== 'search';
+                updateLayout((prev) =>
+                  toggleActivityBarView(prev, 'search', getViewportSize()),
+                );
+                if (willOpenSearch) {
+                  setSearchFocusSeq((prev) => prev + 1);
+                }
+              }}
+            >
+              <WorkbenchIcon name="search" size={18} />
+            </button>
+            <button
+              type="button"
+              className={`cc-activity-btn ${
                 layout.leftSidebar.isOpen && layout.leftSidebar.view === 'briefing'
                   ? 'is-active'
                   : ''
@@ -2186,6 +2553,13 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                     onMoveExplorerItem={handleMoveExplorerItem}
                   />
                 )}
+                {layout.leftSidebar.view === 'search' && (
+                  <SearchSidebar
+                    playerFiles={playerFiles}
+                    focusRequestSeq={searchFocusSeq}
+                    onSelectMatch={handleSelectSearchMatch}
+                  />
+                )}
                 {layout.leftSidebar.view === 'briefing' && activeStage && (
                   <MissionBriefingPanel
                     key={activeStage.id}
@@ -2239,6 +2613,18 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               onDebugStepInstruction={handleDebugStepInstruction}
               onOpenManualSection={handleOpenManualSection}
               onPopOutTab={handlePopOutTab}
+              onGoToDefinition={handleGoToDefinition}
+              onFindReferences={handleFindReferences}
+              getHoverLinkRange={handleGetHoverLinkRange}
+              getSymbolHoverInfo={handleGetSymbolHoverInfo}
+              getCompletions={handleGetCompletions}
+              diagnostics={diagnostics}
+              referencesPeek={referencesPeek}
+              onSelectReference={handleSelectReference}
+              onCloseReferencesPeek={() => setReferencesPeek(null)}
+              onCursorChange={handleEditorCursorChange}
+              onNavigateBack={() => stepNavigationHistory('back')}
+              onNavigateForward={() => stepNavigationHistory('forward')}
             />
 
             {layout.bottomPanel.isOpen && (

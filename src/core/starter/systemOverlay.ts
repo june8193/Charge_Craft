@@ -1964,3 +1964,60 @@ export function getSystemOverlayFilesForStage(stageId?: string): Record<string, 
   }
   return SYSTEM_OVERLAY_FILES;
 }
+
+const PUBLIC_SYSTEM_HEADER_PREFIX = 'system/include/';
+
+/**
+ * Returns true only for public system headers (`system/include/*.h`),
+ * excluding internal verification harnesses (`verify_*`), startup assembly, and linker scripts.
+ */
+export function isPublicSystemHeaderPath(filePath: string): boolean {
+  if (!filePath.startsWith(PUBLIC_SYSTEM_HEADER_PREFIX) || !filePath.endsWith('.h')) {
+    return false;
+  }
+  const fileName = filePath.slice(PUBLIC_SYSTEM_HEADER_PREFIX.length);
+  if (!fileName || fileName.includes('/') || fileName.includes('..') || fileName.startsWith('verify_')) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Returns only public system headers (`system/include/*.h`) available at the given stage.
+ */
+export function getPublicSystemHeadersForStage(stageId?: string): Record<string, string> {
+  const overlay = getSystemOverlayFilesForStage(stageId);
+  const headers: Record<string, string> = {};
+  for (const [filePath, content] of Object.entries(overlay)) {
+    if (isPublicSystemHeaderPath(filePath)) {
+      headers[filePath] = content;
+    }
+  }
+  return headers;
+}
+
+export interface ResolvedEditorFile {
+  content: string | null;
+  isPublicSystemHeader: boolean;
+}
+
+/**
+ * Resolves editor file content and read-only public-system-header status from
+ * either the stage's public system headers or player VFS files.
+ */
+export function resolveEditorFile(
+  filePath: string,
+  playerFiles: readonly { path: string; content: string }[],
+  publicSystemHeaders: Record<string, string>,
+): ResolvedEditorFile {
+  if (isPublicSystemHeaderPath(filePath)) {
+    return {
+      content: publicSystemHeaders[filePath] ?? null,
+      isPublicSystemHeader: true,
+    };
+  }
+  return {
+    content: playerFiles.find((f) => f.path === filePath)?.content ?? null,
+    isPublicSystemHeader: false,
+  };
+}

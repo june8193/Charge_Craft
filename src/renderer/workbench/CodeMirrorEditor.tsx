@@ -18,15 +18,21 @@ import {
   type DecorationSet,
 } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
-import { acceptCompletion } from '@codemirror/autocomplete';
+import {
+  acceptCompletion,
+  type CompletionContext,
+  type CompletionResult,
+} from '@codemirror/autocomplete';
 import { indentLess, indentMore } from '@codemirror/commands';
-import { cpp } from '@codemirror/lang-cpp';
+import { cpp, cppLanguage } from '@codemirror/lang-cpp';
 import { indentUnit } from '@codemirror/language';
 import { oneDark } from '@codemirror/theme-one-dark';
+import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
 import {
-  findManualSymbolAtOffset,
-  type ManualSymbolMatch,
-} from '../../core/curriculum/ManualSymbolIndex';
+  computeDiagnosticSpans,
+  type DiagnosticSpan,
+} from '../../core/editor/InlineDiagnostics';
+import type { SymbolHoverInfo } from '../../core/editor/SymbolHover';
 
 export interface EditorJumpLocation {
   line: number;
@@ -37,13 +43,22 @@ export interface EditorJumpLocation {
 interface CodeMirrorEditorProps {
   value: string;
   onChange: (nextValue: string) => void;
+  filePath?: string;
+  diagnostics?: readonly BuildDiagnostic[];
   isMakefile?: boolean;
   jumpToLocation?: EditorJumpLocation | null;
   breakpoints?: readonly number[];
   onToggleBreakpoint?: (line: number) => void;
   executionLine?: number | null;
   readOnly?: boolean;
-  onOpenManualSection?: (manualSectionId: string) => void;
+  onGoToDefinition?: (offset: number) => void;
+  onFindReferences?: (offset: number) => void;
+  getHoverLinkRange?: (offset: number) => { from: number; to: number } | null;
+  getSymbolHoverInfo?: (offset: number) => SymbolHoverInfo | null;
+  getCompletions?: (context: CompletionContext) => CompletionResult | null;
+  onCursorChange?: (line: number, column: number) => void;
+  onNavigateBack?: () => void;
+  onNavigateForward?: () => void;
 }
 
 class BreakpointMarker extends GutterMarker {
@@ -59,6 +74,108 @@ class BreakpointMarker extends GutterMarker {
 const breakpointMarker = new BreakpointMarker();
 const setBreakpointsEffect = StateEffect.define<readonly number[]>();
 const setExecutionLineEffect = StateEffect.define<number | null>();
+const setHoverLinkEffect = StateEffect.define<{ from: number; to: number } | null>();
+export const setDiagnosticSpansEffect = StateEffect.define<readonly DiagnosticSpan[]>();
+
+const errorDiagDecoration = Decoration.mark({ class: 'cm-diagnostic-error' });
+const warningDiagDecoration = Decoration.mark({ class: 'cm-diagnostic-warning' });
+
+interface DiagnosticFieldState {
+  decorations: DecorationSet;
+  spans: DiagnosticSpan[];
+}
+
+export const diagnosticField = StateField.define<DiagnosticFieldState>({
+  create() {
+    return { decorations: Decoration.none, spans: [] };
+  },
+  update(prev, tr) {
+    let spans = prev.spans;
+    let decorations = prev.decorations;
+
+    if (tr.docChanged) {
+      decorations = decorations.map(tr.changes);
+      spans = spans
+        .map((span) => ({
+          diagnostic: span.diagnostic,
+          from: tr.changes.mapPos(span.from, 1),
+          to: tr.changes.mapPos(span.to, -1),
+        }))
+        .filter((span) => span.from < span.to);
+    }
+
+    for (const effect of tr.effects) {
+      if (effect.is(setDiagnosticSpansEffect)) {
+        const valid = effect.value.filter(
+          (s) => s.from >= 0 && s.to > s.from && s.to <= tr.state.doc.length,
+        );
+        spans = valid;
+        decorations = Decoration.set(
+          valid.map((s) =>
+            (s.diagnostic.severity === 'warning'
+              ? warningDiagDecoration
+              : errorDiagDecoration
+            ).range(s.from, s.to),
+          ),
+          true,
+        );
+      }
+    }
+
+    return { decorations, spans };
+  },
+  provide: (f) => EditorView.decorations.from(f, (s) => s.decorations),
+});
+
+const hoverLinkDecoration = Decoration.mark({ class: 'cm-definition-link' });
+
+const hoverLinkField = StateField.define<DecorationSet>({
+  create() {
+    return Decoration.none;
+  },
+  update(decos, tr) {
+    let next = decos.map(tr.changes);
+    for (const effect of tr.effects) {
+      if (effect.is(setHoverLinkEffect)) {
+        if (
+          effect.value &&
+          effect.value.from >= 0 &&
+          effect.value.to > effect.value.from &&
+          effect.value.to <= tr.state.doc.length
+        ) {
+          next = Decoration.set([hoverLinkDecoration.range(effect.value.from, effect.value.to)]);
+        } else {
+          next = Decoration.none;
+        }
+      }
+    }
+    return next;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+function resolvePointerOffset(
+  view: EditorView,
+  clientX: number,
+  clientY: number,
+  target: EventTarget | null,
+): number | null {
+  const contentRect = view.contentDOM.getBoundingClientRect();
+  if (contentRect.width > 0 && contentRect.height > 0) {
+    const byCoords = view.posAtCoords({ x: clientX, y: clientY });
+    if (byCoords !== null) {
+      return byCoords;
+    }
+  }
+  if (target instanceof Node && view.contentDOM.contains(target)) {
+    try {
+      return view.posAtDOM(target);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
 
 const breakpointField = StateField.define<RangeSet<GutterMarker>>({
   create() {
@@ -186,14 +303,30 @@ function buildTabIndentKeymap(isMakefile: boolean) {
   ]);
 }
 
-export function buildModeExtension(isMakefile: boolean) {
+export function buildModeExtension(
+  isMakefile: boolean,
+  getCompletions?: (context: CompletionContext) => CompletionResult | null,
+) {
   if (!isMakefile) {
-    return [
+    const extensions = [
       cpp(),
       indentUnit.of(C_INDENT_UNIT),
       EditorState.tabSize.of(C_INDENT_SIZE),
       buildTabIndentKeymap(false),
     ];
+    if (getCompletions) {
+      extensions.push(
+        cppLanguage.data.of({
+          autocomplete: (context: CompletionContext) => {
+            if (context.state.readOnly) {
+              return null;
+            }
+            return getCompletions(context);
+          },
+        }),
+      );
+    }
+    return extensions;
   }
   return [
     highlightWhitespace(),
@@ -203,57 +336,65 @@ export function buildModeExtension(isMakefile: boolean) {
   ];
 }
 
-function resolveHoveredSymbol(view: EditorView, event: MouseEvent): ManualSymbolMatch | null {
-  const docText = view.state.doc.toString();
-  const contentRect = view.contentDOM.getBoundingClientRect();
-  if (contentRect.width > 0 && contentRect.height > 0) {
-    const coordPos = view.posAtCoords({ x: event.clientX, y: event.clientY });
-    if (coordPos !== null) {
-      return findManualSymbolAtOffset(docText, coordPos);
-    }
-  }
-  const target = event.target;
-  if (target instanceof Node && view.contentDOM.contains(target)) {
-    const domPos = view.posAtDOM(target);
-    const direct = findManualSymbolAtOffset(docText, domPos);
-    if (direct) {
-      return direct;
-    }
-    const line = view.state.doc.lineAt(domPos);
-    for (let offset = line.from; offset < line.to; offset += 1) {
-      const match = findManualSymbolAtOffset(docText, offset);
-      if (match) {
-        return match;
-      }
-    }
-  }
-  return null;
-}
-
 export function CodeMirrorEditor({
   value,
   onChange,
+  filePath,
+  diagnostics = [],
   isMakefile = false,
   jumpToLocation,
   breakpoints = [],
   onToggleBreakpoint,
   executionLine = null,
   readOnly = false,
-  onOpenManualSection,
+  onGoToDefinition,
+  onFindReferences,
+  getHoverLinkRange,
+  getSymbolHoverInfo,
+  getCompletions,
+  onCursorChange,
+  onNavigateBack,
+  onNavigateForward,
 }: CodeMirrorEditorProps) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const onToggleBreakpointRef = useRef(onToggleBreakpoint);
   onToggleBreakpointRef.current = onToggleBreakpoint;
-  const onOpenManualSectionRef = useRef(onOpenManualSection);
-  onOpenManualSectionRef.current = onOpenManualSection;
+  const onGoToDefinitionRef = useRef(onGoToDefinition);
+  onGoToDefinitionRef.current = onGoToDefinition;
+  const onFindReferencesRef = useRef(onFindReferences);
+  onFindReferencesRef.current = onFindReferences;
+  const getHoverLinkRangeRef = useRef(getHoverLinkRange);
+  getHoverLinkRangeRef.current = getHoverLinkRange;
+  const getSymbolHoverInfoRef = useRef(getSymbolHoverInfo);
+  getSymbolHoverInfoRef.current = getSymbolHoverInfo;
+  const getCompletionsRef = useRef(getCompletions);
+  getCompletionsRef.current = getCompletions;
+  const onCursorChangeRef = useRef(onCursorChange);
+  onCursorChangeRef.current = onCursorChange;
+  const onNavigateBackRef = useRef(onNavigateBack);
+  onNavigateBackRef.current = onNavigateBack;
+  const onNavigateForwardRef = useRef(onNavigateForward);
+  onNavigateForwardRef.current = onNavigateForward;
+  const isMakefileRef = useRef(isMakefile);
+  isMakefileRef.current = isMakefile;
+  const lastPointerRef = useRef<{ x: number; y: number; target: EventTarget | null } | null>(null);
+  const activeHoverRangeRef = useRef<{ from: number; to: number } | null>(null);
   const [cursorLine, setCursorLine] = useState(1);
-  const [hoveredSymbol, setHoveredSymbol] = useState<{
-    match: ManualSymbolMatch;
+  const [hasHoverLink, setHasHoverLink] = useState(false);
+  const [hoverState, setHoverState] = useState<{
     x: number;
     y: number;
+    diagnostics: BuildDiagnostic[];
+    symbol: SymbolHoverInfo | null;
+  } | null>(null);
+  const [editorContextMenu, setEditorContextMenu] = useState<{
+    x: number;
+    y: number;
+    offset: number;
   } | null>(null);
 
   useEffect(() => {
@@ -284,6 +425,46 @@ export function CodeMirrorEditor({
           return true;
         },
       },
+      {
+        key: 'F12',
+        run(view) {
+          if (isMakefileRef.current || !onGoToDefinitionRef.current) {
+            return false;
+          }
+          onGoToDefinitionRef.current(view.state.selection.main.head);
+          return true;
+        },
+      },
+      {
+        key: 'Shift-F12',
+        run(view) {
+          if (isMakefileRef.current || !onFindReferencesRef.current) {
+            return false;
+          }
+          onFindReferencesRef.current(view.state.selection.main.head);
+          return true;
+        },
+      },
+      {
+        key: 'Alt-ArrowLeft',
+        run() {
+          if (!onNavigateBackRef.current) {
+            return false;
+          }
+          onNavigateBackRef.current();
+          return true;
+        },
+      },
+      {
+        key: 'Alt-ArrowRight',
+        run() {
+          if (!onNavigateForwardRef.current) {
+            return false;
+          }
+          onNavigateForwardRef.current();
+          return true;
+        },
+      },
     ]);
 
     const state = EditorState.create({
@@ -291,10 +472,14 @@ export function CodeMirrorEditor({
       extensions: [
         breakpointField,
         executionLineField,
+        hoverLinkField,
+        diagnosticField,
         breakpointGutter,
         breakpointKeymap,
         basicSetup,
-        modeCompartment.of(buildModeExtension(isMakefile)),
+        modeCompartment.of(
+          buildModeExtension(isMakefile, (context) => getCompletionsRef.current?.(context) ?? null),
+        ),
         readOnlyCompartment.of(buildReadOnlyExtension(readOnly)),
         oneDark,
         EditorView.updateListener.of((update) => {
@@ -306,33 +491,10 @@ export function CodeMirrorEditor({
           }
           if (update.selectionSet || update.docChanged) {
             const head = update.state.selection.main.head;
-            setCursorLine(update.state.doc.lineAt(head).number);
+            const lineObj = update.state.doc.lineAt(head);
+            setCursorLine(lineObj.number);
+            onCursorChangeRef.current?.(lineObj.number, head - lineObj.from + 1);
           }
-        }),
-        EditorView.domEventHandlers({
-          mousemove(event, view) {
-            const match = resolveHoveredSymbol(view, event);
-            if (!match) {
-              setHoveredSymbol(null);
-              return;
-            }
-            const rect = container.getBoundingClientRect();
-            const relX = Math.max(8, Math.min(event.clientX - rect.left + 8, Math.max(8, rect.width - 280)));
-            const relY = Math.max(8, event.clientY - rect.top + 18);
-            setHoveredSymbol({ match, x: relX, y: relY });
-          },
-          mousedown(event, view) {
-            if ((event.ctrlKey || event.metaKey) && onOpenManualSectionRef.current) {
-              const match = resolveHoveredSymbol(view, event);
-              if (match) {
-                event.preventDefault();
-                onOpenManualSectionRef.current(match.manualSectionId);
-                setHoveredSymbol(null);
-                return true;
-              }
-            }
-            return false;
-          },
         }),
         EditorView.theme(
           {
@@ -376,7 +538,128 @@ export function CodeMirrorEditor({
     });
     viewRef.current = view;
 
+    const applyHoverLink = (range: { from: number; to: number } | null) => {
+      const prev = activeHoverRangeRef.current;
+      if (prev?.from === range?.from && prev?.to === range?.to) {
+        return;
+      }
+      activeHoverRangeRef.current = range;
+      setHasHoverLink(range !== null);
+      view.dispatch({ effects: setHoverLinkEffect.of(range) });
+    };
+
+    const refreshHoverAtPointer = (modifierHeld: boolean) => {
+      if (
+        !modifierHeld ||
+        isMakefileRef.current ||
+        !getHoverLinkRangeRef.current ||
+        !lastPointerRef.current
+      ) {
+        applyHoverLink(null);
+        return;
+      }
+      const { x, y, target } = lastPointerRef.current;
+      const pos = resolvePointerOffset(view, x, y, target);
+      if (pos === null) {
+        applyHoverLink(null);
+        return;
+      }
+      const range = getHoverLinkRangeRef.current(pos);
+      applyHoverLink(range && range.from < range.to ? range : null);
+    };
+
+    const handleMouseMove = (e: MouseEvent) => {
+      lastPointerRef.current = { x: e.clientX, y: e.clientY, target: e.target };
+      refreshHoverAtPointer(e.ctrlKey || e.metaKey);
+
+      if (isMakefileRef.current) {
+        setHoverState(null);
+        return;
+      }
+      const pos = resolvePointerOffset(view, e.clientX, e.clientY, e.target);
+      if (pos === null) {
+        setHoverState(null);
+        return;
+      }
+      const diagSpans = view.state.field(diagnosticField).spans;
+      const matchingDiags = diagSpans
+        .filter((s) => pos >= s.from && pos <= s.to)
+        .map((s) => s.diagnostic);
+      const symbol = getSymbolHoverInfoRef.current?.(pos) ?? null;
+      if (matchingDiags.length === 0 && !symbol) {
+        setHoverState(null);
+        return;
+      }
+      const wrapRect = wrapRef.current?.getBoundingClientRect();
+      const x =
+        wrapRect && wrapRect.width > 0
+          ? Math.max(8, Math.min(e.clientX - wrapRect.left + 8, Math.max(8, wrapRect.width - 340)))
+          : e.clientX;
+      const y =
+        wrapRect && wrapRect.height > 0
+          ? Math.max(8, Math.min(e.clientY - wrapRect.top + 16, Math.max(8, wrapRect.height - 160)))
+          : e.clientY;
+      setHoverState({ x, y, diagnostics: matchingDiags, symbol });
+    };
+
+    const handleMouseLeave = () => {
+      lastPointerRef.current = null;
+      applyHoverLink(null);
+      setHoverState(null);
+    };
+
+    const handleMouseDown = (e: MouseEvent) => {
+      if (
+        !(e.ctrlKey || e.metaKey) ||
+        e.button !== 0 ||
+        isMakefileRef.current ||
+        !onGoToDefinitionRef.current
+      ) {
+        return;
+      }
+      const pos = resolvePointerOffset(view, e.clientX, e.clientY, e.target);
+      if (pos === null) {
+        return;
+      }
+      if (getHoverLinkRangeRef.current && !getHoverLinkRangeRef.current(pos)) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      onGoToDefinitionRef.current(pos);
+    };
+
+    const handleWindowKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Control' || e.key === 'Meta') {
+        refreshHoverAtPointer(true);
+      }
+    };
+
+    const handleWindowKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Control' || e.key === 'Meta') {
+        applyHoverLink(null);
+      }
+    };
+
+    const handleWindowBlur = () => {
+      applyHoverLink(null);
+    };
+
+    const dom = view.dom;
+    dom.addEventListener('mousemove', handleMouseMove);
+    dom.addEventListener('mouseleave', handleMouseLeave);
+    dom.addEventListener('mousedown', handleMouseDown, true);
+    window.addEventListener('keydown', handleWindowKeyDown);
+    window.addEventListener('keyup', handleWindowKeyUp);
+    window.addEventListener('blur', handleWindowBlur);
+
     return () => {
+      dom.removeEventListener('mousemove', handleMouseMove);
+      dom.removeEventListener('mouseleave', handleMouseLeave);
+      dom.removeEventListener('mousedown', handleMouseDown, true);
+      window.removeEventListener('keydown', handleWindowKeyDown);
+      window.removeEventListener('keyup', handleWindowKeyUp);
+      window.removeEventListener('blur', handleWindowBlur);
       view.destroy();
       viewRef.current = null;
     };
@@ -388,7 +671,9 @@ export function CodeMirrorEditor({
       return;
     }
     view.dispatch({
-      effects: modeCompartment.reconfigure(buildModeExtension(isMakefile)),
+      effects: modeCompartment.reconfigure(
+        buildModeExtension(isMakefile, (context) => getCompletionsRef.current?.(context) ?? null),
+      ),
     });
   }, [isMakefile]);
 
@@ -415,6 +700,24 @@ export function CodeMirrorEditor({
       });
     }
   }, [value]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) {
+      return;
+    }
+    const spans =
+      filePath && diagnostics.length > 0 && !isMakefile
+        ? computeDiagnosticSpans(view.state.doc.toString(), filePath, diagnostics)
+        : [];
+    view.dispatch({
+      effects: setDiagnosticSpansEffect.of(spans),
+    });
+  }, [diagnostics, filePath, isMakefile]);
+
+  useEffect(() => {
+    setHoverState(null);
+  }, [filePath]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -454,10 +757,42 @@ export function CodeMirrorEditor({
     setCursorLine(clampedLine);
   }, [jumpToLocation]);
 
+  useEffect(() => {
+    if (!editorContextMenu) {
+      return;
+    }
+    const dismiss = () => setEditorContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setEditorContextMenu(null);
+      }
+    };
+    window.addEventListener('click', dismiss);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', dismiss);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [editorContextMenu]);
+
   return (
     <div
-      className="cc-codemirror-wrap"
-      onMouseLeave={() => setHoveredSymbol(null)}
+      ref={wrapRef}
+      className={`cc-codemirror-wrap ${hasHoverLink ? 'is-ctrl-link-hover' : ''}`}
+      onContextMenu={(e) => {
+        if (isMakefile || (!onGoToDefinitionRef.current && !onFindReferencesRef.current)) {
+          return;
+        }
+        const view = viewRef.current;
+        if (!view) {
+          return;
+        }
+        e.preventDefault();
+        const pos =
+          resolvePointerOffset(view, e.clientX, e.clientY, e.target) ??
+          view.state.selection.main.head;
+        setEditorContextMenu({ x: e.clientX, y: e.clientY, offset: pos });
+      }}
     >
       <div
         ref={hostRef}
@@ -469,25 +804,81 @@ export function CodeMirrorEditor({
         data-execution-line={executionLine !== null && executionLine !== undefined ? String(executionLine) : ''}
         data-readonly={readOnly ? 'true' : undefined}
       />
-      {hoveredSymbol && (
+      {hoverState && (
         <div
-          className="cc-editor-symbol-tooltip"
-          data-testid="editor-symbol-tooltip"
-          style={{ left: `${hoveredSymbol.x}px`, top: `${hoveredSymbol.y}px` }}
+          className="cc-editor-hover-card"
+          data-testid="editor-hover-card"
+          role="tooltip"
+          style={{ left: hoverState.x, top: hoverState.y }}
         >
-          <div className="cc-editor-symbol-title">{hoveredSymbol.match.title}</div>
-          <div className="cc-editor-symbol-summary">{hoveredSymbol.match.summary}</div>
-          {onOpenManualSection && (
+          {hoverState.diagnostics.length > 0 && (
+            <div className="cc-hover-diagnostics">
+              {hoverState.diagnostics.map((diag, idx) => (
+                <div
+                  key={`${diag.severity}-${diag.line ?? 0}-${diag.column ?? 0}-${idx}`}
+                  className={`cc-hover-diag-item is-${diag.severity}`}
+                  data-testid="editor-hover-diagnostic"
+                >
+                  <span className="cc-hover-diag-severity">{diag.severity}</span>
+                  <span className="cc-hover-diag-message">{diag.message}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {hoverState.symbol && (
+            <div className="cc-hover-symbol" data-testid="editor-hover-symbol">
+              <div className="cc-hover-symbol-header">
+                <span className={`cc-hover-symbol-kind is-${hoverState.symbol.kind}`}>
+                  {hoverState.symbol.kindLabel}
+                </span>
+                <span className="cc-hover-symbol-location">
+                  {hoverState.symbol.file}:{hoverState.symbol.line}
+                </span>
+              </div>
+              <pre className="cc-hover-symbol-signature">{hoverState.symbol.signature}</pre>
+              {hoverState.symbol.docComment && (
+                <div className="cc-hover-symbol-doc">{hoverState.symbol.docComment}</div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {editorContextMenu && (
+        <div
+          className="cc-editor-context-menu"
+          data-testid="editor-context-menu"
+          style={{ left: editorContextMenu.x, top: editorContextMenu.y }}
+          role="menu"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {onGoToDefinitionRef.current && (
             <button
               type="button"
-              className="cc-editor-symbol-jump"
-              data-testid="editor-symbol-jump"
+              role="menuitem"
+              className="cc-editor-context-item"
+              data-testid="editor-context-goto-definition"
               onClick={() => {
-                onOpenManualSection(hoveredSymbol.match.manualSectionId);
-                setHoveredSymbol(null);
+                const targetOffset = editorContextMenu.offset;
+                setEditorContextMenu(null);
+                onGoToDefinitionRef.current?.(targetOffset);
               }}
             >
-              Datasheet에서 열기 →
+              정의로 이동 (F12)
+            </button>
+          )}
+          {onFindReferencesRef.current && (
+            <button
+              type="button"
+              role="menuitem"
+              className="cc-editor-context-item"
+              data-testid="editor-context-find-references"
+              onClick={() => {
+                const targetOffset = editorContextMenu.offset;
+                setEditorContextMenu(null);
+                onFindReferencesRef.current?.(targetOffset);
+              }}
+            >
+              레퍼런스 찾기 (Shift+F12)
             </button>
           )}
         </div>

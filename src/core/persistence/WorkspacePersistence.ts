@@ -50,6 +50,7 @@ export {
   migrateLegacyLayoutToDocked,
   moveEditorTabToPane,
   openEditorTab,
+  openLeftSidebarView,
   openSideBySideEditorTabs,
   removeFileFromDockedLayout,
   removeFilesFromDockedLayout,

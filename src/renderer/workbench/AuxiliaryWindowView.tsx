@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { debugPathsMatch } from '../../core/build/ElfParser';
 import { CurriculumRegistry, DEFAULT_STAGE_ID } from '../../core/curriculum/CurriculumRegistry';
+import {
+  getPublicSystemHeadersForStage,
+  resolveEditorFile,
+} from '../../core/starter/systemOverlay';
 import type {
   AuxiliarySyncState,
   AuxiliaryWindowTarget,
@@ -80,13 +84,19 @@ export function AuxiliaryWindowView({
           : (docEntry?.section?.title ?? target.sectionId)
         : 'Oscilloscope';
 
-  const isDirty =
-    target.kind === 'file' && Boolean(syncState?.dirtyPaths.includes(target.path));
-
-  const fileRecord =
+  const publicSystemHeaders = useMemo(() => getPublicSystemHeadersForStage(stageId), [stageId]);
+  const resolvedFile =
     target.kind === 'file'
-      ? syncState?.playerFiles.find((f) => f.path === target.path) ?? null
-      : null;
+      ? resolveEditorFile(target.path, syncState?.playerFiles ?? [], publicSystemHeaders)
+      : { content: null, isPublicSystemHeader: false };
+  const isPublicSystemHeader = resolvedFile.isPublicSystemHeader;
+
+  const isDirty =
+    target.kind === 'file' &&
+    !isPublicSystemHeader &&
+    Boolean(syncState?.dirtyPaths.includes(target.path));
+
+  const fileContent = resolvedFile.content ?? '';
 
   const fileBreakpoints =
     target.kind === 'file' && syncState
@@ -130,6 +140,15 @@ export function AuxiliaryWindowView({
               ●
             </span>
           )}
+          {isPublicSystemHeader && (
+            <span
+              className="cc-tab-readonly-badge"
+              data-testid="aux-readonly-badge"
+              aria-label="Read-Only"
+            >
+              Read-Only
+            </span>
+          )}
           {syncState?.isSnapshotCursorActive && (
             <span
               className="cc-snapshot-readonly-badge"
@@ -154,12 +173,12 @@ export function AuxiliaryWindowView({
           <div className="cc-editor-empty">메인 창과 동기화 중…</div>
         ) : target.kind === 'file' ? (
           <CodeMirrorEditor
-            value={fileRecord?.content ?? ''}
+            value={fileContent}
             isMakefile={target.path === 'Makefile'}
             jumpToLocation={null}
             breakpoints={fileBreakpoints}
             executionLine={executionLine}
-            readOnly={syncState.isSnapshotCursorActive}
+            readOnly={syncState.isSnapshotCursorActive || isPublicSystemHeader}
             onToggleBreakpoint={(line) =>
               bridge.sendAuxiliaryCommand?.({
                 type: 'toggle-breakpoint',
@@ -167,19 +186,15 @@ export function AuxiliaryWindowView({
                 line,
               })
             }
-            onChange={(nextCode) =>
-              bridge.sendAuxiliaryCommand?.({
-                type: 'code-change',
-                filePath: target.path,
-                content: nextCode,
-              })
-            }
-            onOpenManualSection={(manualSectionId) =>
-              bridge.sendAuxiliaryCommand?.({
-                type: 'open-manual-section',
-                manualSectionId,
-              })
-            }
+            onChange={(nextCode) => {
+              if (!isPublicSystemHeader) {
+                bridge.sendAuxiliaryCommand?.({
+                  type: 'code-change',
+                  filePath: target.path,
+                  content: nextCode,
+                });
+              }
+            }}
           />
         ) : docEntry ? (
           <div className="cc-editor-doc-view">

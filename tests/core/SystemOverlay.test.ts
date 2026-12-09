@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  getPublicSystemHeadersForStage,
   getSystemOverlayFilesForStage,
+  isPublicSystemHeaderPath,
   SYSTEM_OVERLAY_FILES,
-} from '../../src/core/starter/starterFiles';
+} from '../../src/core/starter/systemOverlay';
 import { WorkspaceVfs, VfsError } from '../../src/core/vfs/WorkspaceVfs';
 
 describe('System Overlay (Stage 1-1)', () => {
@@ -101,5 +103,34 @@ describe('System Overlay (Stage 1-1)', () => {
     const vfs = new WorkspaceVfs({ overlayFiles: ch2CertOverlay });
     expect(vfs.read('system/include/ch2_contract.h')?.readonly).toBe(true);
     expect(() => vfs.write('system/include/ch2_contract.h', 'hacked')).toThrow(VfsError);
+  });
+
+  it('filters public system headers to system/include/*.h and excludes verify_*, startup, and linker files', () => {
+    expect(isPublicSystemHeaderPath('system/include/stdint.h')).toBe(true);
+    expect(isPublicSystemHeaderPath('system/include/mcu.h')).toBe(true);
+    expect(isPublicSystemHeaderPath('system/crt0.s')).toBe(false);
+    expect(isPublicSystemHeaderPath('system/crt0_verify.s')).toBe(false);
+    expect(isPublicSystemHeaderPath('system/linker.ld')).toBe(false);
+    expect(isPublicSystemHeaderPath('system/verify_harness_1_1.c')).toBe(false);
+    expect(isPublicSystemHeaderPath('system/verify_contract_1_1.h')).toBe(false);
+    expect(isPublicSystemHeaderPath('system/include/verify_internal.h')).toBe(false);
+    expect(isPublicSystemHeaderPath('system/include/sub/nested.h')).toBe(false);
+    expect(isPublicSystemHeaderPath('include/hal.h')).toBe(false);
+
+    const stage11Headers = getPublicSystemHeadersForStage('1-1');
+    const stage11Paths = Object.keys(stage11Headers);
+    expect(stage11Paths).toContain('system/include/stdint.h');
+    expect(stage11Paths).not.toContain('system/include/mcu.h');
+    expect(stage11Paths.every((p) => isPublicSystemHeaderPath(p))).toBe(true);
+    expect(stage11Paths.some((p) => p.includes('verify_') || p.includes('crt0') || p.endsWith('.ld'))).toBe(false);
+
+    const stage14Headers = getPublicSystemHeadersForStage('1-4');
+    expect(stage14Headers['system/include/mcu.h']).toBeDefined();
+    expect(stage14Headers['system/include/ch1_contract.h']).toBeDefined();
+    expect(stage14Headers['system/include/ch2_contract.h']).toBeUndefined();
+
+    const stage21Headers = getPublicSystemHeadersForStage('2-1');
+    expect(stage21Headers['system/include/ch2_contract.h']).toBeDefined();
+    expect(Object.keys(stage21Headers).every((p) => isPublicSystemHeaderPath(p))).toBe(true);
   });
 });
