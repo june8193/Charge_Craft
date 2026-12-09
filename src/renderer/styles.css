@@ -502,6 +502,132 @@ body,
   text-underline-offset: 2px;
 }
 
+.cm-diagnostic-error {
+  text-decoration: underline wavy #f44747;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 2px;
+}
+
+.cm-diagnostic-warning {
+  text-decoration: underline wavy #cca700;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 2px;
+}
+
+.cc-editor-hover-card {
+  position: absolute;
+  z-index: 42;
+  max-width: 460px;
+  min-width: 220px;
+  background: var(--cc-panel-alt);
+  border: 1px solid var(--cc-border-strong);
+  border-radius: var(--cc-radius-sm);
+  box-shadow: var(--cc-shadow);
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--cc-text, #d4d4d8);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cc-hover-diagnostics {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cc-hover-diag-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 3px;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.cc-hover-diag-item.is-error {
+  background: rgba(244, 71, 71, 0.14);
+  border-left: 2px solid #f44747;
+}
+
+.cc-hover-diag-item.is-warning {
+  background: rgba(204, 167, 0, 0.14);
+  border-left: 2px solid #cca700;
+}
+
+.cc-hover-diag-severity {
+  font-family: var(--cc-font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  flex-shrink: 0;
+  padding-top: 1px;
+}
+
+.cc-hover-diag-item.is-error .cc-hover-diag-severity {
+  color: #f87171;
+}
+
+.cc-hover-diag-item.is-warning .cc-hover-diag-severity {
+  color: #facc15;
+}
+
+.cc-hover-diag-message {
+  word-break: break-word;
+}
+
+.cc-hover-symbol {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cc-hover-symbol-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cc-hover-symbol-kind {
+  font-family: var(--cc-font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(78, 139, 201, 0.2);
+  color: var(--cc-accent-text, #7db4eb);
+}
+
+.cc-hover-symbol-location {
+  font-family: var(--cc-font-mono);
+  font-size: 11px;
+  color: var(--cc-muted, #a1a1aa);
+}
+
+.cc-hover-symbol-signature {
+  margin: 0;
+  padding: 4px 6px;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 3px;
+  font-family: var(--cc-font-mono);
+  font-size: 11.5px;
+  color: var(--cc-text-strong, #f4f4f5);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.cc-hover-symbol-doc {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--cc-muted, #a1a1aa);
+  white-space: pre-wrap;
+}
+
 .cc-toast {
   position: fixed;
   left: 16px;

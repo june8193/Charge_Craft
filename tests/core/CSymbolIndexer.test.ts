@@ -178,4 +178,36 @@ void gpio_init(int pin) {
     // System header stays cached
     expect(third.files.get('system/include/mcu.h')).toBe(first.files.get('system/include/mcu.h'));
   });
+
+  it('extracts preceding single-line and block doc comments for symbols while ignoring detached comments', () => {
+    const code = `// File header comment (detached by blank line)
+
+/**
+ * Sets the output level of a GPIO pin.
+ * @param pin Pin number (0-31)
+ */
+void gpio_write(int pin, int level);
+
+/// LED status pin index
+#define STATUS_LED 1
+
+// Unrelated comment
+
+// First line of helper doc
+// Second line of helper doc
+static void helper_fn(void) {}
+`;
+    const result = indexCFile('include/gpio.h', code);
+
+    const gpioWrite = result.symbols.find((s) => s.name === 'gpio_write');
+    expect(gpioWrite?.docComment).toBe(
+      'Sets the output level of a GPIO pin.\n@param pin Pin number (0-31)',
+    );
+
+    const statusLed = result.symbols.find((s) => s.name === 'STATUS_LED');
+    expect(statusLed?.docComment).toBe('LED status pin index');
+
+    const helperFn = result.symbols.find((s) => s.name === 'helper_fn');
+    expect(helperFn?.docComment).toBe('First line of helper doc\nSecond line of helper doc');
+  });
 });

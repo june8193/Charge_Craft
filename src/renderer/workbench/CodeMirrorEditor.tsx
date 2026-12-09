@@ -23,6 +23,12 @@ import { indentLess, indentMore } from '@codemirror/commands';
 import { cpp } from '@codemirror/lang-cpp';
 import { indentUnit } from '@codemirror/language';
 import { oneDark } from '@codemirror/theme-one-dark';
+import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
+import {
+  computeDiagnosticSpans,
+  type DiagnosticSpan,
+} from '../../core/editor/InlineDiagnostics';
+import type { SymbolHoverInfo } from '../../core/editor/SymbolHover';
 
 export interface EditorJumpLocation {
   line: number;
@@ -33,6 +39,8 @@ export interface EditorJumpLocation {
 interface CodeMirrorEditorProps {
   value: string;
   onChange: (nextValue: string) => void;
+  filePath?: string;
+  diagnostics?: readonly BuildDiagnostic[];
   isMakefile?: boolean;
   jumpToLocation?: EditorJumpLocation | null;
   breakpoints?: readonly number[];
@@ -42,6 +50,7 @@ interface CodeMirrorEditorProps {
   onGoToDefinition?: (offset: number) => void;
   onFindReferences?: (offset: number) => void;
   getHoverLinkRange?: (offset: number) => { from: number; to: number } | null;
+  getSymbolHoverInfo?: (offset: number) => SymbolHoverInfo | null;
   onCursorChange?: (line: number, column: number) => void;
   onNavigateBack?: () => void;
   onNavigateForward?: () => void;
@@ -61,6 +70,57 @@ const breakpointMarker = new BreakpointMarker();
 const setBreakpointsEffect = StateEffect.define<readonly number[]>();
 const setExecutionLineEffect = StateEffect.define<number | null>();
 const setHoverLinkEffect = StateEffect.define<{ from: number; to: number } | null>();
+export const setDiagnosticSpansEffect = StateEffect.define<readonly DiagnosticSpan[]>();
+
+const errorDiagDecoration = Decoration.mark({ class: 'cm-diagnostic-error' });
+const warningDiagDecoration = Decoration.mark({ class: 'cm-diagnostic-warning' });
+
+interface DiagnosticFieldState {
+  decorations: DecorationSet;
+  spans: DiagnosticSpan[];
+}
+
+export const diagnosticField = StateField.define<DiagnosticFieldState>({
+  create() {
+    return { decorations: Decoration.none, spans: [] };
+  },
+  update(prev, tr) {
+    let spans = prev.spans;
+    let decorations = prev.decorations;
+
+    if (tr.docChanged) {
+      decorations = decorations.map(tr.changes);
+      spans = spans
+        .map((span) => ({
+          diagnostic: span.diagnostic,
+          from: tr.changes.mapPos(span.from, 1),
+          to: tr.changes.mapPos(span.to, -1),
+        }))
+        .filter((span) => span.from < span.to);
+    }
+
+    for (const effect of tr.effects) {
+      if (effect.is(setDiagnosticSpansEffect)) {
+        const valid = effect.value.filter(
+          (s) => s.from >= 0 && s.to > s.from && s.to <= tr.state.doc.length,
+        );
+        spans = valid;
+        decorations = Decoration.set(
+          valid.map((s) =>
+            (s.diagnostic.severity === 'warning'
+              ? warningDiagDecoration
+              : errorDiagDecoration
+            ).range(s.from, s.to),
+          ),
+          true,
+        );
+      }
+    }
+
+    return { decorations, spans };
+  },
+  provide: (f) => EditorView.decorations.from(f, (s) => s.decorations),
+});
 
 const hoverLinkDecoration = Decoration.mark({ class: 'cm-definition-link' });
 
@@ -258,6 +318,8 @@ export function buildModeExtension(isMakefile: boolean) {
 export function CodeMirrorEditor({
   value,
   onChange,
+  filePath,
+  diagnostics = [],
   isMakefile = false,
   jumpToLocation,
   breakpoints = [],
@@ -267,10 +329,12 @@ export function CodeMirrorEditor({
   onGoToDefinition,
   onFindReferences,
   getHoverLinkRange,
+  getSymbolHoverInfo,
   onCursorChange,
   onNavigateBack,
   onNavigateForward,
 }: CodeMirrorEditorProps) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -283,6 +347,8 @@ export function CodeMirrorEditor({
   onFindReferencesRef.current = onFindReferences;
   const getHoverLinkRangeRef = useRef(getHoverLinkRange);
   getHoverLinkRangeRef.current = getHoverLinkRange;
+  const getSymbolHoverInfoRef = useRef(getSymbolHoverInfo);
+  getSymbolHoverInfoRef.current = getSymbolHoverInfo;
   const onCursorChangeRef = useRef(onCursorChange);
   onCursorChangeRef.current = onCursorChange;
   const onNavigateBackRef = useRef(onNavigateBack);
@@ -295,6 +361,12 @@ export function CodeMirrorEditor({
   const activeHoverRangeRef = useRef<{ from: number; to: number } | null>(null);
   const [cursorLine, setCursorLine] = useState(1);
   const [hasHoverLink, setHasHoverLink] = useState(false);
+  const [hoverState, setHoverState] = useState<{
+    x: number;
+    y: number;
+    diagnostics: BuildDiagnostic[];
+    symbol: SymbolHoverInfo | null;
+  } | null>(null);
   const [editorContextMenu, setEditorContextMenu] = useState<{
     x: number;
     y: number;
@@ -377,6 +449,7 @@ export function CodeMirrorEditor({
         breakpointField,
         executionLineField,
         hoverLinkField,
+        diagnosticField,
         breakpointGutter,
         breakpointKeymap,
         basicSetup,
@@ -472,11 +545,41 @@ export function CodeMirrorEditor({
     const handleMouseMove = (e: MouseEvent) => {
       lastPointerRef.current = { x: e.clientX, y: e.clientY, target: e.target };
       refreshHoverAtPointer(e.ctrlKey || e.metaKey);
+
+      if (isMakefileRef.current) {
+        setHoverState(null);
+        return;
+      }
+      const pos = resolvePointerOffset(view, e.clientX, e.clientY, e.target);
+      if (pos === null) {
+        setHoverState(null);
+        return;
+      }
+      const diagSpans = view.state.field(diagnosticField).spans;
+      const matchingDiags = diagSpans
+        .filter((s) => pos >= s.from && pos <= s.to)
+        .map((s) => s.diagnostic);
+      const symbol = getSymbolHoverInfoRef.current?.(pos) ?? null;
+      if (matchingDiags.length === 0 && !symbol) {
+        setHoverState(null);
+        return;
+      }
+      const wrapRect = wrapRef.current?.getBoundingClientRect();
+      const x =
+        wrapRect && wrapRect.width > 0
+          ? Math.max(8, Math.min(e.clientX - wrapRect.left + 8, Math.max(8, wrapRect.width - 340)))
+          : e.clientX;
+      const y =
+        wrapRect && wrapRect.height > 0
+          ? Math.max(8, Math.min(e.clientY - wrapRect.top + 16, Math.max(8, wrapRect.height - 160)))
+          : e.clientY;
+      setHoverState({ x, y, diagnostics: matchingDiags, symbol });
     };
 
     const handleMouseLeave = () => {
       lastPointerRef.current = null;
       applyHoverLink(null);
+      setHoverState(null);
     };
 
     const handleMouseDown = (e: MouseEvent) => {
@@ -575,6 +678,24 @@ export function CodeMirrorEditor({
     if (!view) {
       return;
     }
+    const spans =
+      filePath && diagnostics.length > 0 && !isMakefile
+        ? computeDiagnosticSpans(view.state.doc.toString(), filePath, diagnostics)
+        : [];
+    view.dispatch({
+      effects: setDiagnosticSpansEffect.of(spans),
+    });
+  }, [diagnostics, filePath, isMakefile]);
+
+  useEffect(() => {
+    setHoverState(null);
+  }, [filePath]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) {
+      return;
+    }
     view.dispatch({
       effects: setBreakpointsEffect.of(breakpoints),
     });
@@ -628,6 +749,7 @@ export function CodeMirrorEditor({
 
   return (
     <div
+      ref={wrapRef}
       className={`cc-codemirror-wrap ${hasHoverLink ? 'is-ctrl-link-hover' : ''}`}
       onContextMenu={(e) => {
         if (isMakefile || (!onGoToDefinitionRef.current && !onFindReferencesRef.current)) {
@@ -654,6 +776,45 @@ export function CodeMirrorEditor({
         data-execution-line={executionLine !== null && executionLine !== undefined ? String(executionLine) : ''}
         data-readonly={readOnly ? 'true' : undefined}
       />
+      {hoverState && (
+        <div
+          className="cc-editor-hover-card"
+          data-testid="editor-hover-card"
+          role="tooltip"
+          style={{ left: hoverState.x, top: hoverState.y }}
+        >
+          {hoverState.diagnostics.length > 0 && (
+            <div className="cc-hover-diagnostics">
+              {hoverState.diagnostics.map((diag, idx) => (
+                <div
+                  key={`${diag.severity}-${diag.line ?? 0}-${diag.column ?? 0}-${idx}`}
+                  className={`cc-hover-diag-item is-${diag.severity}`}
+                  data-testid="editor-hover-diagnostic"
+                >
+                  <span className="cc-hover-diag-severity">{diag.severity}</span>
+                  <span className="cc-hover-diag-message">{diag.message}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {hoverState.symbol && (
+            <div className="cc-hover-symbol" data-testid="editor-hover-symbol">
+              <div className="cc-hover-symbol-header">
+                <span className={`cc-hover-symbol-kind is-${hoverState.symbol.kind}`}>
+                  {hoverState.symbol.kindLabel}
+                </span>
+                <span className="cc-hover-symbol-location">
+                  {hoverState.symbol.file}:{hoverState.symbol.line}
+                </span>
+              </div>
+              <pre className="cc-hover-symbol-signature">{hoverState.symbol.signature}</pre>
+              {hoverState.symbol.docComment && (
+                <div className="cc-hover-symbol-doc">{hoverState.symbol.docComment}</div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       {editorContextMenu && (
         <div
           className="cc-editor-context-menu"

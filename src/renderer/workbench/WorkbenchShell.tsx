@@ -30,6 +30,7 @@ import {
   resolveDefinitionAt,
   resolveHoverLinkRange as resolveSymbolHoverLinkRange,
 } from '../../core/editor/GoToDefinition';
+import { resolveSymbolHoverInfo } from '../../core/editor/SymbolHover';
 import {
   CurriculumRegistry,
   DEFAULT_STAGE_ID,
@@ -1680,6 +1681,17 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     [getSymbolIndex, goToDefinitionOptions, playerFiles, publicSystemHeaders],
   );
 
+  const handleGetSymbolHoverInfo = useCallback(
+    (filePath: string, offset: number) => {
+      const resolved = resolveEditorFile(filePath, playerFiles, publicSystemHeaders);
+      if (resolved.content === null) {
+        return null;
+      }
+      return resolveSymbolHoverInfo(filePath, resolved.content, offset, getSymbolIndex());
+    },
+    [getSymbolIndex, playerFiles, publicSystemHeaders],
+  );
+
   const handleApplyQuickFix = useCallback(
     (fix: DiagnosticQuickFix) => {
       if (!layout) return;
@@ -2583,6 +2595,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               onGoToDefinition={handleGoToDefinition}
               onFindReferences={handleFindReferences}
               getHoverLinkRange={handleGetHoverLinkRange}
+              getSymbolHoverInfo={handleGetSymbolHoverInfo}
+              diagnostics={diagnostics}
               referencesPeek={referencesPeek}
               onSelectReference={handleSelectReference}
               onCloseReferencesPeek={() => setReferencesPeek(null)}

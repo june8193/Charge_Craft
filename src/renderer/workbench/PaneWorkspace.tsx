@@ -24,6 +24,8 @@ import {
 } from '../../core/starter/systemOverlay';
 import type { SimulationSnapshot, SimulationStatus } from '../../core/simulation/SimulationSession';
 import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
+import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
+import type { SymbolHoverInfo } from '../../core/editor/SymbolHover';
 import type { FindReferencesResult, SymbolReference } from '../../core/editor/FindReferences';
 import { ReferencesPeekOverlay } from './ReferencesPeekOverlay';
 import { ConceptDetailView, SectionDetailView } from './FloatingDatasheet';
@@ -128,6 +130,8 @@ export interface PaneWorkspaceProps {
   onGoToDefinition?: (filePath: string, offset: number) => void;
   onFindReferences?: (filePath: string, offset: number) => void;
   getHoverLinkRange?: (filePath: string, offset: number) => { from: number; to: number } | null;
+  getSymbolHoverInfo?: (filePath: string, offset: number) => SymbolHoverInfo | null;
+  diagnostics?: readonly BuildDiagnostic[];
   referencesPeek?: FindReferencesResult | null;
   onSelectReference?: (ref: SymbolReference) => void;
   onCloseReferencesPeek?: () => void;
@@ -180,6 +184,8 @@ export function PaneWorkspace({
   onGoToDefinition,
   onFindReferences,
   getHoverLinkRange,
+  getSymbolHoverInfo,
+  diagnostics,
   referencesPeek,
   onSelectReference,
   onCloseReferencesPeek,
@@ -686,6 +692,8 @@ export function PaneWorkspace({
           {activeFilePath && activeFileContent !== null ? (
             <CodeMirrorEditor
               value={activeFileContent}
+              filePath={activeFilePath}
+              diagnostics={diagnostics}
               isMakefile={activeFilePath === 'Makefile'}
               jumpToLocation={isActivePane ? jumpToLocation : null}
               breakpoints={paneBreakpoints}
@@ -700,6 +708,11 @@ export function PaneWorkspace({
               }
               getHoverLinkRange={
                 getHoverLinkRange ? (offset) => getHoverLinkRange(activeFilePath, offset) : undefined
+              }
+              getSymbolHoverInfo={
+                getSymbolHoverInfo
+                  ? (offset) => getSymbolHoverInfo(activeFilePath, offset)
+                  : undefined
               }
               onCursorChange={
                 onCursorChange

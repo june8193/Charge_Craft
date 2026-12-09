@@ -26,6 +26,7 @@ export interface CSymbolEntry {
   isStatic: boolean;
   isSystemHeader: boolean;
   signature: string;
+  docComment?: string;
 }
 
 export interface CIncludeDirective {
@@ -97,6 +98,88 @@ export function offsetToLineColumn(
 
 function collapseWhitespace(text: string): string {
   return text.replace(/\\\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function getLineSlice(content: string, lineStarts: readonly number[], lineIndex0: number): string {
+  const start = lineStarts[lineIndex0];
+  const end = lineIndex0 + 1 < lineStarts.length ? lineStarts[lineIndex0 + 1] : content.length;
+  return content.slice(start, end).replace(/\r?\n$/, '');
+}
+
+/**
+ * Extracts a contiguous doc comment (`///`, `//`, `/** ... *\/`, `/* ... *\/`)
+ * immediately preceding `declarationLine1Based` (with no blank line in between).
+ */
+function extractPrecedingDocComment(
+  content: string,
+  lineStarts: readonly number[],
+  declarationLine1Based: number,
+): string | undefined {
+  let idx = declarationLine1Based - 2; // 0-based line immediately above
+  if (idx < 0) {
+    return undefined;
+  }
+
+  const firstAbove = getLineSlice(content, lineStarts, idx).trim();
+  if (!firstAbove) {
+    return undefined;
+  }
+
+  if (firstAbove.startsWith('//')) {
+    const lines: string[] = [];
+    while (idx >= 0) {
+      const trimmed = getLineSlice(content, lineStarts, idx).trim();
+      if (!trimmed.startsWith('//')) {
+        break;
+      }
+      lines.push(trimmed.replace(/^\/\/\/?\s?/, '').trimEnd());
+      idx -= 1;
+    }
+    const text = lines.reverse().join('\n').trim();
+    return text || undefined;
+  }
+
+  if (firstAbove.endsWith('*/')) {
+    const rawLines: string[] = [];
+    let foundStart = false;
+    while (idx >= 0) {
+      const line = getLineSlice(content, lineStarts, idx);
+      rawLines.push(line);
+      if (line.includes('/*')) {
+        foundStart = true;
+        break;
+      }
+      idx -= 1;
+    }
+    if (!foundStart) {
+      return undefined;
+    }
+    rawLines.reverse();
+    const cleaned = rawLines
+      .map((line, i) => {
+        let s = line.trim();
+        if (i === 0) {
+          const openIdx = s.indexOf('/*');
+          s = s.slice(openIdx + 2);
+          if (s.startsWith('*')) {
+            s = s.slice(1);
+          }
+        }
+        if (i === rawLines.length - 1) {
+          const closeIdx = s.lastIndexOf('*/');
+          if (closeIdx !== -1) {
+            s = s.slice(0, closeIdx);
+          }
+        }
+        s = s.replace(/^\s*\*\s?/, '').trim();
+        return s;
+      })
+      .filter((line, i, arr) => line.length > 0 || (i > 0 && i < arr.length - 1));
+    const text = cleaned.join('\n').trim();
+    return text || undefined;
+  }
+
+  return undefined;
 }
 
 /**
@@ -206,6 +289,7 @@ function scanPreprocessorDirectives(
         isStatic: false,
         isSystemHeader,
         signature: collapseWhitespace(fullDirective),
+        docComment: extractPrecedingDocComment(content, lineStarts, lineNumber),
       });
     }
 
@@ -310,6 +394,7 @@ export function indexCFile(filePath: string, content: string): FileSymbolIndex {
   ): CSymbolEntry => {
     const { line, column } = offsetToLineColumn(lineStarts, nameNode.from);
     const sigRaw = content.slice(signatureNode.from, sigEndOverride ?? signatureNode.to);
+    const sigStartLine = offsetToLineColumn(lineStarts, signatureNode.from).line;
     return {
       name: content.slice(nameNode.from, nameNode.to),
       kind,
@@ -322,6 +407,7 @@ export function indexCFile(filePath: string, content: string): FileSymbolIndex {
       isStatic,
       isSystemHeader,
       signature: collapseWhitespace(sigRaw),
+      docComment: extractPrecedingDocComment(content, lineStarts, sigStartLine),
     };
   };
 
