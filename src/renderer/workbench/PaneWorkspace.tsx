@@ -23,6 +23,7 @@ import {
   resolveEditorFile,
 } from '../../core/starter/systemOverlay';
 import type { SimulationSnapshot, SimulationStatus } from '../../core/simulation/SimulationSession';
+import type { CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
 import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
 import type { SymbolHoverInfo } from '../../core/editor/SymbolHover';
@@ -131,6 +132,7 @@ export interface PaneWorkspaceProps {
   onFindReferences?: (filePath: string, offset: number) => void;
   getHoverLinkRange?: (filePath: string, offset: number) => { from: number; to: number } | null;
   getSymbolHoverInfo?: (filePath: string, offset: number) => SymbolHoverInfo | null;
+  getCompletions?: (filePath: string, context: CompletionContext) => CompletionResult | null;
   diagnostics?: readonly BuildDiagnostic[];
   referencesPeek?: FindReferencesResult | null;
   onSelectReference?: (ref: SymbolReference) => void;
@@ -185,6 +187,7 @@ export function PaneWorkspace({
   onFindReferences,
   getHoverLinkRange,
   getSymbolHoverInfo,
+  getCompletions,
   diagnostics,
   referencesPeek,
   onSelectReference,
@@ -712,6 +715,11 @@ export function PaneWorkspace({
               getSymbolHoverInfo={
                 getSymbolHoverInfo
                   ? (offset) => getSymbolHoverInfo(activeFilePath, offset)
+                  : undefined
+              }
+              getCompletions={
+                getCompletions
+                  ? (context) => getCompletions(activeFilePath, context)
                   : undefined
               }
               onCursorChange={

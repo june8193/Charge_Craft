@@ -18,9 +18,13 @@ import {
   type DecorationSet,
 } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
-import { acceptCompletion } from '@codemirror/autocomplete';
+import {
+  acceptCompletion,
+  type CompletionContext,
+  type CompletionResult,
+} from '@codemirror/autocomplete';
 import { indentLess, indentMore } from '@codemirror/commands';
-import { cpp } from '@codemirror/lang-cpp';
+import { cpp, cppLanguage } from '@codemirror/lang-cpp';
 import { indentUnit } from '@codemirror/language';
 import { oneDark } from '@codemirror/theme-one-dark';
 import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
@@ -51,6 +55,7 @@ interface CodeMirrorEditorProps {
   onFindReferences?: (offset: number) => void;
   getHoverLinkRange?: (offset: number) => { from: number; to: number } | null;
   getSymbolHoverInfo?: (offset: number) => SymbolHoverInfo | null;
+  getCompletions?: (context: CompletionContext) => CompletionResult | null;
   onCursorChange?: (line: number, column: number) => void;
   onNavigateBack?: () => void;
   onNavigateForward?: () => void;
@@ -298,14 +303,30 @@ function buildTabIndentKeymap(isMakefile: boolean) {
   ]);
 }
 
-export function buildModeExtension(isMakefile: boolean) {
+export function buildModeExtension(
+  isMakefile: boolean,
+  getCompletions?: (context: CompletionContext) => CompletionResult | null,
+) {
   if (!isMakefile) {
-    return [
+    const extensions = [
       cpp(),
       indentUnit.of(C_INDENT_UNIT),
       EditorState.tabSize.of(C_INDENT_SIZE),
       buildTabIndentKeymap(false),
     ];
+    if (getCompletions) {
+      extensions.push(
+        cppLanguage.data.of({
+          autocomplete: (context: CompletionContext) => {
+            if (context.state.readOnly) {
+              return null;
+            }
+            return getCompletions(context);
+          },
+        }),
+      );
+    }
+    return extensions;
   }
   return [
     highlightWhitespace(),
@@ -330,6 +351,7 @@ export function CodeMirrorEditor({
   onFindReferences,
   getHoverLinkRange,
   getSymbolHoverInfo,
+  getCompletions,
   onCursorChange,
   onNavigateBack,
   onNavigateForward,
@@ -349,6 +371,8 @@ export function CodeMirrorEditor({
   getHoverLinkRangeRef.current = getHoverLinkRange;
   const getSymbolHoverInfoRef = useRef(getSymbolHoverInfo);
   getSymbolHoverInfoRef.current = getSymbolHoverInfo;
+  const getCompletionsRef = useRef(getCompletions);
+  getCompletionsRef.current = getCompletions;
   const onCursorChangeRef = useRef(onCursorChange);
   onCursorChangeRef.current = onCursorChange;
   const onNavigateBackRef = useRef(onNavigateBack);
@@ -453,7 +477,9 @@ export function CodeMirrorEditor({
         breakpointGutter,
         breakpointKeymap,
         basicSetup,
-        modeCompartment.of(buildModeExtension(isMakefile)),
+        modeCompartment.of(
+          buildModeExtension(isMakefile, (context) => getCompletionsRef.current?.(context) ?? null),
+        ),
         readOnlyCompartment.of(buildReadOnlyExtension(readOnly)),
         oneDark,
         EditorView.updateListener.of((update) => {
@@ -645,7 +671,9 @@ export function CodeMirrorEditor({
       return;
     }
     view.dispatch({
-      effects: modeCompartment.reconfigure(buildModeExtension(isMakefile)),
+      effects: modeCompartment.reconfigure(
+        buildModeExtension(isMakefile, (context) => getCompletionsRef.current?.(context) ?? null),
+      ),
     });
   }, [isMakefile]);
 

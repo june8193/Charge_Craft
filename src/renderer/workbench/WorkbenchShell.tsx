@@ -30,7 +30,9 @@ import {
   resolveDefinitionAt,
   resolveHoverLinkRange as resolveSymbolHoverLinkRange,
 } from '../../core/editor/GoToDefinition';
+import type { CompletionContext } from '@codemirror/autocomplete';
 import { resolveSymbolHoverInfo } from '../../core/editor/SymbolHover';
+import { resolveCodeMirrorWorkspaceCompletions } from '../../core/editor/WorkspaceAutocomplete';
 import {
   CurriculumRegistry,
   DEFAULT_STAGE_ID,
@@ -1692,6 +1694,16 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     [getSymbolIndex, playerFiles, publicSystemHeaders],
   );
 
+  const handleGetCompletions = useCallback(
+    (filePath: string, context: CompletionContext) => {
+      return resolveCodeMirrorWorkspaceCompletions(filePath, context, {
+        index: getSymbolIndex(),
+        ...goToDefinitionOptions,
+      });
+    },
+    [getSymbolIndex, goToDefinitionOptions],
+  );
+
   const handleApplyQuickFix = useCallback(
     (fix: DiagnosticQuickFix) => {
       if (!layout) return;
@@ -2596,6 +2608,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               onFindReferences={handleFindReferences}
               getHoverLinkRange={handleGetHoverLinkRange}
               getSymbolHoverInfo={handleGetSymbolHoverInfo}
+              getCompletions={handleGetCompletions}
               diagnostics={diagnostics}
               referencesPeek={referencesPeek}
               onSelectReference={handleSelectReference}

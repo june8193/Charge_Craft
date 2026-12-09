@@ -22,7 +22,7 @@ const KIND_LABELS: Record<CSymbolKind, string> = {
   variable: 'variable',
 };
 
-function pickPrimarySymbolEntry(
+export function pickPrimarySymbolEntry(
   entries: readonly CSymbolEntry[],
   currentFilePath: string,
 ): CSymbolEntry {
