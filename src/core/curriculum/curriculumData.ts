@@ -91,6 +91,7 @@ export interface StageDefinition {
   title: string;
   scenarioRev?: number;
   starterFiles: Record<string, string>;
+  initialEditorFile?: string;
   functionStub: string;
   defaultManualSectionId?: string;
   intro?: StageIntroMeta;
@@ -1410,6 +1411,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     id: '1-1',
     chapterId: 'ch1',
     title: '1-1. 비트마스킹 공용 함수',
+    initialEditorFile: 'include/bit_utils.h',
     starterFiles: {
       'include/bit_utils.h': STAGE_1_1_BIT_UTILS_H,
       'src/main.c': STAGE_1_1_DEMO_MAIN_C,
@@ -1849,6 +1851,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     id: '2-1',
     chapterId: 'ch2',
     title: '2-1. 깨진 헤더 고치기 (전처리 트러블슈팅)',
+    initialEditorFile: 'include/hal/board_defs.h',
     starterFiles: STAGE_2_1_STARTER_FILES,
     defaultManualSectionId: 'c-header-guards',
     intro: {
@@ -1915,6 +1918,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     id: '2-2',
     chapterId: 'ch2',
     title: '2-2. 모듈 쪼개기와 링킹 (Build 3단계 UI 해금)',
+    initialEditorFile: 'include/hal_status.h',
     starterFiles: STAGE_2_2_STARTER_FILES,
     defaultManualSectionId: 'c-hal-headers',
     intro: {
@@ -1982,6 +1986,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     id: 'b1',
     chapterId: 'ch2',
     title: '⭐ B1. -O2 최적화와 volatile의 배신 (선택 보너스)',
+    initialEditorFile: 'src/b1_volatile.c',
     starterFiles: STAGE_B1_STARTER_FILES,
     defaultManualSectionId: 'c-volatile-o2',
     intro: {
@@ -2039,6 +2044,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     id: '2-3',
     chapterId: 'ch2',
     title: '2-3. 1kHz 심장박동 (TIM0 PWM & ISR_TIM0)',
+    initialEditorFile: 'src/tim0_hal.c',
     starterFiles: STAGE_2_3_STARTER_FILES,
     defaultManualSectionId: 'mcu-tim0',
     intro: {
@@ -2105,6 +2111,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     id: '2-4',
     chapterId: 'ch2',
     title: '2-4. 5µs의 함정 (TIM0 TRGO ↔ ADC0 동기)',
+    initialEditorFile: 'src/cp_adc_sync.c',
     starterFiles: STAGE_2_4_STARTER_FILES,
     defaultManualSectionId: 'mcu-adc0',
     intro: {
@@ -2231,6 +2238,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     id: '3-1',
     chapterId: 'ch3',
     title: '3-1. Makefile 첫 출항 & Stale .o 버그',
+    initialEditorFile: 'include/make_lab.h',
     starterFiles: STAGE_3_1_STARTER_FILES,
     defaultManualSectionId: 'c-make-ssot',
     intro: {
@@ -2292,6 +2300,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     id: 'b2',
     chapterId: 'ch3',
     title: '⭐ B2. 64KB SRAM의 한계 (Linker Overflow 진단)',
+    initialEditorFile: 'include/b2_sram_lab.h',
     starterFiles: STAGE_B2_STARTER_FILES,
     defaultManualSectionId: 'c-sram-overflow',
     intro: {
@@ -2659,6 +2668,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     id: 'b3',
     chapterId: 'ch4',
     title: '⭐ B3. 단정밀도 FPU와 double 승격의 함정',
+    initialEditorFile: 'src/b3_filter_lab.c',
     starterFiles: STAGE_B3_STARTER_FILES,
     defaultManualSectionId: 'c-fpu-guide',
     intro: {

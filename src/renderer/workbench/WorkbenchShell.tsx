@@ -22,6 +22,7 @@ import type { MemoryUsageSummary } from '../../core/build/ElfParser';
 import {
   CurriculumRegistry,
   DEFAULT_STAGE_ID,
+  resolveStageInitialFilePath,
 } from '../../core/curriculum/CurriculumRegistry';
 import type {
   SimulationSnapshot,
@@ -53,6 +54,7 @@ import {
   removeFilesFromDockedLayout,
   renameFileInDockedLayout,
   renameFilesInDockedLayout,
+  resetEditorToTab,
   selectBottomPanelTab,
   setBottomPanelHeight,
   setBottomPanelSplitRatio,
@@ -1400,6 +1402,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         setPlayerFiles(ensured.playerFiles);
         setBuildConfig(injected.buildConfig);
       }
+      const initialFilePath = resolveStageInitialFilePath(nextStage, ensured.playerFiles);
       setManualSectionId(nextStage.defaultManualSectionId ?? 'mcu-gpio');
       verifyRunSeqRef.current += 1;
       setVerifyFeedback(null);
@@ -1410,16 +1413,22 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         ),
       );
       setStageGoalDialogState(openStageGoalDialog(stageId));
-      updateLayout((prev) => ({
-        ...prev,
-        activeStageId: stageId,
-        activeMode: 'lab',
-        leftSidebar: {
-          ...prev.leftSidebar,
-          view: 'briefing',
-          isOpen: true,
-        },
-      }));
+      updateLayout((prev) => {
+        const isStageChanged = (prev.activeStageId ?? DEFAULT_STAGE_ID) !== stageId;
+        const nextLayout: DockedWorkbenchLayout = {
+          ...prev,
+          activeStageId: stageId,
+          activeMode: 'lab',
+          leftSidebar: {
+            ...prev.leftSidebar,
+            view: 'briefing',
+            isOpen: true,
+          },
+        };
+        return isStageChanged
+          ? resetEditorToTab(nextLayout, { kind: 'file', path: initialFilePath }, getViewportSize())
+          : nextLayout;
+      });
     },
     [buildConfig, playerFiles, registry, setManualSectionId, stageProgress, updateLayout],
   );

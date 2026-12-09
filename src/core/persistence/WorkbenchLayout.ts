@@ -24,6 +24,7 @@ export {
   renameFileInDockedLayout,
   renameFilesInDockedLayout,
   reorderEditorTab,
+  resetEditorToTab,
   selectBottomPanelTab,
   selectEditorTab,
   setActiveEditorPane,

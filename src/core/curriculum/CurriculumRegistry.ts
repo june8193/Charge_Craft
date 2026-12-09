@@ -415,3 +415,21 @@ export class CurriculumRegistry {
     return tokenizeInlineConceptSegments(text, unlockedConcepts);
   }
 }
+
+/**
+ * Resolves the initial editor file path when entering a stage, falling back
+ * to `'src/main.c'` or the first VFS file if the target was deleted or renamed.
+ */
+export function resolveStageInitialFilePath(
+  stage: Pick<StageDefinition, 'initialEditorFile'>,
+  playerFiles: readonly { path: string }[],
+): string {
+  const hasPath = (target: string): boolean => playerFiles.some((file) => file.path === target);
+  if (stage.initialEditorFile && hasPath(stage.initialEditorFile)) {
+    return stage.initialEditorFile;
+  }
+  if (hasPath('src/main.c')) {
+    return 'src/main.c';
+  }
+  return playerFiles[0]?.path ?? 'src/main.c';
+}

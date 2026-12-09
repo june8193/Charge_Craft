@@ -1505,4 +1505,80 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     fireEvent.click(screen.getByTestId('titlebar-menuitem-quit'));
     expect(quitSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('resets editor tabs to stage initial file on stage switch, preserves on same-stage re-entry, and keeps auxiliary windows open', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      stageProgress: {
+        '0-1': { status: 'cleared', clearedAt: '2026-11-23T00:00:00Z' },
+        '1-1': { status: 'cleared', clearedAt: '2026-11-23T00:01:00Z' },
+      },
+    });
+    const closeAllAuxSpy = vi.spyOn(bridge, 'closeAllAuxiliaryWindows');
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+
+    // Open a manual doc tab and split it into secondary pane while on 0-1
+    fireEvent.click(screen.getByRole('button', { name: 'Docs & Help' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('docs-sidebar-pane')).toBeInTheDocument();
+    });
+    const docsPane = screen.getByTestId('docs-sidebar-pane');
+    fireEvent.click(within(docsPane).getByRole('button', { name: /3\. GPIO/ }));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-tab-primary-1')).toBeInTheDocument();
+    });
+    fireEvent.contextMenu(screen.getByTestId('editor-tab-primary-1'));
+    fireEvent.click(screen.getByTestId('tab-context-split-right'));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
+      expect(screen.getByTestId('editor-tab-secondary-0')).toBeInTheDocument();
+    });
+
+    // Re-enter the same stage (0-1) via Tech Tree: tabs and split pane must be preserved
+    fireEvent.click(screen.getByRole('button', { name: 'Tech Tree & Cert' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-node-0-1')).toBeInTheDocument();
+    });
+    fireEvent.doubleClick(screen.getByTestId('tech-node-0-1'));
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-pane-secondary')).toBeInTheDocument();
+      expect(screen.getByTestId('editor-tab-primary-0')).toHaveTextContent('main.c');
+      expect(screen.getByTestId('editor-tab-secondary-0')).toBeInTheDocument();
+    });
+
+    // Switch to 1-1: collapses secondary pane, closes old tabs, opens only include/bit_utils.h
+    fireEvent.click(screen.getByRole('button', { name: 'Tech Tree & Cert' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-node-1-1')).toBeInTheDocument();
+    });
+    fireEvent.doubleClick(screen.getByTestId('tech-node-1-1'));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('editor-pane-secondary')).not.toBeInTheDocument();
+      expect(screen.getByTestId('editor-tab-primary-0')).toHaveTextContent('bit_utils.h');
+      expect(screen.queryByTestId('editor-tab-primary-1')).not.toBeInTheDocument();
+      expect(screen.getByTestId('active-editor-file')).toHaveTextContent('bit_utils.h');
+    });
+    expect(closeAllAuxSpy).not.toHaveBeenCalled();
+
+    // Switch to 1-2: resets tabs to src/main.c
+    fireEvent.click(screen.getByRole('button', { name: 'Tech Tree & Cert' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('tech-node-1-2')).toBeInTheDocument();
+    });
+    fireEvent.doubleClick(screen.getByTestId('tech-node-1-2'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-tab-primary-0')).toHaveTextContent('main.c');
+      expect(screen.queryByTestId('editor-tab-primary-1')).not.toBeInTheDocument();
+      expect(screen.getByTestId('active-editor-file')).toHaveTextContent('main.c');
+    });
+    expect(closeAllAuxSpy).not.toHaveBeenCalled();
+  });
 });

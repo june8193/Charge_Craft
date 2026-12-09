@@ -11,6 +11,7 @@ import {
   removeFilesFromDockedLayout,
   renameFilesInDockedLayout,
   reorderEditorTab,
+  resetEditorToTab,
   selectBottomPanelTab,
   selectEditorTab,
   setActiveEditorPane,
@@ -380,5 +381,30 @@ describe('DockedWorkbenchLayout', () => {
     expect(promoted.editor.primaryPane.tabs).toEqual([mainTab, uartTab, gpioTab]);
     expect(promoted.editor.secondaryPane).toBeNull();
     expect(promoted.editor.activePane).toBe('primary');
+  });
+
+  it('resets editor to a single pane with only the given tab while preserving splitRatio and non-editor layout', () => {
+    const viewport = { width: 1440, height: 900 };
+    let layout = createDefaultDockedWorkbenchLayout(viewport);
+    layout = openEditorTab(layout, { kind: 'file', path: 'include/bit_utils.h' }, viewport);
+    layout = openEditorTab(layout, { kind: 'doc', tab: 'datasheet', sectionId: 'mcu-gpio' }, viewport, 'secondary');
+    layout = setEditorSplitRatio(layout, 0.62, viewport);
+    layout = toggleBottomPanel(layout, viewport);
+    layout = { ...layout, activeStageId: '1-1', activeMode: 'tech_tree' };
+
+    const reset = resetEditorToTab(layout, { kind: 'file', path: 'include/hal/board_defs.h' }, viewport);
+
+    expect(reset.editor).toEqual({
+      primaryPane: {
+        tabs: [{ kind: 'file', path: 'include/hal/board_defs.h' }],
+        activeTabIndex: 0,
+      },
+      secondaryPane: null,
+      activePane: 'primary',
+      splitRatio: 0.62,
+    });
+    expect(reset.bottomPanel.isOpen).toBe(true);
+    expect(reset.activeStageId).toBe('1-1');
+    expect(reset.activeMode).toBe('tech_tree');
   });
 });

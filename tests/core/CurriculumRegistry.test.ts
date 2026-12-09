@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CurriculumRegistry,
   DEFAULT_STAGE_ID,
+  resolveStageInitialFilePath,
 } from '../../src/core/curriculum/CurriculumRegistry';
 import { computeVerticalTechTreeLayout } from '../../src/core/curriculum/techTreeLayout';
 import { resolveManualSymbol } from '../../src/core/curriculum/ManualSymbolIndex';
@@ -870,5 +871,55 @@ describe('CurriculumRegistry', () => {
     const stage11 = registry.getStage('1-1')!;
     expect(stage11.hints[0].manualSectionId).toBe('c-bitwise');
     expect(stage11.hints[0].body).toContain('static inline');
+  });
+
+  it('defines initialEditorFile for multi-file/module stages and resolves fallback paths safely', () => {
+    const expectedInitialFiles: Record<string, string> = {
+      '1-1': 'include/bit_utils.h',
+      '2-1': 'include/hal/board_defs.h',
+      '2-2': 'include/hal_status.h',
+      b1: 'src/b1_volatile.c',
+      '2-3': 'src/tim0_hal.c',
+      '2-4': 'src/cp_adc_sync.c',
+      '3-1': 'include/make_lab.h',
+      b2: 'include/b2_sram_lab.h',
+      b3: 'src/b3_filter_lab.c',
+    };
+
+    for (const [stageId, expectedPath] of Object.entries(expectedInitialFiles)) {
+      const stage = registry.getStage(stageId);
+      expect(stage, `stage ${stageId} must exist`).toBeDefined();
+      expect(stage!.initialEditorFile).toBe(expectedPath);
+      expect(
+        Object.prototype.hasOwnProperty.call(stage!.starterFiles, expectedPath),
+        `stage ${stageId} starterFiles must include ${expectedPath}`,
+      ).toBe(true);
+    }
+
+    // Default stages omit initialEditorFile and resolve to src/main.c
+    const stage01 = registry.getStage('0-1')!;
+    expect(stage01.initialEditorFile).toBeUndefined();
+    expect(
+      resolveStageInitialFilePath(stage01, [{ path: 'include/bit_utils.h' }, { path: 'src/main.c' }]),
+    ).toBe('src/main.c');
+
+    // Uses stage.initialEditorFile when present in playerFiles
+    const stage11 = registry.getStage('1-1')!;
+    expect(
+      resolveStageInitialFilePath(stage11, [{ path: 'src/main.c' }, { path: 'include/bit_utils.h' }]),
+    ).toBe('include/bit_utils.h');
+
+    // Falls back to src/main.c when stage.initialEditorFile was deleted/renamed
+    expect(
+      resolveStageInitialFilePath(stage11, [{ path: 'src/main.c' }, { path: 'include/custom.h' }]),
+    ).toBe('src/main.c');
+
+    // Falls back to first VFS file when both initialEditorFile and src/main.c are missing
+    expect(
+      resolveStageInitialFilePath(stage11, [{ path: 'include/custom.h' }, { path: 'src/app.c' }]),
+    ).toBe('include/custom.h');
+
+    // Falls back to src/main.c when playerFiles is empty
+    expect(resolveStageInitialFilePath(stage11, [])).toBe('src/main.c');
   });
 });

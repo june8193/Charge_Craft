@@ -836,6 +836,29 @@ export function mergeEditorPanesSelectingTab(
   return openEditorTab(collapsed, activeTab, viewport, 'primary');
 }
 
+/**
+ * Resets the docked editor to a single primary pane containing only `tab`,
+ * closing all other tabs and collapsing any secondary split pane.
+ */
+export function resetEditorToTab(
+  layout: DockedWorkbenchLayout,
+  tab: EditorTabKind,
+  viewport: ViewportSize,
+): DockedWorkbenchLayout {
+  return clampDockedWorkbenchLayout(
+    {
+      ...layout,
+      editor: {
+        ...layout.editor,
+        primaryPane: { tabs: [tab], activeTabIndex: 0 },
+        secondaryPane: null,
+        activePane: 'primary',
+      },
+    },
+    viewport,
+  );
+}
+
 export function setEditorSplitRatio(
   layout: DockedWorkbenchLayout,
   splitRatio: number,
