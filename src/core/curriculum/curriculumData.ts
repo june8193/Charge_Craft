@@ -1015,7 +1015,7 @@ GPIO_OUT &= ~(1u << 1);  // Bit 1만 OFF (인접 비트 보존)`,
     paragraphs: [
       '하드웨어 레지스터는 컴파일러가 읽기/쓰기를 최적화로 생략하지 않도록 반드시 volatile uint32_t * 포인터로 접근해야 합니다.',
       '특정 비트만 켜려면 `*reg |= (1u << bit);`, 끄려면 `*reg &= ~(1u << bit);` 패턴을 사용해 인접 비트를 보존합니다. bit 31 시프트 시 부호 있는 정수 오버플로(UB)를 피하려면 반드시 `1u << bit` 형태로 부호 없는 32비트 리터럴을 사용하세요.',
-      '1-1에서 구현한 `include/bit_utils.h`는 4개 `static inline` 공용 함수(`reg_set_bit`, `reg_clear_bit`, `reg_write_bit`, `reg_read_bit`)를 단일 헤더로 제공합니다. 특히 `reg_read_bit`는 `const volatile uint32_t *reg`를 받아 읽기 전용 레지스터(`GPIO->IN` 등)에도 경고 없이 전달할 수 있습니다.',
+      '1-1에서 구현한 `include/bit_utils.h`는 4개 `static inline` 공용 함수(`reg_set_bit`, `reg_clear_bit`, `reg_write_bit`, `reg_read_bit`)를 단일 헤더로 제공합니다. 특히 `reg_read_bit`는 `const volatile uint32_t *reg`를 받아 읽기 전용 레지스터(`GPIO->IN` 등)에도 경고 없이 전달할 수 있습니다. `static inline` 키워드의 원리와 헤더 공용화 이유는 `C & Build Guide > 1-1. static inline 함수 가이드`를 참고하세요.',
       '1-2 이후 스테이지에서는 필요 시 `#include "bit_utils.h"`를 직접 추가해 공용 함수를 재사용하거나, 원시 비트 연산(`|=`, `&= ~`) 및 GPIO BSRR(`(1u << pin)` Set / `(1u << (pin + 16u))` Reset)을 선택해 구현할 수 있습니다.',
     ],
     codeExamples: [
@@ -1036,6 +1036,60 @@ static inline void reg_write_bit(volatile uint32_t *reg, uint8_t bit, bool value
 }
 static inline bool reg_read_bit(const volatile uint32_t *reg, uint8_t bit) {
   return ((*reg >> bit) & 1u) != 0u;
+}`,
+      },
+    ],
+  },
+  {
+    id: 'c-static-inline',
+    tabId: 'c-guide',
+    title: '1-1. static inline 함수 가이드 (헤더 공용화)',
+    unlocked: false,
+    unlockedFromStage: '1-1',
+    unlockMilestone: '1-1 스테이지 진입 시 해금',
+    summary:
+      '헤더(.h) 안에서 static과 inline을 함께 쓰는 이유(심볼 충돌 방지·호출 오버헤드 제거), #define 매크로 대비 장점, 사용 시 주의점을 정리합니다.',
+    keywords: [
+      'static inline',
+      'static',
+      'inline',
+      'header',
+      '헤더',
+      'duplicate symbol',
+      '중복 정의',
+      'macro',
+      '#define',
+      'bit_utils.h',
+      '1-1',
+    ],
+    paragraphs: [
+      '`inline`은 컴파일러에게 함수 호출(점프/복귀) 대신 호출 지점에 함수 본문을 펼쳐 넣도록(인라인 치환) 제안하는 힌트입니다. 1~2줄짜리 레지스터 비트 조작 유틸리티에서 호출 오버헤드를 없애 줍니다.',
+      '`static`은 함수의 링크 가시성(Linkage)을 현재 컴파일 단위(`.c` 파일) 내부로만 제한합니다. 다른 `.c` 파일과 전역 심볼 이름이 겹치지 않도록 가두는 역할을 합니다.',
+      '헤더(`.h`)에서 둘을 합쳐 쓰는 이유: 일반 함수를 `.h`에 정의해 여러 `.c` 파일이 `#include`하면 링커가 같은 전역 심볼이 여러 번 정의됐다며 `Duplicate Symbol`(중복 정의) 에러를 냅니다. `static inline`을 붙이면 각 `.c` 파일이 자기 전용 복사본으로 안전하게 가져다 쓸 수 있어 `include/bit_utils.h` 같은 단일 헤더 공용 유틸리티의 표준 패턴이 됩니다.',
+      '`#define` 함수형 매크로 대비 장점: 매크로는 단순 텍스트 치환이라 매개변수 타입 검사가 없고, `SQUARE(x++)`처럼 인자가 두 번 평가되는 부작용이나 디버깅 어려움이 생깁니다. `static inline`은 일반 C 함수와 동일하게 타입 검사·정확한 컴파일 에러 위치·안전한 1회 평가를 보장합니다.',
+      '사용 시 주의점: 1~5줄 내외의 짧고 자주 쓰이는 유틸리티에만 적합합니다. 본문이 긴 함수에 남용하면 호출 지점마다 기계어가 복제되어 Flash 사용량이 늘어날 수 있으므로, 큰 로직은 Ch 2 분할 컴파일(`.h` 선언 + `.c` 정의)로 분리하는 것이 정석입니다.',
+    ],
+    codeExamples: [
+      {
+        label: '헤더(.h)에서 일반 함수 vs static inline 함수 비교',
+        code: `// [잘못된 예] 일반 함수를 헤더에 정의 -> 여러 .c에서 #include 시 Duplicate Symbol 에러
+uint32_t make_bit_mask(uint8_t bit) {
+  return (1u << bit);
+}
+
+// [올바른 예] static inline -> 각 .c 파일 내부 전용 + 인라인 치환 가능
+static inline uint32_t make_bit_mask(uint8_t bit) {
+  return (1u << bit);
+}`,
+      },
+      {
+        label: '#define 매크로 vs static inline 타입·부작용 비교',
+        code: `// [매크로 함정] 타입 검사 없음 + SQUARE(n++) 시 n이 2번 증가
+#define SQUARE(x) ((x) * (x))
+
+// [static inline] 타입 안전 + 인자 1회만 평가 + 컴파일러 에러 위치 명확
+static inline uint32_t square_u32(uint32_t x) {
+  return x * x;
 }`,
       },
     ],
@@ -1401,7 +1455,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         title: '1단계: 관련 매뉴얼 섹션',
         penalty: 0,
         manualSectionId: 'c-bitwise',
-        body: 'C & Build Guide의 비트마스킹·volatile 섹션과 Virtual MCU Datasheet의 GPIO 레지스터(DIR/OUT/IN) 설명을 참고하세요.',
+        body: 'C & Build Guide의 비트마스킹·volatile 섹션(1.), static inline 함수 가이드(1-1.), 그리고 Virtual MCU Datasheet의 GPIO 레지스터(DIR/OUT/IN) 설명을 참고하세요.',
       },
       {
         tier: 2,

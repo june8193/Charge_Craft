@@ -126,12 +126,12 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     category: 'C & 빌드',
     unlockedFromStage: '1-1',
     stageIds: ['1-1', '1-2', '1-3', '1-4', '1-5'],
-    shortSummary: '다중 .c 파일 분할 컴파일 전 단계에서, 헤더(.h) 안에 작고 자주 쓰이는 공용 함수를 정의해 심볼 충돌 없이 인라인 재사용하는 C 패턴입니다.',
-    analogy: '모든 작업장에 공용 공구함 설계도를 비치해 두고, 필요한 방에서 `#include`로 바로 꺼내 쓰는 것과 같습니다.',
+    shortSummary: '`static`(현재 `.c` 파일 내부 전용으로 중복 심볼 방지)과 `inline`(호출 대신 본문 치환 힌트)을 조합해 헤더(`.h`) 안에 짧은 공용 함수를 안전하게 정의하는 C 패턴입니다.',
+    analogy: '모든 작업장(`.c`)에 공용 공구함 설계도를 비치해 두고, 각 작업장이 자기 전용 사본을 꺼내 써서 서로 충돌하지 않게 만드는 것과 같습니다.',
     inGameContext:
-      'Stage 1-1에서 `include/bit_utils.h`에 작성한 `reg_set_bit`, `reg_clear_bit`, `reg_write_bit`, `reg_read_bit`를 이후 스테이지에서 직접 `#include "bit_utils.h"`로 재사용할 수 있습니다.',
+      'Stage 1-1에서 `include/bit_utils.h`에 작성한 `reg_set_bit`, `reg_clear_bit`, `reg_write_bit`, `reg_read_bit`를 이후 스테이지에서도 `#include "bit_utils.h"`로 재사용하며, `#define` 매크로와 달리 타입 검사와 1회 평가가 보장됩니다.',
     example: '#include "bit_utils.h"\nreg_set_bit(&GPIO_DIR, 1u);\nreg_write_bit(&GPIO_OUT, 1u, true);',
-    relatedManualSectionId: 'c-bitwise',
+    relatedManualSectionId: 'c-static-inline',
   },
   {
     id: 'concept-mcu-h',

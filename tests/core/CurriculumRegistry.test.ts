@@ -826,4 +826,49 @@ describe('CurriculumRegistry', () => {
       expect(hint.body).not.toContain('0.15f');
     }
   });
+
+  it('provides Stage 1-1 static inline guide section, links concept-static-inline, and cross-references from c-bitwise and 1-1 hints', () => {
+    const registry = new CurriculumRegistry();
+
+    const sec01 = registry.getManualSection('c-static-inline', '0-1');
+    expect(sec01?.unlocked).toBe(false);
+
+    const sec11 = registry.getManualSection('c-static-inline', '1-1')!;
+    expect(sec11).toBeDefined();
+    expect(sec11.unlocked).toBe(true);
+    expect(sec11.unlockedFromStage).toBe('1-1');
+    expect(sec11.tabId).toBe('c-guide');
+
+    const secText = [
+      sec11.summary,
+      ...sec11.paragraphs,
+      ...(sec11.codeExamples?.map((e) => `${e.label}\n${e.code}`) ?? []),
+    ].join('\n');
+    expect(secText).toContain('static');
+    expect(secText).toContain('inline');
+    expect(secText).toMatch(/Duplicate Symbol|중복 정의/);
+    expect(secText).toContain('#define');
+    expect(secText).toContain('Flash');
+    expect(secText).not.toContain('*reg |=');
+    expect(secText).not.toContain('*reg &= ~');
+
+    const searchRes = registry.searchManualAndConcepts('static inline', '1-1');
+    expect(searchRes.sections.some((s) => s.id === 'c-static-inline')).toBe(true);
+    expect(searchRes.concepts.some((c) => c.id === 'concept-static-inline')).toBe(true);
+
+    const staticInlineConcept = registry
+      .getConceptEntries('1-1')
+      .find((c) => c.id === 'concept-static-inline')!;
+    expect(staticInlineConcept).toBeDefined();
+    expect(staticInlineConcept.relatedManualSectionId).toBe('c-static-inline');
+    expect(staticInlineConcept.shortSummary).toContain('static');
+    expect(staticInlineConcept.shortSummary).toContain('inline');
+
+    const cBitwise = registry.getManualSection('c-bitwise', '1-1')!;
+    expect(cBitwise.paragraphs.join('\n')).toContain('1-1. static inline');
+
+    const stage11 = registry.getStage('1-1')!;
+    expect(stage11.hints[0].manualSectionId).toBe('c-bitwise');
+    expect(stage11.hints[0].body).toContain('static inline');
+  });
 });
