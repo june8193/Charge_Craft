@@ -185,6 +185,18 @@ import {
   startSpotlightSteps,
   type SpotlightWalkthroughState,
 } from './spotlightWalkthroughModel';
+import {
+  buildLineStarts,
+  offsetToLineColumn,
+} from '../../core/editor/CSymbolIndexer';
+import {
+  createNavigationHistory,
+  goBack,
+  goForward,
+  recordNavigationJump,
+  type NavigationHistoryState,
+  type NavigationLocation,
+} from '../../core/editor/NavigationHistory';
 
 export const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   status: 'idle',
@@ -379,6 +391,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     setDirtyPaths(new Set());
     elfDirtyRef.current = true;
     cachedMainObjectRef.current = null;
+    navigationHistoryRef.current = createNavigationHistory();
+    cursorLocationsRef.current.clear();
+    setReferencesPeek(null);
     resetSimulationAndFeedbackState();
   }, [resetSimulationAndFeedbackState]);
 
@@ -1360,23 +1375,148 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     openAndSyncAuxiliaryWindow({ kind: 'scope' });
   }, [bridge.openAuxiliaryWindow, openAndSyncAuxiliaryWindow]);
 
+  const navigationHistoryRef = useRef<NavigationHistoryState>(createNavigationHistory());
+  const cursorLocationsRef = useRef<Map<string, { line: number; column: number }>>(new Map());
+  const handleEditorCursorChange = useCallback(
+    (filePath: string, line: number, column: number) => {
+      cursorLocationsRef.current.set(filePath, { line, column });
+    },
+    [],
+  );
+
+  const publicSystemHeaders = useMemo(
+    () => getPublicSystemHeadersForStage(activeStageId),
+    [activeStageId],
+  );
+
+  const getCurrentActiveLocation = useCallback((): NavigationLocation | null => {
+    if (!layout) {
+      return null;
+    }
+    const activePane =
+      layout.editor.activePane === 'secondary' && layout.editor.secondaryPane
+        ? layout.editor.secondaryPane
+        : layout.editor.primaryPane;
+    const activeTab = activePane.tabs[activePane.activeTabIndex];
+    if (!activeTab || activeTab.kind !== 'file') {
+      return null;
+    }
+    const cursor = cursorLocationsRef.current.get(activeTab.path);
+    return {
+      file: activeTab.path,
+      line: cursor?.line ?? 1,
+      column: cursor?.column ?? 1,
+    };
+  }, [layout]);
+
+  const applyNavigationTarget = useCallback(
+    (target: NavigationLocation): boolean => {
+      const resolved = resolveEditorFile(target.file, playerFiles, publicSystemHeaders);
+      if (resolved.content === null) {
+        return false;
+      }
+      setReferencesPeek(null);
+      updateLayout(
+        (prev) => openEditorTab(prev, { kind: 'file', path: target.file }, getViewportSize()),
+        false,
+      );
+      setJumpToLocation((prev) => ({
+        line: target.line,
+        column: target.column,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+      return true;
+    },
+    [playerFiles, publicSystemHeaders, updateLayout],
+  );
+
+  const navigateWithHistory = useCallback(
+    (target: NavigationLocation, originOverride?: NavigationLocation | null) => {
+      const origin = originOverride !== undefined ? originOverride : getCurrentActiveLocation();
+      if (!applyNavigationTarget(target)) {
+        return;
+      }
+      navigationHistoryRef.current = recordNavigationJump(
+        navigationHistoryRef.current,
+        origin,
+        target,
+      );
+    },
+    [applyNavigationTarget, getCurrentActiveLocation],
+  );
+
+  const stepNavigationHistory = useCallback(
+    (direction: 'back' | 'forward') => {
+      const step =
+        direction === 'back'
+          ? goBack(navigationHistoryRef.current)
+          : goForward(navigationHistoryRef.current);
+      navigationHistoryRef.current = step.state;
+      if (step.location) {
+        applyNavigationTarget(step.location);
+      }
+    },
+    [applyNavigationTarget],
+  );
+
+  useEffect(() => {
+    if (screen !== 'workbench' || layout?.activeMode !== 'lab') {
+      return;
+    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) {
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        stepNavigationHistory('back');
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        stepNavigationHistory('forward');
+      }
+    };
+    const handleMouseDown = (e: MouseEvent) => {
+      if (e.button === 3 || e.button === 4) {
+        e.preventDefault();
+      }
+    };
+    const handleMouseUp = (e: MouseEvent) => {
+      if (e.button === 3) {
+        e.preventDefault();
+        stepNavigationHistory('back');
+      } else if (e.button === 4) {
+        e.preventDefault();
+        stepNavigationHistory('forward');
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('mousedown', handleMouseDown);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('mousedown', handleMouseDown);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [layout?.activeMode, screen, stepNavigationHistory]);
+
   const handleSelectDiagnostic = useCallback(
     (diag: BuildDiagnostic) => {
+      if (diag.file && diag.line) {
+        navigateWithHistory({
+          file: diag.file,
+          line: diag.line,
+          column: diag.column ?? 1,
+        });
+        return;
+      }
       if (diag.file) {
         updateLayout(
           (prev) => openEditorTab(prev, { kind: 'file', path: diag.file! }, getViewportSize()),
           false,
         );
       }
-      if (diag.line) {
-        setJumpToLocation((prev) => ({
-          line: diag.line!,
-          column: diag.column,
-          seq: (prev?.seq ?? 0) + 1,
-        }));
-      }
     },
-    [updateLayout],
+    [navigateWithHistory, updateLayout],
   );
 
   const symbolIndexerRef = useRef<WorkspaceSymbolIndexer | null>(null);
@@ -1385,10 +1525,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     publicSystemHeaders: Record<string, string>;
     index: ReturnType<WorkspaceSymbolIndexer['indexWorkspace']>;
   } | null>(null);
-  const publicSystemHeaders = useMemo(
-    () => getPublicSystemHeadersForStage(activeStageId),
-    [activeStageId],
-  );
   const getSymbolIndex = useCallback(() => {
     const cached = symbolIndexCacheRef.current;
     if (
@@ -1444,18 +1580,22 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       if (result.kind !== 'jumped') {
         return;
       }
-      setReferencesPeek(null);
-      updateLayout(
-        (prev) => openEditorTab(prev, { kind: 'file', path: result.target.file }, getViewportSize()),
-        false,
+      const lineStarts = buildLineStarts(resolved.content);
+      const originPos = offsetToLineColumn(lineStarts, offset);
+      navigateWithHistory(
+        {
+          file: result.target.file,
+          line: result.target.line,
+          column: result.target.column,
+        },
+        {
+          file: filePath,
+          line: originPos.line,
+          column: originPos.column,
+        },
       );
-      setJumpToLocation((prev) => ({
-        line: result.target.line,
-        column: result.target.column,
-        seq: (prev?.seq ?? 0) + 1,
-      }));
     },
-    [getSymbolIndex, goToDefinitionOptions, playerFiles, publicSystemHeaders, updateLayout],
+    [getSymbolIndex, goToDefinitionOptions, navigateWithHistory, playerFiles, publicSystemHeaders],
   );
 
   const handleFindReferences = useCallback(
@@ -1478,18 +1618,13 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const handleSelectReference = useCallback(
     (ref: SymbolReference) => {
-      setReferencesPeek(null);
-      updateLayout(
-        (prev) => openEditorTab(prev, { kind: 'file', path: ref.file }, getViewportSize()),
-        false,
-      );
-      setJumpToLocation((prev) => ({
+      navigateWithHistory({
+        file: ref.file,
         line: ref.line,
         column: ref.column,
-        seq: (prev?.seq ?? 0) + 1,
-      }));
+      });
     },
-    [updateLayout],
+    [navigateWithHistory],
   );
 
   const handleGetHoverLinkRange = useCallback(
@@ -2385,6 +2520,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               referencesPeek={referencesPeek}
               onSelectReference={handleSelectReference}
               onCloseReferencesPeek={() => setReferencesPeek(null)}
+              onCursorChange={handleEditorCursorChange}
+              onNavigateBack={() => stepNavigationHistory('back')}
+              onNavigateForward={() => stepNavigationHistory('forward')}
             />
 
             {layout.bottomPanel.isOpen && (

@@ -42,6 +42,9 @@ interface CodeMirrorEditorProps {
   onGoToDefinition?: (offset: number) => void;
   onFindReferences?: (offset: number) => void;
   getHoverLinkRange?: (offset: number) => { from: number; to: number } | null;
+  onCursorChange?: (line: number, column: number) => void;
+  onNavigateBack?: () => void;
+  onNavigateForward?: () => void;
 }
 
 class BreakpointMarker extends GutterMarker {
@@ -264,6 +267,9 @@ export function CodeMirrorEditor({
   onGoToDefinition,
   onFindReferences,
   getHoverLinkRange,
+  onCursorChange,
+  onNavigateBack,
+  onNavigateForward,
 }: CodeMirrorEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -277,6 +283,12 @@ export function CodeMirrorEditor({
   onFindReferencesRef.current = onFindReferences;
   const getHoverLinkRangeRef = useRef(getHoverLinkRange);
   getHoverLinkRangeRef.current = getHoverLinkRange;
+  const onCursorChangeRef = useRef(onCursorChange);
+  onCursorChangeRef.current = onCursorChange;
+  const onNavigateBackRef = useRef(onNavigateBack);
+  onNavigateBackRef.current = onNavigateBack;
+  const onNavigateForwardRef = useRef(onNavigateForward);
+  onNavigateForwardRef.current = onNavigateForward;
   const isMakefileRef = useRef(isMakefile);
   isMakefileRef.current = isMakefile;
   const lastPointerRef = useRef<{ x: number; y: number; target: EventTarget | null } | null>(null);
@@ -337,6 +349,26 @@ export function CodeMirrorEditor({
           return true;
         },
       },
+      {
+        key: 'Alt-ArrowLeft',
+        run() {
+          if (!onNavigateBackRef.current) {
+            return false;
+          }
+          onNavigateBackRef.current();
+          return true;
+        },
+      },
+      {
+        key: 'Alt-ArrowRight',
+        run() {
+          if (!onNavigateForwardRef.current) {
+            return false;
+          }
+          onNavigateForwardRef.current();
+          return true;
+        },
+      },
     ]);
 
     const state = EditorState.create({
@@ -360,7 +392,9 @@ export function CodeMirrorEditor({
           }
           if (update.selectionSet || update.docChanged) {
             const head = update.state.selection.main.head;
-            setCursorLine(update.state.doc.lineAt(head).number);
+            const lineObj = update.state.doc.lineAt(head);
+            setCursorLine(lineObj.number);
+            onCursorChangeRef.current?.(lineObj.number, head - lineObj.from + 1);
           }
         }),
         EditorView.theme(

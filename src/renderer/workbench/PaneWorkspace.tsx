@@ -131,6 +131,9 @@ export interface PaneWorkspaceProps {
   referencesPeek?: FindReferencesResult | null;
   onSelectReference?: (ref: SymbolReference) => void;
   onCloseReferencesPeek?: () => void;
+  onCursorChange?: (filePath: string, line: number, column: number) => void;
+  onNavigateBack?: () => void;
+  onNavigateForward?: () => void;
 }
 
 function getTabLabel(
@@ -180,6 +183,9 @@ export function PaneWorkspace({
   referencesPeek,
   onSelectReference,
   onCloseReferencesPeek,
+  onCursorChange,
+  onNavigateBack,
+  onNavigateForward,
 }: PaneWorkspaceProps) {
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const splitDragRef = useRef<{ pointerId: number } | null>(null);
@@ -695,6 +701,13 @@ export function PaneWorkspace({
               getHoverLinkRange={
                 getHoverLinkRange ? (offset) => getHoverLinkRange(activeFilePath, offset) : undefined
               }
+              onCursorChange={
+                onCursorChange
+                  ? (line, column) => onCursorChange(activeFilePath, line, column)
+                  : undefined
+              }
+              onNavigateBack={onNavigateBack}
+              onNavigateForward={onNavigateForward}
               onChange={(nextCode) => {
                 if (!isActivePublicHeader) {
                   onCodeChange(activeFilePath, nextCode);

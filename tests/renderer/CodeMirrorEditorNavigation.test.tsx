@@ -152,4 +152,46 @@ describe('CodeMirrorEditor navigation (F12, Ctrl+Click, Ctrl+Hover, Context Menu
     fireEvent.contextMenu(cmLine, { clientX: 20, clientY: 20, bubbles: true });
     expect(screen.queryByTestId('editor-context-menu')).not.toBeInTheDocument();
   });
+
+  it('reports cursor (line, column) via onCursorChange and triggers Alt+ArrowLeft / Alt+ArrowRight navigation', () => {
+    const onCursorChange = vi.fn();
+    const onNavigateBack = vi.fn();
+    const onNavigateForward = vi.fn();
+
+    render(
+      <CodeMirrorEditor
+        value={'int a = 1;\nint b = 2;\n'}
+        onChange={() => {}}
+        jumpToLocation={{ line: 2, column: 5, seq: 1 }}
+        onCursorChange={onCursorChange}
+        onNavigateBack={onNavigateBack}
+        onNavigateForward={onNavigateForward}
+      />,
+    );
+
+    expect(onCursorChange).toHaveBeenLastCalledWith(2, 5);
+
+    const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content')!;
+    const backEvent = new KeyboardEvent('keydown', {
+      key: 'ArrowLeft',
+      code: 'ArrowLeft',
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    cmContent.dispatchEvent(backEvent);
+    expect(onNavigateBack).toHaveBeenCalledTimes(1);
+    expect(backEvent.defaultPrevented).toBe(true);
+
+    const forwardEvent = new KeyboardEvent('keydown', {
+      key: 'ArrowRight',
+      code: 'ArrowRight',
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    cmContent.dispatchEvent(forwardEvent);
+    expect(onNavigateForward).toHaveBeenCalledTimes(1);
+    expect(forwardEvent.defaultPrevented).toBe(true);
+  });
 });
