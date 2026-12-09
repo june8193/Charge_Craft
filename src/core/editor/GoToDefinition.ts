@@ -1,4 +1,5 @@
 import { isPublicSystemHeaderPath } from '../starter/systemOverlay';
+import { scanCCodeRanges } from './CTokenScanner';
 import type {
   CIncludeDirective,
   CSymbolEntry,
@@ -94,84 +95,7 @@ export function resolveIncludePath(
 
 /** Returns true if `offset` falls inside a C comment (`//` or `/* *\/`) or string/char literal. */
 export function isOffsetInCommentOrString(content: string, offset: number): boolean {
-  const limit = Math.min(offset, content.length);
-  let i = 0;
-  let state: 'code' | 'line_comment' | 'block_comment' | 'string' | 'char' = 'code';
-
-  while (i < limit) {
-    const ch = content[i];
-    const next = i + 1 < content.length ? content[i + 1] : '';
-
-    if (state === 'line_comment') {
-      if (ch === '\n') {
-        state = 'code';
-      }
-      i += 1;
-      continue;
-    }
-
-    if (state === 'block_comment') {
-      if (ch === '*' && next === '/') {
-        if (i + 2 > limit) {
-          return true;
-        }
-        state = 'code';
-        i += 2;
-      } else {
-        i += 1;
-      }
-      continue;
-    }
-
-    if (state === 'string') {
-      if (ch === '\\') {
-        i += 2;
-        continue;
-      }
-      if (ch === '"') {
-        state = 'code';
-      }
-      i += 1;
-      continue;
-    }
-
-    if (state === 'char') {
-      if (ch === '\\') {
-        i += 2;
-        continue;
-      }
-      if (ch === "'") {
-        state = 'code';
-      }
-      i += 1;
-      continue;
-    }
-
-    // state === 'code'
-    if (ch === '/' && next === '/') {
-      state = 'line_comment';
-      i += 2;
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      state = 'block_comment';
-      i += 2;
-      continue;
-    }
-    if (ch === '"') {
-      state = 'string';
-      i += 1;
-      continue;
-    }
-    if (ch === "'") {
-      state = 'char';
-      i += 1;
-      continue;
-    }
-    i += 1;
-  }
-
-  return state !== 'code';
+  return scanCCodeRanges(content, () => {}, offset) !== 'code';
 }
 
 export function extractIdentifierAt(

@@ -98,6 +98,41 @@ describe('CodeMirrorEditor navigation (F12, Ctrl+Click, Ctrl+Hover, Context Menu
     expect(screen.queryByTestId('editor-context-menu')).not.toBeInTheDocument();
   });
 
+  it('triggers onFindReferences on Shift+F12 and via context menu "레퍼런스 찾기 (Shift+F12)"', () => {
+    const onFindReferences = vi.fn();
+    render(
+      <CodeMirrorEditor
+        value={'void gpio_set(void);\nint main(void) {\n  gpio_set();\n  return 0;\n}\n'}
+        onChange={() => {}}
+        jumpToLocation={{ line: 3, column: 5, seq: 1 }}
+        onGoToDefinition={() => {}}
+        onFindReferences={onFindReferences}
+      />,
+    );
+
+    const editorHost = screen.getByTestId('codemirror-editor');
+    const cmContent = editorHost.querySelector('.cm-content')!;
+    fireEvent.keyDown(cmContent, {
+      key: 'F12',
+      code: 'F12',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    expect(onFindReferences).toHaveBeenCalledTimes(1);
+
+    const cmLine = editorHost.querySelector('.cm-line')!;
+    fireEvent.contextMenu(cmLine, { clientX: 40, clientY: 50, bubbles: true, cancelable: true });
+
+    const findRefsItem = screen.getByTestId('editor-context-find-references');
+    expect(findRefsItem).toHaveTextContent('레퍼런스 찾기 (Shift+F12)');
+    fireEvent.click(findRefsItem);
+
+    expect(onFindReferences).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('editor-context-menu')).not.toBeInTheDocument();
+  });
+
   it('does not show C navigation context menu or Ctrl hover links in Makefile mode', () => {
     const onGoToDefinition = vi.fn();
     render(

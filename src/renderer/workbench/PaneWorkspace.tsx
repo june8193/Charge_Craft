@@ -24,6 +24,8 @@ import {
 } from '../../core/starter/systemOverlay';
 import type { SimulationSnapshot, SimulationStatus } from '../../core/simulation/SimulationSession';
 import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
+import type { FindReferencesResult, SymbolReference } from '../../core/editor/FindReferences';
+import { ReferencesPeekOverlay } from './ReferencesPeekOverlay';
 import { ConceptDetailView, SectionDetailView } from './FloatingDatasheet';
 import { getViewportSize } from './viewport';
 import { EditorTabIcon, WorkbenchIcon } from './WorkbenchIcons';
@@ -124,7 +126,11 @@ export interface PaneWorkspaceProps {
   onOpenManualSection: (manualSectionId: string) => void;
   onPopOutTab?: (paneId: EditorPaneId, tabIndex: number) => void;
   onGoToDefinition?: (filePath: string, offset: number) => void;
+  onFindReferences?: (filePath: string, offset: number) => void;
   getHoverLinkRange?: (filePath: string, offset: number) => { from: number; to: number } | null;
+  referencesPeek?: FindReferencesResult | null;
+  onSelectReference?: (ref: SymbolReference) => void;
+  onCloseReferencesPeek?: () => void;
 }
 
 function getTabLabel(
@@ -169,7 +175,11 @@ export function PaneWorkspace({
   onOpenManualSection,
   onPopOutTab,
   onGoToDefinition,
+  onFindReferences,
   getHoverLinkRange,
+  referencesPeek,
+  onSelectReference,
+  onCloseReferencesPeek,
 }: PaneWorkspaceProps) {
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const splitDragRef = useRef<{ pointerId: number } | null>(null);
@@ -679,6 +689,9 @@ export function PaneWorkspace({
               onGoToDefinition={
                 onGoToDefinition ? (offset) => onGoToDefinition(activeFilePath, offset) : undefined
               }
+              onFindReferences={
+                onFindReferences ? (offset) => onFindReferences(activeFilePath, offset) : undefined
+              }
               getHoverLinkRange={
                 getHoverLinkRange ? (offset) => getHoverLinkRange(activeFilePath, offset) : undefined
               }
@@ -734,6 +747,13 @@ export function PaneWorkspace({
             <div className="cc-editor-empty" data-testid={`editor-empty-${paneId}`}>
               열린 에디터 탭이 없습니다. Explorer에서 파일을 선택하세요.
             </div>
+          )}
+          {isActivePane && referencesPeek && onSelectReference && onCloseReferencesPeek && (
+            <ReferencesPeekOverlay
+              result={referencesPeek}
+              onSelectReference={onSelectReference}
+              onClose={onCloseReferencesPeek}
+            />
           )}
         </div>
       </section>

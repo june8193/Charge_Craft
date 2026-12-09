@@ -21,6 +21,12 @@ import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/Diagn
 import type { MemoryUsageSummary } from '../../core/build/ElfParser';
 import { WorkspaceSymbolIndexer } from '../../core/editor/CSymbolIndexer';
 import {
+  findReferencesAt,
+  findReferencesForSymbol,
+  type FindReferencesResult,
+  type SymbolReference,
+} from '../../core/editor/FindReferences';
+import {
   resolveDefinitionAt,
   resolveHoverLinkRange as resolveSymbolHoverLinkRange,
 } from '../../core/editor/GoToDefinition';
@@ -1408,22 +1414,37 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     [buildConfig.includeDirs, playerFiles, publicSystemHeaders],
   );
 
+  const [referencesPeek, setReferencesPeek] = useState<FindReferencesResult | null>(null);
+
   const handleGoToDefinition = useCallback(
     (filePath: string, offset: number) => {
       const resolved = resolveEditorFile(filePath, playerFiles, publicSystemHeaders);
       if (resolved.content === null) {
         return;
       }
+      const index = getSymbolIndex();
       const result = resolveDefinitionAt(
         filePath,
         resolved.content,
         offset,
-        getSymbolIndex(),
+        index,
         goToDefinitionOptions,
       );
+      if (result.kind === 'no-toggle-available') {
+        const refs = findReferencesForSymbol(result.symbolName, {
+          index,
+          playerFiles,
+          publicSystemHeaders,
+        });
+        if (refs) {
+          setReferencesPeek(refs);
+        }
+        return;
+      }
       if (result.kind !== 'jumped') {
         return;
       }
+      setReferencesPeek(null);
       updateLayout(
         (prev) => openEditorTab(prev, { kind: 'file', path: result.target.file }, getViewportSize()),
         false,
@@ -1435,6 +1456,40 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       }));
     },
     [getSymbolIndex, goToDefinitionOptions, playerFiles, publicSystemHeaders, updateLayout],
+  );
+
+  const handleFindReferences = useCallback(
+    (filePath: string, offset: number) => {
+      const resolved = resolveEditorFile(filePath, playerFiles, publicSystemHeaders);
+      if (resolved.content === null) {
+        return;
+      }
+      const refs = findReferencesAt(resolved.content, offset, {
+        index: getSymbolIndex(),
+        playerFiles,
+        publicSystemHeaders,
+      });
+      if (refs) {
+        setReferencesPeek(refs);
+      }
+    },
+    [getSymbolIndex, playerFiles, publicSystemHeaders],
+  );
+
+  const handleSelectReference = useCallback(
+    (ref: SymbolReference) => {
+      setReferencesPeek(null);
+      updateLayout(
+        (prev) => openEditorTab(prev, { kind: 'file', path: ref.file }, getViewportSize()),
+        false,
+      );
+      setJumpToLocation((prev) => ({
+        line: ref.line,
+        column: ref.column,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+    },
+    [updateLayout],
   );
 
   const handleGetHoverLinkRange = useCallback(
@@ -2325,7 +2380,11 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               onOpenManualSection={handleOpenManualSection}
               onPopOutTab={handlePopOutTab}
               onGoToDefinition={handleGoToDefinition}
+              onFindReferences={handleFindReferences}
               getHoverLinkRange={handleGetHoverLinkRange}
+              referencesPeek={referencesPeek}
+              onSelectReference={handleSelectReference}
+              onCloseReferencesPeek={() => setReferencesPeek(null)}
             />
 
             {layout.bottomPanel.isOpen && (

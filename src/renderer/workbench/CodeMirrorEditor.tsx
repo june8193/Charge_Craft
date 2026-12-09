@@ -40,6 +40,7 @@ interface CodeMirrorEditorProps {
   executionLine?: number | null;
   readOnly?: boolean;
   onGoToDefinition?: (offset: number) => void;
+  onFindReferences?: (offset: number) => void;
   getHoverLinkRange?: (offset: number) => { from: number; to: number } | null;
 }
 
@@ -261,6 +262,7 @@ export function CodeMirrorEditor({
   executionLine = null,
   readOnly = false,
   onGoToDefinition,
+  onFindReferences,
   getHoverLinkRange,
 }: CodeMirrorEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -271,6 +273,8 @@ export function CodeMirrorEditor({
   onToggleBreakpointRef.current = onToggleBreakpoint;
   const onGoToDefinitionRef = useRef(onGoToDefinition);
   onGoToDefinitionRef.current = onGoToDefinition;
+  const onFindReferencesRef = useRef(onFindReferences);
+  onFindReferencesRef.current = onFindReferences;
   const getHoverLinkRangeRef = useRef(getHoverLinkRange);
   getHoverLinkRangeRef.current = getHoverLinkRange;
   const isMakefileRef = useRef(isMakefile);
@@ -320,6 +324,16 @@ export function CodeMirrorEditor({
             return false;
           }
           onGoToDefinitionRef.current(view.state.selection.main.head);
+          return true;
+        },
+      },
+      {
+        key: 'Shift-F12',
+        run(view) {
+          if (isMakefileRef.current || !onFindReferencesRef.current) {
+            return false;
+          }
+          onFindReferencesRef.current(view.state.selection.main.head);
           return true;
         },
       },
@@ -582,7 +596,7 @@ export function CodeMirrorEditor({
     <div
       className={`cc-codemirror-wrap ${hasHoverLink ? 'is-ctrl-link-hover' : ''}`}
       onContextMenu={(e) => {
-        if (isMakefile || !onGoToDefinitionRef.current) {
+        if (isMakefile || (!onGoToDefinitionRef.current && !onFindReferencesRef.current)) {
           return;
         }
         const view = viewRef.current;
@@ -614,19 +628,36 @@ export function CodeMirrorEditor({
           role="menu"
           onClick={(e) => e.stopPropagation()}
         >
-          <button
-            type="button"
-            role="menuitem"
-            className="cc-editor-context-item"
-            data-testid="editor-context-goto-definition"
-            onClick={() => {
-              const targetOffset = editorContextMenu.offset;
-              setEditorContextMenu(null);
-              onGoToDefinitionRef.current?.(targetOffset);
-            }}
-          >
-            정의로 이동 (F12)
-          </button>
+          {onGoToDefinitionRef.current && (
+            <button
+              type="button"
+              role="menuitem"
+              className="cc-editor-context-item"
+              data-testid="editor-context-goto-definition"
+              onClick={() => {
+                const targetOffset = editorContextMenu.offset;
+                setEditorContextMenu(null);
+                onGoToDefinitionRef.current?.(targetOffset);
+              }}
+            >
+              정의로 이동 (F12)
+            </button>
+          )}
+          {onFindReferencesRef.current && (
+            <button
+              type="button"
+              role="menuitem"
+              className="cc-editor-context-item"
+              data-testid="editor-context-find-references"
+              onClick={() => {
+                const targetOffset = editorContextMenu.offset;
+                setEditorContextMenu(null);
+                onFindReferencesRef.current?.(targetOffset);
+              }}
+            >
+              레퍼런스 찾기 (Shift+F12)
+            </button>
+          )}
         </div>
       )}
     </div>
