@@ -5,6 +5,16 @@
 
 ---
 
+## [2.7.0] - 2026-12-09
+
+### Added
+- **VS Code 스타일 에디터 인텔리전스(Editor Intelligence) 7종**: `@lezer/cpp` AST 파서·전처리기 스캐너 기반 순수 TypeScript C 심볼 인덱서를 구축해 ① 정의로 이동(`Ctrl+클릭`/`F12`/우클릭, `.c` 구현↔`.h` 선언 토글 및 `#include` 공개 시스템 헤더 `Read-Only` 탭 열람), ② 레퍼런스 찾기 및 인에디터 Peek 오버레이(`Shift+F12`), ③ 탐색 히스토리 뒤로/앞으로(`Alt+←`/`Alt+→` 및 마우스 사이드 버튼), ④ 전체 파일 검색 사이드바(`Ctrl+Shift+F`, `Aa`/`\b`/`.*` 옵션 토글), ⑤ 마지막 빌드 인라인 진단 물결 밑줄(문서 편집 위치 추적), ⑥ 진단·C 심볼 시그니처 통합 호버 카드, ⑦ 워크스페이스 심볼 및 `#include` 헤더 자동완성을 `Stage 0-1`부터 상시 제공 ([상세 스펙](.backlog/done/vscode-editor-intelligence/spec.md))
+- **Stage `1-1` `static inline` 학습 가이드 및 용어집 항목**: `C & Build Guide`에 헤더 함수 중복 정의 방지와 `#define` 매크로 대비 장점을 다루는 `c-static-inline` 매뉴얼 섹션 및 `concept-static-inline` 용어를 신설하고, `c-bitwise` 섹션과 Stage `1-1` 힌트에서 교차 참조 연결
+
+### Changed
+- **스테이지 전환 시 메인 에디터 시작 파일 자동 초기화**: 다른 스테이지로 전환할 때 메인 에디터를 단일 패인으로 초기화하고 해당 스테이지의 시작 파일(`initialEditorFile` 또는 `src/main.c`, 삭제·이름변경 시 안전 폴백)만 열도록 개선했으며, 동일 스테이지 재진입과 분리된 보조 창(`AuxiliaryWindowView`)은 기존 상태를 유지
+- **에디터 역할 분리 및 UI 용어 사전 동기화**: 기존 코드 에디터의 정적 매뉴얼 심볼 툴팁(`ManualSymbolIndex`)을 제거해 에디터가 실제 코드 정의·진단 탐색에 집중하도록 정리하고, 신규 검색 사이드바·Peek 오버레이·호버 카드·`Read-Only` 탭 및 탭 초기화 동작을 `docs/ui-glossary.md`에 반영 ([상세 스펙](.backlog/done/vscode-editor-intelligence/spec.md))
+
 ## [2.6.0] - 2026-12-08
 
 ### Added
