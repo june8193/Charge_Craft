@@ -674,4 +674,78 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
       expect(screen.getByTestId('editor-pane-secondary')).not.toHaveClass('is-active-pane');
     });
   });
+
+  it('renders public system header tabs with a read-only badge, readOnly editor state, and blocks edits or dirty state', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      stageProgress: {
+        ...initial.stageProgress,
+        '1-1': { status: 'cleared' },
+        '1-4': { status: 'not_started' },
+      },
+      layout: {
+        ...initial.layout,
+        activeStageId: '1-4',
+        editor: {
+          ...initial.layout.editor,
+          primaryPane: {
+            tabs: [
+              { kind: 'file', path: 'src/main.c' },
+              { kind: 'file', path: 'system/include/mcu.h' },
+            ],
+            activeTabIndex: 1,
+          },
+        },
+      },
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-tab-primary-1')).toBeInTheDocument();
+    });
+
+    const sysTab = screen.getByTestId('editor-tab-primary-1');
+    expect(sysTab).toHaveTextContent('system/include/mcu.h');
+    expect(within(sysTab).getByTestId('readonly-tab-primary-1')).toHaveTextContent('Read-Only');
+
+    const editorHost = screen.getByTestId('codemirror-editor');
+    expect(editorHost).toHaveAttribute('data-readonly', 'true');
+    expect(editorHost.textContent).toContain('GPIO');
+    expect(screen.queryByTestId('dirty-tab-primary-1')).not.toBeInTheDocument();
+  });
+
+  it('does not expose internal system files such as verify_* or crt0.s in editor tabs', () => {
+    render(
+      <PaneWorkspace
+        editorLayout={{
+          primaryPane: { tabs: [{ kind: 'file', path: 'system/verify_harness_1_1.c' }], activeTabIndex: 0 },
+          secondaryPane: null,
+          activePane: 'primary',
+          splitRatio: 0.5,
+        }}
+        playerFiles={[{ path: 'src/main.c', content: 'int main(void) { return 0; }\n', mtimeSeq: 1 }]}
+        dirtyPaths={new Set()}
+        activeStageId="1-4"
+        simStatus="idle"
+        displayedSnapshot={INITIAL_SIM_SNAPSHOT}
+        isSnapshotCursorActive={false}
+        breakpoints={[]}
+        jumpToLocation={null}
+        onUpdateLayout={vi.fn()}
+        onCodeChange={vi.fn()}
+        onToggleBreakpoint={vi.fn()}
+        onDebugContinue={vi.fn()}
+        onDebugStepOver={vi.fn()}
+        onDebugStepInto={vi.fn()}
+        onDebugStepInstruction={vi.fn()}
+        onOpenManualSection={vi.fn()}
+        onPopOutTab={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId('codemirror-editor')).not.toBeInTheDocument();
+    expect(screen.getByTestId('editor-empty-primary')).toBeInTheDocument();
+  });
 });

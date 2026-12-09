@@ -88,7 +88,7 @@ import {
   unpackScopeBuffer,
 } from '../../core/simulation/OscilloscopeTrace';
 import { SYSTEM_OVERLAY_FILES } from '../../core/starter/starterFiles';
-import { getStageRank } from '../../core/starter/systemOverlay';
+import { getStageRank, isPublicSystemHeaderPath } from '../../core/starter/systemOverlay';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
 import {
   formatAuxiliaryResourceKey,
@@ -821,7 +821,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const updateFileContent = useCallback(
     (targetPath: string, nextCode: string) => {
-      if (!layout) {
+      if (!layout || targetPath.startsWith('system/')) {
         return;
       }
       elfDirtyRef.current = true;
@@ -892,6 +892,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const handleSelectFile = useCallback(
     (path: string) => {
+      if (path.startsWith('system/') && !isPublicSystemHeaderPath(path)) {
+        return;
+      }
       updateLayout((prev) => openEditorTab(prev, { kind: 'file', path }, getViewportSize()));
     },
     [updateLayout],

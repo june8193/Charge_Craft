@@ -4,7 +4,6 @@ import {
   DEFAULT_STAGE_ID,
 } from '../../src/core/curriculum/CurriculumRegistry';
 import { computeVerticalTechTreeLayout } from '../../src/core/curriculum/techTreeLayout';
-import { resolveManualSymbol } from '../../src/core/curriculum/ManualSymbolIndex';
 
 describe('CurriculumRegistry', () => {
   const registry = new CurriculumRegistry();
@@ -811,10 +810,6 @@ describe('CurriculumRegistry', () => {
       const entry = b3Concepts.find((c) => c.id === id);
       expect(entry?.unlocked).toBe(true);
       expect(entry?.relatedManualSectionId).toBe('c-fpu-guide');
-    }
-
-    for (const sym of ['isnan', 'isfinite', 'sqrtf', 'NAN', 'FLT_EPSILON']) {
-      expect(resolveManualSymbol(sym)?.manualSectionId).toBe('c-fpu-guide');
     }
 
     const b3 = registry.getStage('b3')!;

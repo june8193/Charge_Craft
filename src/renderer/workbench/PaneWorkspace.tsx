@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { debugPathsMatch } from '../../core/build/ElfParser';
 import {
   closeEditorTab,
@@ -17,6 +17,11 @@ import {
 } from '../../core/persistence/DockedWorkbenchLayout';
 import type { CurriculumRegistry } from '../../core/curriculum/CurriculumRegistry';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
+import {
+  getPublicSystemHeadersForStage,
+  isPublicSystemHeaderPath,
+  resolveEditorFile,
+} from '../../core/starter/systemOverlay';
 import type { SimulationSnapshot, SimulationStatus } from '../../core/simulation/SimulationSession';
 import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
 import { ConceptDetailView, SectionDetailView } from './FloatingDatasheet';
@@ -180,6 +185,10 @@ export function PaneWorkspace({
     y: number;
   } | null>(null);
   const hasSecondaryPane = editorLayout.secondaryPane !== null;
+  const publicSystemHeaders = useMemo(
+    () => getPublicSystemHeadersForStage(activeStageId),
+    [activeStageId],
+  );
 
   useEffect(() => {
     if (!tabContextMenu) {
@@ -372,9 +381,11 @@ export function PaneWorkspace({
     const isActivePane = editorLayout.activePane === paneId;
     const activeTab = pane.tabs[pane.activeTabIndex];
     const activeFilePath = activeTab?.kind === 'file' ? activeTab.path : null;
-    const activeFile = activeFilePath
-      ? playerFiles.find((f) => f.path === activeFilePath) ?? null
-      : null;
+    const resolvedFile = activeFilePath
+      ? resolveEditorFile(activeFilePath, playerFiles, publicSystemHeaders)
+      : { content: null, isPublicSystemHeader: false };
+    const isActivePublicHeader = resolvedFile.isPublicSystemHeader;
+    const activeFileContent = resolvedFile.content;
 
     const paneBreakpoints = activeFilePath
       ? breakpoints.filter((bp) => bp.file === activeFilePath).map((bp) => bp.line)
@@ -425,7 +436,8 @@ export function PaneWorkspace({
             {pane.tabs.map((tab, index) => {
               const isActiveTab = index === pane.activeTabIndex;
               const label = getTabLabel(tab, registry, activeStageId);
-              const isDirty = tab.kind === 'file' && dirtyPaths.has(tab.path);
+              const isReadOnlyTab = tab.kind === 'file' && isPublicSystemHeaderPath(tab.path);
+              const isDirty = tab.kind === 'file' && !isReadOnlyTab && dirtyPaths.has(tab.path);
               return (
                 <div
                   key={getTabKey(tab)}
@@ -439,6 +451,7 @@ export function PaneWorkspace({
                     data-testid={`editor-tab-${paneId}-${index}`}
                     data-tab-kind={tab.kind}
                     data-dirty={isDirty ? 'true' : undefined}
+                    data-readonly={isReadOnlyTab ? 'true' : undefined}
                     title={label}
                     draggable
                     onDragStart={(e) => {
@@ -498,6 +511,15 @@ export function PaneWorkspace({
                     >
                       {label}
                     </span>
+                    {isReadOnlyTab && (
+                      <span
+                        className="cc-tab-readonly-badge"
+                        data-testid={`readonly-tab-${paneId}-${index}`}
+                        aria-label="Read-Only"
+                      >
+                        Read-Only
+                      </span>
+                    )}
                     {isDirty && (
                       <span
                         className="cc-tab-dirty-dot"
@@ -641,18 +663,25 @@ export function PaneWorkspace({
               aria-hidden="true"
             />
           )}
-          {activeFilePath ? (
+          {activeFilePath && activeFileContent !== null ? (
             <CodeMirrorEditor
-              value={activeFile?.content ?? ''}
+              value={activeFileContent}
               isMakefile={activeFilePath === 'Makefile'}
               jumpToLocation={isActivePane ? jumpToLocation : null}
               breakpoints={paneBreakpoints}
               executionLine={executionLine}
-              readOnly={isSnapshotCursorActive}
+              readOnly={isSnapshotCursorActive || isActivePublicHeader}
               onToggleBreakpoint={(line) => onToggleBreakpoint(activeFilePath, line)}
-              onChange={(nextCode) => onCodeChange(activeFilePath, nextCode)}
-              onOpenManualSection={onOpenManualSection}
+              onChange={(nextCode) => {
+                if (!isActivePublicHeader) {
+                  onCodeChange(activeFilePath, nextCode);
+                }
+              }}
             />
+          ) : activeFilePath ? (
+            <div className="cc-editor-empty" data-testid={`editor-empty-${paneId}`}>
+              열 수 없는 파일입니다.
+            </div>
           ) : activeTab?.kind === 'doc' && registry ? (
             <div className="cc-editor-doc-view" data-testid={`editor-doc-view-${paneId}`}>
               {activeTab.tab === 'concepts' ? (

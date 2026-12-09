@@ -170,14 +170,14 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     expect(screen.getByText(/0x4000_100C/)).toBeInTheDocument();
   });
 
-  it('shows hover tooltip preview for MMIO register symbols in the editor and jumps to Datasheet section on click', async () => {
+  it('does not show manual symbol tooltip on hover or navigate to Datasheet on Ctrl+click', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     const initial = await bridge.loadWorkspace({ width: 1280, height: 800 });
     await bridge.saveWorkspace({
       playerFiles: [
         {
           path: 'src/main.c',
-          content: 'void test_fn(void) {\n  GPIO->BSRR = 1u;\n  EXTI->SR = 1u;\n}\n',
+          content: '#define STATUS_LED 1\nvoid test_fn(void) {\n  GPIO->BSRR = STATUS_LED;\n  EXTI->SR = 1u;\n}\n',
           mtimeSeq: 1,
         },
       ],
@@ -200,21 +200,18 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     expect(screen.queryByTestId('docs-sidebar-pane')).not.toBeInTheDocument();
 
     const editorHost = screen.getByTestId('codemirror-editor');
-    const targetNode = Array.from(editorHost.querySelectorAll('.cm-line span, .cm-line')).find((el) =>
-      el.textContent?.includes('EXTI'),
-    );
-    expect(targetNode).toBeTruthy();
+    for (const sym of ['GPIO', 'STATUS_LED', 'EXTI']) {
+      const targetNode = Array.from(editorHost.querySelectorAll('.cm-line span, .cm-line')).find((el) =>
+        el.textContent?.includes(sym),
+      );
+      expect(targetNode).toBeTruthy();
 
-    fireEvent.mouseMove(targetNode!, { clientX: 10, clientY: 10 });
+      fireEvent.mouseMove(targetNode!, { clientX: 10, clientY: 10 });
+      expect(screen.queryByTestId('editor-symbol-tooltip')).not.toBeInTheDocument();
 
-    const tooltip = await screen.findByTestId('editor-symbol-tooltip');
-    expect(tooltip).toHaveTextContent('EXTI->SR');
-    expect(tooltip).toHaveTextContent('0x4000_6004');
-
-    fireEvent.click(screen.getByTestId('editor-symbol-jump'));
-
-    expect(await screen.findByTestId('docs-sidebar-pane')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /8\. EXTI — 외부 안전 인터럽트/i })).toBeInTheDocument();
+      fireEvent.mouseDown(targetNode!, { clientX: 10, clientY: 10, ctrlKey: true });
+      expect(screen.queryByTestId('docs-sidebar-pane')).not.toBeInTheDocument();
+    }
   });
 
   it('displays Concepts & Help tab with stage/all filter, locked TOC, 5-section card, deep-link, and 4-tab unified search', async () => {
