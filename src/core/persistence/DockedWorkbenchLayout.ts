@@ -1,7 +1,7 @@
 import { DEFAULT_STAGE_ID } from '../curriculum/curriculumData';
 import type { ViewportSize, WorkbenchMode } from './WorkbenchLayout';
 
-export type LeftSidebarView = 'explorer' | 'briefing' | 'docs';
+export type LeftSidebarView = 'explorer' | 'search' | 'briefing' | 'docs';
 export type BottomPanelTab = 'scope' | 'diag' | 'watch' | 'raw' | 'preprocessed' | 'uart0';
 export type EditorDocTab = 'datasheet' | 'iec61851' | 'c_build' | 'concepts';
 
@@ -252,6 +252,24 @@ export function toggleActivityBarView(
         ...layout.leftSidebar,
         view,
         isOpen: !isSameOpenView,
+      },
+    },
+    viewport,
+  );
+}
+
+export function openLeftSidebarView(
+  layout: DockedWorkbenchLayout,
+  view: LeftSidebarView,
+  viewport: ViewportSize,
+): DockedWorkbenchLayout {
+  return clampDockedWorkbenchLayout(
+    {
+      ...layout,
+      leftSidebar: {
+        ...layout.leftSidebar,
+        view,
+        isOpen: true,
       },
     },
     viewport,

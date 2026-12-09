@@ -59,6 +59,7 @@ import {
   getActiveFilePathFromDockedLayout,
   mergeEditorPanesSelectingTab,
   openEditorTab,
+  openLeftSidebarView,
   openSideBySideEditorTabs,
   removeFileFromDockedLayout,
   removeFilesFromDockedLayout,
@@ -136,6 +137,8 @@ import {
 } from './explorerTreeModel';
 import { FloatingDatasheet } from './FloatingDatasheet';
 import { MissionBriefingPanel } from './MissionBriefingPanel';
+import { SearchSidebar } from './SearchSidebar';
+import type { WorkspaceSearchMatch } from '../../core/editor/WorkspaceSearch';
 import { InlineConceptProvider } from './InlineConceptText';
 import { BuildPipelineOverlay } from './BuildPipelineOverlay';
 import { StatusBar } from './StatusBar';
@@ -287,6 +290,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const [preprocessedSource, setPreprocessedSource] = useState<string | null>(null);
   const [lastBuildSuccess, setLastBuildSuccess] = useState<BuildSuccessResult | null>(null);
   const [jumpToLocation, setJumpToLocation] = useState<EditorJumpLocation | null>(null);
+  const [searchFocusSeq, setSearchFocusSeq] = useState(0);
   const [simSnapshot, setSimSnapshot] = useState<SimulationSnapshot>(INITIAL_SIM_SNAPSHOT);
   const [cursorSnapshot, setCursorSnapshot] = useState<SimulationSnapshot | null>(null);
   const [scopeFrames, setScopeFrames] = useState<ScopeWaveformFrame[]>([]);
@@ -1499,6 +1503,38 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     };
   }, [layout?.activeMode, screen, stepNavigationHistory]);
 
+  useEffect(() => {
+    if (screen !== 'workbench' || layout?.activeMode !== 'lab') {
+      return;
+    }
+    const handleSearchShortcut = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey) {
+        return;
+      }
+      if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        e.stopPropagation();
+        updateLayout((prev) => openLeftSidebarView(prev, 'search', getViewportSize()));
+        setSearchFocusSeq((prev) => prev + 1);
+      }
+    };
+    window.addEventListener('keydown', handleSearchShortcut, true);
+    return () => {
+      window.removeEventListener('keydown', handleSearchShortcut, true);
+    };
+  }, [layout?.activeMode, screen, updateLayout]);
+
+  const handleSelectSearchMatch = useCallback(
+    (match: WorkspaceSearchMatch) => {
+      navigateWithHistory({
+        file: match.file,
+        line: match.line,
+        column: match.column,
+      });
+    },
+    [navigateWithHistory],
+  );
+
   const handleSelectDiagnostic = useCallback(
     (diag: BuildDiagnostic) => {
       if (diag.file && diag.line) {
@@ -2404,6 +2440,29 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
             <button
               type="button"
               className={`cc-activity-btn ${
+                layout.leftSidebar.isOpen && layout.leftSidebar.view === 'search'
+                  ? 'is-active'
+                  : ''
+              }`}
+              data-testid="activity-bar-search"
+              aria-label="Search"
+              title="Search (Ctrl+Shift+F)"
+              onClick={() => {
+                const willOpenSearch =
+                  !layout.leftSidebar.isOpen || layout.leftSidebar.view !== 'search';
+                updateLayout((prev) =>
+                  toggleActivityBarView(prev, 'search', getViewportSize()),
+                );
+                if (willOpenSearch) {
+                  setSearchFocusSeq((prev) => prev + 1);
+                }
+              }}
+            >
+              <WorkbenchIcon name="search" size={18} />
+            </button>
+            <button
+              type="button"
+              className={`cc-activity-btn ${
                 layout.leftSidebar.isOpen && layout.leftSidebar.view === 'briefing'
                   ? 'is-active'
                   : ''
@@ -2459,6 +2518,13 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                     onRenameFolder={handleRenameFolder}
                     onDeleteFolder={handleDeleteFolder}
                     onMoveExplorerItem={handleMoveExplorerItem}
+                  />
+                )}
+                {layout.leftSidebar.view === 'search' && (
+                  <SearchSidebar
+                    playerFiles={playerFiles}
+                    focusRequestSeq={searchFocusSeq}
+                    onSelectMatch={handleSelectSearchMatch}
                   />
                 )}
                 {layout.leftSidebar.view === 'briefing' && activeStage && (

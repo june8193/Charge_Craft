@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 export type WorkbenchIconName =
   | 'explorer'
+  | 'search'
   | 'briefing'
   | 'docs'
   | 'lab'
@@ -21,6 +22,12 @@ export type WorkbenchIconName =
 const ICON_PATHS: Record<WorkbenchIconName, ReactNode> = {
   explorer: (
     <path d="M2 3.75h4.1l1.25 1.35H14v7.4a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3.75Z" />
+  ),
+  search: (
+    <>
+      <circle cx="7" cy="7" r="4.25" />
+      <path d="m10.2 10.2 3.55 3.55" />
+    </>
   ),
   briefing: (
     <>
