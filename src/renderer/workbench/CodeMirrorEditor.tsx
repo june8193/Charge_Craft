@@ -39,6 +39,8 @@ interface CodeMirrorEditorProps {
   onToggleBreakpoint?: (line: number) => void;
   executionLine?: number | null;
   readOnly?: boolean;
+  onGoToDefinition?: (offset: number) => void;
+  getHoverLinkRange?: (offset: number) => { from: number; to: number } | null;
 }
 
 class BreakpointMarker extends GutterMarker {
@@ -54,6 +56,57 @@ class BreakpointMarker extends GutterMarker {
 const breakpointMarker = new BreakpointMarker();
 const setBreakpointsEffect = StateEffect.define<readonly number[]>();
 const setExecutionLineEffect = StateEffect.define<number | null>();
+const setHoverLinkEffect = StateEffect.define<{ from: number; to: number } | null>();
+
+const hoverLinkDecoration = Decoration.mark({ class: 'cm-definition-link' });
+
+const hoverLinkField = StateField.define<DecorationSet>({
+  create() {
+    return Decoration.none;
+  },
+  update(decos, tr) {
+    let next = decos.map(tr.changes);
+    for (const effect of tr.effects) {
+      if (effect.is(setHoverLinkEffect)) {
+        if (
+          effect.value &&
+          effect.value.from >= 0 &&
+          effect.value.to > effect.value.from &&
+          effect.value.to <= tr.state.doc.length
+        ) {
+          next = Decoration.set([hoverLinkDecoration.range(effect.value.from, effect.value.to)]);
+        } else {
+          next = Decoration.none;
+        }
+      }
+    }
+    return next;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+function resolvePointerOffset(
+  view: EditorView,
+  clientX: number,
+  clientY: number,
+  target: EventTarget | null,
+): number | null {
+  const contentRect = view.contentDOM.getBoundingClientRect();
+  if (contentRect.width > 0 && contentRect.height > 0) {
+    const byCoords = view.posAtCoords({ x: clientX, y: clientY });
+    if (byCoords !== null) {
+      return byCoords;
+    }
+  }
+  if (target instanceof Node && view.contentDOM.contains(target)) {
+    try {
+      return view.posAtDOM(target);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
 
 const breakpointField = StateField.define<RangeSet<GutterMarker>>({
   create() {
@@ -207,6 +260,8 @@ export function CodeMirrorEditor({
   onToggleBreakpoint,
   executionLine = null,
   readOnly = false,
+  onGoToDefinition,
+  getHoverLinkRange,
 }: CodeMirrorEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -214,7 +269,21 @@ export function CodeMirrorEditor({
   onChangeRef.current = onChange;
   const onToggleBreakpointRef = useRef(onToggleBreakpoint);
   onToggleBreakpointRef.current = onToggleBreakpoint;
+  const onGoToDefinitionRef = useRef(onGoToDefinition);
+  onGoToDefinitionRef.current = onGoToDefinition;
+  const getHoverLinkRangeRef = useRef(getHoverLinkRange);
+  getHoverLinkRangeRef.current = getHoverLinkRange;
+  const isMakefileRef = useRef(isMakefile);
+  isMakefileRef.current = isMakefile;
+  const lastPointerRef = useRef<{ x: number; y: number; target: EventTarget | null } | null>(null);
+  const activeHoverRangeRef = useRef<{ from: number; to: number } | null>(null);
   const [cursorLine, setCursorLine] = useState(1);
+  const [hasHoverLink, setHasHoverLink] = useState(false);
+  const [editorContextMenu, setEditorContextMenu] = useState<{
+    x: number;
+    y: number;
+    offset: number;
+  } | null>(null);
 
   useEffect(() => {
     const container = hostRef.current;
@@ -244,6 +313,16 @@ export function CodeMirrorEditor({
           return true;
         },
       },
+      {
+        key: 'F12',
+        run(view) {
+          if (isMakefileRef.current || !onGoToDefinitionRef.current) {
+            return false;
+          }
+          onGoToDefinitionRef.current(view.state.selection.main.head);
+          return true;
+        },
+      },
     ]);
 
     const state = EditorState.create({
@@ -251,6 +330,7 @@ export function CodeMirrorEditor({
       extensions: [
         breakpointField,
         executionLineField,
+        hoverLinkField,
         breakpointGutter,
         breakpointKeymap,
         basicSetup,
@@ -311,7 +391,98 @@ export function CodeMirrorEditor({
     });
     viewRef.current = view;
 
+    const applyHoverLink = (range: { from: number; to: number } | null) => {
+      const prev = activeHoverRangeRef.current;
+      if (prev?.from === range?.from && prev?.to === range?.to) {
+        return;
+      }
+      activeHoverRangeRef.current = range;
+      setHasHoverLink(range !== null);
+      view.dispatch({ effects: setHoverLinkEffect.of(range) });
+    };
+
+    const refreshHoverAtPointer = (modifierHeld: boolean) => {
+      if (
+        !modifierHeld ||
+        isMakefileRef.current ||
+        !getHoverLinkRangeRef.current ||
+        !lastPointerRef.current
+      ) {
+        applyHoverLink(null);
+        return;
+      }
+      const { x, y, target } = lastPointerRef.current;
+      const pos = resolvePointerOffset(view, x, y, target);
+      if (pos === null) {
+        applyHoverLink(null);
+        return;
+      }
+      const range = getHoverLinkRangeRef.current(pos);
+      applyHoverLink(range && range.from < range.to ? range : null);
+    };
+
+    const handleMouseMove = (e: MouseEvent) => {
+      lastPointerRef.current = { x: e.clientX, y: e.clientY, target: e.target };
+      refreshHoverAtPointer(e.ctrlKey || e.metaKey);
+    };
+
+    const handleMouseLeave = () => {
+      lastPointerRef.current = null;
+      applyHoverLink(null);
+    };
+
+    const handleMouseDown = (e: MouseEvent) => {
+      if (
+        !(e.ctrlKey || e.metaKey) ||
+        e.button !== 0 ||
+        isMakefileRef.current ||
+        !onGoToDefinitionRef.current
+      ) {
+        return;
+      }
+      const pos = resolvePointerOffset(view, e.clientX, e.clientY, e.target);
+      if (pos === null) {
+        return;
+      }
+      if (getHoverLinkRangeRef.current && !getHoverLinkRangeRef.current(pos)) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      onGoToDefinitionRef.current(pos);
+    };
+
+    const handleWindowKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Control' || e.key === 'Meta') {
+        refreshHoverAtPointer(true);
+      }
+    };
+
+    const handleWindowKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Control' || e.key === 'Meta') {
+        applyHoverLink(null);
+      }
+    };
+
+    const handleWindowBlur = () => {
+      applyHoverLink(null);
+    };
+
+    const dom = view.dom;
+    dom.addEventListener('mousemove', handleMouseMove);
+    dom.addEventListener('mouseleave', handleMouseLeave);
+    dom.addEventListener('mousedown', handleMouseDown, true);
+    window.addEventListener('keydown', handleWindowKeyDown);
+    window.addEventListener('keyup', handleWindowKeyUp);
+    window.addEventListener('blur', handleWindowBlur);
+
     return () => {
+      dom.removeEventListener('mousemove', handleMouseMove);
+      dom.removeEventListener('mouseleave', handleMouseLeave);
+      dom.removeEventListener('mousedown', handleMouseDown, true);
+      window.removeEventListener('keydown', handleWindowKeyDown);
+      window.removeEventListener('keyup', handleWindowKeyUp);
+      window.removeEventListener('blur', handleWindowBlur);
       view.destroy();
       viewRef.current = null;
     };
@@ -389,8 +560,42 @@ export function CodeMirrorEditor({
     setCursorLine(clampedLine);
   }, [jumpToLocation]);
 
+  useEffect(() => {
+    if (!editorContextMenu) {
+      return;
+    }
+    const dismiss = () => setEditorContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setEditorContextMenu(null);
+      }
+    };
+    window.addEventListener('click', dismiss);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', dismiss);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [editorContextMenu]);
+
   return (
-    <div className="cc-codemirror-wrap">
+    <div
+      className={`cc-codemirror-wrap ${hasHoverLink ? 'is-ctrl-link-hover' : ''}`}
+      onContextMenu={(e) => {
+        if (isMakefile || !onGoToDefinitionRef.current) {
+          return;
+        }
+        const view = viewRef.current;
+        if (!view) {
+          return;
+        }
+        e.preventDefault();
+        const pos =
+          resolvePointerOffset(view, e.clientX, e.clientY, e.target) ??
+          view.state.selection.main.head;
+        setEditorContextMenu({ x: e.clientX, y: e.clientY, offset: pos });
+      }}
+    >
       <div
         ref={hostRef}
         className="cc-codemirror-host"
@@ -401,6 +606,29 @@ export function CodeMirrorEditor({
         data-execution-line={executionLine !== null && executionLine !== undefined ? String(executionLine) : ''}
         data-readonly={readOnly ? 'true' : undefined}
       />
+      {editorContextMenu && (
+        <div
+          className="cc-editor-context-menu"
+          data-testid="editor-context-menu"
+          style={{ left: editorContextMenu.x, top: editorContextMenu.y }}
+          role="menu"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="cc-editor-context-item"
+            data-testid="editor-context-goto-definition"
+            onClick={() => {
+              const targetOffset = editorContextMenu.offset;
+              setEditorContextMenu(null);
+              onGoToDefinitionRef.current?.(targetOffset);
+            }}
+          >
+            정의로 이동 (F12)
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -123,6 +123,8 @@ export interface PaneWorkspaceProps {
   onDebugStepInstruction: () => void;
   onOpenManualSection: (manualSectionId: string) => void;
   onPopOutTab?: (paneId: EditorPaneId, tabIndex: number) => void;
+  onGoToDefinition?: (filePath: string, offset: number) => void;
+  getHoverLinkRange?: (filePath: string, offset: number) => { from: number; to: number } | null;
 }
 
 function getTabLabel(
@@ -166,6 +168,8 @@ export function PaneWorkspace({
   onDebugStepInstruction,
   onOpenManualSection,
   onPopOutTab,
+  onGoToDefinition,
+  getHoverLinkRange,
 }: PaneWorkspaceProps) {
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const splitDragRef = useRef<{ pointerId: number } | null>(null);
@@ -672,6 +676,12 @@ export function PaneWorkspace({
               executionLine={executionLine}
               readOnly={isSnapshotCursorActive || isActivePublicHeader}
               onToggleBreakpoint={(line) => onToggleBreakpoint(activeFilePath, line)}
+              onGoToDefinition={
+                onGoToDefinition ? (offset) => onGoToDefinition(activeFilePath, offset) : undefined
+              }
+              getHoverLinkRange={
+                getHoverLinkRange ? (offset) => getHoverLinkRange(activeFilePath, offset) : undefined
+              }
               onChange={(nextCode) => {
                 if (!isActivePublicHeader) {
                   onCodeChange(activeFilePath, nextCode);

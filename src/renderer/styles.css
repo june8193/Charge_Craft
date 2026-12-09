@@ -492,6 +492,16 @@ body,
   position: relative;
 }
 
+.cc-codemirror-wrap.is-ctrl-link-hover .cm-content {
+  cursor: pointer;
+}
+
+.cm-definition-link {
+  text-decoration: underline;
+  text-decoration-color: var(--cc-accent-border);
+  text-underline-offset: 2px;
+}
+
 .cc-toast {
   position: fixed;
   left: 16px;
@@ -3914,7 +3924,8 @@ body,
   overflow: auto;
 }
 
-.cc-tab-context-menu {
+.cc-tab-context-menu,
+.cc-editor-context-menu {
   position: fixed;
   z-index: 9999;
   min-width: 150px;
@@ -3925,7 +3936,8 @@ body,
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
-.cc-tab-context-item {
+.cc-tab-context-item,
+.cc-editor-context-item {
   width: 100%;
   text-align: left;
   background: transparent;
@@ -3937,7 +3949,8 @@ body,
   cursor: pointer;
 }
 
-.cc-tab-context-item:hover {
+.cc-tab-context-item:hover,
+.cc-editor-context-item:hover {
   background: var(--cc-hover);
   color: var(--cc-text-strong);
 }

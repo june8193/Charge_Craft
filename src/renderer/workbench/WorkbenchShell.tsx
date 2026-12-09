@@ -19,6 +19,11 @@ import {
 import type { BuildSuccessResult } from '../../core/build/BuildEngine';
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
 import type { MemoryUsageSummary } from '../../core/build/ElfParser';
+import { WorkspaceSymbolIndexer } from '../../core/editor/CSymbolIndexer';
+import {
+  resolveDefinitionAt,
+  resolveHoverLinkRange as resolveSymbolHoverLinkRange,
+} from '../../core/editor/GoToDefinition';
 import {
   CurriculumRegistry,
   DEFAULT_STAGE_ID,
@@ -88,7 +93,12 @@ import {
   unpackScopeBuffer,
 } from '../../core/simulation/OscilloscopeTrace';
 import { SYSTEM_OVERLAY_FILES } from '../../core/starter/starterFiles';
-import { getStageRank, isPublicSystemHeaderPath } from '../../core/starter/systemOverlay';
+import {
+  getPublicSystemHeadersForStage,
+  getStageRank,
+  isPublicSystemHeaderPath,
+  resolveEditorFile,
+} from '../../core/starter/systemOverlay';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
 import {
   formatAuxiliaryResourceKey,
@@ -1363,6 +1373,87 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     [updateLayout],
   );
 
+  const symbolIndexerRef = useRef<WorkspaceSymbolIndexer | null>(null);
+  const symbolIndexCacheRef = useRef<{
+    playerFiles: readonly PlayerFileRecord[];
+    publicSystemHeaders: Record<string, string>;
+    index: ReturnType<WorkspaceSymbolIndexer['indexWorkspace']>;
+  } | null>(null);
+  const publicSystemHeaders = useMemo(
+    () => getPublicSystemHeadersForStage(activeStageId),
+    [activeStageId],
+  );
+  const getSymbolIndex = useCallback(() => {
+    const cached = symbolIndexCacheRef.current;
+    if (
+      cached &&
+      cached.playerFiles === playerFiles &&
+      cached.publicSystemHeaders === publicSystemHeaders
+    ) {
+      return cached.index;
+    }
+    if (!symbolIndexerRef.current) {
+      symbolIndexerRef.current = new WorkspaceSymbolIndexer();
+    }
+    const index = symbolIndexerRef.current.indexWorkspace(playerFiles, publicSystemHeaders);
+    symbolIndexCacheRef.current = { playerFiles, publicSystemHeaders, index };
+    return index;
+  }, [playerFiles, publicSystemHeaders]);
+  const goToDefinitionOptions = useMemo(
+    () => ({
+      includeDirs: buildConfig.includeDirs,
+      playerFilePaths: playerFiles.map((f) => f.path),
+      publicSystemHeaders,
+    }),
+    [buildConfig.includeDirs, playerFiles, publicSystemHeaders],
+  );
+
+  const handleGoToDefinition = useCallback(
+    (filePath: string, offset: number) => {
+      const resolved = resolveEditorFile(filePath, playerFiles, publicSystemHeaders);
+      if (resolved.content === null) {
+        return;
+      }
+      const result = resolveDefinitionAt(
+        filePath,
+        resolved.content,
+        offset,
+        getSymbolIndex(),
+        goToDefinitionOptions,
+      );
+      if (result.kind !== 'jumped') {
+        return;
+      }
+      updateLayout(
+        (prev) => openEditorTab(prev, { kind: 'file', path: result.target.file }, getViewportSize()),
+        false,
+      );
+      setJumpToLocation((prev) => ({
+        line: result.target.line,
+        column: result.target.column,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+    },
+    [getSymbolIndex, goToDefinitionOptions, playerFiles, publicSystemHeaders, updateLayout],
+  );
+
+  const handleGetHoverLinkRange = useCallback(
+    (filePath: string, offset: number) => {
+      const resolved = resolveEditorFile(filePath, playerFiles, publicSystemHeaders);
+      if (resolved.content === null) {
+        return null;
+      }
+      return resolveSymbolHoverLinkRange(
+        filePath,
+        resolved.content,
+        offset,
+        getSymbolIndex(),
+        goToDefinitionOptions,
+      );
+    },
+    [getSymbolIndex, goToDefinitionOptions, playerFiles, publicSystemHeaders],
+  );
+
   const handleApplyQuickFix = useCallback(
     (fix: DiagnosticQuickFix) => {
       if (!layout) return;
@@ -2233,6 +2324,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               onDebugStepInstruction={handleDebugStepInstruction}
               onOpenManualSection={handleOpenManualSection}
               onPopOutTab={handlePopOutTab}
+              onGoToDefinition={handleGoToDefinition}
+              getHoverLinkRange={handleGetHoverLinkRange}
             />
 
             {layout.bottomPanel.isOpen && (
