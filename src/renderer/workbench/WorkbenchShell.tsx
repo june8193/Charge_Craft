@@ -6,9 +6,6 @@ import {
   createDefaultBuildConfiguration,
   ensureStage4Makefile,
   getNextMtimeSeq,
-  isBuildStage3Unlocked,
-  isBuildStage4Active,
-  isO2OptimizationUnlocked,
   removeSourceFromBuildConfig,
   removeSourcesFromBuildConfig,
   renameSourceInBuildConfig,
@@ -36,6 +33,10 @@ import { resolveCodeMirrorWorkspaceCompletions } from '../../core/editor/Workspa
 import {
   CurriculumRegistry,
   DEFAULT_STAGE_ID,
+  getAllRegressionStageIds,
+  getCertStageMetas,
+  getStageCapabilities,
+  getStagePolicy,
   resolveStageInitialFilePath,
 } from '../../core/curriculum/CurriculumRegistry';
 import type {
@@ -43,11 +44,6 @@ import type {
   SourceBreakpoint,
 } from '../../core/simulation/SimulationSession';
 import {
-  CH1_GENERAL_STAGE_IDS,
-  CH2_GENERAL_STAGE_IDS,
-  CH3_GENERAL_STAGE_IDS,
-  CH4_GENERAL_STAGE_IDS,
-  CH5_GENERAL_STAGE_IDS,
   recheckCh1Stages,
   recheckCh2Stages,
   recheckCh3Stages,
@@ -107,7 +103,6 @@ import {
 import { SYSTEM_OVERLAY_FILES } from '../../core/starter/starterFiles';
 import {
   getPublicSystemHeadersForStage,
-  getStageRank,
   isPublicSystemHeaderPath,
   resolveEditorFile,
 } from '../../core/starter/systemOverlay';
@@ -154,7 +149,7 @@ import {
   type MainSurfaceScreen,
 } from './HomeScreen';
 import { SaveManagerModal } from './SaveManagerModal';
-import { CERT_LABEL_BY_ID, formatCertLabel, useSaveManager } from './useSaveManager';
+import { formatCertLabel, useSaveManager } from './useSaveManager';
 import { TestbedStage } from './TestbedStage';
 import { VerifyClearModal } from './VerifyClearModal';
 import {
@@ -245,10 +240,6 @@ export const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   watchVariables: [],
 };
 
-function isScopeUnlockedForStage(stageId?: string): boolean {
-  return getStageRank(stageId ?? DEFAULT_STAGE_ID) >= getStageRank('1-3');
-}
-
 function toDrawerTab(tab: BottomPanelTab, isScopeUnlocked: boolean): DrawerTab {
   if (tab === 'scope' && !isScopeUnlocked) {
     return 'diag';
@@ -276,7 +267,11 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const registry = useMemo(() => new CurriculumRegistry(), []);
   const playableStageIds = useMemo(() => new Set(registry.getPlayableStageIds()), [registry]);
   const activeStageId = layout?.activeStageId ?? DEFAULT_STAGE_ID;
-  const isScopeUnlocked = isScopeUnlockedForStage(activeStageId);
+  const stageCapabilities = useMemo(
+    () => registry.getStageCapabilities({ activeStageId, stageProgress }),
+    [activeStageId, registry, stageProgress],
+  );
+  const isScopeUnlocked = stageCapabilities.oscilloscopeUnlocked;
 
   const [isBuilding, setIsBuilding] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -547,7 +542,10 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     (tab: BottomPanelTab) => {
       updateLayout((prev) =>
         selectBottomPanelTab(prev, tab, getViewportSize(), {
-          isScopeUnlocked: isScopeUnlockedForStage(prev.activeStageId),
+          isScopeUnlocked: getStageCapabilities({
+            activeStageId: prev.activeStageId ?? DEFAULT_STAGE_ID,
+            stageProgress,
+          }).oscilloscopeUnlocked,
         }),
       );
     },
@@ -1739,7 +1737,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         return;
       }
       const injected = applyStageStarterFiles(playerFiles, buildConfig, nextStage.starterFiles, {
-        replaceStarterDemoMain: stageId === '1-1' || stageId === '1-2',
+        replaceStarterDemoMain: getStagePolicy(stageId).replaceStarterDemoMain,
       });
       const ensured = ensureStage4Makefile(injected.playerFiles, stageId, injected.buildConfig);
       if (injected.addedPaths.length > 0 || ensured.added) {
@@ -1827,18 +1825,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     () => registry.getTechTree(stageProgress, activeStageId),
     [activeStageId, registry, stageProgress],
   );
-  const buildPipelineUnlocked = useMemo(
-    () => isBuildStage3Unlocked(activeStageId, stageProgress),
-    [activeStageId, stageProgress],
-  );
-  const buildStage4Active = useMemo(
-    () => isBuildStage4Active(activeStageId),
-    [activeStageId],
-  );
-  const o2Unlocked = useMemo(
-    () => isO2OptimizationUnlocked(activeStageId, stageProgress),
-    [activeStageId, stageProgress],
-  );
+  const buildPipelineUnlocked = stageCapabilities.visualBuildPipelineUnlocked;
+  const buildStage4Active = stageCapabilities.makefileSsotActive;
+  const o2Unlocked = stageCapabilities.o2OptimizationUnlocked;
   const availableSources = useMemo(
     () =>
       playerFiles
@@ -1850,53 +1839,21 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const regressedStages = useMemo(
     () =>
-      [
-        ...CH1_GENERAL_STAGE_IDS,
-        ...CH2_GENERAL_STAGE_IDS,
-        ...CH3_GENERAL_STAGE_IDS,
-        ...CH4_GENERAL_STAGE_IDS,
-      ].filter((id) => stageProgress[id]?.status === 'needs_reverify'),
+      getAllRegressionStageIds().filter(
+        (id) => stageProgress[id]?.status === 'needs_reverify',
+      ),
     [stageProgress],
   );
 
   const chapterBadgeMeta = useMemo(
-    () => [
-      {
-        certId: 'ch1-cert',
-        certLabel: CERT_LABEL_BY_ID['ch1-cert'],
-        certTestId: 'hud-ch1-cert-badge',
-        generalIds: CH1_GENERAL_STAGE_IDS,
-        regressionOkLabel: 'Ch 1 회귀: 통과',
-      },
-      {
-        certId: 'ch2-cert',
-        certLabel: CERT_LABEL_BY_ID['ch2-cert'],
-        certTestId: 'hud-ch2-cert-badge',
-        generalIds: CH2_GENERAL_STAGE_IDS,
-        regressionOkLabel: 'Ch 2 회귀: 통과',
-      },
-      {
-        certId: 'ch3-cert',
-        certLabel: CERT_LABEL_BY_ID['ch3-cert'],
-        certTestId: 'hud-ch3-cert-badge',
-        generalIds: CH3_GENERAL_STAGE_IDS,
-        regressionOkLabel: 'Ch 3 회귀: 통과',
-      },
-      {
-        certId: 'ch4-cert',
-        certLabel: CERT_LABEL_BY_ID['ch4-cert'],
-        certTestId: 'hud-ch4-cert-badge',
-        generalIds: CH4_GENERAL_STAGE_IDS,
-        regressionOkLabel: 'Ch 4 회귀: 통과',
-      },
-      {
-        certId: 'ch5-cert',
-        certLabel: CERT_LABEL_BY_ID['ch5-cert'],
-        certTestId: 'hud-ch5-cert-badge',
-        generalIds: CH5_GENERAL_STAGE_IDS,
-        regressionOkLabel: 'Ch 5 회귀: 통과',
-      },
-    ],
+    () =>
+      getCertStageMetas().map((meta) => ({
+        certId: meta.id,
+        certLabel: meta.label,
+        certTestId: meta.hudTestId,
+        generalIds: meta.generalStageIds,
+        regressionOkLabel: meta.regressionOkLabel,
+      })),
     [],
   );
 
@@ -2671,6 +2628,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                     scopePanelSlot={
                       <OscilloscopePanel
                         stageId={activeStageId}
+                        stageProgress={stageProgress}
                         simStatus={simSnapshot.status}
                         frames={scopeFrames}
                         cursorSnapshot={cursorSnapshot}
@@ -2680,10 +2638,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                       />
                     }
                     watchPanelSlot={<DebugWatchPanel snapshot={displayedSnapshot} />}
-                    uartMonitorUnlocked={
-                      stageProgress['1-4']?.status === 'cleared' ||
-                      stageProgress['1-4']?.status === 'needs_reverify'
-                    }
+                    uartMonitorUnlocked={stageCapabilities.uartMonitorUnlocked}
                     uartLog={uartLog}
                     onClearUartLog={() => setUartLog('')}
                     onSelectTab={(tab) => openBottomTab(tab)}
@@ -2727,6 +2682,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               >
                 <TestbedStage
                   stageId={activeStageId}
+                  stageProgress={stageProgress}
                   snapshot={displayedSnapshot}
                   isSnapshotCursorActive={cursorSnapshot !== null}
                   speed={simSpeed}

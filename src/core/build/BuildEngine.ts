@@ -1,10 +1,9 @@
-import { normalizeStageId } from '../curriculum/curriculumData';
+import { getStagePolicy } from '../curriculum/stagePolicyCatalog';
 import type { WorkspaceVfs } from '../vfs/WorkspaceVfs';
 import {
   buildFlagOptionsFromExtraFlags,
   createDefaultBuildConfiguration,
   generateReadOnlyMakefile,
-  isBuildStage4Active,
   sourceToObjectPath,
   type BuildConfiguration,
 } from './BuildConfig';
@@ -621,15 +620,23 @@ export class BuildEngine {
     stageId: string,
     cachedMainObjectBytes?: Uint8Array,
     buildConfig?: BuildConfiguration,
+    makefileOptions?: MakefileBuildOptions,
   ): Promise<BuildResult> {
-    const normalizedStage = normalizeStageId(stageId);
-    if (normalizedStage === 'b3') {
+    const policy = getStagePolicy(stageId);
+    if (policy.verifyKind === 'b3_fpu_makefile') {
       return this.buildB3VerifyFromMakefile(vfs);
     }
-    if (isBuildStage4Active(normalizedStage)) {
-      return this.buildFromMakefile(vfs);
+    if (policy.buildMode === 'makefile_ssot') {
+      const res = await this.buildFromMakefile(vfs, makefileOptions);
+      if (res.ok && policy.enforceIncrementalMakefile) {
+        const ruleFailure = this.verifyStage31IncrementalRules(vfs);
+        if (ruleFailure) {
+          return ruleFailure;
+        }
+      }
+      return res;
     }
-    const harness = VERIFY_STAGE_HARNESS[normalizedStage];
+    const harness = VERIFY_STAGE_HARNESS[policy.id];
     if (!harness) {
       return {
         ok: false,
@@ -641,9 +648,9 @@ export class BuildEngine {
 
     const files = this.collectVfsFiles(vfs);
     const verifyConfig =
-      normalizedStage === 'b1' && buildConfig
+      policy.forceVerifyO2 && buildConfig
         ? { ...buildConfig, optLevel: '-O2' as const }
-        : normalizedStage === 'b1'
+        : policy.forceVerifyO2
           ? {
               ...createDefaultBuildConfiguration(vfs.getPlayerFiles()),
               optLevel: '-O2' as const,

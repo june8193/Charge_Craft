@@ -1,6 +1,7 @@
 import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
 import {
   CurriculumRegistry,
+  getStagePolicy,
   type TechTreeNodeState,
 } from '../../core/curriculum/CurriculumRegistry';
 import { normalizeStageId } from '../../core/curriculum/curriculumData';
@@ -55,7 +56,7 @@ function extractBuildErrorSummary(diagnostics: readonly BuildDiagnostic[]): stri
 }
 
 function isBonusStageNode(node: TechTreeNodeState): boolean {
-  return /^b\d+$/i.test(node.id) || node.title.includes('⭐');
+  return getStagePolicy(node.id).category === 'bonus';
 }
 
 /**

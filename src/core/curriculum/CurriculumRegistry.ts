@@ -1,5 +1,4 @@
 import type { StageProgressEntry } from '../persistence/WorkspacePersistence';
-import { getStageRank, hasAdc0AnalogStage, isBuildStage2 } from '../starter/systemOverlay';
 import {
   CONCEPT_GLOSSARY,
   type ConceptGlossaryEntry,
@@ -24,9 +23,35 @@ import {
   type StageId,
 } from './curriculumData';
 
+import {
+  getStageCapabilities,
+  getStagePolicy,
+  isManualMilestoneUnlocked,
+  type StageCapabilities,
+  type StageCapabilitiesInput,
+  type StagePolicyDescriptor,
+} from './stagePolicyCatalog';
+
 export { DEFAULT_STAGE_ID, type StageId } from './curriculumData';
 export type { ConceptCategory, ConceptGlossaryEntry } from './conceptGlossaryData';
 export type { InlineTextSegment } from './inlineConceptMatcher';
+export {
+  getAllRegressionStageIds,
+  getCertStageLabel,
+  getCertStageMetas,
+  getRegressionGroupStageIds,
+  getStageCapabilities,
+  getStagePolicy,
+  type CertStageMeta,
+  type RegressionGroupId,
+  type StageBuildMode,
+  type StageCapabilities,
+  type StageCapabilitiesInput,
+  type StageCategory,
+  type StageOverlayTier,
+  type StagePolicyDescriptor,
+  type StageVerifyKind,
+} from './stagePolicyCatalog';
 
 export type ConceptFilterMode = 'stage' | 'all';
 
@@ -113,13 +138,13 @@ function hasStageOrHigherProgress(
   stageProgress: Record<string, StageProgressEntry>,
   activeStageId?: string,
 ): boolean {
-  const minRank = getStageRank(minStageId);
-  if (activeStageId && getStageRank(activeStageId) >= minRank) {
+  const minRank = getStagePolicy(minStageId).rank;
+  if (activeStageId && getStagePolicy(activeStageId).rank >= minRank) {
     return true;
   }
   return Object.entries(stageProgress).some(
     ([id, entry]) =>
-      getStageRank(id) >= minRank &&
+      getStagePolicy(id).rank >= minRank &&
       (entry.status === 'cleared' || entry.status === 'needs_reverify'),
   );
 }
@@ -169,24 +194,18 @@ function buildSectionSearchText(section: ManualSection): string {
     .toLowerCase();
 }
 
-function isStageUnlocked(unlockedFromStage: string | undefined, activeStageId?: string): boolean {
-  if (!unlockedFromStage) {
-    return false;
-  }
-  if (unlockedFromStage === '1-4') {
-    return isBuildStage2(activeStageId);
-  }
-  if (unlockedFromStage === '1-5') {
-    return hasAdc0AnalogStage(activeStageId);
-  }
-  return getStageRank(activeStageId) >= getStageRank(unlockedFromStage);
-}
-
-function resolveSectionForStage(section: ManualSection, activeStageId?: string): ManualSection {
+function resolveSectionForStage(
+  section: ManualSection,
+  activeStageId?: string,
+  stageProgress?: Record<string, StageProgressEntry>,
+): ManualSection {
   if (section.unlocked) {
     return section;
   }
-  const unlocked = isStageUnlocked(section.unlockedFromStage, activeStageId);
+  const unlocked = isManualMilestoneUnlocked(section.unlockedFromStage, {
+    activeStageId,
+    stageProgress,
+  });
   if (!unlocked) {
     return {
       ...section,
@@ -204,8 +223,12 @@ function resolveSectionForStage(section: ManualSection, activeStageId?: string):
 function resolveConceptForStage(
   entry: ConceptGlossaryEntry,
   activeStageId?: string,
+  stageProgress?: Record<string, StageProgressEntry>,
 ): ResolvedConceptEntry {
-  const unlocked = isStageUnlocked(entry.unlockedFromStage, activeStageId);
+  const unlocked = isManualMilestoneUnlocked(entry.unlockedFromStage, {
+    activeStageId,
+    stageProgress,
+  });
   return {
     ...entry,
     unlocked,
@@ -233,6 +256,14 @@ export class CurriculumRegistry {
 
   getStage(stageId: string): StageDefinition | undefined {
     return STAGE_DEFINITIONS[normalizeStageId(stageId)];
+  }
+
+  getStagePolicy(stageId?: string): StagePolicyDescriptor {
+    return getStagePolicy(stageId);
+  }
+
+  getStageCapabilities(input: StageCapabilitiesInput = {}): StageCapabilities {
+    return getStageCapabilities(input);
   }
 
   getScenarioRev(stageId: string): number {
@@ -325,31 +356,49 @@ export class CurriculumRegistry {
     return MANUAL_TABS;
   }
 
-  getManualSectionsByTab(tabId: ManualTabId, activeStageId?: string): readonly ManualSection[] {
+  getManualSectionsByTab(
+    tabId: ManualTabId,
+    activeStageId?: string,
+    stageProgress?: Record<string, StageProgressEntry>,
+  ): readonly ManualSection[] {
     return MANUAL_SECTIONS.filter((section) => section.tabId === tabId).map((section) =>
-      resolveSectionForStage(section, activeStageId),
+      resolveSectionForStage(section, activeStageId, stageProgress),
     );
   }
 
-  getManualSection(sectionId: string, activeStageId?: string): ManualSection | undefined {
+  getManualSection(
+    sectionId: string,
+    activeStageId?: string,
+    stageProgress?: Record<string, StageProgressEntry>,
+  ): ManualSection | undefined {
     const section = this.sectionById.get(sectionId);
-    return section ? resolveSectionForStage(section, activeStageId) : undefined;
+    return section ? resolveSectionForStage(section, activeStageId, stageProgress) : undefined;
   }
 
   /**
    * Resolves a manual section ID or diagnostic deep-link alias to a ManualSection.
    */
-  resolveManualSection(sectionIdOrAlias: string, activeStageId?: string): ManualSection | undefined {
+  resolveManualSection(
+    sectionIdOrAlias: string,
+    activeStageId?: string,
+    stageProgress?: Record<string, StageProgressEntry>,
+  ): ManualSection | undefined {
     const resolvedId = MANUAL_SECTION_ALIASES[sectionIdOrAlias] ?? sectionIdOrAlias;
-    return this.getManualSection(resolvedId, activeStageId);
+    return this.getManualSection(resolvedId, activeStageId, stageProgress);
   }
 
   /**
    * Searches only unlocked Reference Manual sections by keyword, register name, or bitfield.
    */
-  searchManualSections(query: string, activeStageId?: string): readonly ManualSection[] {
+  searchManualSections(
+    query: string,
+    activeStageId?: string,
+    stageProgress?: Record<string, StageProgressEntry>,
+  ): readonly ManualSection[] {
     const normalized = query.trim().toLowerCase();
-    const resolved = MANUAL_SECTIONS.map((s) => resolveSectionForStage(s, activeStageId));
+    const resolved = MANUAL_SECTIONS.map((s) =>
+      resolveSectionForStage(s, activeStageId, stageProgress),
+    );
     if (!normalized) {
       return resolved.filter((section) => section.unlocked);
     }
@@ -367,24 +416,35 @@ export class CurriculumRegistry {
   getConceptEntries(
     activeStageId?: string,
     filter: ConceptFilterMode = 'all',
+    stageProgress?: Record<string, StageProgressEntry>,
   ): readonly ResolvedConceptEntry[] {
     const normalizedStage = normalizeStageId(activeStageId ?? DEFAULT_STAGE_ID);
-    const resolved = CONCEPT_GLOSSARY.map((entry) => resolveConceptForStage(entry, activeStageId));
+    const resolved = CONCEPT_GLOSSARY.map((entry) =>
+      resolveConceptForStage(entry, activeStageId, stageProgress),
+    );
     if (filter === 'stage') {
       return resolved.filter((entry) => entry.unlocked && entry.stageIds.includes(normalizedStage));
     }
     return resolved;
   }
 
-  getConceptEntry(conceptId: string, activeStageId?: string): ResolvedConceptEntry | undefined {
+  getConceptEntry(
+    conceptId: string,
+    activeStageId?: string,
+    stageProgress?: Record<string, StageProgressEntry>,
+  ): ResolvedConceptEntry | undefined {
     const entry = CONCEPT_GLOSSARY.find((item) => item.id === conceptId);
-    return entry ? resolveConceptForStage(entry, activeStageId) : undefined;
+    return entry ? resolveConceptForStage(entry, activeStageId, stageProgress) : undefined;
   }
 
-  searchManualAndConcepts(query: string, activeStageId?: string): UnifiedManualSearchResults {
-    const sections = this.searchManualSections(query, activeStageId);
+  searchManualAndConcepts(
+    query: string,
+    activeStageId?: string,
+    stageProgress?: Record<string, StageProgressEntry>,
+  ): UnifiedManualSearchResults {
+    const sections = this.searchManualSections(query, activeStageId, stageProgress);
     const normalized = query.trim().toLowerCase();
-    const unlockedConcepts = this.getConceptEntries(activeStageId, 'all').filter(
+    const unlockedConcepts = this.getConceptEntries(activeStageId, 'all', stageProgress).filter(
       (entry) => entry.unlocked,
     );
     if (!normalized) {
@@ -408,8 +468,12 @@ export class CurriculumRegistry {
     return { sections, concepts };
   }
 
-  tokenizeInlineConcepts(text: string, activeStageId?: string): readonly InlineTextSegment[] {
-    const unlockedConcepts = this.getConceptEntries(activeStageId, 'all').filter(
+  tokenizeInlineConcepts(
+    text: string,
+    activeStageId?: string,
+    stageProgress?: Record<string, StageProgressEntry>,
+  ): readonly InlineTextSegment[] {
+    const unlockedConcepts = this.getConceptEntries(activeStageId, 'all', stageProgress).filter(
       (entry) => entry.unlocked,
     );
     return tokenizeInlineConceptSegments(text, unlockedConcepts);

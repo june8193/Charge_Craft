@@ -3,8 +3,12 @@ import {
   normalizeStageId,
   type StageDefinition,
 } from '../../core/curriculum/curriculumData';
+import {
+  getStagePolicy,
+  type StageCategory,
+} from '../../core/curriculum/stagePolicyCatalog';
 
-export type StageGoalCategory = 'normal' | 'bonus' | 'cert';
+export type StageGoalCategory = StageCategory;
 
 export interface StageGoalDialogViewModel {
   stageId: string;
@@ -58,13 +62,7 @@ export function closeStageGoalDialog(state: StageGoalDialogState): StageGoalDial
 }
 
 function classifyStageCategory(stageId: string): StageGoalCategory {
-  if (/^b\d+$/i.test(stageId)) {
-    return 'bonus';
-  }
-  if (/^ch\d+-cert$/i.test(stageId)) {
-    return 'cert';
-  }
-  return 'normal';
+  return getStagePolicy(stageId).category;
 }
 
 function formatChapterNumber(chapterId: string): string {

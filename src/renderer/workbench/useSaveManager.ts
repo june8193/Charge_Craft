@@ -1,4 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
+import {
+  getCertStageLabel,
+  getCertStageMetas,
+} from '../../core/curriculum/stagePolicyCatalog';
 import type {
   SaveSummary,
   WorkspaceBridgeApi,
@@ -7,19 +11,15 @@ import type {
 import { getViewportSize } from './viewport';
 import { downloadZipBlob } from './zipDownload';
 
-export const CERT_LABEL_BY_ID: Record<string, string> = {
-  'ch1-cert': 'Ch 1 Certified',
-  'ch2-cert': 'Ch 2 Certified',
-  'ch3-cert': 'Ch 3 Certified',
-  'ch4-cert': 'Ch 4 Certified',
-  'ch5-cert': 'Final EVSE Certified',
-};
+export const CERT_LABEL_BY_ID: Record<string, string> = Object.fromEntries(
+  getCertStageMetas().map((meta) => [meta.id, meta.label]),
+);
 
 export function formatCertLabel(certId?: string): string | undefined {
   if (!certId) {
     return undefined;
   }
-  return CERT_LABEL_BY_ID[certId] ?? certId;
+  return getCertStageLabel(certId) ?? certId;
 }
 
 interface UseSaveManagerOptions {

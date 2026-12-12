@@ -1,8 +1,11 @@
-import { isBuildStage4Active } from '../build/BuildConfig';
 import type { BuildDiagnostic } from '../build/DiagnosticsParser';
 import type { BuildResult } from '../build/BuildEngine';
 import type { ParsedElf } from '../build/ElfParser';
 import { normalizeStageId } from '../curriculum/curriculumData';
+import {
+  getRegressionGroupStageIds,
+  getStagePolicy,
+} from '../curriculum/stagePolicyCatalog';
 import type { StageProgressEntry } from '../persistence/WorkspacePersistence';
 import {
   getDefaultPhysicalScenarios,
@@ -457,11 +460,11 @@ const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   b3: STAGE_B3_SCENARIOS,
 };
 
-export const CH1_GENERAL_STAGE_IDS = ['1-1', '1-2', '1-3', '1-4', '1-5'] as const;
-export const CH2_GENERAL_STAGE_IDS = ['2-1', '2-2', '2-3', '2-4'] as const;
-export const CH3_GENERAL_STAGE_IDS = ['3-1', '3-2', '3-3'] as const;
-export const CH4_GENERAL_STAGE_IDS = ['4-1', '4-2', '4-3'] as const;
-export const CH5_GENERAL_STAGE_IDS = ['5-1'] as const;
+export const CH1_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch1');
+export const CH2_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch2');
+export const CH3_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch3');
+export const CH4_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch4');
+export const CH5_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch5');
 
 async function recheckChapterStages(
   chapterStageIds: readonly string[],
@@ -601,9 +604,10 @@ export class VerificationRunner {
     options: RunVerifyOptions = {},
   ): VerificationResult {
     const normalizedStage = normalizeStageId(stageId);
+    const policy = getStagePolicy(normalizedStage);
     if (
       options.physicalScenarios ||
-      (isBuildStage4Active(normalizedStage) && normalizedStage !== 'b3')
+      policy.verifyKind === 'makefile'
     ) {
       session.loadElf(elf);
       const scenarios =

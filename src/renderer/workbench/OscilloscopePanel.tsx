@@ -13,12 +13,13 @@ import type {
   SimulationSnapshot,
   SimulationStatus,
 } from '../../core/simulation/SimulationSession';
-import { hasAdc0AnalogStage, isBuildStage2 } from '../../core/starter/systemOverlay';
+import { getStageCapabilities } from '../../core/curriculum/stagePolicyCatalog';
 
 export type { ScopeWaveformFrame };
 
 export interface OscilloscopePanelProps {
   stageId: string;
+  stageProgress?: Record<string, { status?: string }>;
   simStatus: SimulationStatus;
   frames: readonly ScopeWaveformFrame[];
   cursorSnapshot: SimulationSnapshot | null;
@@ -98,6 +99,7 @@ function drawStepWaveform(
 
 export function OscilloscopePanel({
   stageId,
+  stageProgress,
   simStatus,
   frames,
   cursorSnapshot,
@@ -105,10 +107,12 @@ export function OscilloscopePanel({
 }: OscilloscopePanelProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const digitalChannels = isBuildStage2(stageId)
+  const capabilities = getStageCapabilities({ activeStageId: stageId, stageProgress });
+  const uartTxUnlocked = capabilities.uartTxScopeUnlocked;
+  const digitalChannels = uartTxUnlocked
     ? [...DIGITAL_CHANNELS, UART_TX_CHANNEL]
     : [...DIGITAL_CHANNELS];
-  const analogUnlocked = hasAdc0AnalogStage(stageId);
+  const analogUnlocked = capabilities.analogPresetsUnlocked;
   const analogChannels = analogUnlocked ? ANALOG_CHANNELS : [];
   const totalRows = digitalChannels.length + analogChannels.length;
 
@@ -245,7 +249,7 @@ export function OscilloscopePanel({
               {ch.label}
             </div>
           ))}
-          {!isBuildStage2(stageId) ? (
+          {!uartTxUnlocked ? (
             <div className="cc-scope-ch-locked">
               <WorkbenchIcon name="lock" size={11} />
               <span>UART_TX (1-4) · CP/PP (1-5)</span>
