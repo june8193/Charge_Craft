@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `getStageVerificationScenarios(stageId)`가 Ch 0~5 및 보너스/인증 전 스테이지의 시나리오 ID·이름 목록을 반환한다.
 - [ ] `verifyFeedbackModel`이 `createVerifyBuildingState`, `advanceVerifyBuildPhase`, `formatVerifyBuildStepLabel`, `startVerifyScenarioTesting`, `advanceVerifyScenarioPlayback`, `computeVerifyScenarioStepDelayMs` (`80~200ms/항목`), `openVerifyFeedbackModal`을 제공하고, `applyVerifyBuildError` 시에도 해당 스테이지의 대기(`pending`) 시나리오 목록을 유지해 상단 틱 바를 일관되게 표시한다.

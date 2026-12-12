@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-instant-progress-card-and-state-machine
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `BuildEngine.buildVerify` 및 `NativeCompilerToolchain`이 실제 실행 순서에 따라 `'makefile'`(Makefile 스테이지 시), `'compile'`, `'link'` 진행 콜백을 호출한다.
 - [ ] `WorkspaceBridgeApi.buildVerify`가 선택적 `verifyRunId` 옵션을 받고 `onBuildVerifyProgress` 구독을 통해 Electron IPC와 `InMemoryWorkspaceBridge` 양쪽에서 동일하게 이벤트를 전달한다.

@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-realtime-build-phase-ipc-progress, 03-scenario-checkpoints-and-failure-summary
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `Verify` 시뮬레이션 결과 수신 시 실행된 시나리오들이 적응형 간격으로 순차 점등되며, 각 스텝마다 해당 시나리오의 실제 `SimulationSnapshot`이 `TestbedPcbBoard`·LED·전압·클럭에 반영된다.
 - [ ] `FAIL` 시 실패 시나리오에서 멈춰 인라인 실패 요약과 함께 해당 시점의 하드웨어 상태가 보드에 유지되고 하단 `DiagnosticsDrawer`가 열린다.

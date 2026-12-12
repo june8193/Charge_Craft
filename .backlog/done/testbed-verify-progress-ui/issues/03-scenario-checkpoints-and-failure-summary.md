@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-instant-progress-card-and-state-machine
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 검증용 `crt0`와 Ch 0~2 및 `b3` 14개 검증 하네스가 각 시나리오 검증 직후 체크포인트 `ecall`을 호출하며, `b3` 사이클 예산 측정(`<= 30,000 cyc`)에는 0 사이클 영향만 준다.
 - [ ] `VerificationRunner`와 `PhysicalPinVerifier`가 통과한 각 시나리오의 실제 `SimulationSnapshot`과 실패 시나리오의 `snapshot` 및 1줄 `failureSummary`를 `VerificationScenarioResult`에 기록한다.
