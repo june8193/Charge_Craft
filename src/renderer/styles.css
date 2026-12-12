@@ -6369,3 +6369,228 @@ body,
 .cc-wysiwyg-shell[data-readonly='true'] .cc-wysiwyg-prosemirror {
   cursor: default;
 }
+
+
+/* ==========================================================================
+   Mermaid Inline Diagram & Code Block NodeView
+   ========================================================================== */
+
+.cc-codeblock-node {
+  margin: 0.85em 0;
+  border-radius: var(--cc-radius);
+  background: var(--cc-bg);
+  border: 1px solid var(--cc-border);
+  overflow: hidden;
+}
+
+.cc-codeblock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--cc-surface);
+  border-bottom: 1px solid var(--cc-border-subtle);
+}
+
+.cc-codeblock-header-left,
+.cc-codeblock-header-actions,
+.cc-mermaid-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cc-codeblock-lang-select {
+  appearance: none;
+  background: var(--cc-chrome);
+  color: var(--cc-text);
+  border: 1px solid var(--cc-border);
+  border-radius: var(--cc-radius-sm);
+  padding: 2px 8px;
+  font-family: var(--cc-font-mono);
+  font-size: 11.5px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.cc-codeblock-lang-select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.cc-codeblock-btn {
+  appearance: none;
+  border: 1px solid var(--cc-border-subtle);
+  background: var(--cc-btn-bg);
+  color: var(--cc-btn-fg);
+  font-family: var(--cc-font-ui);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 3px 8px;
+  border-radius: var(--cc-radius-sm);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.cc-codeblock-btn:hover {
+  background: var(--cc-win-btn-bg);
+  border-color: var(--cc-border-strong);
+  color: var(--cc-text-primary);
+}
+
+.cc-codeblock-btn.is-active {
+  background: rgba(59, 110, 165, 0.24);
+  border-color: var(--cc-accent-border);
+  color: var(--cc-text-strong);
+  font-weight: 600;
+}
+
+.cc-codeblock-btn:focus-visible,
+.cc-codeblock-lang-select:focus-visible {
+  outline: 1.5px solid var(--cc-accent-border);
+  outline-offset: 1px;
+}
+
+.cc-mermaid-zoom-reset {
+  min-width: 46px;
+  font-family: var(--cc-font-mono);
+}
+
+.cc-wysiwyg-prosemirror .cc-codeblock-node pre.cc-codeblock-source {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+}
+
+.cc-wysiwyg-prosemirror .cc-codeblock-node.is-mermaid pre.cc-codeblock-source {
+  border-bottom: 1px solid var(--cc-border-subtle);
+}
+
+.cc-wysiwyg-prosemirror .cc-codeblock-node pre.cc-codeblock-source[hidden] {
+  display: none;
+}
+
+.cc-mermaid-diagram-container {
+  display: flex;
+  flex-direction: column;
+  background: var(--cc-bg);
+}
+
+.cc-mermaid-viewport {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  user-select: none;
+  background: var(--cc-bg);
+}
+
+.cc-mermaid-viewport.is-panning {
+  cursor: grabbing;
+}
+
+.cc-mermaid-canvas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  transition: transform 40ms linear;
+}
+
+.cc-mermaid-viewport.is-panning .cc-mermaid-canvas {
+  transition: none;
+}
+
+.cc-mermaid-canvas svg {
+  max-width: none;
+  height: auto;
+}
+
+.cc-mermaid-error-banner {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--cc-radius-sm);
+  background: var(--cc-fault-bg);
+  border: 1px solid rgba(224, 108, 117, 0.45);
+  color: var(--cc-fault-fg);
+  font-size: 12px;
+  cursor: default;
+}
+
+.cc-mermaid-error-badge {
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.cc-mermaid-error-message {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--cc-font-mono);
+  font-size: 11.5px;
+}
+
+.cc-mermaid-error-fallback {
+  padding: 14px 16px;
+  max-width: 90%;
+  border-radius: var(--cc-radius);
+  background: var(--cc-fault-bg);
+  border: 1px solid rgba(224, 108, 117, 0.45);
+  color: var(--cc-fault-fg);
+}
+
+.cc-mermaid-error-title {
+  font-weight: 600;
+  font-size: 12.5px;
+  margin-bottom: 6px;
+}
+
+.cc-wysiwyg-prosemirror .cc-mermaid-error-fallback pre.cc-mermaid-error-detail {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-family: var(--cc-font-mono);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  color: var(--cc-fault-fg);
+}
+
+.cc-mermaid-placeholder {
+  color: var(--cc-muted);
+  font-size: 12.5px;
+}
+
+.cc-mermaid-resize-handle {
+  height: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: row-resize;
+  background: var(--cc-surface);
+  border-top: 1px solid var(--cc-border-subtle);
+}
+
+.cc-mermaid-resize-handle:hover,
+.cc-mermaid-resize-handle:focus-visible {
+  background: var(--cc-chrome);
+  outline: none;
+}
+
+.cc-mermaid-resize-grip {
+  width: 36px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--cc-border-strong);
+}

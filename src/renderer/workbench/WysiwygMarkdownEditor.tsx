@@ -4,8 +4,11 @@ import CodeBlock from '@tiptap/extension-code-block';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { TableKit } from '@tiptap/extension-table';
 import { Markdown } from '@tiptap/markdown';
-import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
+import { EditorContent, ReactNodeViewRenderer, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
+import { MarkdownCodeBlockNodeView } from './MarkdownCodeBlockNodeView';
+import { MermaidRendererContext } from './MermaidDiagramView';
+import type { MermaidRenderer } from './mermaidRenderer';
 import {
   addTableRowBeforeSafely,
   deleteTableRowPreservingHeader,
@@ -17,7 +20,16 @@ export interface WysiwygMarkdownEditorProps {
   onChange: (nextValue: string) => void;
   filePath?: string;
   readOnly?: boolean;
+  mermaidRenderer?: MermaidRenderer;
 }
+
+export const DEFAULT_MERMAID_DIAGRAM_TEMPLATE = [
+  'flowchart TD',
+  '  Start([시작]) --> Init[초기화]',
+  '  Init --> Check{상태 확인}',
+  '  Check -->|정상| Run[동작 실행]',
+  '  Check -->|오류| Fault[폴트 래치]',
+].join('\n');
 
 interface ToolbarStateSnapshot {
   h1: boolean;
@@ -132,6 +144,21 @@ const FORMAT_TOOLBAR_ITEMS: readonly FormatToolbarItem[] = [
     run: (editor) =>
       editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
   },
+  {
+    kind: 'button',
+    id: 'insertMermaid',
+    label: 'Mermaid 삽입',
+    run: (editor) =>
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: 'codeBlock',
+          attrs: { language: 'mermaid' },
+          content: [{ type: 'text', text: DEFAULT_MERMAID_DIAGRAM_TEMPLATE }],
+        })
+        .run(),
+  },
 ];
 
 type TableToolbarItem =
@@ -218,6 +245,12 @@ export function normalizeMarkdownForTiptap(markdown: string): string {
   return markdown.endsWith('\n') ? markdown : `${markdown}\n`;
 }
 
+const MermaidAwareCodeBlock = CodeBlock.extend({
+  addNodeView() {
+    return ReactNodeViewRenderer(MarkdownCodeBlockNodeView);
+  },
+});
+
 export function createWysiwygMarkdownExtensions(): AnyExtension[] {
   return [
     StarterKit.configure({
@@ -226,7 +259,7 @@ export function createWysiwygMarkdownExtensions(): AnyExtension[] {
         openOnClick: false,
       },
     }),
-    CodeBlock.configure({
+    MermaidAwareCodeBlock.configure({
       enableTabIndentation: true,
       tabSize: 2,
     }),
@@ -253,6 +286,7 @@ export function WysiwygMarkdownEditor({
   onChange,
   filePath,
   readOnly = false,
+  mermaidRenderer,
 }: WysiwygMarkdownEditorProps) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -411,7 +445,9 @@ export function WysiwygMarkdownEditor({
           }
         }}
       >
-        <EditorContent editor={editor} className="cc-wysiwyg-editor-content" />
+        <MermaidRendererContext.Provider value={mermaidRenderer}>
+          <EditorContent editor={editor} className="cc-wysiwyg-editor-content" />
+        </MermaidRendererContext.Provider>
       </div>
     </div>
   );
