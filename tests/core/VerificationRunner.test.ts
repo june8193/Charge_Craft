@@ -9,6 +9,7 @@ import {
 import { SimulationSession } from '../../src/core/simulation/SimulationSession';
 import {
   CH2_GENERAL_STAGE_IDS,
+  getStageVerificationScenarios,
   recheckCh2Stages,
   VerificationRunner,
 } from '../../src/core/simulation/VerificationRunner';
@@ -1218,5 +1219,51 @@ describe('Stage 2-5 / Ch 2 Certification E2E', () => {
     expect(rechecked!['2-3']?.status).toBe('needs_reverify');
     expect(rechecked!.b1?.status).toBe('cleared');
     expect(rechecked!['2-4']?.status).toBe('cleared');
+  });
+});
+
+describe('getStageVerificationScenarios', () => {
+  it('returns scenario id and name metadata for all Ch 0~5, bonus, and cert stages', () => {
+    const allStageIds = [
+      '0-1',
+      '1-1',
+      '1-2',
+      '1-3',
+      '1-4',
+      '1-5',
+      'ch1-cert',
+      '2-1',
+      '2-2',
+      'b1',
+      '2-3',
+      '2-4',
+      'ch2-cert',
+      'b3',
+      '3-1',
+      'b2',
+      '3-2',
+      '3-3',
+      'ch3-cert',
+      '4-1',
+      '4-2',
+      '4-3',
+      'ch4-cert',
+      '5-1',
+      'ch5-cert',
+    ];
+
+    for (const stageId of allStageIds) {
+      const scenarios = getStageVerificationScenarios(stageId);
+      expect(scenarios.length, `expected scenarios for ${stageId}`).toBeGreaterThan(0);
+      expect(scenarios.map((s) => s.id)).toEqual(scenarios.map((_, idx) => idx + 1));
+      for (const scenario of scenarios) {
+        expect(scenario.name.trim().length).toBeGreaterThan(0);
+      }
+    }
+
+    expect(getStageVerificationScenarios('0-1')).toEqual([
+      { id: 1, name: 'Pin 1 DIR 출력 설정 및 인접 비트 보존' },
+      { id: 2, name: 'Pin 1 STATUS_LED ON' },
+    ]);
   });
 });

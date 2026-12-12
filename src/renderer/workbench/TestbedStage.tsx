@@ -15,8 +15,10 @@ import { buildTestbedBoardViewModel } from './testbedBoardModel';
 import { VerifyRegressionBanner } from './VerifyRegressionBanner';
 import { VerifyScenarioList } from './VerifyScenarioList';
 import {
+  formatVerifyBuildStepLabel,
   getScenarioPassCounts,
   type NextStageRecommendation,
+  type VerifyBuildStepState,
   type VerifyFeedbackOutcome,
   type VerifyFeedbackState,
 } from './verifyFeedbackModel';
@@ -109,10 +111,60 @@ const VERIFY_ROLE_DESCRIPTION =
   '숨겨진 자동 채점 시나리오로 내 드라이버/함수를 검증하고 스테이지를 클리어합니다.';
 
 const OUTCOME_BADGE_LABEL: Record<VerifyFeedbackOutcome, string> = {
+  in_progress: 'VERIFYING',
   pass: 'PASS',
   fail: 'FAIL',
   build_error: 'BUILD ERROR',
 };
+
+const BUILD_STATUS_ICON: Record<VerifyBuildStepState['status'], string> = {
+  pending: '○',
+  running: '▸',
+  passed: '✓',
+  failed: '✕',
+};
+
+function getVerifyCardHeaderMeta(
+  feedback: VerifyFeedbackState,
+  passedCount: number,
+  totalCount: number,
+): {
+  phase: 'building' | 'testing' | 'done';
+  outcomeClass: string;
+  badgeLabel: string;
+  countLabel: string;
+} {
+  const phase = feedback.phase ?? (feedback.outcome === 'in_progress' ? 'testing' : 'done');
+  const outcomeClass =
+    feedback.outcome === 'build_error'
+      ? 'build-error'
+      : feedback.outcome === 'in_progress'
+        ? 'in-progress'
+        : feedback.outcome;
+
+  if (phase === 'building') {
+    return {
+      phase,
+      outcomeClass,
+      badgeLabel: 'BUILDING',
+      countLabel: '빌드 중…',
+    };
+  }
+  if (phase === 'testing') {
+    return {
+      phase,
+      outcomeClass,
+      badgeLabel: 'TESTING',
+      countLabel: `${passedCount}/${totalCount} 검증 중…`,
+    };
+  }
+  return {
+    phase,
+    outcomeClass,
+    badgeLabel: OUTCOME_BADGE_LABEL[feedback.outcome],
+    countLabel: feedback.outcome === 'build_error' ? '빌드 오류' : `${passedCount}/${totalCount} 통과`,
+  };
+}
 
 function VerifyFeedbackCard({
   feedback,
@@ -129,8 +181,18 @@ function VerifyFeedbackCard({
   onOpenDiagnostics?: () => void;
   onDismiss?: () => void;
 }) {
+  const [hoveredTickLabel, setHoveredTickLabel] = useState<string | null>(null);
   const { passed: passedCount, total: totalCount } = getScenarioPassCounts(feedback.scenarios);
-  const outcomeClass = feedback.outcome === 'build_error' ? 'build-error' : feedback.outcome;
+  const { phase, outcomeClass, badgeLabel, countLabel } = getVerifyCardHeaderMeta(
+    feedback,
+    passedCount,
+    totalCount,
+  );
+  const buildStatus: VerifyBuildStepState['status'] =
+    feedback.buildStep?.status ?? (feedback.outcome === 'build_error' ? 'failed' : 'passed');
+  const buildPreviewLabel = feedback.buildStep
+    ? `빌드: 펌웨어 빌드 (${formatVerifyBuildStepLabel(feedback.buildStep)})`
+    : '빌드: 펌웨어 빌드';
 
   return (
     <section
@@ -140,12 +202,10 @@ function VerifyFeedbackCard({
     >
       <div className="cc-verify-feedback-header">
         <div className="cc-verify-feedback-title-group">
-          <span className={`cc-verify-feedback-badge is-${outcomeClass}`}>
-            {OUTCOME_BADGE_LABEL[feedback.outcome]}
+          <span className={`cc-verify-feedback-badge cc-verify-status is-${outcomeClass}`}>
+            {badgeLabel}
           </span>
-          <span className="cc-verify-feedback-count">
-            {feedback.outcome === 'build_error' ? '빌드 오류' : `${passedCount}/${totalCount} 통과`}
-          </span>
+          <span className="cc-verify-feedback-count">{countLabel}</span>
           {feedback.isStale && (
             <span
               className="cc-verify-feedback-stale-badge"
@@ -168,6 +228,66 @@ function VerifyFeedbackCard({
           </button>
         )}
       </div>
+
+      <div className="cc-verify-tick-section">
+        <div
+          className="cc-verify-tick-bar"
+          role="list"
+          aria-label="Verify 진행 틱 바"
+          onMouseLeave={() => setHoveredTickLabel(null)}
+        >
+          <button
+            type="button"
+            className={`cc-verify-tick-cell is-build is-${buildStatus}`}
+            data-testid="verify-tick-build"
+            title={buildPreviewLabel}
+            aria-label={buildPreviewLabel}
+            onMouseEnter={() => setHoveredTickLabel(buildPreviewLabel)}
+            onFocus={() => setHoveredTickLabel(buildPreviewLabel)}
+            onBlur={() => setHoveredTickLabel(null)}
+          >
+            BUILD
+          </button>
+          {feedback.scenarios.map((scenario) => {
+            const tickLabel = `#${scenario.id}: ${scenario.name}`;
+            return (
+              <button
+                key={scenario.id}
+                type="button"
+                className={`cc-verify-tick-cell is-${scenario.status}`}
+                data-testid={`verify-tick-scenario-${scenario.id}`}
+                title={tickLabel}
+                aria-label={tickLabel}
+                onMouseEnter={() => setHoveredTickLabel(tickLabel)}
+                onFocus={() => setHoveredTickLabel(tickLabel)}
+                onBlur={() => setHoveredTickLabel(null)}
+              >
+                #{scenario.id}
+              </button>
+            );
+          })}
+        </div>
+        <div className="cc-verify-tick-preview" data-testid="verify-tick-preview">
+          {hoveredTickLabel ?? '항목에 마우스를 올리거나 포커스하면 시나리오 이름이 표시됩니다.'}
+        </div>
+      </div>
+
+      {feedback.buildStep && (
+        <div
+          className={`cc-verify-build-row is-${feedback.buildStep.status}`}
+          data-testid="verify-feedback-build-row"
+        >
+          <span className="cc-verify-build-row-left">
+            <span className="cc-verify-build-row-icon" aria-hidden="true">
+              {BUILD_STATUS_ICON[feedback.buildStep.status]}
+            </span>
+            <span>펌웨어 빌드</span>
+          </span>
+          <span className="cc-verify-build-row-label">
+            {formatVerifyBuildStepLabel(feedback.buildStep)}
+          </span>
+        </div>
+      )}
 
       {feedback.outcome === 'build_error' ? (
         <div
@@ -193,43 +313,45 @@ function VerifyFeedbackCard({
         />
       )}
 
-      <div className="cc-verify-feedback-actions">
-        {feedback.outcome === 'pass' ? (
-          <>
-            {recommendedNextStage && onNavigateToStage && (
-              <button
-                type="button"
-                className="cc-sandbox-btn is-primary"
-                data-testid="verify-feedback-next-stage-btn"
-                onClick={() => onNavigateToStage(recommendedNextStage.id)}
-              >
-                다음: {recommendedNextStage.id} →
-              </button>
-            )}
-            {onOpenTechTree && (
+      {phase === 'done' && (
+        <div className="cc-verify-feedback-actions">
+          {feedback.outcome === 'pass' ? (
+            <>
+              {recommendedNextStage && onNavigateToStage && (
+                <button
+                  type="button"
+                  className="cc-sandbox-btn is-primary"
+                  data-testid="verify-feedback-next-stage-btn"
+                  onClick={() => onNavigateToStage(recommendedNextStage.id)}
+                >
+                  다음: {recommendedNextStage.id} →
+                </button>
+              )}
+              {onOpenTechTree && (
+                <button
+                  type="button"
+                  className="cc-sandbox-btn"
+                  data-testid="verify-feedback-tech-tree-btn"
+                  onClick={onOpenTechTree}
+                >
+                  테크 트리
+                </button>
+              )}
+            </>
+          ) : (
+            onOpenDiagnostics && (
               <button
                 type="button"
                 className="cc-sandbox-btn"
-                data-testid="verify-feedback-tech-tree-btn"
-                onClick={onOpenTechTree}
+                data-testid="verify-feedback-diag-btn"
+                onClick={onOpenDiagnostics}
               >
-                테크 트리
+                {feedback.outcome === 'build_error' ? '진단 패널 보기' : '진단 보기'}
               </button>
-            )}
-          </>
-        ) : (
-          onOpenDiagnostics && (
-            <button
-              type="button"
-              className="cc-sandbox-btn"
-              data-testid="verify-feedback-diag-btn"
-              onClick={onOpenDiagnostics}
-            >
-              {feedback.outcome === 'build_error' ? '진단 패널 보기' : '진단 보기'}
-            </button>
-          )
-        )}
-      </div>
+            )
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -370,7 +492,7 @@ export function TestbedStage({
                     className="cc-sandbox-btn is-primary"
                     data-testid="sandbox-run-btn"
                     title="내가 작성한 main() 펌웨어를 가상 MCU에서 자유롭게 실행하며 LED·파형·상태를 관찰합니다."
-                    disabled={isBuilding || isRunning}
+                    disabled={isBuilding || isRunning || isVerifying}
                     onClick={onRun}
                   >
                     {isBuilding ? 'Building…' : 'Sandbox Run'}

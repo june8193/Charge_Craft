@@ -457,6 +457,26 @@ const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   b3: STAGE_B3_SCENARIOS,
 };
 
+export interface VerificationScenarioMeta {
+  id: number;
+  name: string;
+}
+
+/**
+ * Returns the ordered Verification Scenario metadata (id and name) for any stage.
+ */
+export function getStageVerificationScenarios(stageId: string): VerificationScenarioMeta[] {
+  const normalizedStage = normalizeStageId(stageId);
+  const scenarios: readonly { id: number; name: string }[] =
+    isBuildStage4Active(normalizedStage) && normalizedStage !== 'b3'
+      ? getDefaultPhysicalScenarios(normalizedStage)
+      : (SCENARIOS_BY_STAGE[normalizedStage] ?? STAGE_1_1_SCENARIOS);
+  return scenarios.map((scenario) => ({
+    id: scenario.id,
+    name: scenario.name,
+  }));
+}
+
 export const CH1_GENERAL_STAGE_IDS = ['1-1', '1-2', '1-3', '1-4', '1-5'] as const;
 export const CH2_GENERAL_STAGE_IDS = ['2-1', '2-2', '2-3', '2-4'] as const;
 export const CH3_GENERAL_STAGE_IDS = ['3-1', '3-2', '3-3'] as const;

@@ -160,12 +160,14 @@ import { VerifyClearModal } from './VerifyClearModal';
 import {
   applyVerificationResult,
   applyVerifyBuildError,
+  createVerifyBuildingState,
   dismissVerifyFeedbackInline,
   dismissVerifyFeedbackModal,
   extractRegressedStageIds,
   markVerifyFeedbackStale,
   mergeVerifyRegressions,
   recommendNextStage,
+  startVerifyScenarioTesting,
   type VerifyFeedbackState,
 } from './verifyFeedbackModel';
 import { TitleBar, type TitleBarMenu } from './TitleBar';
@@ -628,7 +630,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       const runSeq = verifyRunSeqRef.current;
       setIsVerifying(false);
       setSimSnapshot(result.snapshot);
-      setVerifyFeedback(applyVerificationResult(result));
+      setVerifyFeedback((prev) =>
+        applyVerificationResult(result, { buildStep: prev?.buildStep }),
+      );
       if (result.passed) {
         setDiagnostics([]);
       } else if (result.failureDiagnostic) {
@@ -1203,8 +1207,10 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const handleVerify = useCallback(async () => {
     verifyRunSeqRef.current += 1;
+    const runSeq = verifyRunSeqRef.current;
+    const buildStartedAt = performance.now();
     setIsVerifying(true);
-    setVerifyFeedback(null);
+    setVerifyFeedback(createVerifyBuildingState(activeStageId));
     setStageGoalDialogState((prev) => closeStageGoalDialog(prev));
     setCursorSnapshot(null);
     setScopeFrames([]);
@@ -1215,6 +1221,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         cachedMainObjectRef.current ?? undefined,
         buildConfig,
       );
+      if (verifyRunSeqRef.current !== runSeq) {
+        return;
+      }
       setRawLog(result.rawLog);
       if (!result.ok) {
         setDiagnostics(result.diagnostics);
@@ -1223,11 +1232,17 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         setIsVerifying(false);
         return;
       }
+      const buildElapsedMs = performance.now() - buildStartedAt;
       cachedMainObjectRef.current = result.objectBytes;
       lastFaultCycleRef.current = null;
+      setVerifyFeedback((prev) =>
+        startVerifyScenarioTesting(prev, prev?.scenarios ?? [], buildElapsedMs),
+      );
       simClientRef.current?.verifyElf(result.elf, activeStageId);
     } catch (err) {
-      setIsVerifying(false);
+      if (verifyRunSeqRef.current === runSeq) {
+        setIsVerifying(false);
+      }
       throw err;
     }
   }, [activeStageId, bridge, buildConfig, openBottomTab, playerFiles]);

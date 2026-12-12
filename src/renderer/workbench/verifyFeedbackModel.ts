@@ -1,24 +1,42 @@
-import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
+import { isBuildStage4Active } from '../../core/build/BuildConfig';
+import type { BuildDiagnostic, BuildStage } from '../../core/build/DiagnosticsParser';
 import {
   CurriculumRegistry,
   type TechTreeNodeState,
 } from '../../core/curriculum/CurriculumRegistry';
 import { normalizeStageId } from '../../core/curriculum/curriculumData';
 import type { StageProgressEntry } from '../../core/persistence/WorkspacePersistence';
-import type { VerificationResult } from '../../core/simulation/VerificationRunner';
+import {
+  getStageVerificationScenarios,
+  type VerificationResult,
+} from '../../core/simulation/VerificationRunner';
 
-export type VerifyFeedbackOutcome = 'pass' | 'fail' | 'build_error';
+export type VerifyBuildProgressPhase = 'makefile' | 'compile' | 'link';
+export type VerifyFeedbackPhase = 'building' | 'testing' | 'done';
+export type VerifyFeedbackOutcome = 'in_progress' | 'pass' | 'fail' | 'build_error';
+export type VerifyScenarioItemStatus = 'passed' | 'failed' | 'running' | 'pending';
+
+export interface VerifyBuildStepState {
+  status: 'pending' | 'running' | 'passed' | 'failed';
+  hasMakefileStage: boolean;
+  activePhase: VerifyBuildProgressPhase | null;
+  failedStage?: BuildStage;
+  elapsedMs?: number;
+}
 
 export interface VerifyFeedbackScenario {
   id: number;
   name: string;
-  status: 'passed' | 'failed' | 'pending';
+  status: VerifyScenarioItemStatus;
+  failureSummary?: string;
 }
 
 export interface VerifyFeedbackState {
   stageId: string;
+  phase?: VerifyFeedbackPhase;
   outcome: VerifyFeedbackOutcome;
   scenarios: VerifyFeedbackScenario[];
+  buildStep?: VerifyBuildStepState;
   buildErrorSummary?: string;
   isStale: boolean;
   isInlineDismissed: boolean;
@@ -48,46 +66,272 @@ export function getScenarioPassCounts(
 
 const DEFAULT_BUILD_ERROR_SUMMARY = '빌드 오류가 발생했습니다.';
 
+function extractPrimaryErrorDiagnostic(
+  diagnostics: readonly BuildDiagnostic[],
+): BuildDiagnostic | undefined {
+  return diagnostics.find((diag) => diag.severity === 'error') ?? diagnostics[0];
+}
+
 function extractBuildErrorSummary(diagnostics: readonly BuildDiagnostic[]): string {
-  const primaryError = diagnostics.find((diag) => diag.severity === 'error') ?? diagnostics[0];
+  const primaryError = extractPrimaryErrorDiagnostic(diagnostics);
   const message = primaryError?.message?.trim();
   return message && message.length > 0 ? message : DEFAULT_BUILD_ERROR_SUMMARY;
+}
+
+function toPendingScenarios(stageId: string): VerifyFeedbackScenario[] {
+  return getStageVerificationScenarios(stageId).map((scenario) => ({
+    id: scenario.id,
+    name: scenario.name,
+    status: 'pending',
+  }));
 }
 
 function isBonusStageNode(node: TechTreeNodeState): boolean {
   return /^b\d+$/i.test(node.id) || node.title.includes('⭐');
 }
 
+export const VERIFY_CLEAR_MODAL_DELAY_MS = 350;
+
+/**
+ * Computes adaptive per-scenario step playback delay (80..200ms).
+ */
+export function computeVerifyScenarioStepDelayMs(totalScenarios: number): number {
+  const safeCount = Math.max(1, totalScenarios);
+  const raw = Math.round(1050 / safeCount);
+  return Math.min(200, Math.max(80, raw));
+}
+
+/**
+ * Creates the initial BUILDING feedback state immediately when Verify is clicked.
+ */
+export function createVerifyBuildingState(
+  stageId: string,
+  hasMakefileStage = isBuildStage4Active(normalizeStageId(stageId)),
+): VerifyFeedbackState {
+  return {
+    stageId,
+    phase: 'building',
+    outcome: 'in_progress',
+    scenarios: toPendingScenarios(stageId),
+    buildStep: {
+      status: 'running',
+      hasMakefileStage,
+      activePhase: hasMakefileStage ? 'makefile' : 'compile',
+    },
+    isStale: false,
+    isInlineDismissed: false,
+    isModalOpen: false,
+    regressedStageIds: [],
+  };
+}
+
+/**
+ * Advances the active firmware build phase while in BUILDING phase.
+ */
+export function advanceVerifyBuildPhase(
+  state: VerifyFeedbackState | null,
+  phase: VerifyBuildProgressPhase,
+): VerifyFeedbackState | null {
+  if (!state || state.phase !== 'building' || !state.buildStep) {
+    return state;
+  }
+  if (state.buildStep.activePhase === phase) {
+    return state;
+  }
+  return {
+    ...state,
+    buildStep: {
+      ...state.buildStep,
+      activePhase: phase,
+    },
+  };
+}
+
+const BUILD_FAILED_STAGE_LABELS: Partial<Record<BuildStage, string>> = {
+  makefile: 'Makefile 규칙 실패',
+  preprocess: 'clang 컴파일 실패',
+  compile: 'clang 컴파일 실패',
+  link: 'ld.lld 링크 실패',
+};
+
+/**
+ * Formats the single-line firmware build status label on the right side of the build row.
+ */
+export function formatVerifyBuildStepLabel(buildStep: VerifyBuildStepState): string {
+  if (buildStep.status === 'pending') {
+    return '대기';
+  }
+  if (buildStep.status === 'passed') {
+    return buildStep.elapsedMs !== undefined
+      ? `완료 (${Math.round(buildStep.elapsedMs)} ms)`
+      : '완료';
+  }
+  if (buildStep.status === 'failed') {
+    return (
+      (buildStep.failedStage && BUILD_FAILED_STAGE_LABELS[buildStep.failedStage]) ??
+      '빌드 실패'
+    );
+  }
+  if (buildStep.hasMakefileStage) {
+    switch (buildStep.activePhase) {
+      case 'makefile':
+        return '1/3 Makefile 확인…';
+      case 'compile':
+        return '2/3 컴파일 (.c → .o)…';
+      case 'link':
+        return '3/3 링크 (ld.lld)…';
+      default:
+        return '빌드 준비…';
+    }
+  }
+  return buildStep.activePhase === 'link'
+    ? '2/2 링크 (ld.lld)…'
+    : '1/2 컴파일 (.c → .o)…';
+}
+
+/**
+ * Transitions from BUILDING to TESTING after build succeeds, marking the first active scenario running.
+ */
+export function startVerifyScenarioTesting(
+  state: VerifyFeedbackState | null,
+  targetScenarios: readonly VerifyFeedbackScenario[],
+  buildElapsedMs?: number,
+): VerifyFeedbackState | null {
+  if (!state) {
+    return null;
+  }
+  const baseBuildStep = state.buildStep ?? {
+    status: 'running' as const,
+    hasMakefileStage: isBuildStage4Active(normalizeStageId(state.stageId)),
+    activePhase: null,
+  };
+  return {
+    ...state,
+    phase: 'testing',
+    outcome: 'in_progress',
+    buildStep: {
+      ...baseBuildStep,
+      status: 'passed',
+      activePhase: null,
+      elapsedMs: buildElapsedMs,
+    },
+    scenarios: targetScenarios.map((scenario, idx) => ({
+      id: scenario.id,
+      name: scenario.name,
+      status: idx === 0 && scenario.status !== 'pending' ? 'running' : 'pending',
+    })),
+  };
+}
+
+/**
+ * Advances sequential scenario playback: reveals scenarios [0..activeIndex-1] and marks activeIndex running.
+ */
+export function advanceVerifyScenarioPlayback(
+  state: VerifyFeedbackState | null,
+  activeIndex: number,
+  targetScenarios: readonly VerifyFeedbackScenario[],
+): VerifyFeedbackState | null {
+  if (!state || state.phase !== 'testing') {
+    return state;
+  }
+  return {
+    ...state,
+    scenarios: targetScenarios.map((scenario, idx) => {
+      if (idx < activeIndex) {
+        return {
+          id: scenario.id,
+          name: scenario.name,
+          status: scenario.status,
+          ...(scenario.failureSummary ? { failureSummary: scenario.failureSummary } : {}),
+        };
+      }
+      if (idx === activeIndex && scenario.status !== 'pending') {
+        return {
+          id: scenario.id,
+          name: scenario.name,
+          status: 'running',
+        };
+      }
+      return {
+        id: scenario.id,
+        name: scenario.name,
+        status: 'pending',
+      };
+    }),
+  };
+}
+
+/**
+ * Opens the VerifyClearModal for a completed PASS feedback state.
+ */
+export function openVerifyFeedbackModal(
+  state: VerifyFeedbackState | null,
+): VerifyFeedbackState | null {
+  if (!state || state.outcome !== 'pass' || state.isModalOpen) {
+    return state;
+  }
+  return {
+    ...state,
+    isModalOpen: true,
+  };
+}
+
+export interface ApplyVerificationResultOptions {
+  openModal?: boolean;
+  buildStep?: VerifyBuildStepState;
+}
+
 /**
  * Creates a VerifyFeedbackState from a completed VerificationResult.
  */
-export function applyVerificationResult(result: VerificationResult): VerifyFeedbackState {
+export function applyVerificationResult(
+  result: VerificationResult,
+  options?: ApplyVerificationResultOptions,
+): VerifyFeedbackState {
   return {
     stageId: result.stageId,
+    phase: 'done',
     outcome: result.passed ? 'pass' : 'fail',
     scenarios: result.scenarios.map((scenario) => ({
       id: scenario.id,
       name: scenario.name,
       status: scenario.status,
     })),
+    ...(options?.buildStep ? { buildStep: options.buildStep } : {}),
     isStale: false,
     isInlineDismissed: false,
-    isModalOpen: result.passed,
+    isModalOpen: options?.openModal ?? result.passed,
     regressedStageIds: [],
   };
 }
 
+export interface ApplyVerifyBuildErrorOptions {
+  hasMakefileStage?: boolean;
+  scenarios?: readonly VerifyFeedbackScenario[];
+}
+
 /**
- * Creates a VerifyFeedbackState for a build failure during Verify.
+ * Creates a VerifyFeedbackState for a build failure during Verify, preserving pending scenarios.
  */
 export function applyVerifyBuildError(
   stageId: string,
   diagnostics: readonly BuildDiagnostic[],
+  options?: ApplyVerifyBuildErrorOptions,
 ): VerifyFeedbackState {
+  const primaryError = extractPrimaryErrorDiagnostic(diagnostics);
+  const hasMakefileStage =
+    options?.hasMakefileStage ?? isBuildStage4Active(normalizeStageId(stageId));
   return {
     stageId,
+    phase: 'done',
     outcome: 'build_error',
-    scenarios: [],
+    scenarios: options?.scenarios ? [...options.scenarios] : toPendingScenarios(stageId),
+    buildStep: {
+      status: 'failed',
+      hasMakefileStage,
+      activePhase: null,
+      failedStage: primaryError?.stage ?? 'compile',
+    },
     buildErrorSummary: extractBuildErrorSummary(diagnostics),
     isStale: false,
     isInlineDismissed: false,

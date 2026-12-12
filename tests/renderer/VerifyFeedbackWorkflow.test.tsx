@@ -132,11 +132,16 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
       expect(screen.getByTestId('verify-btn')).toBeInTheDocument();
     });
 
+    expect(screen.queryByTestId('testbed-verify-feedback-card')).not.toBeInTheDocument();
+
     fireEvent.click(screen.getByTestId('verify-btn'));
+
+    expect(screen.getByTestId('testbed-verify-feedback-card')).toHaveTextContent('BUILDING');
+    expect(screen.getByTestId('sandbox-run-btn')).toBeDisabled();
 
     await waitFor(
       () => {
-        expect(screen.getByTestId('testbed-verify-feedback-card')).toBeInTheDocument();
+        expect(screen.getByTestId('testbed-verify-feedback-card')).toHaveTextContent('PASS');
       },
       { timeout: 10000 },
     );
@@ -196,7 +201,7 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
 
     await waitFor(
       () => {
-        expect(screen.getByTestId('testbed-verify-feedback-card')).toBeInTheDocument();
+        expect(screen.getByTestId('testbed-verify-feedback-card')).toHaveTextContent('FAIL');
         expect(screen.getByTestId('diagnostics-drawer')).toBeInTheDocument();
       },
       { timeout: 10000 },
@@ -230,7 +235,7 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
 
     await waitFor(
       () => {
-        expect(screen.getByTestId('testbed-verify-feedback-card')).toBeInTheDocument();
+        expect(screen.getByTestId('testbed-verify-feedback-card')).toHaveTextContent('BUILD ERROR');
         expect(screen.getByTestId('diagnostics-drawer')).toBeInTheDocument();
       },
       { timeout: 10000 },
