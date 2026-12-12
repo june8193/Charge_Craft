@@ -75,8 +75,52 @@ function createSubscribable<T>() {
   };
 }
 
-export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): WorkspaceBridgeApi {
-  const service = createWorkspaceService(new InMemoryStorage(), toolchain);
+export interface InMemoryWorkspaceBridgeOptions {
+  storage?: StorageBackend;
+  toolchain?: ToolchainRunner;
+  overrides?: Partial<WorkspaceBridgeApi>;
+}
+
+function isToolchainRunner(
+  value: ToolchainRunner | InMemoryWorkspaceBridgeOptions,
+): value is ToolchainRunner {
+  return 'executePlan' in value && typeof value.executePlan === 'function';
+}
+
+function applyBridgeOverrides(
+  base: WorkspaceBridgeApi,
+  overrides?: Partial<WorkspaceBridgeApi>,
+): WorkspaceBridgeApi {
+  if (!overrides) {
+    return base;
+  }
+  const merged = { ...base } as Record<string, unknown>;
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value !== undefined) {
+      merged[key] = value;
+    }
+  }
+  return merged as unknown as WorkspaceBridgeApi;
+}
+
+/**
+ * Creates an in-memory WorkspaceBridgeApi adapter for renderer and contract tests.
+ * Accepts either a legacy ToolchainRunner argument or a configuration object.
+ */
+export function createInMemoryWorkspaceBridge(
+  toolchainOrOptions?: ToolchainRunner | InMemoryWorkspaceBridgeOptions,
+): WorkspaceBridgeApi {
+  const options: InMemoryWorkspaceBridgeOptions =
+    toolchainOrOptions === undefined
+      ? {}
+      : isToolchainRunner(toolchainOrOptions)
+        ? { toolchain: toolchainOrOptions }
+        : toolchainOrOptions;
+
+  const service = createWorkspaceService(
+    options.storage ?? new InMemoryStorage(),
+    options.toolchain,
+  );
   const stateSyncBus = createSubscribable<AuxiliarySyncState>();
   const commandBus = createSubscribable<AuxiliaryCommand>();
   const closedBus = createSubscribable<AuxiliaryClosedEvent>();
@@ -114,7 +158,7 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
     onAuxiliaryClosed: (ev) => closedBus.emit(ev),
   });
 
-    return {
+  const baseBridge: WorkspaceBridgeApi = {
     loadWorkspace: (viewport) => service.load(viewport),
     saveWorkspace: (payload) => service.save(payload),
     resetWorkspace: (viewport) => service.reset(viewport),
@@ -152,6 +196,7 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
     quitAndInstallUpdate: async () => false,
     onUpdateStatus: (listener) => updateStatusBus.subscribe(listener),
   };
+  return applyBridgeOverrides(baseBridge, options.overrides);
 }
 
 export function createWorkspaceService(storage: StorageBackend, toolchain?: ToolchainRunner) {
