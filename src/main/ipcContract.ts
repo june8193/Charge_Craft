@@ -1,5 +1,7 @@
 import type { BuildConfiguration } from '../core/build/BuildConfig';
 import type { BuildResult } from '../core/build/BuildEngine';
+import type { BuildDiagnostic } from '../core/build/DiagnosticsParser';
+import type { NavigationLocation } from '../core/editor/NavigationHistory';
 import type { ListSavesResult } from '../core/persistence/SaveDirectoryStore';
 import type { SaveSummary } from '../core/persistence/SaveSchema';
 import type {
@@ -89,6 +91,13 @@ export interface AuxiliaryClosedEvent {
   target: AuxiliaryWindowTarget;
 }
 
+export interface AuxiliaryJumpLocation {
+  filePath: string;
+  line: number;
+  column?: number | null;
+  seq: number;
+}
+
 export interface AuxiliarySyncState {
   activeStageId: string;
   playerFiles: readonly PlayerFileRecord[];
@@ -99,13 +108,21 @@ export interface AuxiliarySyncState {
   cursorSnapshot: SimulationSnapshot | null;
   isSnapshotCursorActive: boolean;
   scopeFrames: readonly ScopeWaveformFrame[];
+  includeDirs: readonly string[];
+  diagnostics: readonly BuildDiagnostic[];
+  auxJumpToLocation?: AuxiliaryJumpLocation | null;
 }
 
 export type AuxiliaryCommand =
   | { type: 'code-change'; filePath: string; content: string }
   | { type: 'toggle-breakpoint'; filePath: string; line: number }
   | { type: 'select-snapshot-cycle'; cycle: number | null }
-  | { type: 'open-manual-section'; manualSectionId: string };
+  | { type: 'open-manual-section'; manualSectionId: string }
+  | {
+      type: 'navigate-to-location';
+      target: NavigationLocation;
+      origin?: NavigationLocation | null;
+    };
 
 export interface WorkspaceSnapshotDto {
   hasSavedWorkspace: boolean;

@@ -202,6 +202,8 @@ describe('AuxiliaryWindowManager', () => {
       cursorSnapshot: null,
       isSnapshotCursorActive: false,
       scopeFrames: [],
+      includeDirs: [],
+      diagnostics: [],
     };
     bridge.syncAuxiliaryState!(sampleState);
     expect(receivedStates).toHaveLength(1);

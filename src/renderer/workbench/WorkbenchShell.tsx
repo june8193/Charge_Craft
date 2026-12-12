@@ -88,6 +88,7 @@ import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
 import {
   formatAuxiliaryResourceKey,
   type AppUpdateStatus,
+  type AuxiliaryJumpLocation,
   type AuxiliarySyncState,
   type WorkspaceBridgeApi,
   type WorkspaceSavePayload,
@@ -1249,6 +1250,11 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const displayedSnapshot = cursorSnapshot ?? simSnapshot;
 
+  const [auxJumpToLocation, setAuxJumpToLocation] = useState<AuxiliaryJumpLocation | null>(null);
+  const navigateWithHistoryRef = useRef<
+    (target: NavigationLocation, originOverride?: NavigationLocation | null) => void
+  >(() => {});
+
   const buildAuxSyncState = useCallback(
     (): AuxiliarySyncState => ({
       activeStageId,
@@ -1260,11 +1266,17 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       cursorSnapshot,
       isSnapshotCursorActive: cursorSnapshot !== null,
       scopeFrames,
+      includeDirs: buildConfig.includeDirs,
+      diagnostics,
+      auxJumpToLocation,
     }),
     [
       activeStageId,
+      auxJumpToLocation,
       breakpoints,
+      buildConfig.includeDirs,
       cursorSnapshot,
+      diagnostics,
       dirtyPaths,
       displayedSnapshot,
       playerFiles,
@@ -1308,6 +1320,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         simClientRef.current?.querySnapshotAtCycle(cmd.cycle);
       } else if (cmd.type === 'open-manual-section') {
         openManualSection(cmd.manualSectionId);
+      } else if (cmd.type === 'navigate-to-location') {
+        navigateWithHistoryRef.current(cmd.target, cmd.origin ?? null);
       }
     });
     return () => {
@@ -1384,6 +1398,17 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const handleNavigateToLocation = useCallback(
     (target: NavigationLocation) => {
+      const poppedKey = formatAuxiliaryResourceKey({ kind: 'file', path: target.file });
+      if (poppedOutTabsRef.current.has(poppedKey)) {
+        void bridge.openAuxiliaryWindow({ kind: 'file', path: target.file });
+        setAuxJumpToLocation((prev) => ({
+          filePath: target.file,
+          line: target.line,
+          column: target.column,
+          seq: (prev?.seq ?? 0) + 1,
+        }));
+        return;
+      }
       updateLayout(
         (prev) => openEditorTab(prev, { kind: 'file', path: target.file }, getViewportSize()),
         false,
@@ -1394,7 +1419,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         seq: (prev?.seq ?? 0) + 1,
       }));
     },
-    [updateLayout],
+    [bridge, updateLayout],
   );
 
   const {
@@ -1412,6 +1437,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     onCursorChange: handleEditorCursorChange,
   });
   resetNavigationStateRef.current = resetNavigationState;
+  navigateWithHistoryRef.current = navigateWithHistory;
 
   useEffect(() => {
     if (screen !== 'workbench' || layout?.activeMode !== 'lab') {
