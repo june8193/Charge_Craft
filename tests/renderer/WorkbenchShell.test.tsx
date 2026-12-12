@@ -1581,4 +1581,60 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     });
     expect(closeAllAuxSpy).not.toHaveBeenCalled();
   });
+
+  it('flushes pending debounced save on dirty update restart confirm and syncs aux code-change & toggle-breakpoint through session', async () => {
+    const baseBridge = createInMemoryWorkspaceBridge();
+    const saveWorkspaceSpy = vi.fn(baseBridge.saveWorkspace);
+    const quitAndInstallUpdate = vi.fn(async () => true);
+    let auxCommandListener: ((cmd: Parameters<Parameters<WorkspaceBridgeApi['onAuxiliaryCommand']>[0]>[0]) => void) | null = null;
+
+    const bridge: WorkspaceBridgeApi = {
+      ...baseBridge,
+      saveWorkspace: saveWorkspaceSpy,
+      getUpdateStatus: async () => ({ state: 'downloaded', version: '2.1.0', source: 'auto' }),
+      quitAndInstallUpdate,
+      onAuxiliaryCommand: (listener) => {
+        auxCommandListener = listener;
+        return () => {
+          auxCommandListener = null;
+        };
+      },
+    };
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
+      expect(screen.getByTestId('update-banner')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
+    saveWorkspaceSpy.mockClear();
+
+    // Aux code-change marks src/main.c dirty in session and schedules debounced save
+    act(() => {
+      auxCommandListener?.({
+        type: 'code-change',
+        filePath: 'src/main.c',
+        content: '// edited from aux window\nint main(void) { return 0; }\n',
+      });
+      auxCommandListener?.({
+        type: 'toggle-breakpoint',
+        filePath: 'src/main.c',
+        line: 2,
+      });
+    });
+
+    expect(screen.getByTestId('explorer-dirty-src/main.c')).toBeInTheDocument();
+    expect(saveWorkspaceSpy).not.toHaveBeenCalled();
+
+    // Triggering install opens dirty modal; confirming flushes pending save immediately before quitAndInstallUpdate
+    fireEvent.click(screen.getByTestId('update-banner-install'));
+    expect(screen.getByTestId('update-dirty-confirm-modal')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('update-dirty-confirm-btn'));
+
+    expect(saveWorkspaceSpy).toHaveBeenCalledTimes(1);
+    expect(saveWorkspaceSpy.mock.calls[0]?.[0].playerFiles.find((f) => f.path === 'src/main.c')?.content).toContain(
+      '// edited from aux window',
+    );
+    expect(quitAndInstallUpdate).toHaveBeenCalledTimes(1);
+  });
 });

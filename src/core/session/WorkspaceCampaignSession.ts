@@ -1,4 +1,4 @@
-import type { BuildDiagnostic } from '../build/DiagnosticsParser';
+import type { BuildDiagnostic, DiagnosticQuickFix } from '../build/DiagnosticsParser';
 import type { BuildResult } from '../build/BuildEngine';
 import type { ParsedElf } from '../build/ElfParser';
 import {
@@ -59,6 +59,8 @@ import {
 import {
   applyVerificationResult,
   applyVerifyBuildError,
+  dismissVerifyFeedbackInline,
+  dismissVerifyFeedbackModal,
   extractRegressedStageIds,
   markVerifyFeedbackStale,
   mergeVerifyRegressions,
@@ -221,6 +223,104 @@ export class WorkspaceCampaignSession {
     this.clearPendingDebounceTimer();
     const dto = await this.persistence.resetWorkspace(this.getViewport());
     return this.applyAndFinalizeLoadedDto(dto);
+  }
+
+  async applyImportedSnapshot(
+    dto: WorkspaceSnapshotDto,
+  ): Promise<WorkspaceCampaignSessionSnapshot> {
+    return this.applyAndFinalizeLoadedDto(dto);
+  }
+
+  updateLayout(
+    updater: (prev: DockedWorkbenchLayout) => DockedWorkbenchLayout,
+    options?: { immediate?: boolean },
+  ): void {
+    if (!this.layout) {
+      return;
+    }
+    const viewport = this.getViewport();
+    this.layout = clampDockedWorkbenchLayout(updater(this.layout), viewport);
+    this.commitAndNotify();
+    if (options?.immediate ?? true) {
+      void this.persistNow();
+    } else {
+      this.schedulePersist();
+    }
+  }
+
+  updateBuildConfig(nextConfig: BuildConfiguration): void {
+    if (!this.layout) {
+      return;
+    }
+    this.buildConfig = nextConfig;
+    this.invalidateBuildAndVerify();
+    this.commitAndNotify();
+    void this.persistNow();
+  }
+
+  setDiagnostics(diagnostics: readonly BuildDiagnostic[]): void {
+    this.diagnostics = [...diagnostics];
+    this.commitAndNotify();
+  }
+
+  dismissVerifyFeedbackInline(): void {
+    const next = dismissVerifyFeedbackInline(this.verifyFeedback);
+    if (next === this.verifyFeedback) {
+      return;
+    }
+    this.verifyFeedback = next;
+    this.commitAndNotify();
+  }
+
+  dismissVerifyFeedbackModal(): void {
+    const next = dismissVerifyFeedbackModal(this.verifyFeedback);
+    if (next === this.verifyFeedback) {
+      return;
+    }
+    this.verifyFeedback = next;
+    this.commitAndNotify();
+  }
+
+  setActiveSaveName(name: string): void {
+    this.activeSaveName = name;
+    this.commitAndNotify();
+  }
+
+  clearActiveSaveMeta(hasSavedWorkspace: boolean): void {
+    this.activeSaveId = null;
+    this.activeSaveName = undefined;
+    this.hasSavedWorkspace = hasSavedWorkspace;
+    this.commitAndNotify();
+  }
+
+  applyQuickFix(fix: DiagnosticQuickFix): SessionMutationResult {
+    return this.withLoadedLayout((layout) => {
+      const target = this.vfs.read(fix.file);
+      if (!target) {
+        return { ok: false, error: `파일을 찾을 수 없습니다: ${fix.file}` };
+      }
+      if (target.readonly) {
+        return { ok: false, error: `읽기 전용 시스템 파일은 수정할 수 없습니다: ${fix.file}` };
+      }
+      const lines = target.content.split(/\r?\n/);
+      const lineIdx = Math.max(0, Math.min(fix.line - 1, lines.length - 1));
+      lines[lineIdx] = fix.replacementLine;
+      const nextContent = lines.join('\n');
+      const vfsRes = this.runVfsMutation(() => {
+        this.vfs.write(fix.file, nextContent);
+      });
+      if (!vfsRes.ok) {
+        return vfsRes;
+      }
+
+      this.diagnostics = this.diagnostics.filter((d) => d.quickFix !== fix);
+      this.layout = clampDockedWorkbenchLayout(
+        openEditorTab(layout, { kind: 'file', path: fix.file }, this.getViewport()),
+        this.getViewport(),
+      );
+      this.finalizeStructuralMutation(true);
+      return { ok: true };
+    });
   }
 
   updateFileContent(path: string, content: string): SessionMutationResult {
@@ -529,7 +629,7 @@ export class WorkspaceCampaignSession {
       return result;
     }
     if (result.ok) {
-      this.diagnostics = [];
+      this.diagnostics = [...(result.diagnostics ?? [])];
       this.elfDirty = false;
       this.cachedElf = result.elf;
     } else {
@@ -611,8 +711,8 @@ export class WorkspaceCampaignSession {
     }
   }
 
-  async flushPendingSave(): Promise<WorkspaceSnapshotDto | null> {
-    if (this.debounceTimer === null && this.dirtyPaths.size === 0) {
+  async flushPendingSave(options?: { force?: boolean }): Promise<WorkspaceSnapshotDto | null> {
+    if (!options?.force && this.debounceTimer === null && this.dirtyPaths.size === 0) {
       return this.pendingPersistPromise;
     }
     return this.persistNow();

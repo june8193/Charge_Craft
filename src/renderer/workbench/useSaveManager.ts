@@ -6,7 +6,6 @@ import {
 import type {
   SaveSummary,
   WorkspaceBridgeApi,
-  WorkspaceSnapshotDto,
 } from '../../main/ipcContract';
 import { getViewportSize } from './viewport';
 import { downloadZipBlob } from './zipDownload';
@@ -24,27 +23,22 @@ export function formatCertLabel(certId?: string): string | undefined {
 
 interface UseSaveManagerOptions {
   bridge: WorkspaceBridgeApi;
-  resetTransientSessionState: () => void;
-  clearPendingSaveTimer: () => void;
-  onUpdateHasSavedWorkspace: (hasSaved: boolean) => void;
+  activeSaveId: string | null;
+  onRenameActiveSave: (name: string) => void;
+  onDeleteActiveSave: (hasOkSave: boolean) => void;
+  onImportSave?: () => void;
 }
 
 export function useSaveManager({
   bridge,
-  resetTransientSessionState,
-  clearPendingSaveTimer,
-  onUpdateHasSavedWorkspace,
+  activeSaveId,
+  onRenameActiveSave,
+  onDeleteActiveSave,
+  onImportSave,
 }: UseSaveManagerOptions) {
-  const [activeSaveId, setActiveSaveId] = useState<string | null>(null);
-  const [activeSaveName, setActiveSaveName] = useState<string | undefined>(undefined);
   const [saveList, setSaveList] = useState<SaveSummary[]>([]);
   const [lastActiveSaveId, setLastActiveSaveId] = useState<string | null>(null);
   const [isSaveManagerOpen, setIsSaveManagerOpen] = useState(false);
-
-  const syncActiveSaveMeta = useCallback((snapshot: WorkspaceSnapshotDto) => {
-    setActiveSaveId(snapshot.activeSaveId ?? null);
-    setActiveSaveName(snapshot.activeSaveName);
-  }, []);
 
   const refreshSaveList = useCallback(async () => {
     const listed = await bridge.listSaves();
@@ -65,25 +59,15 @@ export function useSaveManager({
     setIsSaveManagerOpen(true);
   }, [refreshSaveList]);
 
-  const loadSaveFromManager = useCallback(
-    async (saveId: string): Promise<WorkspaceSnapshotDto> => {
-      clearPendingSaveTimer();
-      await bridge.closeAllAuxiliaryWindows();
-      resetTransientSessionState();
-      return bridge.loadSave(saveId, getViewportSize());
-    },
-    [bridge, clearPendingSaveTimer, resetTransientSessionState],
-  );
-
   const renameSaveFromManager = useCallback(
     async (saveId: string, newName: string) => {
       const updated = await bridge.renameSave(saveId, newName);
       if (activeSaveId === saveId) {
-        setActiveSaveName(updated.name);
+        onRenameActiveSave(updated.name);
       }
       await refreshSaveList();
     },
-    [activeSaveId, bridge, refreshSaveList],
+    [activeSaveId, bridge, onRenameActiveSave, refreshSaveList],
   );
 
   const duplicateSaveFromManager = useCallback(
@@ -100,12 +84,10 @@ export function useSaveManager({
       setSaveList(listed.saves);
       setLastActiveSaveId(listed.lastActiveSaveId);
       if (activeSaveId === saveId) {
-        setActiveSaveId(null);
-        setActiveSaveName(undefined);
-        onUpdateHasSavedWorkspace(listed.saves.some((s) => s.status === 'ok'));
+        onDeleteActiveSave(listed.saves.some((s) => s.status === 'ok'));
       }
     },
-    [activeSaveId, bridge, onUpdateHasSavedWorkspace],
+    [activeSaveId, bridge, onDeleteActiveSave, refreshSaveList],
   );
 
   const exportSaveZipFromManager = useCallback(
@@ -124,23 +106,19 @@ export function useSaveManager({
         viewport: getViewportSize(),
       });
       await refreshSaveList();
-      onUpdateHasSavedWorkspace(true);
+      onImportSave?.();
     },
-    [bridge, onUpdateHasSavedWorkspace, refreshSaveList],
+    [bridge, onImportSave, refreshSaveList],
   );
 
   return {
-    activeSaveId,
-    activeSaveName,
     saveList,
     lastActiveSaveId,
     isSaveManagerOpen,
     setIsSaveManagerOpen,
     recentOkSave,
-    syncActiveSaveMeta,
     refreshSaveList,
     openSaveManager,
-    loadSaveFromManager,
     renameSaveFromManager,
     duplicateSaveFromManager,
     deleteSaveFromManager,

@@ -692,4 +692,77 @@ int main(void) { gpio_init_outputs(); while (1) { gpio_set_status_led(true); } r
 
     session.dispose();
   });
+
+  it('supports layout, buildConfig, quickFix, feedback dismissal, forced flush, and imported snapshot commands', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const saveSpy = vi.fn(bridge.saveWorkspace);
+    const session = new WorkspaceCampaignSession({
+      persistence: { ...bridge, saveWorkspace: saveSpy },
+    });
+    await session.loadWorkspace();
+    saveSpy.mockClear();
+
+    // updateLayout (immediate)
+    session.updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }));
+    expect(session.getSnapshot().layout?.activeMode).toBe('tech_tree');
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+
+    // updateBuildConfig invalidates build & persists
+    saveSpy.mockClear();
+    const nextConfig = {
+      ...session.getSnapshot().buildConfig,
+      optLevel: '-O2' as const,
+    };
+    session.updateBuildConfig(nextConfig);
+    expect(session.getSnapshot().buildConfig.optLevel).toBe('-O2');
+    expect(session.getSnapshot().elfDirty).toBe(true);
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+
+    // applyQuickFix writes through VFS, increments mtimeSeq, clears matching diag
+    const beforeSeq =
+      session.getSnapshot().playerFiles.find((f) => f.path === 'src/main.c')?.mtimeSeq ?? 0;
+    const fix = {
+      label: 'Fix line 1',
+      file: 'src/main.c',
+      line: 1,
+      replacementLine: '// fixed by quickfix',
+    };
+    session.setDiagnostics([
+      {
+        stage: 'compile',
+        stageLabel: 'Compile',
+        severity: 'error',
+        message: 'err',
+        explanation: 'exp',
+        file: 'src/main.c',
+        line: 1,
+        column: 1,
+        manualSectionId: 'mcu-gpio',
+        quickFix: fix,
+      },
+    ]);
+    expect(session.applyQuickFix(fix).ok).toBe(true);
+    const fixedFile = session.getSnapshot().playerFiles.find((f) => f.path === 'src/main.c');
+    expect(fixedFile?.content.startsWith('// fixed by quickfix')).toBe(true);
+    expect(fixedFile?.mtimeSeq).toBeGreaterThan(beforeSeq);
+    expect(session.getSnapshot().diagnostics).toHaveLength(0);
+
+    // forced flush persists even with no dirtyPaths or pending timer
+    saveSpy.mockClear();
+    await session.flushPendingSave({ force: true });
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+
+    // applyImportedSnapshot resets transient state and applies imported DTO
+    session.toggleBreakpoint('src/main.c', 1);
+    expect(session.getSnapshot().breakpoints).toHaveLength(1);
+    const importedDto = await bridge.loadWorkspace({ width: 1280, height: 800 });
+    await session.applyImportedSnapshot({
+      ...importedDto,
+      layout: { ...importedDto.layout, activeMode: 'tech_tree' },
+    });
+    expect(session.getSnapshot().breakpoints).toHaveLength(0);
+    expect(session.getSnapshot().layout?.activeMode).toBe('tech_tree');
+
+    session.dispose();
+  });
 });
