@@ -507,6 +507,8 @@ export function CodeMirrorEditor({
             '.cm-scroller': {
               overflow: 'auto',
               fontFamily: "'JetBrains Mono', Consolas, 'Courier New', monospace",
+              fontVariantLigatures: 'none',
+              fontFeatureSettings: '"liga" 0, "calt" 0',
             },
             '.cm-gutters': {
               backgroundColor: '#1f1f23',
