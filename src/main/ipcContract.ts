@@ -160,7 +160,6 @@ export interface WorkspaceBridgeApi {
   buildVerify(
     playerFiles: PlayerFileRecord[],
     stageId: string,
-    cachedMainObjectBytes?: Uint8Array,
     buildConfig?: BuildConfiguration,
   ): Promise<BuildResult>;
   openAuxiliaryWindow?(target: AuxiliaryWindowTarget): Promise<AuxiliaryOpenResult>;

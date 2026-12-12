@@ -246,7 +246,6 @@ void ISR_ADC0(void);
     const build = await new BuildEngine(new NativeCompilerToolchain()).buildVerify(
       vfs,
       '2-4',
-      undefined,
       createDefaultBuildConfiguration(vfs.getPlayerFiles()),
     );
     expect(build.ok ? '' : build.rawLog).toBe('');

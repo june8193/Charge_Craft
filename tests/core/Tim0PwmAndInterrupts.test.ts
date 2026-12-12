@@ -311,7 +311,6 @@ uint32_t tim0_get_tick_count(void) {
     const build = await engine.buildVerify(
       vfs,
       '2-3',
-      undefined,
       createDefaultBuildConfiguration(vfs.getPlayerFiles()),
     );
     expect(build.ok ? '' : build.rawLog).toBe('');
@@ -342,7 +341,6 @@ uint32_t tim0_get_tick_count(void) {
     const wrongPscBuild = await engine.buildVerify(
       wrongPscVfs,
       '2-3',
-      undefined,
       createDefaultBuildConfiguration(wrongPscVfs.getPlayerFiles()),
     );
     expect(wrongPscBuild.ok).toBe(true);
@@ -366,7 +364,6 @@ uint32_t tim0_get_tick_count(void) {
     const missingW1cBuild = await engine.buildVerify(
       missingW1cVfs,
       '2-3',
-      undefined,
       createDefaultBuildConfiguration(missingW1cVfs.getPlayerFiles()),
     );
     expect(missingW1cBuild.ok).toBe(true);

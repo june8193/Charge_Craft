@@ -138,7 +138,7 @@ describe('Ch 3 Diamond Tech Tree, 3-1 & B2 Curriculum, and Reference Manual', ()
 
     const bridge = createInMemoryWorkspaceBridge(new NativeCompilerToolchain());
     // Without .h dependency in Makefile -> buildVerify('3-1') fails with stale .o diagnostic
-    const staleBuild = await bridge.buildVerify(ensured.playerFiles, '3-1', undefined, injected.buildConfig);
+    const staleBuild = await bridge.buildVerify(ensured.playerFiles, '3-1', injected.buildConfig);
     expect(staleBuild.ok).toBe(false);
     if (!staleBuild.ok) {
       expect(staleBuild.failedStage).toBe('makefile');
@@ -152,7 +152,7 @@ describe('Ch 3 Diamond Tech Tree, 3-1 & B2 Curriculum, and Reference Manual', ()
         ? { ...f, content: `${f.content}\nbuild/src/make_lab.o: include/make_lab.h\n`, mtimeSeq: f.mtimeSeq + 1 }
         : f,
     );
-    const fixedBuild = await bridge.buildVerify(fixedFiles, '3-1', undefined, injected.buildConfig);
+    const fixedBuild = await bridge.buildVerify(fixedFiles, '3-1', injected.buildConfig);
     expect(fixedBuild.ok).toBe(true);
     if (!fixedBuild.ok) return;
 
@@ -194,7 +194,7 @@ describe('Ch 3 Diamond Tech Tree, 3-1 & B2 Curriculum, and Reference Manual', ()
 
     const bridge = createInMemoryWorkspaceBridge(new NativeCompilerToolchain());
     // Starter B2 (> 64KB .bss) triggers ld.lld RAM overflow diagnostic
-    const overflowBuild = await bridge.buildVerify(ensured.playerFiles, 'b2', undefined, injected.buildConfig);
+    const overflowBuild = await bridge.buildVerify(ensured.playerFiles, 'b2', injected.buildConfig);
     expect(overflowBuild.ok).toBe(false);
     if (!overflowBuild.ok) {
       expect(overflowBuild.failedStage).toBe('link');
@@ -213,7 +213,7 @@ describe('Ch 3 Diamond Tech Tree, 3-1 & B2 Curriculum, and Reference Manual', ()
         : f,
     );
 
-    const okBuild = await bridge.buildVerify(optimizedFiles, 'b2', undefined, injected.buildConfig);
+    const okBuild = await bridge.buildVerify(optimizedFiles, 'b2', injected.buildConfig);
     expect(okBuild.ok).toBe(true);
     if (!okBuild.ok) return;
 

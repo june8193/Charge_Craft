@@ -85,14 +85,12 @@ const api: WorkspaceBridgeApi = {
   buildVerify: (
     playerFiles: PlayerFileRecord[],
     stageId: string,
-    cachedMainObjectBytes?: Uint8Array,
     buildConfig?: BuildConfiguration,
   ) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.BUILD_VERIFY,
       playerFiles,
       stageId,
-      cachedMainObjectBytes,
       buildConfig,
     ),
   openAuxiliaryWindow: (target: AuxiliaryWindowTarget) =>

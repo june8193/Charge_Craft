@@ -72,13 +72,13 @@ describe('BuildEngine.buildVerify Stage 3-1 unification', () => {
     const vfs = createStage31Vfs(validMakefile);
     const cache: IncrementalBuildCache = { targets: {} };
 
-    const first = await engine.buildVerify(vfs, '3-1', undefined, undefined, { cache });
+    const first = await engine.buildVerify(vfs, '3-1', undefined, { cache });
     expect(first.ok).toBe(true);
     if (first.ok) {
       expect(first.targetStatuses?.['build/src/main.o']).toBe('Rebuilt');
     }
 
-    const second = await engine.buildVerify(vfs, '3-1', undefined, undefined, { cache });
+    const second = await engine.buildVerify(vfs, '3-1', undefined, { cache });
     expect(second.ok).toBe(true);
     if (second.ok) {
       expect(second.targetStatuses?.['build/src/main.o']).toBe('Cached');

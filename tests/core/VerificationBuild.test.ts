@@ -15,15 +15,11 @@ describe('BuildEngine.buildVerify (Stage 1-2 Harness Link)', () => {
     });
   }
 
-  it('links cached main.o + verify_harness_1_1.o + crt0_verify.o via ld.lld -e __verify_main without modifying src/main.c', async () => {
+  it('links main.o + verify_harness_1_1.o + crt0_verify.o via ld.lld -e __verify_main without modifying src/main.c', async () => {
     const vfs = createVfs(STAGE_1_1_STARTER_MAIN_C);
     const beforeSource = vfs.read('src/main.c')?.content;
 
-    const normalBuild = await engine.build(vfs);
-    expect(normalBuild.ok).toBe(true);
-    if (!normalBuild.ok) return;
-
-    const verifyBuild = await engine.buildVerify(vfs, '1-2', normalBuild.objectBytes);
+    const verifyBuild = await engine.buildVerify(vfs, '1-2');
     if (!verifyBuild.ok) {
       throw new Error(`Expected verify build success, got (${verifyBuild.failedStage}): ${verifyBuild.rawLog}`);
     }

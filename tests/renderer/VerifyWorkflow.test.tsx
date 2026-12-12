@@ -31,8 +31,8 @@ function createPersistentRealBridge(storage: InMemoryStorage): WorkspaceBridgeAp
     saveWorkspace: (payload) => service.save(payload),
     buildProject: (playerFiles, stageId, buildConfig) =>
       service.build(playerFiles, stageId, buildConfig),
-    buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
-      service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig),
+    buildVerify: (playerFiles, stageId, buildConfig) =>
+      service.buildVerify(playerFiles, stageId, buildConfig),
   };
 }
 

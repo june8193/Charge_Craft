@@ -217,8 +217,6 @@ export class NativeCompilerToolchain implements ToolchainRunner {
 
       const preprocessedByFile: Record<string, string> = {};
       const objectsByPath: Record<string, Uint8Array> = {};
-      let firstPreprocessed = '';
-      let firstObjectBytes: Uint8Array | undefined;
 
       if (plan.cachedObjectsByPath) {
         for (const [rawObjPath, objBytes] of Object.entries(plan.cachedObjectsByPath)) {
@@ -226,11 +224,7 @@ export class NativeCompilerToolchain implements ToolchainRunner {
           const fullObjPath = join(workDir, safeObjPath);
           mkdirSync(dirname(fullObjPath), { recursive: true });
           writeFileSync(fullObjPath, objBytes);
-          const copy = new Uint8Array(objBytes);
-          objectsByPath[safeObjPath] = copy;
-          if (!firstObjectBytes) {
-            firstObjectBytes = copy;
-          }
+          objectsByPath[safeObjPath] = new Uint8Array(objBytes);
         }
       }
 
@@ -244,10 +238,6 @@ export class NativeCompilerToolchain implements ToolchainRunner {
           workDir,
           logs,
           'compile',
-          {
-            preprocessedSource: firstPreprocessed || undefined,
-            objectBytes: firstObjectBytes,
-          },
         );
         if (syntaxFail) return syntaxFail;
       }
@@ -265,18 +255,10 @@ export class NativeCompilerToolchain implements ToolchainRunner {
             workDir,
             logs,
             'preprocess',
-            {
-              preprocessedSource: firstPreprocessed || undefined,
-              objectBytes: firstObjectBytes,
-            },
           );
           if (ppFail) return ppFail;
 
-          const ppText = readFileSync(join(workDir, safePp), 'utf8');
-          preprocessedByFile[safeSrc] = ppText;
-          if (!firstPreprocessed) {
-            firstPreprocessed = ppText;
-          }
+          preprocessedByFile[safeSrc] = readFileSync(join(workDir, safePp), 'utf8');
         }
 
         mkdirSync(dirname(join(workDir, safeObj)), { recursive: true });
@@ -286,23 +268,14 @@ export class NativeCompilerToolchain implements ToolchainRunner {
           workDir,
           logs,
           'compile',
-          {
-            preprocessedSource: firstPreprocessed || undefined,
-            objectBytes: firstObjectBytes,
-          },
         );
         if (compileFail) return compileFail;
 
         if (step.collectObject !== false) {
-          const objBytes = new Uint8Array(readFileSync(join(workDir, safeObj)));
-          objectsByPath[safeObj] = objBytes;
-          if (!firstObjectBytes) {
-            firstObjectBytes = objBytes;
-          }
+          objectsByPath[safeObj] = new Uint8Array(readFileSync(join(workDir, safeObj)));
         }
       }
 
-      const objectBytes = firstObjectBytes ?? new Uint8Array(0);
       const safeLinkerScript = validateVfsPath(plan.linkStep.linkerScriptPath);
       const safeLinkObjects = plan.linkStep.objectPaths.map((objPath) => validateVfsPath(objPath));
       const safeElfPath = validateVfsPath(plan.linkStep.outputElfPath);
@@ -323,10 +296,6 @@ export class NativeCompilerToolchain implements ToolchainRunner {
         workDir,
         logs,
         'link',
-        {
-          preprocessedSource: firstPreprocessed || undefined,
-          objectBytes,
-        },
       );
       if (linkFail) return linkFail;
 
@@ -334,9 +303,7 @@ export class NativeCompilerToolchain implements ToolchainRunner {
 
       return {
         ok: true,
-        preprocessedSource: firstPreprocessed,
         preprocessedByFile,
-        objectBytes,
         objectsByPath,
         elfBytes,
         rawLog: logs.join('\n').trim(),
@@ -360,7 +327,6 @@ export class NativeCompilerToolchain implements ToolchainRunner {
     workDir: string,
     logs: string[],
     failedStage: NonNullable<ToolchainBuildOutput['failedStage']>,
-    extra: Partial<Pick<ToolchainBuildOutput, 'preprocessedSource' | 'objectBytes'>> = {},
   ): Promise<ToolchainBuildOutput | null> {
     const res = await execFileNoShell(executable, args, workDir);
     if (res.stderr) logs.push(res.stderr);
@@ -368,7 +334,6 @@ export class NativeCompilerToolchain implements ToolchainRunner {
       return {
         ok: false,
         failedStage,
-        ...extra,
         rawLog: logs.join('\n').trim(),
       };
     }

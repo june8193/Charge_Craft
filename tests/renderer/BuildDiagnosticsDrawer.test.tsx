@@ -14,7 +14,6 @@ describe('Editor Build & Dual-View Diagnostics Drawer', () => {
       preprocessedByFile: {
         'src/main.c': 'typedef unsigned int uint32_t;\nint main(void) { return 0; }\n',
       },
-      objectBytes: new Uint8Array([1, 2, 3]),
       objectSymbolsByPath: { 'build/src/main.o': [] },
       elfBytes: new Uint8Array([0x7f, 0x45, 0x4c, 0x46]),
       elf: {

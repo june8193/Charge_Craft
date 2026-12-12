@@ -915,7 +915,6 @@ describe('VerificationRunner (Stages 2-1, 2-2, B1 E2E)', () => {
     const brokenBuild = await engine.buildVerify(
       vfsBroken,
       '2-1',
-      undefined,
       createDefaultBuildConfiguration(vfsBroken.getPlayerFiles()),
     );
     expect(brokenBuild.ok).toBe(false);
@@ -945,7 +944,6 @@ describe('VerificationRunner (Stages 2-1, 2-2, B1 E2E)', () => {
     const macroBuild = await engine.buildVerify(
       vfsMacroBug,
       '2-1',
-      undefined,
       createDefaultBuildConfiguration(vfsMacroBug.getPlayerFiles()),
     );
     expect(macroBuild.ok, macroBuild.ok ? '' : macroBuild.rawLog).toBe(true);
@@ -980,7 +978,6 @@ describe('VerificationRunner (Stages 2-1, 2-2, B1 E2E)', () => {
     const goldenBuild = await engine.buildVerify(
       vfsGolden,
       '2-1',
-      undefined,
       createDefaultBuildConfiguration(vfsGolden.getPlayerFiles()),
     );
     expect(goldenBuild.ok).toBe(true);
@@ -1019,7 +1016,6 @@ describe('VerificationRunner (Stages 2-1, 2-2, B1 E2E)', () => {
     const brokenBuild = await engine.buildVerify(
       vfsBroken,
       '2-2',
-      undefined,
       createDefaultBuildConfiguration(vfsBroken.getPlayerFiles()),
     );
     expect(brokenBuild.ok).toBe(false);
@@ -1052,7 +1048,6 @@ describe('VerificationRunner (Stages 2-1, 2-2, B1 E2E)', () => {
     const goldenBuild = await engine.buildVerify(
       vfsGolden,
       '2-2',
-      undefined,
       createDefaultBuildConfiguration(vfsGolden.getPlayerFiles()),
     );
     expect(goldenBuild.ok).toBe(true);
@@ -1087,7 +1082,7 @@ describe('VerificationRunner (Stages 2-1, 2-2, B1 E2E)', () => {
       ...createDefaultBuildConfiguration(vfsBroken.getPlayerFiles()),
       optLevel: '-O2' as const,
     };
-    const brokenBuild = await engine.buildVerify(vfsBroken, 'b1', undefined, brokenConfig);
+    const brokenBuild = await engine.buildVerify(vfsBroken, 'b1', brokenConfig);
     expect(brokenBuild.ok, brokenBuild.ok ? '' : brokenBuild.rawLog).toBe(true);
     if (brokenBuild.ok) {
       const res = new VerificationRunner().runStage(new SimulationSession(), brokenBuild.elf, 'b1', {
@@ -1115,7 +1110,7 @@ describe('VerificationRunner (Stages 2-1, 2-2, B1 E2E)', () => {
         },
       ],
     });
-    const goldenBuild = await engine.buildVerify(vfsGolden, 'b1', undefined, brokenConfig);
+    const goldenBuild = await engine.buildVerify(vfsGolden, 'b1', brokenConfig);
     expect(goldenBuild.ok).toBe(true);
     if (goldenBuild.ok) {
       const res = new VerificationRunner().runStage(new SimulationSession(), goldenBuild.elf, 'b1', {
@@ -1137,7 +1132,6 @@ describe('Stage 2-5 / Ch 2 Certification E2E', () => {
     const build = await engine.buildVerify(
       vfs,
       'ch2-cert',
-      undefined,
       createDefaultBuildConfiguration(vfs.getPlayerFiles()),
     );
     return {
@@ -1221,7 +1215,7 @@ describe('Stage 2-5 / Ch 2 Certification E2E', () => {
       },
       (stageId) => {
         checkedStages.push(stageId);
-        return engine.buildVerify(vfs, stageId, undefined, buildConfig);
+        return engine.buildVerify(vfs, stageId, buildConfig);
       },
     );
 

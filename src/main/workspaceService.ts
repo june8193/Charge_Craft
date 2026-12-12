@@ -126,8 +126,8 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
     importSaveZip: (payload) => service.importSaveZip(payload),
     buildProject: (playerFiles, stageId, buildConfig) =>
       service.build(playerFiles, stageId, buildConfig),
-    buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
-      service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig),
+    buildVerify: (playerFiles, stageId, buildConfig) =>
+      service.buildVerify(playerFiles, stageId, buildConfig),
     openAuxiliaryWindow: async (target) => auxManager.openAuxiliaryWindow(target),
     closeAuxiliaryWindow: async (windowId) => auxManager.closeAuxiliaryWindow(windowId),
     closeAllAuxiliaryWindows: async () => auxManager.closeAll({ notifyClosed: true }),
@@ -497,14 +497,13 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
     async buildVerify(
       playerFiles: PlayerFileRecord[],
       stageId: string,
-      cachedMainObjectBytes?: Uint8Array,
       buildConfig?: BuildConfiguration,
     ): Promise<BuildResult> {
       const vfs = new WorkspaceVfs({
         overlayFiles: getSystemOverlayFilesForStage(stageId),
         playerFiles,
       });
-      return buildEngine.buildVerify(vfs, stageId, cachedMainObjectBytes, buildConfig, {
+      return buildEngine.buildVerify(vfs, stageId, buildConfig, {
         cache: makeCache,
       });
     },

@@ -44,12 +44,12 @@ function createScopeTestBridge(initialCode: string): WorkspaceBridgeApi {
       });
       return buildEngine.build(vfs);
     },
-    buildVerify(playerFiles, stageId, cachedMainObjectBytes) {
+    buildVerify(playerFiles, stageId) {
       const vfs = new WorkspaceVfs({
         overlayFiles: SYSTEM_OVERLAY_FILES,
         playerFiles,
       });
-      return buildEngine.buildVerify(vfs, stageId, cachedMainObjectBytes);
+      return buildEngine.buildVerify(vfs, stageId);
     },
   };
 }

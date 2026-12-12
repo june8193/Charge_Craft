@@ -19,8 +19,8 @@ function createPersistentBridge(storage: InMemoryStorage): WorkspaceBridgeApi {
     saveWorkspace: (payload) => service.save(payload),
     buildProject: (playerFiles, stageId, buildConfig) =>
       service.build(playerFiles, stageId, buildConfig),
-    buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
-      service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig),
+    buildVerify: (playerFiles, stageId, buildConfig) =>
+      service.buildVerify(playerFiles, stageId, buildConfig),
   };
 }
 
@@ -284,7 +284,7 @@ describe('WorkbenchShell StageGoalDialog Workflow Integration', () => {
       },
       wrapBridge: (baseBridge) => ({
         ...baseBridge,
-        buildVerify: async (playerFiles, stageId, cachedMainObjectBytes, buildConfig) => {
+        buildVerify: async (playerFiles, stageId, buildConfig) => {
           if (stageId === '1-1' && recheck11Started) {
             await recheckGate;
             return {
@@ -297,7 +297,6 @@ describe('WorkbenchShell StageGoalDialog Workflow Integration', () => {
           const res = await baseBridge.buildVerify(
             playerFiles,
             stageId,
-            cachedMainObjectBytes,
             buildConfig,
           );
           if (stageId === '1-2') {

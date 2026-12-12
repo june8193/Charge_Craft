@@ -84,15 +84,12 @@ export interface ToolchainVerifyRequest extends ToolchainRequestBase {
   harnessSourcePath: string;
   contractHeaderPath: string;
   entrySymbol: string;
-  cachedMainObjectBytes?: Uint8Array;
 }
 
 export interface ToolchainBuildOutput {
   ok: boolean;
   failedStage?: BuildStage;
-  preprocessedSource?: string;
   preprocessedByFile?: Record<string, string>;
-  objectBytes?: Uint8Array;
   objectsByPath?: Record<string, Uint8Array>;
   elfBytes?: Uint8Array;
   rawLog: string;
@@ -252,28 +249,16 @@ export function createBuildActionPlan(request: ToolchainCompileRequest): Toolcha
 export function createVerifyActionPlan(request: ToolchainVerifyRequest): ToolchainActionPlan {
   const { sources, linkObjects, compileArgs } = resolveRequestCompileContext(request);
 
-  const canReuseMainObject =
-    sources.length === 1 &&
-    sources[0] === request.entrySourcePath &&
-    request.cachedMainObjectBytes !== undefined &&
-    request.cachedMainObjectBytes.length > 0;
-
-  const cachedObjectsByPath: Record<string, Uint8Array> = canReuseMainObject
-    ? { [sourceToObjectPath(request.entrySourcePath)]: request.cachedMainObjectBytes! }
-    : {};
-
-  const playerCompileSteps: ToolchainCompileStep[] = canReuseMainObject
-    ? []
-    : sources.map((sourcePath) => ({
-        sourcePath,
-        objectPath: sourceToObjectPath(sourcePath),
-        compileArgs,
-        collectObject: true,
-      }));
+  const playerCompileSteps: ToolchainCompileStep[] = sources.map((sourcePath) => ({
+    sourcePath,
+    objectPath: sourceToObjectPath(sourcePath),
+    compileArgs,
+    collectObject: true,
+  }));
 
   return {
     files: request.files,
-    cachedObjectsByPath,
+    cachedObjectsByPath: {},
     syntaxCheckSteps: [
       createContractSyntaxCheckStep(
         request.entrySourcePath,
@@ -299,7 +284,6 @@ export interface BuildSuccessResult {
   ok: true;
   preprocessedSource: string;
   preprocessedByFile: Record<string, string>;
-  objectBytes: Uint8Array;
   objectsByPath?: Record<string, Uint8Array>;
   objectSymbolsByPath: Record<string, ObjectSymbol[]>;
   elfBytes: Uint8Array;
@@ -531,13 +515,10 @@ export class BuildEngine {
 
     const cachedElf = cache.targets[elfStep.target];
     if (statuses[elfStep.target] === 'Cached' && cachedElf) {
-      const firstSrc = effectiveConfig.compileSources[0];
       return this.toBuildResult(
         {
           ok: true,
-          preprocessedSource: cachedPreprocessedByFile[firstSrc] ?? '',
           preprocessedByFile: cachedPreprocessedByFile,
-          objectBytes: cachedObjectsByPath[linkObjectPaths[0]] ?? new Uint8Array(0),
           objectsByPath: cachedObjectsByPath,
           elfBytes: cachedElf.bytes,
           rawLog: '',
@@ -852,7 +833,6 @@ export class BuildEngine {
   async buildVerify(
     vfs: WorkspaceVfs,
     stageId: string,
-    cachedMainObjectBytes?: Uint8Array,
     buildConfig?: BuildConfiguration,
     makefileOptions?: MakefileBuildOptions,
   ): Promise<BuildResult> {
@@ -902,7 +882,6 @@ export class BuildEngine {
         linkerScriptPath: 'system/linker.ld',
         includeDir: 'system/include',
         entrySymbol: '__verify_main',
-        cachedMainObjectBytes,
       }),
     );
 
@@ -997,17 +976,17 @@ export class BuildEngine {
 
     try {
       const elf = parseElf32(output.elfBytes);
-      const preprocessedByFile = output.preprocessedByFile ?? {
-        [effectiveConfig.compileSources[0]]: output.preprocessedSource ?? '',
-      };
+      const preprocessedByFile = output.preprocessedByFile ?? {};
+      const entrySource = effectiveConfig.compileSources[0];
+      const preprocessedSource =
+        (entrySource ? preprocessedByFile[entrySource] : undefined) ??
+        Object.values(preprocessedByFile)[0] ??
+        '';
       const objectSymbolsByPath: Record<string, ObjectSymbol[]> = {};
       if (output.objectsByPath) {
         for (const [objPath, objBytes] of Object.entries(output.objectsByPath)) {
           objectSymbolsByPath[objPath] = parseObjectSymbols(objBytes);
         }
-      } else if (output.objectBytes && output.objectBytes.length >= 52) {
-        objectSymbolsByPath[sourceToObjectPath(effectiveConfig.compileSources[0])] =
-          parseObjectSymbols(output.objectBytes);
       }
 
       const warnings =
@@ -1017,9 +996,8 @@ export class BuildEngine {
 
       return {
         ok: true,
-        preprocessedSource: output.preprocessedSource ?? '',
+        preprocessedSource,
         preprocessedByFile,
-        objectBytes: output.objectBytes ?? new Uint8Array(0),
         ...(output.objectsByPath ? { objectsByPath: output.objectsByPath } : {}),
         objectSymbolsByPath,
         elfBytes: output.elfBytes,

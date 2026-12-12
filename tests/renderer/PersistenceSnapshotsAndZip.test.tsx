@@ -25,8 +25,8 @@ function createPersistentBridge(storage: InMemoryStorage): WorkspaceBridgeApi {
     importSaveZip: (payload) => service.importSaveZip(payload),
     buildProject: (playerFiles, stageId, buildConfig) =>
       service.build(playerFiles, stageId, buildConfig),
-    buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
-      service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig),
+    buildVerify: (playerFiles, stageId, buildConfig) =>
+      service.buildVerify(playerFiles, stageId, buildConfig),
   };
 }
 

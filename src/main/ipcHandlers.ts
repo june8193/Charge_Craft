@@ -107,10 +107,9 @@ export function registerWorkspaceIpcHandlers(
       _event,
       playerFiles: PlayerFileRecord[],
       stageId: string,
-      cachedMainObjectBytes?: Uint8Array,
       buildConfig?: BuildConfiguration,
     ) => {
-      return service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig);
+      return service.buildVerify(playerFiles, stageId, buildConfig);
     },
   );
 

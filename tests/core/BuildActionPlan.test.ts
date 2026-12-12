@@ -67,7 +67,7 @@ describe('Build Action Plan Seam (BuildEngine -> ToolchainRunner)', () => {
       linkBuiltinsRuntime: true,
     });
 
-    await engine.buildVerify(vfs, '1-1', new Uint8Array([1, 2, 3, 4]), {
+    await engine.buildVerify(vfs, '1-1', {
       ...createDefaultBuildConfiguration([{ path: 'src/main.c' }]),
     });
     expect(capturedPlans).toHaveLength(2);
@@ -77,8 +77,9 @@ describe('Build Action Plan Seam (BuildEngine -> ToolchainRunner)', () => {
     expect(verifyPlan.syntaxCheckSteps?.[0].args).toEqual(
       expect.arrayContaining(['-include', 'system/verify_contract_1_1_bitmask.h', '-fsyntax-only', 'src/main.c']),
     );
-    expect(verifyPlan.cachedObjectsByPath?.['build/src/main.o']).toEqual(new Uint8Array([1, 2, 3, 4]));
+    expect(verifyPlan.cachedObjectsByPath).toEqual({});
     expect(verifyPlan.compileSteps.map((s) => s.objectPath)).toEqual([
+      'build/src/main.o',
       'build/crt0_verify.o',
       'build/verify_harness.o',
     ]);
@@ -350,5 +351,27 @@ describe('Build Action Plan Seam (BuildEngine -> ToolchainRunner)', () => {
       ],
     });
     await expect(engine.buildFromMakefile(badIncludeVfs)).rejects.toThrow(/Invalid VFS path/);
+  });
+
+  it('returns only path-keyed artifact maps from NativeCompilerToolchain.executePlan without legacy singular fields', async () => {
+    const toolchain = new NativeCompilerToolchain();
+    const output = await toolchain.runBuildPipeline({
+      files: {
+        ...SYSTEM_OVERLAY_FILES,
+        'src/main.c': 'int main(void) { return 0; }\n',
+      },
+      entrySourcePath: 'src/main.c',
+      crt0Path: 'system/crt0.s',
+      linkerScriptPath: 'system/linker.ld',
+      includeDir: 'system/include',
+      targetFlags: ['--target=riscv32-unknown-elf', '-march=rv32im', '-mabi=ilp32', '-ffreestanding', '-nostdlib'],
+      extraFlags: ['-O0'],
+    });
+
+    expect(output.ok).toBe(true);
+    expect('objectBytes' in output).toBe(false);
+    expect('preprocessedSource' in output).toBe(false);
+    expect(output.preprocessedByFile?.['src/main.c']).toContain('int main(void)');
+    expect(output.objectsByPath?.['build/src/main.o']?.byteLength).toBeGreaterThan(0);
   });
 });

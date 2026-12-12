@@ -324,7 +324,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const simClientRef = useRef<SimulationClient | null>(null);
   const elfDirtyRef = useRef(true);
-  const cachedMainObjectRef = useRef<Uint8Array | null>(null);
   const lastFaultCycleRef = useRef<number | null>(null);
   const sidebarStartWidthRef = useRef<Record<'left' | 'right', number>>({
     left: LEFT_SIDEBAR_DEFAULT_WIDTH,
@@ -394,7 +393,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     setBreakpoints([]);
     setDirtyPaths(new Set());
     elfDirtyRef.current = true;
-    cachedMainObjectRef.current = null;
     navigationHistoryRef.current = createNavigationHistory();
     cursorLocationsRef.current.clear();
     setReferencesPeek(null);
@@ -703,7 +701,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         bridge.buildVerify(
           latest.playerFiles,
           prevStageId,
-          cachedMainObjectRef.current ?? undefined,
           latest.buildConfig,
         );
       void recheckCh1Stages(result.stageId, nextProgress, runRecheckBuild)
@@ -863,7 +860,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         return;
       }
       elfDirtyRef.current = true;
-      cachedMainObjectRef.current = null;
       setVerifyFeedback((prev) => markVerifyFeedbackStale(prev));
       setDirtyPaths((prev) => {
         if (prev.has(targetPath)) {
@@ -908,7 +904,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       updateLayoutFn: (prev: DockedWorkbenchLayout) => DockedWorkbenchLayout,
     ) => {
       elfDirtyRef.current = true;
-      cachedMainObjectRef.current = null;
       setVerifyFeedback((prev) => markVerifyFeedbackStale(prev));
       setPlayerFiles(nextFiles);
       setBuildConfig(nextBuildConfig);
@@ -1147,7 +1142,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
             : prev,
         );
         elfDirtyRef.current = false;
-        cachedMainObjectRef.current = result.objectBytes;
         lastFaultCycleRef.current = null;
         setCursorSnapshot(null);
         setScopeFrames([]);
@@ -1156,7 +1150,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         simClientRef.current?.setBreakpoints(breakpointsRef.current);
         return true;
       }
-      cachedMainObjectRef.current = null;
       setLastBuildSuccess(null);
       setMemoryUsage(null);
       setPreprocessedSource(null);
@@ -1210,7 +1203,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       const result = await bridge.buildVerify(
         playerFiles,
         activeStageId,
-        cachedMainObjectRef.current ?? undefined,
         buildConfig,
       );
       setRawLog(result.rawLog);
@@ -1221,7 +1213,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         setIsVerifying(false);
         return;
       }
-      cachedMainObjectRef.current = result.objectBytes;
       lastFaultCycleRef.current = null;
       simClientRef.current?.verifyElf(result.elf, activeStageId);
     } catch (err) {
@@ -2832,7 +2823,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               });
               const importedFiles = imported.vfs.getPlayerFiles();
               elfDirtyRef.current = true;
-              cachedMainObjectRef.current = null;
               setPlayerFiles(importedFiles);
               setLayout({ ...imported.layout, activeMode: 'tech_tree' });
               setStageProgress(imported.stageProgress);

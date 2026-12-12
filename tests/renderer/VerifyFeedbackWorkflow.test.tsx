@@ -19,8 +19,8 @@ function createPersistentRealBridge(storage: InMemoryStorage): WorkspaceBridgeAp
     saveWorkspace: (payload) => service.save(payload),
     buildProject: (playerFiles, stageId, buildConfig) =>
       service.build(playerFiles, stageId, buildConfig),
-    buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
-      service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig),
+    buildVerify: (playerFiles, stageId, buildConfig) =>
+      service.buildVerify(playerFiles, stageId, buildConfig),
   };
 }
 
@@ -356,7 +356,7 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
 
     const bridge: WorkspaceBridgeApi = {
       ...baseBridge,
-      buildVerify: async (playerFiles, stageId, cachedMainObjectBytes, buildConfig) => {
+      buildVerify: async (playerFiles, stageId, buildConfig) => {
         if (stageId === '1-1') {
           await recheckGate;
           return {
@@ -366,7 +366,7 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
             diagnostics: [],
           };
         }
-        return baseBridge.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig);
+        return baseBridge.buildVerify(playerFiles, stageId, buildConfig);
       },
     };
 
@@ -433,7 +433,7 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
 
     const bridge: WorkspaceBridgeApi = {
       ...baseBridge,
-      buildVerify: async (playerFiles, stageId, cachedMainObjectBytes, buildConfig) => {
+      buildVerify: async (playerFiles, stageId, buildConfig) => {
         if (stageId === '1-1' && shouldDelayRecheck) {
           await delayedRecheckGate;
           return {
@@ -443,7 +443,7 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
             diagnostics: [],
           };
         }
-        return baseBridge.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig);
+        return baseBridge.buildVerify(playerFiles, stageId, buildConfig);
       },
     };
 
