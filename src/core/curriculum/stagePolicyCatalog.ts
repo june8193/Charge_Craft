@@ -1,4 +1,11 @@
-import { normalizeStageId } from './curriculumData';
+export function normalizeStageId(stageId: string): string {
+  const normalized = stageId.trim().toLowerCase();
+  if (normalized === '2-5') return 'ch2-cert';
+  if (normalized === '3-4') return 'ch3-cert';
+  if (normalized === '4-4') return 'ch4-cert';
+  if (normalized === '5-2') return 'ch5-cert';
+  return normalized;
+}
 
 export type StageCategory = 'normal' | 'bonus' | 'cert';
 export type StageOverlayTier = 'base' | 'ch1_contract' | 'ch2_contract';
