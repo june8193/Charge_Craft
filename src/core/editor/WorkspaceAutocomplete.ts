@@ -1,8 +1,8 @@
 import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import { isPublicSystemHeaderPath } from '../starter/systemOverlay';
 import type { CSymbolEntry, CSymbolKind, WorkspaceSymbolIndex } from './CSymbolIndexer';
+import { pickPrimarySymbolEntry, toIncludeLabel } from './CSymbolPolicy';
 import { isOffsetInCommentOrString } from './GoToDefinition';
-import { pickPrimarySymbolEntry } from './SymbolHover';
 
 export interface WorkspaceCompletionContext {
   content: string;
@@ -35,27 +35,6 @@ const WORD_VALID_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const INCLUDE_BEFORE_RE = /^\s*#\s*include\s*(?:"([^"]*)|<([^>]*))$/;
 const INCLUDE_VALID_RE = /^[^">\s]*$/;
 const HEADER_EXT_RE = /\.h$/i;
-const SYSTEM_INCLUDE_PREFIX = 'system/include/';
-
-function toIncludeLabel(
-  headerPath: string,
-  currentFilePath: string,
-  includeDirs: readonly string[],
-): string {
-  const normalized = headerPath.replace(/\\/g, '/').replace(/^\/+/, '');
-  for (const dir of includeDirs) {
-    const cleanDir = dir.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-    if (cleanDir && normalized.startsWith(`${cleanDir}/`)) {
-      return normalized.slice(cleanDir.length + 1);
-    }
-  }
-  const slashIdx = currentFilePath.lastIndexOf('/');
-  const currentDir = slashIdx === -1 ? '' : currentFilePath.slice(0, slashIdx);
-  if (currentDir && normalized.startsWith(`${currentDir}/`)) {
-    return normalized.slice(currentDir.length + 1);
-  }
-  return normalized;
-}
 
 function resolveIncludeCompletions(
   filePath: string,
@@ -97,9 +76,7 @@ function resolveIncludeCompletions(
     if (!isPublicSystemHeaderPath(sysPath)) {
       continue;
     }
-    const label = sysPath.startsWith(SYSTEM_INCLUDE_PREFIX)
-      ? sysPath.slice(SYSTEM_INCLUDE_PREFIX.length)
-      : sysPath;
+    const label = toIncludeLabel(sysPath, filePath, options.includeDirs);
     addCandidate(label, sysPath, isAngleBracket ? 10 : 0);
   }
 

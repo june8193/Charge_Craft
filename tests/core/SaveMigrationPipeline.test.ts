@@ -3,14 +3,35 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  InMemoryStorage,
   createDefaultDockedWorkbenchLayout,
-  createDefaultWorkbenchLayout,
-  type SaveEnvelopeV1,
-  type SaveEnvelopeV2,
-  type SaveEnvelopeV3,
+  isDockedWorkbenchLayout,
+} from '../../src/core/persistence/DockedWorkbenchLayout';
+import {
+  InMemoryStorage,
   type StorageBackend,
-} from '../../src/core/persistence/WorkspacePersistence';
+} from '../../src/core/persistence/StorageBackend';
+function createLegacyFloatingLayoutFixture(
+  overrides: { activeStageId?: string; activeFilePath?: string } = {},
+) {
+  return {
+    windows: {
+      mainEditor: {
+        x: 40,
+        y: 50,
+        width: 640,
+        height: 480,
+        isOpen: true,
+        isMinimized: false,
+        isSnappedLeft: false,
+        zIndex: 10,
+      },
+    },
+    activeMode: 'lab',
+    activeFilePath: overrides.activeFilePath ?? 'src/main.c',
+    activeStageId: overrides.activeStageId ?? '1-1',
+    folderTreeExpanded: true,
+  };
+}
 import {
   CURRENT_SCHEMA_VERSION,
   SaveDirectoryStore,
@@ -157,10 +178,9 @@ describe('SaveDirectoryStore & SaveManifestV4', () => {
 describe('SaveMigrationRegistry (v1 -> v2 -> v3 -> v4)', () => {
   it('migrates v1 sequentially through v2 and v3 into v4 bundle with scenario revision check', () => {
     const registry = createDefaultSaveMigrationRegistry();
-    const layout = createDefaultWorkbenchLayout(VIEWPORT);
-    layout.activeStageId = '1-2';
+    const layout = createLegacyFloatingLayoutFixture({ activeStageId: '1-2' });
 
-    const v1: SaveEnvelopeV1 = {
+    const v1 = {
       schemaVersion: 1,
       playerFiles: [
         { path: 'src/main.c', content: 'int main() { return 1; }', mtimeSeq: 5 },
@@ -202,10 +222,9 @@ describe('SaveMigrationRegistry (v1 -> v2 -> v3 -> v4)', () => {
 
   it('migrates v2 and v3 envelopes into v4 including milestoneSnapshots', () => {
     const registry = createDefaultSaveMigrationRegistry();
-    const layout = createDefaultWorkbenchLayout(VIEWPORT);
-    layout.activeStageId = '1-5';
+    const layout = createLegacyFloatingLayoutFixture({ activeStageId: '1-5' });
 
-    const v2: SaveEnvelopeV2 = {
+    const v2 = {
       schemaVersion: 2,
       playerFiles: [{ path: 'Makefile', content: 'all:', mtimeSeq: 1 }],
       stageProgress: { '1-5': { status: 'cleared', verifiedScenarioRev: 1 } },
@@ -236,7 +255,7 @@ describe('SaveMigrationRegistry (v1 -> v2 -> v3 -> v4)', () => {
       { path: 'src/cert.c', content: '// cert', mtimeSeq: 1 },
     ]);
 
-    const v3: SaveEnvelopeV3 = {
+    const v3 = {
       schemaVersion: 3,
       playerFiles: [{ path: 'src/app.c', content: '// app', mtimeSeq: 2 }],
       stageProgress: { '2-1': { status: 'cleared', verifiedScenarioRev: 1 } },
@@ -259,10 +278,9 @@ describe('Pre-migration backups and legacy workspace.json auto-migration', () =>
 
   it('backs up legacy workspace.json to backups/ before auto-migrating to saves/<saveId>/ and saves/index.json', async () => {
     const storage = await createTempFsStorage('chargecraft-legacy-');
-    const layout = createDefaultWorkbenchLayout(VIEWPORT);
-    layout.activeStageId = '1-2';
+    const layout = createLegacyFloatingLayoutFixture({ activeStageId: '1-2' });
 
-    const legacyV2: SaveEnvelopeV2 = {
+    const legacyV2 = {
       schemaVersion: 2,
       playerFiles: [
         { path: 'src/main.c', content: 'int main() { return 42; }', mtimeSeq: 3 },
@@ -318,10 +336,9 @@ describe('Pre-migration backups and legacy workspace.json auto-migration', () =>
 
   it('backs up an existing v3 save directory to backups/ before migrating it to v4 on load', async () => {
     const storage = await createTempFsStorage('chargecraft-legacy-');
-    const layout = createDefaultWorkbenchLayout(VIEWPORT);
-    layout.activeStageId = '2-2';
+    const layout = createLegacyFloatingLayoutFixture({ activeStageId: '2-2' });
 
-    const v3: SaveEnvelopeV3 = {
+    const v3 = {
       schemaVersion: 3,
       playerFiles: [{ path: 'src/hal.c', content: '// hal v3', mtimeSeq: 2 }],
       stageProgress: { '2-1': { status: 'cleared', verifiedScenarioRev: 1 } },
@@ -442,5 +459,111 @@ describe('Quarantine: future_version protection and corrupt save isolation', () 
     const resCorrupt = await storeCorrupt.listSaves({ defaultViewport: VIEWPORT });
     expect(resCorrupt.saves).toEqual([]);
     expect(await storageCorrupt.readText('workspace.json')).toBe('{bad');
+  });
+});
+
+describe('SaveMigrationRegistry & SaveDirectoryStore strict DockedWorkbenchLayout normalization', () => {
+  it('converts legacy floating layouts in v1, v2, and v3 saves into DockedWorkbenchLayout during SaveMigrationRegistry.run()', () => {
+    const registry = createDefaultSaveMigrationRegistry();
+    const floatingV1 = createLegacyFloatingLayoutFixture({
+      activeStageId: '1-2',
+      activeFilePath: 'src/hal.c',
+    });
+
+    const v1Bundle = registry.run(
+      {
+        schemaVersion: 1,
+        playerFiles: [{ path: 'src/hal.c', content: '// hal', mtimeSeq: 1 }],
+        stageProgress: { '1-1': { status: 'cleared', verifiedScenarioRev: 1 } },
+        workbenchLayout: floatingV1,
+      },
+      {
+        defaultViewport: VIEWPORT,
+        saveId: 'v1-mig',
+        saveName: 'V1 Migrated',
+        now: '2026-12-12T00:00:00.000Z',
+      },
+    );
+
+    expect(isDockedWorkbenchLayout(v1Bundle.manifest.workbenchLayout)).toBe(true);
+    expect(v1Bundle.manifest.workbenchLayout.schemaVersion).toBe(2);
+    // v1->v2->v3 shifts 1-2 -> 1-3
+    expect(v1Bundle.manifest.activeStageId).toBe('1-3');
+    expect(v1Bundle.manifest.workbenchLayout.activeStageId).toBe('1-3');
+    expect(v1Bundle.manifest.workbenchLayout.editor.primaryPane.tabs).toEqual([
+      { kind: 'file', path: 'src/hal.c' },
+    ]);
+
+    const floatingV3 = createLegacyFloatingLayoutFixture({
+      activeStageId: '2-2',
+      activeFilePath: 'src/pwm.c',
+    });
+
+    const v3Bundle = registry.run(
+      {
+        schemaVersion: 3,
+        playerFiles: [{ path: 'src/pwm.c', content: '// pwm', mtimeSeq: 2 }],
+        stageProgress: {},
+        milestoneSnapshots: {},
+        workbenchLayout: floatingV3,
+      },
+      {
+        defaultViewport: VIEWPORT,
+        saveId: 'v3-mig',
+        saveName: 'V3 Migrated',
+        now: '2026-12-12T00:00:00.000Z',
+      },
+    );
+
+    expect(isDockedWorkbenchLayout(v3Bundle.manifest.workbenchLayout)).toBe(true);
+    expect(v3Bundle.manifest.workbenchLayout.schemaVersion).toBe(2);
+    expect(v3Bundle.manifest.activeStageId).toBe('2-2');
+    expect(v3Bundle.manifest.workbenchLayout.editor.primaryPane.tabs).toEqual([
+      { kind: 'file', path: 'src/pwm.c' },
+    ]);
+  });
+
+  it('loads old schemaVersion 4 manifests containing legacy floating workbenchLayout without quarantine and normalizes to DockedWorkbenchLayout', async () => {
+    const storage = new InMemoryStorage();
+    const store = new SaveDirectoryStore(storage);
+
+    const legacyFloating = createLegacyFloatingLayoutFixture({
+      activeStageId: '2-1',
+      activeFilePath: 'src/app.c',
+    });
+
+    await storage.writeTextAtomic('saves/old-v4/files/src/app.c', 'int app(void) { return 0; }\n');
+    await storage.writeTextAtomic(
+      'saves/old-v4/save.json',
+      JSON.stringify({
+        schemaVersion: 4,
+        id: 'old-v4',
+        name: 'Old V4 Save',
+        createdAt: '2026-11-01T00:00:00.000Z',
+        updatedAt: '2026-11-02T00:00:00.000Z',
+        activeStageId: '2-1',
+        stageProgress: { '1-1': { status: 'cleared', verifiedScenarioRev: 1 } },
+        milestoneSnapshots: {},
+        workbenchLayout: legacyFloating,
+        domains: {
+          firmware: {
+            schemaVersion: 1,
+            fileMeta: { 'src/app.c': { mtimeSeq: 1 } },
+          },
+        },
+      }),
+    );
+
+    const listed = await store.listSaves({ defaultViewport: VIEWPORT });
+    expect(listed.saves.find((s) => s.id === 'old-v4')?.status).toBe('ok');
+
+    const loaded = await store.loadSave('old-v4', { viewport: VIEWPORT });
+    expect(isDockedWorkbenchLayout(loaded.layout)).toBe(true);
+    expect(isDockedWorkbenchLayout(loaded.manifest.workbenchLayout)).toBe(true);
+    expect(loaded.manifest.workbenchLayout.schemaVersion).toBe(2);
+    expect(loaded.manifest.workbenchLayout.activeStageId).toBe('2-1');
+    expect(loaded.manifest.workbenchLayout.editor.primaryPane.tabs).toEqual([
+      { kind: 'file', path: 'src/app.c' },
+    ]);
   });
 });

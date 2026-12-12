@@ -12,7 +12,7 @@ import type {
   WorkspaceSavePayload,
 } from './ipcContract';
 import type { BuildConfiguration } from '../core/build/BuildConfig';
-import type { ViewportSize } from '../core/persistence/WorkspacePersistence';
+import type { ViewportSize } from '../core/persistence/DockedWorkbenchLayout';
 import type { PlayerFileRecord } from '../core/vfs/WorkspaceVfs';
 
 // Electron sandbox preload scripts cannot require() local relative modules at runtime.
@@ -85,14 +85,12 @@ const api: WorkspaceBridgeApi = {
   buildVerify: (
     playerFiles: PlayerFileRecord[],
     stageId: string,
-    cachedMainObjectBytes?: Uint8Array,
     buildConfig?: BuildConfiguration,
   ) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.BUILD_VERIFY,
       playerFiles,
       stageId,
-      cachedMainObjectBytes,
       buildConfig,
     ),
   openAuxiliaryWindow: (target: AuxiliaryWindowTarget) =>

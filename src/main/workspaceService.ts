@@ -1,8 +1,7 @@
-import { isBuildStage4Active, type BuildConfiguration } from '../core/build/BuildConfig';
+import { type BuildConfiguration } from '../core/build/BuildConfig';
 import { BuildEngine, type BuildResult, type ToolchainRunner } from '../core/build/BuildEngine';
 import type { IncrementalBuildCache } from '../core/build/MakeSubsetRunner';
-import { CurriculumRegistry } from '../core/curriculum/CurriculumRegistry';
-import { normalizeStageId } from '../core/curriculum/curriculumData';
+import { CurriculumRegistry, getStagePolicy } from '../core/curriculum/CurriculumRegistry';
 import {
   SaveDirectoryStore,
   type ListSavesResult,
@@ -18,12 +17,14 @@ import {
 } from '../core/build/BuildConfig';
 import {
   createInitialDockedLayout,
-  createSeededWorkspaceVfs,
-  InMemoryStorage,
   migrateLegacyLayoutToDocked,
-  type StorageBackend,
   type ViewportSize,
-} from '../core/persistence/WorkspacePersistence';
+} from '../core/persistence/DockedWorkbenchLayout';
+import { createSeededWorkspaceVfs } from '../core/persistence/SaveSchema';
+import {
+  InMemoryStorage,
+  type StorageBackend,
+} from '../core/persistence/StorageBackend';
 import { WorkspaceVfs, type PlayerFileRecord } from '../core/vfs/WorkspaceVfs';
 import {
   getSystemOverlayFilesForStage,
@@ -48,15 +49,8 @@ import type {
 } from './ipcContract';
 
 const NOOP_TOOLCHAIN: ToolchainRunner = {
-  async runBuildPipeline() {
-      return {
-      ok: false,
-      failedStage: 'compile',
-      rawLog: 'Native compiler toolchain is not configured in this environment.',
-    };
-  },
-  async runVerifyPipeline() {
-      return {
+  async executePlan() {
+    return {
       ok: false,
       failedStage: 'compile',
       rawLog: 'Native compiler toolchain is not configured in this environment.',
@@ -81,8 +75,52 @@ function createSubscribable<T>() {
   };
 }
 
-export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): WorkspaceBridgeApi {
-  const service = createWorkspaceService(new InMemoryStorage(), toolchain);
+export interface InMemoryWorkspaceBridgeOptions {
+  storage?: StorageBackend;
+  toolchain?: ToolchainRunner;
+  overrides?: Partial<WorkspaceBridgeApi>;
+}
+
+function isToolchainRunner(
+  value: ToolchainRunner | InMemoryWorkspaceBridgeOptions,
+): value is ToolchainRunner {
+  return 'executePlan' in value && typeof value.executePlan === 'function';
+}
+
+function applyBridgeOverrides(
+  base: WorkspaceBridgeApi,
+  overrides?: Partial<WorkspaceBridgeApi>,
+): WorkspaceBridgeApi {
+  if (!overrides) {
+    return base;
+  }
+  const merged = { ...base } as Record<string, unknown>;
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value !== undefined) {
+      merged[key] = value;
+    }
+  }
+  return merged as unknown as WorkspaceBridgeApi;
+}
+
+/**
+ * Creates an in-memory WorkspaceBridgeApi adapter for renderer and contract tests.
+ * Accepts either a legacy ToolchainRunner argument or a configuration object.
+ */
+export function createInMemoryWorkspaceBridge(
+  toolchainOrOptions?: ToolchainRunner | InMemoryWorkspaceBridgeOptions,
+): WorkspaceBridgeApi {
+  const options: InMemoryWorkspaceBridgeOptions =
+    toolchainOrOptions === undefined
+      ? {}
+      : isToolchainRunner(toolchainOrOptions)
+        ? { toolchain: toolchainOrOptions }
+        : toolchainOrOptions;
+
+  const service = createWorkspaceService(
+    options.storage ?? new InMemoryStorage(),
+    options.toolchain,
+  );
   const stateSyncBus = createSubscribable<AuxiliarySyncState>();
   const commandBus = createSubscribable<AuxiliaryCommand>();
   const closedBus = createSubscribable<AuxiliaryClosedEvent>();
@@ -120,7 +158,7 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
     onAuxiliaryClosed: (ev) => closedBus.emit(ev),
   });
 
-    return {
+  const baseBridge: WorkspaceBridgeApi = {
     loadWorkspace: (viewport) => service.load(viewport),
     saveWorkspace: (payload) => service.save(payload),
     resetWorkspace: (viewport) => service.reset(viewport),
@@ -134,8 +172,8 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
     importSaveZip: (payload) => service.importSaveZip(payload),
     buildProject: (playerFiles, stageId, buildConfig) =>
       service.build(playerFiles, stageId, buildConfig),
-    buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
-      service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig),
+    buildVerify: (playerFiles, stageId, buildConfig) =>
+      service.buildVerify(playerFiles, stageId, buildConfig),
     openAuxiliaryWindow: async (target) => auxManager.openAuxiliaryWindow(target),
     closeAuxiliaryWindow: async (windowId) => auxManager.closeAuxiliaryWindow(windowId),
     closeAllAuxiliaryWindows: async () => auxManager.closeAll({ notifyClosed: true }),
@@ -158,6 +196,7 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
     quitAndInstallUpdate: async () => false,
     onUpdateStatus: (listener) => updateStatusBus.subscribe(listener),
   };
+  return applyBridgeOverrides(baseBridge, options.overrides);
 }
 
 export function createWorkspaceService(storage: StorageBackend, toolchain?: ToolchainRunner) {
@@ -178,21 +217,6 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
       () => undefined,
     );
     return next;
-  }
-
-  async function runStage4MakefileBuild(
-    vfs: WorkspaceVfs,
-    stageId: string | undefined,
-    enforceStage31Rules: boolean,
-  ): Promise<BuildResult> {
-    const res = await buildEngine.buildFromMakefile(vfs, { cache: makeCache });
-    if (enforceStage31Rules && res.ok && stageId && normalizeStageId(stageId) === '3-1') {
-      const ruleFailure = buildEngine.verifyStage31IncrementalRules(vfs);
-      if (ruleFailure) {
-        return ruleFailure;
-      }
-    }
-    return res;
   }
 
     function createStarterVfs(): WorkspaceVfs {
@@ -407,26 +431,10 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
 
     async save(payload: WorkspaceSavePayload): Promise<WorkspaceSnapshotDto> {
       return enqueueOp(async () => {
-        if (!activeVfs) {
-          activeVfs = new WorkspaceVfs({
-            overlayFiles: SYSTEM_OVERLAY_FILES,
-            playerFiles: payload.playerFiles,
-          });
-        }
-
-        const incomingPaths = new Set(payload.playerFiles.map((f) => f.path));
-        for (const existing of activeVfs.getPlayerFiles()) {
-          if (!incomingPaths.has(existing.path)) {
-            activeVfs.delete(existing.path);
-          }
-        }
-
-        for (const file of payload.playerFiles) {
-          const existing = activeVfs.read(file.path);
-          if (!existing || existing.content !== file.content) {
-            activeVfs.write(file.path, file.content);
-          }
-        }
+        activeVfs = new WorkspaceVfs({
+          overlayFiles: SYSTEM_OVERLAY_FILES,
+          playerFiles: payload.playerFiles,
+        });
 
         if (payload.buildConfig) {
           activeBuildConfig = payload.buildConfig;
@@ -511,8 +519,8 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
         overlayFiles: getSystemOverlayFilesForStage(stageId),
         playerFiles,
       });
-      if (isBuildStage4Active(stageId)) {
-        return runStage4MakefileBuild(vfs, stageId, false);
+      if (getStagePolicy(stageId).buildMode === 'makefile_ssot') {
+        return buildEngine.buildFromMakefile(vfs, { cache: makeCache });
       }
       return buildEngine.build(vfs, buildConfig);
     },
@@ -520,17 +528,15 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
     async buildVerify(
       playerFiles: PlayerFileRecord[],
       stageId: string,
-      cachedMainObjectBytes?: Uint8Array,
       buildConfig?: BuildConfiguration,
     ): Promise<BuildResult> {
       const vfs = new WorkspaceVfs({
         overlayFiles: getSystemOverlayFilesForStage(stageId),
         playerFiles,
       });
-      if (isBuildStage4Active(stageId)) {
-        return runStage4MakefileBuild(vfs, stageId, true);
-      }
-      return buildEngine.buildVerify(vfs, stageId, cachedMainObjectBytes, buildConfig);
+      return buildEngine.buildVerify(vfs, stageId, buildConfig, {
+        cache: makeCache,
+      });
     },
   };
 }

@@ -1,4 +1,4 @@
-import type { ViewportSize } from '../../core/persistence/WorkspacePersistence';
+import type { ViewportSize } from '../../core/persistence/DockedWorkbenchLayout';
 
 /**
  * Returns the current renderer viewport dimensions with a 1440x900 fallback.

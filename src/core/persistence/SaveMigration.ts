@@ -1,26 +1,142 @@
+import type { BuildConfiguration } from '../build/BuildConfig';
 import type { PlayerFileRecord } from '../vfs/WorkspaceVfs';
+import {
+  createDefaultDockedWorkbenchLayout,
+  type ViewportSize,
+} from './DockedWorkbenchLayout';
 import {
   CURRENT_SCHEMA_VERSION,
   SaveQuarantineError,
+  applyScenarioRevisionMigration,
+  cloneSourceFiles,
   isValidSaveManifestV4,
+  normalizeManifestDockedLayout,
+  resolveDockedLayoutWithStage,
   validateSchemaVersion,
   validateSingleSegmentId,
   type HardwareDomainState,
   type MilestoneSnapshotManifestEntry,
-  type SaveManifestV4,
-} from './SaveSchema';
-import {
-  applyScenarioRevisionMigration,
-  cloneSourceFiles,
-  createDefaultWorkbenchLayout,
-  upcastV1ToV2,
-  upcastV2ToV3,
   type MilestoneSnapshotRecord,
-  type SaveEnvelopeV1,
-  type SaveEnvelopeV2,
-  type SaveEnvelopeV3,
-  type ViewportSize,
-} from './WorkspacePersistence';
+  type SaveManifestV4,
+  type StageProgressEntry,
+  type StageProgressStatus,
+} from './SaveSchema';
+
+interface LegacyEnvelopeLayout {
+  activeStageId?: string;
+  [key: string]: unknown;
+}
+
+interface SaveEnvelopeV1 {
+  schemaVersion: 1;
+  playerFiles: PlayerFileRecord[];
+  stageProgress: Record<string, StageProgressEntry>;
+  workbenchLayout: LegacyEnvelopeLayout;
+  buildConfig?: BuildConfiguration;
+}
+
+interface SaveEnvelopeV2 {
+  schemaVersion: 2;
+  playerFiles: PlayerFileRecord[];
+  stageProgress: Record<string, StageProgressEntry>;
+  milestoneSnapshots: Record<string, MilestoneSnapshotRecord>;
+  workbenchLayout: LegacyEnvelopeLayout;
+  buildConfig?: BuildConfiguration;
+}
+
+interface SaveEnvelopeV3 {
+  schemaVersion: 3;
+  playerFiles: PlayerFileRecord[];
+  stageProgress: Record<string, StageProgressEntry>;
+  milestoneSnapshots: Record<string, MilestoneSnapshotRecord>;
+  workbenchLayout: LegacyEnvelopeLayout;
+  buildConfig?: BuildConfiguration;
+}
+
+const V2_TO_V3_CH1_STAGE_MAP: Record<string, string> = {
+  '1-1': '1-2',
+  '1-2': '1-3',
+  '1-3': '1-4',
+  '1-4': '1-5',
+  '1-5': 'ch1-cert',
+};
+
+const STAGE_PROGRESS_PRIORITY: Record<StageProgressStatus, number> = {
+  not_started: 0,
+  needs_reverify: 1,
+  cleared: 2,
+};
+
+function shiftCh1StageIdV2ToV3(stageId: string): string {
+  return V2_TO_V3_CH1_STAGE_MAP[stageId] ?? stageId;
+}
+
+function shiftStageProgressV2ToV3(
+  stageProgress: Record<string, StageProgressEntry>,
+): Record<string, StageProgressEntry> {
+  const next: Record<string, StageProgressEntry> = {};
+  for (const [stageId, entry] of Object.entries(stageProgress)) {
+    const mappedId = shiftCh1StageIdV2ToV3(stageId);
+    const existing = next[mappedId];
+    if (
+      !existing ||
+      STAGE_PROGRESS_PRIORITY[entry.status] > STAGE_PROGRESS_PRIORITY[existing.status]
+    ) {
+      next[mappedId] = entry;
+    }
+  }
+  return next;
+}
+
+function shiftMilestoneSnapshotsV2ToV3(
+  snapshots: Record<string, MilestoneSnapshotRecord>,
+): Record<string, MilestoneSnapshotRecord> {
+  const next: Record<string, MilestoneSnapshotRecord> = {};
+  for (const [certId, record] of Object.entries(snapshots)) {
+    const mappedId = shiftCh1StageIdV2ToV3(certId);
+    if (!next[mappedId]) {
+      next[mappedId] = {
+        ...record,
+        certId: shiftCh1StageIdV2ToV3(record.certId),
+      };
+    }
+  }
+  return next;
+}
+
+function upcastV1ToV2(
+  v1: Partial<SaveEnvelopeV1>,
+  defaultViewport: ViewportSize,
+): SaveEnvelopeV2 {
+  return {
+    schemaVersion: 2,
+    playerFiles: Array.isArray(v1.playerFiles) ? v1.playerFiles : [],
+    stageProgress: v1.stageProgress ?? {},
+    milestoneSnapshots: {},
+    workbenchLayout: (v1.workbenchLayout ?? createDefaultDockedWorkbenchLayout(defaultViewport)) as unknown as LegacyEnvelopeLayout,
+    ...(v1.buildConfig ? { buildConfig: v1.buildConfig } : {}),
+  };
+}
+
+function upcastV2ToV3(v2: SaveEnvelopeV2): SaveEnvelopeV3 {
+  const activeStageId =
+    typeof v2.workbenchLayout?.activeStageId === 'string'
+      ? shiftCh1StageIdV2ToV3(v2.workbenchLayout.activeStageId)
+      : v2.workbenchLayout?.activeStageId;
+  const workbenchLayout =
+    activeStageId !== v2.workbenchLayout?.activeStageId
+      ? { ...v2.workbenchLayout, activeStageId }
+      : v2.workbenchLayout;
+
+  return {
+    schemaVersion: 3,
+    playerFiles: v2.playerFiles,
+    stageProgress: shiftStageProgressV2ToV3(v2.stageProgress),
+    milestoneSnapshots: shiftMilestoneSnapshotsV2ToV3(v2.milestoneSnapshots),
+    workbenchLayout,
+    ...(v2.buildConfig ? { buildConfig: v2.buildConfig } : {}),
+  };
+}
 
 export interface MigrationContext {
   defaultViewport: ViewportSize;
@@ -63,7 +179,7 @@ function normalizeV2Input(
     playerFiles: Array.isArray(raw.playerFiles) ? raw.playerFiles : [],
     stageProgress: raw.stageProgress ?? {},
     milestoneSnapshots: snapshots,
-    workbenchLayout: raw.workbenchLayout ?? createDefaultWorkbenchLayout(defaultViewport),
+    workbenchLayout: (raw.workbenchLayout ?? createDefaultDockedWorkbenchLayout(defaultViewport)) as SaveEnvelopeV2['workbenchLayout'],
     ...(raw.buildConfig ? { buildConfig: raw.buildConfig } : {}),
   };
 }
@@ -97,12 +213,11 @@ function upcastV3ToV4Bundle(
     }
   }
 
-  const workbenchLayout =
-    rawV3.workbenchLayout ?? createDefaultWorkbenchLayout(context.defaultViewport);
-  const activeStageId =
-    typeof workbenchLayout.activeStageId === 'string' && workbenchLayout.activeStageId.length > 0
-      ? workbenchLayout.activeStageId
-      : '1-1';
+  const { activeStageId, workbenchLayout: dockedLayout } = resolveDockedLayoutWithStage(
+    rawV3.workbenchLayout,
+    undefined,
+    context.defaultViewport,
+  );
 
   const manifest: SaveManifestV4 = {
     schemaVersion: 4,
@@ -115,10 +230,7 @@ function upcastV3ToV4Bundle(
       ? rawV3.stageProgress
       : {},
     milestoneSnapshots,
-    workbenchLayout: {
-      ...workbenchLayout,
-      activeStageId,
-    },
+    workbenchLayout: dockedLayout,
     domains: {
       firmware: {
         schemaVersion: 1,
@@ -211,10 +323,13 @@ export class SaveMigrationRegistry {
 
     return {
       ...bundle,
-      manifest: {
-        ...bundle.manifest,
-        stageProgress: migratedProgress,
-      },
+      manifest: normalizeManifestDockedLayout(
+        {
+          ...bundle.manifest,
+          stageProgress: migratedProgress,
+        },
+        context.defaultViewport,
+      ),
     };
   }
 }

@@ -1,5 +1,11 @@
 import { DEFAULT_STAGE_ID } from '../curriculum/curriculumData';
-import type { ViewportSize, WorkbenchMode } from './WorkbenchLayout';
+
+export interface ViewportSize {
+  width: number;
+  height: number;
+}
+
+export type WorkbenchMode = 'lab' | 'build_pipeline' | 'tech_tree';
 
 export type LeftSidebarView = 'explorer' | 'search' | 'briefing' | 'docs';
 export type BottomPanelTab = 'scope' | 'diag' | 'watch' | 'raw' | 'preprocessed' | 'uart0';
@@ -1075,6 +1081,26 @@ export function migrateLegacyLayoutToDocked(
           tabs: primaryTabs,
           activeTabIndex: 0,
         },
+      },
+    },
+    viewport,
+  );
+}
+
+/**
+ * Creates the initial docked layout for a fresh save, starting in tech_tree mode
+ * with the briefing sidebar open.
+ */
+export function createInitialDockedLayout(viewport: ViewportSize): DockedWorkbenchLayout {
+  const defaultLayout = createDefaultDockedWorkbenchLayout(viewport);
+  return clampDockedWorkbenchLayout(
+    {
+      ...defaultLayout,
+      activeMode: 'tech_tree',
+      leftSidebar: {
+        ...defaultLayout.leftSidebar,
+        view: 'briefing',
+        isOpen: true,
       },
     },
     viewport,

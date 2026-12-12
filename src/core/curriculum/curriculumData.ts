@@ -123,13 +123,7 @@ export interface TechTreeChapterDefinition {
 export const DEFAULT_STAGE_ID = '0-1' as const;
 export type StageId = typeof DEFAULT_STAGE_ID | (string & {});
 
-export function normalizeStageId(stageId: string): string {
-  if (stageId === '2-5') return 'ch2-cert';
-  if (stageId === '3-4') return 'ch3-cert';
-  if (stageId === '4-4') return 'ch4-cert';
-  if (stageId === '5-2') return 'ch5-cert';
-  return stageId;
-}
+export { normalizeStageId } from './stagePolicyCatalog';
 
 export const MANUAL_TABS: readonly ManualTabMeta[] = [
   { id: 'mcu', label: 'Virtual MCU Datasheet' },

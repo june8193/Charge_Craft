@@ -1,3 +1,7 @@
+import {
+  getStageCapabilities,
+  getStagePolicy,
+} from '../curriculum/stagePolicyCatalog';
 import { validateVfsPath } from '../vfs/WorkspaceVfs';
 
 export type OptimizationLevel = '-O0' | '-O2';
@@ -329,19 +333,6 @@ export function createDefaultMakefile(config?: BuildConfiguration): string {
   );
 }
 
-const BUILD_STAGE_3_STAGES = new Set([
-  '2-2',
-  'b1',
-  '2-3',
-  '2-4',
-  '2-5',
-  'ch2-cert',
-]);
-
-function isStageEnteredOrCleared(status?: string): boolean {
-  return status === 'active' || status === 'cleared' || status === 'needs_reverify';
-}
-
 /**
  * Returns true once the player enters stage 2-2 (or beyond) or has unlocked 2-2 in stageProgress.
  */
@@ -349,23 +340,8 @@ export function isBuildStage3Unlocked(
   stageId?: string,
   stageProgress?: Record<string, { status?: string }>,
 ): boolean {
-  if (stageId) {
-    if (BUILD_STAGE_3_STAGES.has(stageId)) {
-      return true;
-    }
-    if (/^(?:[3-9]|ch[3-9])/.test(stageId)) {
-      return true;
-    }
-  }
-  if (stageProgress) {
-    if (stageProgress['2-1']?.status === 'cleared') {
-      return true;
-    }
-    if (isStageEnteredOrCleared(stageProgress['2-2']?.status)) {
-      return true;
-    }
-  }
-  return false;
+  return getStageCapabilities({ activeStageId: stageId, stageProgress })
+    .visualBuildPipelineUnlocked;
 }
 
 /**
@@ -375,28 +351,15 @@ export function isO2OptimizationUnlocked(
   stageId?: string,
   stageProgress?: Record<string, { status?: string }>,
 ): boolean {
-  if (stageId === 'b1') {
-    return true;
-  }
-  if (stageProgress) {
-    if (stageProgress['2-2']?.status === 'cleared') {
-      return true;
-    }
-    if (isStageEnteredOrCleared(stageProgress.b1?.status)) {
-      return true;
-    }
-  }
-  return false;
+  return getStageCapabilities({ activeStageId: stageId, stageProgress })
+    .o2OptimizationUnlocked;
 }
 
 /**
  * Returns true when Build Stage 4 (Makefile SSOT & read-only pipeline inspector) is active (stage 3-1+).
  */
 export function isBuildStage4Active(stageId?: string): boolean {
-  if (!stageId) {
-    return false;
-  }
-  return /^(?:[3-9]|ch[3-9]|b[2-9])/.test(stageId);
+  return getStagePolicy(stageId).buildMode === 'makefile_ssot';
 }
 
 /**

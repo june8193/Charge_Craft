@@ -1,10 +1,16 @@
-import { isPublicSystemHeaderPath } from '../starter/systemOverlay';
 import { scanCCodeRanges } from './CTokenScanner';
+import {
+  pickPrimarySymbolEntry,
+  resolveIncludePath,
+  type IncludeResolutionOptions,
+} from './CSymbolPolicy';
 import type {
   CIncludeDirective,
   CSymbolEntry,
   WorkspaceSymbolIndex,
 } from './CSymbolIndexer';
+
+export { resolveIncludePath };
 
 export interface DefinitionLocation {
   file: string;
@@ -17,11 +23,7 @@ export type GoToDefinitionResult =
   | { kind: 'no-toggle-available'; symbolName: string }
   | { kind: 'not-found' };
 
-export interface GoToDefinitionOptions {
-  includeDirs: readonly string[];
-  playerFilePaths: readonly string[];
-  publicSystemHeaders: Record<string, string>;
-}
+export type GoToDefinitionOptions = IncludeResolutionOptions;
 
 export interface TextRange {
   from: number;
@@ -30,68 +32,6 @@ export interface TextRange {
 
 const IDENT_CHAR_RE = /[A-Za-z0-9_]/;
 const IDENT_START_RE = /[A-Za-z_]/;
-
-function normalizeVfsPath(rawPath: string): string {
-  const parts = rawPath.replace(/\\/g, '/').split('/');
-  const out: string[] = [];
-  for (const part of parts) {
-    if (!part || part === '.') {
-      continue;
-    }
-    if (part === '..') {
-      out.pop();
-    } else {
-      out.push(part);
-    }
-  }
-  return out.join('/');
-}
-
-function getDirectory(filePath: string): string {
-  const idx = filePath.lastIndexOf('/');
-  return idx === -1 ? '' : filePath.slice(0, idx);
-}
-
-/**
- * Resolves an `#include` path in order:
- * 1. `includeDirs` (in declared order)
- * 2. current file's directory
- * 3. public system headers (`system/include/<path>`)
- */
-export function resolveIncludePath(
-  includePath: string,
-  currentFilePath: string,
-  options: GoToDefinitionOptions,
-): string | null {
-  const playerSet = new Set(options.playerFilePaths);
-  const cleanInclude = includePath.replace(/\\/g, '/').replace(/^\/+/, '');
-
-  for (const dir of options.includeDirs) {
-    const cleanDir = dir.replace(/\\/g, '/').replace(/\/+$/, '');
-    const candidate = normalizeVfsPath(cleanDir ? `${cleanDir}/${cleanInclude}` : cleanInclude);
-    if (playerSet.has(candidate)) {
-      return candidate;
-    }
-  }
-
-  const currentDir = getDirectory(currentFilePath);
-  const relativeCandidate = normalizeVfsPath(
-    currentDir ? `${currentDir}/${cleanInclude}` : cleanInclude,
-  );
-  if (playerSet.has(relativeCandidate)) {
-    return relativeCandidate;
-  }
-
-  const sysCandidate = normalizeVfsPath(`system/include/${cleanInclude}`);
-  if (
-    isPublicSystemHeaderPath(sysCandidate) &&
-    Object.prototype.hasOwnProperty.call(options.publicSystemHeaders, sysCandidate)
-  ) {
-    return sysCandidate;
-  }
-
-  return null;
-}
 
 /** Returns true if `offset` falls inside a C comment (`//` or `/* *\/`) or string/char literal. */
 export function isOffsetInCommentOrString(content: string, offset: number): boolean {
@@ -146,32 +86,6 @@ function findIncludeAtOffset(
     }
   }
   return null;
-}
-
-function pickPreferredDefinition(
-  entries: readonly CSymbolEntry[],
-  currentFilePath: string,
-): CSymbolEntry | null {
-  const localStaticDef = entries.find(
-    (e) => e.file === currentFilePath && e.isStatic && e.role === 'definition',
-  );
-  if (localStaticDef) {
-    return localStaticDef;
-  }
-
-  const localDef = entries.find(
-    (e) => e.file === currentFilePath && e.role === 'definition',
-  );
-  if (localDef) {
-    return localDef;
-  }
-
-  const anyDef = entries.find((e) => e.role === 'definition');
-  if (anyDef) {
-    return anyDef;
-  }
-
-  return entries[0] ?? null;
 }
 
 function toLocation(entry: CSymbolEntry): DefinitionLocation {
@@ -264,7 +178,8 @@ export function resolveDefinitionAt(
     return { kind: 'no-toggle-available', symbolName: target.name };
   }
 
-  const preferred = pickPreferredDefinition(target.entries, filePath);
+  const preferred =
+    target.entries.length > 0 ? pickPrimarySymbolEntry(target.entries, filePath) : null;
   if (!preferred) {
     return { kind: 'not-found' };
   }

@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   getPublicSystemHeadersForStage,
+  getStageRank,
   getSystemOverlayFilesForStage,
+  hasAdc0AnalogStage,
+  hasCh2ContractStage,
+  isBuildStage2,
   isPublicSystemHeaderPath,
   SYSTEM_OVERLAY_FILES,
 } from '../../src/core/starter/systemOverlay';
@@ -132,5 +136,57 @@ describe('System Overlay (Stage 1-1)', () => {
     const stage21Headers = getPublicSystemHeadersForStage('2-1');
     expect(stage21Headers['system/include/ch2_contract.h']).toBeDefined();
     expect(Object.keys(stage21Headers).every((p) => isPublicSystemHeaderPath(p))).toBe(true);
+  });
+
+  it('exposes consistent public system headers across all 24 stages and falls back safely for unknown IDs', () => {
+    const tierExpectations = [
+      {
+        ids: ['0-1', '1-1', '1-2', '1-3'],
+        expectCh1: false,
+        expectCh2: false,
+      },
+      {
+        ids: ['1-4', '1-5', 'ch1-cert'],
+        expectCh1: true,
+        expectCh2: false,
+      },
+      {
+        ids: [
+          '2-1', '2-2', 'b1', '2-3', '2-4', 'ch2-cert',
+          '3-1', 'b2', '3-2', '3-3', 'ch3-cert',
+          '4-1', '4-2', '4-3', 'b3', 'ch4-cert',
+          '5-1', 'ch5-cert',
+        ],
+        expectCh1: true,
+        expectCh2: true,
+      },
+    ];
+
+    for (const { ids, expectCh1, expectCh2 } of tierExpectations) {
+      for (const id of ids) {
+        const headers = getPublicSystemHeadersForStage(id);
+        expect(Boolean(headers['system/include/mcu.h'])).toBe(expectCh1);
+        expect(Boolean(headers['system/include/ch1_contract.h'])).toBe(expectCh1);
+        expect(Boolean(headers['system/include/ch2_contract.h'])).toBe(expectCh2);
+        expect(isBuildStage2(id)).toBe(expectCh1);
+        expect(hasCh2ContractStage(id)).toBe(expectCh2);
+      }
+    }
+
+    expect(hasAdc0AnalogStage('1-4')).toBe(false);
+    expect(hasAdc0AnalogStage('1-5')).toBe(true);
+    expect(hasAdc0AnalogStage('ch1-cert')).toBe(true);
+    expect(hasAdc0AnalogStage('3-1')).toBe(true);
+
+    // Non-standard / future hardware stage IDs must not match chapter 3+ regexes
+    for (const unknownId of ['3-circuit', 'ch9-cert', 'hw-1']) {
+      const headers = getPublicSystemHeadersForStage(unknownId);
+      expect(headers['system/include/mcu.h']).toBeUndefined();
+      expect(headers['system/include/ch2_contract.h']).toBeUndefined();
+      expect(getStageRank(unknownId)).toBe(0);
+      expect(isBuildStage2(unknownId)).toBe(false);
+      expect(hasAdc0AnalogStage(unknownId)).toBe(false);
+      expect(hasCh2ContractStage(unknownId)).toBe(false);
+    }
   });
 });

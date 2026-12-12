@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createDefaultBuildConfiguration } from '../../src/core/build/BuildConfig';
 import { STAGE_1_1_STARTER_MAIN_C } from '../../src/core/starter/starterFiles';
-import { InMemoryStorage } from '../../src/core/persistence/WorkspacePersistence';
+import { InMemoryStorage } from '../../src/core/persistence/StorageBackend';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
-import { createWorkspaceService } from '../../src/main/workspaceService';
+import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 import {
@@ -25,15 +25,10 @@ async function ensureBriefingOpen(): Promise<void> {
 }
 
 function createPersistentRealBridge(storage: InMemoryStorage): WorkspaceBridgeApi {
-  const service = createWorkspaceService(storage, new NativeCompilerToolchain());
-  return {
-    loadWorkspace: (viewport) => service.load(viewport),
-    saveWorkspace: (payload) => service.save(payload),
-    buildProject: (playerFiles, stageId, buildConfig) =>
-      service.build(playerFiles, stageId, buildConfig),
-    buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
-      service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig),
-  };
+  return createInMemoryWorkspaceBridge({
+    storage,
+    toolchain: new NativeCompilerToolchain(),
+  });
 }
 
 const GOLDEN_1_1_FIRMWARE = `#include <stdint.h>

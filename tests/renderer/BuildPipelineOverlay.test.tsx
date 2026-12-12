@@ -15,7 +15,6 @@ function createMockBuildSuccess(): BuildSuccessResult {
       'src/main.c': '/* preprocessed main */\nint hal_add(int a, int b);\nint main(void) { return 0; }\n',
       'src/hal.c': '/* preprocessed hal */\nstatic int helper(void) { return 1; }\nint hal_add(int a, int b) { return a + b + helper(); }\n',
     },
-    objectBytes: new Uint8Array([1, 2, 3]),
     objectSymbolsByPath: {
       'build/src/main.o': [
         { name: 'main', kind: 'T', size: 32, address: 0, type: 2, bind: 1, shndx: 1 },

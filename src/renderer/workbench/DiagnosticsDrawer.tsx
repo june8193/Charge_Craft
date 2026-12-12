@@ -1,6 +1,6 @@
 import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
-import type { BottomPanelTab } from '../../core/persistence/WorkspacePersistence';
+import type { BottomPanelTab } from '../../core/persistence/DockedWorkbenchLayout';
 import { InlineConceptText } from './InlineConceptText';
 import { ResizeSash } from './ResizeSash';
 import { WorkbenchIcon } from './WorkbenchIcons';

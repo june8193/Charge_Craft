@@ -111,45 +111,6 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     expect(screen.queryByTestId('right-sidebar')).not.toBeInTheDocument();
   });
 
-  it('persists src/main.c edits via bridge across remount', async () => {
-    const bridge = createInMemoryWorkspaceBridge();
-    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
-
-    let cmContent: HTMLElement | null = null;
-    await waitFor(() => {
-      expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
-      cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
-      expect(cmContent).not.toBeNull();
-    });
-    expect(cmContent!.textContent).toContain('tutorial_turn_on_status_led');
-
-    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
-    const initialSeq = initial.playerFiles.find((f) => f.path === 'src/main.c')?.mtimeSeq ?? 0;
-
-    const firstSave = await bridge.saveWorkspace({
-      playerFiles: [{ path: 'src/main.c', content: '// edited firmware v1\nint main(void) { return 1; }\n', mtimeSeq: initialSeq }],
-      layout: initial.layout,
-      stageProgress: {},
-    });
-    const firstSeq = firstSave.playerFiles.find((f) => f.path === 'src/main.c')?.mtimeSeq ?? 0;
-    expect(firstSeq).toBeGreaterThan(initialSeq);
-
-    const secondSave = await bridge.saveWorkspace({
-      playerFiles: [{ path: 'src/main.c', content: '// edited firmware v2\nint main(void) { return 2; }\n', mtimeSeq: firstSeq }],
-      layout: initial.layout,
-      stageProgress: {},
-    });
-    const secondSeq = secondSave.playerFiles.find((f) => f.path === 'src/main.c')?.mtimeSeq ?? 0;
-    expect(secondSeq).toBeGreaterThan(firstSeq);
-
-    unmount();
-    render(<WorkbenchShell bridge={bridge} />);
-    await waitFor(() => {
-      const reloaded = screen.getByTestId('codemirror-editor').querySelector('.cm-content');
-      expect(reloaded?.textContent).toContain('// edited firmware v2');
-    });
-  });
-
   it('switches Activity Bar views (Explorer/Briefing/Docs), collapses/expands on active icon re-click, and manages VFS files in Explorer', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     const { unmount } = render(<WorkbenchShell bridge={bridge} />);
@@ -543,7 +504,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     });
   });
 
-  it('batch-renames and batch-deletes user subfolders with BuildConfig/tab sync, confirm modal, and protected path guards', async () => {
+  it('batch-renames and batch-deletes user subfolders with tab sync, confirm modal, and protected path guards', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
     await bridge.saveWorkspace({
@@ -602,19 +563,6 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     });
     expect(screen.getByTestId('active-editor-file')).toHaveTextContent('src/periph/pwm.c');
 
-    // Verify BuildConfig & persistence after rename
-    const afterRename = await bridge.loadWorkspace({ width: 1440, height: 900 });
-    expect(afterRename.buildConfig?.compileSources).toEqual([
-      'src/main.c',
-      'src/periph/pwm.c',
-      'src/periph/nested/adc.c',
-    ]);
-    expect(afterRename.buildConfig?.linkObjects).toEqual([
-      'build/src/main.o',
-      'build/src/periph/pwm.o',
-      'build/src/periph/nested/adc.o',
-    ]);
-
     // Delete folder src/periph via right-click context menu + custom confirmation modal
     fireEvent.contextMenu(screen.getByTestId('explorer-folder-src/periph'));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
@@ -634,8 +582,6 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     });
     expect(screen.getByTestId('explorer-file-src/main.c')).toBeInTheDocument();
     expect(screen.queryByTestId('explorer-folder-src/periph')).not.toBeInTheDocument();
-    const afterDelete = await bridge.loadWorkspace({ width: 1440, height: 900 });
-    expect(afterDelete.buildConfig?.compileSources).toEqual(['src/main.c']);
   });
 
   it('shows branched explorer right-click context menu, closes on outside click/Escape, and copies VFS path', async () => {
@@ -960,7 +906,7 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     expect(screen.getByTestId('explorer-folder-diag-include')).toHaveClass('is-warning');
   });
 
-  it('moves files and user subfolders via drag-and-drop with drop highlight, BuildConfig/tab/empty-folder sync, and protected/root/self/collision blocks', async () => {
+  it('moves files and user subfolders via drag-and-drop with drop highlight, tab/empty-folder sync, and protected/root/self/collision blocks', async () => {
     const bridge = createInMemoryWorkspaceBridge();
     const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
     await bridge.saveWorkspace({
@@ -1074,18 +1020,6 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
       expect(screen.queryByTestId('explorer-folder-src/drivers')).not.toBeInTheDocument();
     });
     expect(screen.getByTestId('active-editor-file')).toHaveTextContent('include/drivers/led.c');
-
-    const saved = await bridge.loadWorkspace({ width: 1440, height: 900 });
-    expect(saved.buildConfig?.compileSources).toEqual([
-      'src/main.c',
-      'include/drivers/led.c',
-      'include/drivers/nested/adc.c',
-    ]);
-    expect(saved.buildConfig?.linkObjects).toEqual([
-      'build/src/main.o',
-      'build/include/drivers/led.o',
-      'build/include/drivers/nested/adc.o',
-    ]);
 
     // Remount and verify persisted file moves
     unmount();
@@ -1580,5 +1514,61 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
       expect(screen.getByTestId('active-editor-file')).toHaveTextContent('main.c');
     });
     expect(closeAllAuxSpy).not.toHaveBeenCalled();
+  });
+
+  it('flushes pending debounced save on dirty update restart confirm and syncs aux code-change & toggle-breakpoint through session', async () => {
+    const baseBridge = createInMemoryWorkspaceBridge();
+    const saveWorkspaceSpy = vi.fn(baseBridge.saveWorkspace);
+    const quitAndInstallUpdate = vi.fn(async () => true);
+    let auxCommandListener: ((cmd: Parameters<Parameters<WorkspaceBridgeApi['onAuxiliaryCommand']>[0]>[0]) => void) | null = null;
+
+    const bridge: WorkspaceBridgeApi = {
+      ...baseBridge,
+      saveWorkspace: saveWorkspaceSpy,
+      getUpdateStatus: async () => ({ state: 'downloaded', version: '2.1.0', source: 'auto' }),
+      quitAndInstallUpdate,
+      onAuxiliaryCommand: (listener) => {
+        auxCommandListener = listener;
+        return () => {
+          auxCommandListener = null;
+        };
+      },
+    };
+
+    render(<WorkbenchShell bridge={bridge} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
+      expect(screen.getByTestId('update-banner')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('activity-bar-explorer'));
+    saveWorkspaceSpy.mockClear();
+
+    // Aux code-change marks src/main.c dirty in session and schedules debounced save
+    act(() => {
+      auxCommandListener?.({
+        type: 'code-change',
+        filePath: 'src/main.c',
+        content: '// edited from aux window\nint main(void) { return 0; }\n',
+      });
+      auxCommandListener?.({
+        type: 'toggle-breakpoint',
+        filePath: 'src/main.c',
+        line: 2,
+      });
+    });
+
+    expect(screen.getByTestId('explorer-dirty-src/main.c')).toBeInTheDocument();
+    expect(saveWorkspaceSpy).not.toHaveBeenCalled();
+
+    // Triggering install opens dirty modal; confirming flushes pending save immediately before quitAndInstallUpdate
+    fireEvent.click(screen.getByTestId('update-banner-install'));
+    expect(screen.getByTestId('update-dirty-confirm-modal')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('update-dirty-confirm-btn'));
+
+    expect(saveWorkspaceSpy).toHaveBeenCalledTimes(1);
+    expect(saveWorkspaceSpy.mock.calls[0]?.[0].playerFiles.find((f) => f.path === 'src/main.c')?.content).toContain(
+      '// edited from aux window',
+    );
+    expect(quitAndInstallUpdate).toHaveBeenCalledTimes(1);
   });
 });

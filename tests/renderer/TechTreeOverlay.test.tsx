@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
-import type { StageProgressEntry } from '../../src/core/persistence/WorkspacePersistence';
+import type { StageProgressEntry } from '../../src/core/persistence/SaveSchema';
 import { TechTreeOverlay } from '../../src/renderer/workbench/TechTreeOverlay';
 
 function buildMidGameTree() {

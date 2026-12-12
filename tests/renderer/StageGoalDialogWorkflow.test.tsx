@@ -1,27 +1,20 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import {
-  InMemoryStorage,
-  type StageProgressEntry,
-} from '../../src/core/persistence/WorkspacePersistence';
+import { InMemoryStorage } from '../../src/core/persistence/StorageBackend';
+import type { StageProgressEntry } from '../../src/core/persistence/SaveSchema';
 import { STAGE_1_1_BIT_UTILS_H } from '../../src/core/starter/starterFiles';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
-import { createInMemoryWorkspaceBridge, createWorkspaceService } from '../../src/main/workspaceService';
+import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import type { WorkspaceBridgeApi, WorkspaceSnapshotDto } from '../../src/main/ipcContract';
 import type { DockedWorkbenchLayout } from '../../src/core/persistence/DockedWorkbenchLayout';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 
 function createPersistentBridge(storage: InMemoryStorage): WorkspaceBridgeApi {
-  const service = createWorkspaceService(storage, new NativeCompilerToolchain());
-  return {
-    loadWorkspace: (viewport) => service.load(viewport),
-    saveWorkspace: (payload) => service.save(payload),
-    buildProject: (playerFiles, stageId, buildConfig) =>
-      service.build(playerFiles, stageId, buildConfig),
-    buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
-      service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig),
-  };
+  return createInMemoryWorkspaceBridge({
+    storage,
+    toolchain: new NativeCompilerToolchain(),
+  });
 }
 
 async function setupWorkspaceBridge(options: {
@@ -284,7 +277,7 @@ describe('WorkbenchShell StageGoalDialog Workflow Integration', () => {
       },
       wrapBridge: (baseBridge) => ({
         ...baseBridge,
-        buildVerify: async (playerFiles, stageId, cachedMainObjectBytes, buildConfig) => {
+        buildVerify: async (playerFiles, stageId, buildConfig) => {
           if (stageId === '1-1' && recheck11Started) {
             await recheckGate;
             return {
@@ -297,7 +290,6 @@ describe('WorkbenchShell StageGoalDialog Workflow Integration', () => {
           const res = await baseBridge.buildVerify(
             playerFiles,
             stageId,
-            cachedMainObjectBytes,
             buildConfig,
           );
           if (stageId === '1-2') {

@@ -1,9 +1,12 @@
-import { isBuildStage4Active } from '../build/BuildConfig';
 import type { BuildDiagnostic } from '../build/DiagnosticsParser';
 import type { BuildResult } from '../build/BuildEngine';
 import type { ParsedElf } from '../build/ElfParser';
 import { normalizeStageId } from '../curriculum/curriculumData';
-import type { StageProgressEntry } from '../persistence/WorkspacePersistence';
+import {
+  getRegressionGroupStageIds,
+  getStagePolicy,
+} from '../curriculum/stagePolicyCatalog';
+import type { StageProgressEntry } from '../persistence/SaveSchema';
 import {
   getDefaultPhysicalScenarios,
   runPhysicalPinTimeline,
@@ -457,17 +460,23 @@ const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   b3: STAGE_B3_SCENARIOS,
 };
 
-export const CH1_GENERAL_STAGE_IDS = ['1-1', '1-2', '1-3', '1-4', '1-5'] as const;
-export const CH2_GENERAL_STAGE_IDS = ['2-1', '2-2', '2-3', '2-4'] as const;
-export const CH3_GENERAL_STAGE_IDS = ['3-1', '3-2', '3-3'] as const;
-export const CH4_GENERAL_STAGE_IDS = ['4-1', '4-2', '4-3'] as const;
-export const CH5_GENERAL_STAGE_IDS = ['5-1'] as const;
+export const CH1_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch1');
+export const CH2_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch2');
+export const CH3_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch3');
+export const CH4_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch4');
+export const CH5_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch5');
+
+export interface RecheckChapterOptions {
+  verifyElf?: (elf: ParsedElf, stageId: string) => Promise<VerificationResult>;
+  getScenarioRev?: (stageId: string) => number;
+}
 
 async function recheckChapterStages(
   chapterStageIds: readonly string[],
   activeStageId: string,
   progress: Record<string, StageProgressEntry>,
   buildStageVerify: (stageId: string) => Promise<BuildResult>,
+  options?: RecheckChapterOptions,
 ): Promise<Record<string, StageProgressEntry> | null> {
   if (!chapterStageIds.includes(activeStageId)) {
     return null;
@@ -481,18 +490,55 @@ async function recheckChapterStages(
     return null;
   }
 
-  const runner = new VerificationRunner();
+  const runner = options?.verifyElf ? null : new VerificationRunner();
   const nextProgress: Record<string, StageProgressEntry> = { ...progress };
   for (const prevStageId of stagesToRecheck) {
     const prevEntry = nextProgress[prevStageId];
     const buildRes = await buildStageVerify(prevStageId);
-    const passed =
-      buildRes.ok && runner.runStage(new SimulationSession(), buildRes.elf, prevStageId).passed;
+    let passed = false;
+    if (buildRes.ok) {
+      if (options?.verifyElf) {
+        passed = (await options.verifyElf(buildRes.elf, prevStageId)).passed;
+      } else {
+        passed = runner!.runStage(new SimulationSession(), buildRes.elf, prevStageId).passed;
+      }
+    }
+    const preservedRev = options?.getScenarioRev
+      ? options.getScenarioRev(prevStageId)
+      : prevEntry?.verifiedScenarioRev;
     nextProgress[prevStageId] = passed
-      ? { status: 'cleared', clearedAt: prevEntry?.clearedAt ?? new Date().toISOString() }
+      ? {
+          status: 'cleared',
+          clearedAt: prevEntry?.clearedAt ?? new Date().toISOString(),
+          ...(preservedRev !== undefined ? { verifiedScenarioRev: preservedRev } : {}),
+        }
       : { ...prevEntry, status: 'needs_reverify' };
   }
   return nextProgress;
+}
+
+/**
+ * Re-verifies previously cleared (or needs_reverify) stages in the active stage's
+ * chapter regression group, delegating ELF execution through `options.verifyElf` when provided
+ * and preserving `clearedAt` and `verifiedScenarioRev` for stages that pass.
+ */
+export async function recheckChapterRegression(
+  activeStageId: string,
+  progress: Record<string, StageProgressEntry>,
+  buildStageVerify: (stageId: string) => Promise<BuildResult>,
+  options?: RecheckChapterOptions,
+): Promise<Record<string, StageProgressEntry> | null> {
+  const group = getStagePolicy(activeStageId).regressionGroup;
+  if (!group) {
+    return null;
+  }
+  return recheckChapterStages(
+    getRegressionGroupStageIds(group),
+    activeStageId,
+    progress,
+    buildStageVerify,
+    options,
+  );
 }
 
 /**
@@ -601,9 +647,10 @@ export class VerificationRunner {
     options: RunVerifyOptions = {},
   ): VerificationResult {
     const normalizedStage = normalizeStageId(stageId);
+    const policy = getStagePolicy(normalizedStage);
     if (
       options.physicalScenarios ||
-      (isBuildStage4Active(normalizedStage) && normalizedStage !== 'b3')
+      policy.verifyKind === 'makefile'
     ) {
       session.loadElf(elf);
       const scenarios =

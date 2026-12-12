@@ -9,7 +9,7 @@ import {
   CERT_STAGE_IDS,
   diffSnapshotFiles,
 } from '../../core/persistence/MilestoneSnapshots';
-import type { MilestoneSnapshotRecord } from '../../core/persistence/WorkspacePersistence';
+import type { MilestoneSnapshotRecord } from '../../core/persistence/SaveSchema';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
 import { WorkbenchIcon } from './WorkbenchIcons';
 
@@ -21,7 +21,7 @@ interface TechTreeOverlayProps {
   milestoneSnapshots: Record<string, MilestoneSnapshotRecord>;
   onSelectStage: (stageId: string) => void;
   onRestoreSnapshotFiles: (certId: string, selectedPaths?: readonly string[]) => void;
-  onExportZip: () => void;
+  onExportZip: () => Promise<void> | void;
   onImportZip: (zipBytes: Uint8Array, mode: 'overwrite' | 'new') => Promise<void>;
   onReturnToLab: () => void;
   onReturnToHome?: () => void;
@@ -82,6 +82,7 @@ export function TechTreeOverlay({
     zipBytes: Uint8Array;
   } | null>(null);
   const [isImportingZip, setIsImportingZip] = useState(false);
+  const [isExportingZip, setIsExportingZip] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string>(activeStageId);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number>(1);
@@ -277,6 +278,23 @@ export function TechTreeOverlay({
     }
   };
 
+  const handleExportZip = async () => {
+    if (isExportingZip) {
+      return;
+    }
+    setIsExportingZip(true);
+    try {
+      await onExportZip();
+      setZipStatusMessage('.zip 백업 내보내기 완료');
+    } catch (err) {
+      setZipStatusMessage(
+        err instanceof Error ? `백업 내보내기 실패: ${err.message}` : '백업 내보내기 실패',
+      );
+    } finally {
+      setIsExportingZip(false);
+    }
+  };
+
   const handleConfirmImportZip = async (mode: 'overwrite' | 'new') => {
     if (!pendingImportZip || isImportingZip) {
       return;
@@ -336,10 +354,8 @@ export function TechTreeOverlay({
             type="button"
             className="cc-hud-btn"
             data-testid="backup-export-zip-btn"
-            onClick={() => {
-              onExportZip();
-              setZipStatusMessage('.zip 백업 내보내기 완료');
-            }}
+            disabled={isExportingZip}
+            onClick={() => void handleExportZip()}
           >
             .zip 백업 내보내기
           </button>

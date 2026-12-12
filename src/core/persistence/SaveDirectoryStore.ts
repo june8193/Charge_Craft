@@ -8,20 +8,11 @@ import {
   type PlayerFileRecord,
 } from '../vfs/WorkspaceVfs';
 import {
-  applyScenarioRevisionMigration,
-  cloneSourceFiles,
-  compareStorageKeys,
   createInitialDockedLayout,
-  createSeededWorkspaceVfs,
-  isBinaryArtifact,
-  migrateLegacyLayoutToDocked,
   type DockedWorkbenchLayout,
-  type MilestoneSnapshotRecord,
-  type StageProgressEntry,
-  type StorageBackend,
   type ViewportSize,
-  type WorkbenchLayout,
-} from './WorkspacePersistence';
+} from './DockedWorkbenchLayout';
+import { compareStorageKeys, type StorageBackend } from './StorageBackend';
 import {
   BACKUPS_ROOT_PREFIX,
   CURRENT_SCHEMA_VERSION,
@@ -32,15 +23,22 @@ import {
   SAVES_INDEX_KEY,
   SAVES_ROOT_PREFIX,
   SaveQuarantineError,
+  applyScenarioRevisionMigration,
+  cloneSourceFiles,
+  createSeededWorkspaceVfs,
+  isBinaryArtifact,
   isValidSaveManifestV4,
+  normalizeManifestDockedLayout,
   validateSchemaVersion,
   validateSingleSegmentId,
   type HardwareDomainState,
   type MilestoneSnapshotManifestEntry,
+  type MilestoneSnapshotRecord,
   type SaveIndex,
   type SaveIndexEntry,
   type SaveManifestV4,
   type SaveSummary,
+  type StageProgressEntry,
 } from './SaveSchema';
 import {
   createDefaultSaveMigrationRegistry,
@@ -73,7 +71,7 @@ export interface SaveWorkspaceV4Input {
   updatedAt?: string;
   activeStageId?: string;
   vfs: WorkspaceVfs;
-  layout: WorkbenchLayout | DockedWorkbenchLayout;
+  layout: DockedWorkbenchLayout;
   stageProgress: Record<string, StageProgressEntry>;
   milestoneSnapshots?: Record<string, MilestoneSnapshotRecord>;
   buildConfig?: BuildConfiguration;
@@ -331,7 +329,10 @@ export class SaveDirectoryStore {
       const normalizedPath = validateVfsPath(relPath);
       const storageKey = `${prefix}/${normalizedPath}`;
       desiredKeys.add(storageKey);
-      await this.storage.writeTextAtomic(storageKey, content);
+      const existingContent = await this.storage.readText(storageKey);
+      if (existingContent !== content) {
+        await this.storage.writeTextAtomic(storageKey, content);
+      }
     }
 
     const existingKeys = await this.storage.listKeys(prefix);
@@ -474,7 +475,7 @@ export class SaveDirectoryStore {
         : undefined;
 
     const activeStageId = input.activeStageId ?? input.layout.activeStageId ?? '1-1';
-    const syncedLayout: WorkbenchLayout | DockedWorkbenchLayout = {
+    const syncedLayout: DockedWorkbenchLayout = {
       ...input.layout,
       activeStageId,
     };
@@ -484,6 +485,8 @@ export class SaveDirectoryStore {
       input.vfs.getPlayerFiles(),
     );
 
+    const snapshotsPrefix = saveSnapshotsPrefix(id);
+    const existingSnapshotKeys = await this.storage.listKeys(snapshotsPrefix);
     const snapshotManifests: Record<string, MilestoneSnapshotManifestEntry> = {};
     const desiredSnapshotPrefixes = new Set<string>();
 
@@ -493,17 +496,31 @@ export class SaveDirectoryStore {
         const relFilesPath = `snapshots/${safeCertId}/files`;
         const fullSnapshotFilesPrefix = `${saveRootPrefix(id)}/${relFilesPath}`;
         desiredSnapshotPrefixes.add(fullSnapshotFilesPrefix);
-        await this.syncFilesDirectory(fullSnapshotFilesPrefix, record.files);
+
+        const existingSnapEntry =
+          existing.kind === 'v4' ? existing.manifest.milestoneSnapshots?.[safeCertId] : undefined;
+        const hasSnapshotFilesOnDisk =
+          record.files.length === 0 ||
+          existingSnapshotKeys.some((key) => key.startsWith(`${fullSnapshotFilesPrefix}/`));
+
+        if (
+          !existingSnapEntry ||
+          existingSnapEntry.capturedAt !== record.capturedAt ||
+          !hasSnapshotFilesOnDisk
+        ) {
+          await this.syncFilesDirectory(fullSnapshotFilesPrefix, record.files);
+        }
+
+        const existingSnapCircuitsPath = existingSnapEntry?.circuitsPath;
         snapshotManifests[safeCertId] = {
           certId: record.certId || safeCertId,
           capturedAt: record.capturedAt,
           filesPath: relFilesPath,
+          ...(existingSnapCircuitsPath ? { circuitsPath: existingSnapCircuitsPath } : {}),
         };
       }
     }
 
-    const snapshotsPrefix = saveSnapshotsPrefix(id);
-    const existingSnapshotKeys = await this.storage.listKeys(snapshotsPrefix);
     for (const key of existingSnapshotKeys) {
       const matched = [...desiredSnapshotPrefixes].some((prefix) => key.startsWith(`${prefix}/`));
       const relFromSnapshots = key.slice(`${snapshotsPrefix}/`.length);
@@ -516,6 +533,9 @@ export class SaveDirectoryStore {
     if (input.circuitFiles) {
       await this.syncTextEntries(saveCircuitsPrefix(id), Object.entries(input.circuitFiles));
     }
+
+    const resolvedHardware =
+      input.hardware ?? (existing.kind === 'v4' ? existing.manifest.domains?.hardware : undefined);
 
     const manifest: SaveManifestV4 = {
       schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -533,7 +553,7 @@ export class SaveDirectoryStore {
           ...(input.buildConfig ? { buildConfig: input.buildConfig } : {}),
           fileMeta,
         },
-        ...(input.hardware ? { hardware: input.hardware } : {}),
+        ...(resolvedHardware ? { hardware: resolvedHardware } : {}),
       },
     };
 
@@ -781,9 +801,8 @@ export class SaveDirectoryStore {
       vfs.getPlayerFiles(),
     );
 
-    const layout = migrateLegacyLayoutToDocked(manifest.workbenchLayout, options.viewport);
-    const activeStageId = manifest.activeStageId || layout.activeStageId;
-    layout.activeStageId = activeStageId;
+    manifest = normalizeManifestDockedLayout(manifest, options.viewport);
+    const layout = manifest.workbenchLayout;
 
     const stageProgress = applyScenarioRevisionMigration(
       manifest.stageProgress,

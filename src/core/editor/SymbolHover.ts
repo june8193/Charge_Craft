@@ -1,5 +1,8 @@
 import type { CSymbolEntry, CSymbolKind, WorkspaceSymbolIndex } from './CSymbolIndexer';
+import { pickPrimarySymbolEntry } from './CSymbolPolicy';
 import { extractIdentifierAt, isOffsetInCommentOrString } from './GoToDefinition';
+
+export { pickPrimarySymbolEntry };
 
 export interface SymbolHoverInfo {
   name: string;
@@ -21,34 +24,6 @@ const KIND_LABELS: Record<CSymbolKind, string> = {
   typedef: 'typedef',
   variable: 'variable',
 };
-
-export function pickPrimarySymbolEntry(
-  entries: readonly CSymbolEntry[],
-  currentFilePath: string,
-): CSymbolEntry {
-  const localStaticDef = entries.find(
-    (e) => e.isStatic && e.file === currentFilePath && e.role === 'definition',
-  );
-  if (localStaticDef) return localStaticDef;
-
-  const localStaticDecl = entries.find(
-    (e) => e.isStatic && e.file === currentFilePath,
-  );
-  if (localStaticDecl) return localStaticDecl;
-
-  const sameFileDef = entries.find(
-    (e) => !e.isStatic && e.file === currentFilePath && e.role === 'definition',
-  );
-  if (sameFileDef) return sameFileDef;
-
-  const anyDef = entries.find((e) => !e.isStatic && e.role === 'definition');
-  if (anyDef) return anyDef;
-
-  const sameFileDecl = entries.find((e) => !e.isStatic && e.file === currentFilePath);
-  if (sameFileDecl) return sameFileDecl;
-
-  return entries.find((e) => !e.isStatic) ?? entries[0];
-}
 
 /**
  * Resolves hover signature, kind badge, definition location, and preceding doc comment

@@ -4,8 +4,32 @@ import {
   SaveQuarantineError,
   type SaveManifestV4,
 } from '../../src/core/persistence/SaveSchema';
-import { createDefaultDockedWorkbenchLayout } from '../../src/core/persistence/WorkbenchLayout';
-import { createDefaultWorkbenchLayout } from '../../src/core/persistence/WorkspacePersistence';
+import {
+  createDefaultDockedWorkbenchLayout,
+  isDockedWorkbenchLayout,
+} from '../../src/core/persistence/DockedWorkbenchLayout';
+function createLegacyFloatingLayoutFixture(
+  overrides: { activeStageId?: string; activeFilePath?: string } = {},
+) {
+  return {
+    windows: {
+      mainEditor: {
+        x: 40,
+        y: 50,
+        width: 640,
+        height: 480,
+        isOpen: true,
+        isMinimized: false,
+        isSnappedLeft: false,
+        zIndex: 10,
+      },
+    },
+    activeMode: 'lab',
+    activeFilePath: overrides.activeFilePath ?? 'src/main.c',
+    activeStageId: overrides.activeStageId ?? '1-1',
+    folderTreeExpanded: true,
+  };
+}
 import {
   createZipArchive,
   exportSaveV4Zip,
@@ -129,7 +153,7 @@ describe('v1~v4 ZIP Portability (SaveManifestV4)', () => {
             schemaVersion: 1,
             playerFiles: [{ path: 'src/main.c', content: 'int main(void) { return 1; }\n', mtimeSeq: 1 }],
             stageProgress: { '1-1': { status: 'cleared', verifiedScenarioRev: 1 } },
-            workbenchLayout: createDefaultWorkbenchLayout(VIEWPORT),
+            workbenchLayout: createLegacyFloatingLayoutFixture(),
           }),
         ),
       },
@@ -142,6 +166,7 @@ describe('v1~v4 ZIP Portability (SaveManifestV4)', () => {
       stageScenarioRevs: { '1-2': 2 },
     });
     expect(importedV1.manifest.schemaVersion).toBe(4);
+    expect(isDockedWorkbenchLayout(importedV1.manifest.workbenchLayout)).toBe(true);
     expect(importedV1.manifest.stageProgress['1-2']?.status).toBe('needs_reverify');
     expect(importedV1.playerFiles[0]?.content).toBe('int main(void) { return 1; }\n');
 
@@ -161,7 +186,7 @@ describe('v1~v4 ZIP Portability (SaveManifestV4)', () => {
                 files: [{ path: 'src/main.c', content: '// v2 cert', mtimeSeq: 1 }],
               },
             },
-            workbenchLayout: createDefaultWorkbenchLayout(VIEWPORT),
+            workbenchLayout: createLegacyFloatingLayoutFixture(),
           }),
         ),
       },
@@ -223,5 +248,107 @@ describe('v1~v4 ZIP Portability (SaveManifestV4)', () => {
         saveId: 'rejected',
       }),
     ).rejects.toBeInstanceOf(SaveQuarantineError);
+  });
+
+  it('normalizes old schemaVersion 4 ZIP archives containing legacy floating workbenchLayout into DockedWorkbenchLayout', async () => {
+    const enc = new TextEncoder();
+    const legacyFloating = createLegacyFloatingLayoutFixture({
+      activeStageId: '2-3',
+      activeFilePath: 'src/driver.c',
+    });
+
+    const oldV4Zip = createZipArchive([
+      { path: 'files/src/driver.c', data: enc.encode('void drv(void) {}\n') },
+      {
+        path: '.chargecraft/save.json',
+        data: enc.encode(
+          JSON.stringify({
+            schemaVersion: 4,
+            id: 'old-v4-zip',
+            name: 'Old V4 Zip',
+            createdAt: '2026-11-01T00:00:00.000Z',
+            updatedAt: '2026-11-02T00:00:00.000Z',
+            activeStageId: '2-3',
+            stageProgress: {},
+            milestoneSnapshots: {},
+            workbenchLayout: legacyFloating,
+            domains: {
+              firmware: {
+                schemaVersion: 1,
+                fileMeta: { 'src/driver.c': { mtimeSeq: 1 } },
+              },
+            },
+          }),
+        ),
+      },
+    ]);
+
+    const imported = await importSaveV4Zip(oldV4Zip, {
+      viewport: VIEWPORT,
+      saveId: 'normalized-v4',
+    });
+
+    expect(imported.manifest.schemaVersion).toBe(4);
+    expect(isDockedWorkbenchLayout(imported.manifest.workbenchLayout)).toBe(true);
+    expect(imported.manifest.workbenchLayout.schemaVersion).toBe(2);
+    expect(imported.manifest.workbenchLayout.activeStageId).toBe('2-3');
+    expect(imported.manifest.workbenchLayout.editor.primaryPane.tabs).toEqual([
+      { kind: 'file', path: 'src/driver.c' },
+    ]);
+  });
+
+  it('imports DEFLATE-compressed (method 8) .zip archives cleanly via importSaveV4Zip', async () => {
+    const deflateRaw = async (text: string): Promise<Uint8Array> => {
+      const stream = new Blob([text])
+        .stream()
+        .pipeThrough(new CompressionStream('deflate-raw'));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    };
+
+    const srcContent = 'int main(void) { return 55; }\n';
+    const compData = await deflateRaw(srcContent);
+    const nameBytes = new TextEncoder().encode('files/src/main.c');
+    const local = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(8, 8, true); // DEFLATE
+    lv.setUint32(18, compData.length, true);
+    lv.setUint32(22, srcContent.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    local.set(nameBytes, 30);
+
+    const central = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(central.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(10, 8, true); // DEFLATE
+    cv.setUint32(20, compData.length, true);
+    cv.setUint32(24, srcContent.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    central.set(nameBytes, 46);
+
+    const localOffset = local.length + compData.length;
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, 1, true);
+    ev.setUint16(10, 1, true);
+    ev.setUint32(12, central.length, true);
+    ev.setUint32(16, localOffset, true);
+
+    const zipBytes = new Uint8Array(localOffset + central.length + eocd.length);
+    zipBytes.set(local, 0);
+    zipBytes.set(compData, local.length);
+    zipBytes.set(central, localOffset);
+    zipBytes.set(eocd, localOffset + central.length);
+
+    const imported = await importSaveV4Zip(zipBytes, {
+      viewport: VIEWPORT,
+      saveId: 'deflate-save',
+      saveName: 'Deflate Save',
+    });
+    expect(imported.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(srcContent);
   });
 });

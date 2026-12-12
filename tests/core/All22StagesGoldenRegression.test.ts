@@ -39,7 +39,6 @@ describe('All 22 Stages Deterministic Golden Firmware E2E Regression Suite', () 
       const buildResult = await engine.buildVerify(
         vfs,
         stageId,
-        undefined,
         fixture.buildConfig,
       );
       expect(

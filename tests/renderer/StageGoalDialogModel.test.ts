@@ -119,4 +119,25 @@ describe('buildStageGoalDialogViewModel', () => {
     expect(certClearedVm.headline).toBe(STAGE_DEFINITIONS['ch1-cert'].intro!.headline);
     expect(certClearedVm.goal).toBe(STAGE_DEFINITIONS['ch1-cert'].intro!.goal);
   });
+
+  it('classifies all catalog bonus, cert, and normal stages without regex guessing on unknown IDs', () => {
+    for (const bonusId of ['b1', 'b2', 'b3'] as const) {
+      const vm = buildStageGoalDialogViewModel(STAGE_DEFINITIONS[bonusId], false);
+      expect(vm.category).toBe('bonus');
+      expect(vm.categoryBadge).toBe(`Stage ${bonusId} · BONUS`);
+    }
+
+    for (const certId of ['ch1-cert', 'ch2-cert', 'ch3-cert', 'ch4-cert', 'ch5-cert'] as const) {
+      const vm = buildStageGoalDialogViewModel(STAGE_DEFINITIONS[certId], false);
+      expect(vm.category).toBe('cert');
+      expect(vm.categoryBadge).toBe(`Stage ${certId} · CERT`);
+    }
+
+    const unknownBonusLikeVm = buildStageGoalDialogViewModel(
+      { ...STAGE_DEFINITIONS['1-1'], id: 'b99', chapterId: 'ch1' },
+      false,
+    );
+    expect(unknownBonusLikeVm.category).toBe('normal');
+    expect(unknownBonusLikeVm.categoryBadge).toBe('Stage b99 · CH 1');
+  });
 });

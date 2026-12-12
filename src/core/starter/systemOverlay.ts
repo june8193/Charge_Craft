@@ -1882,6 +1882,8 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/linker.ld': LINKER_LD,
 };
 
+import { getStagePolicy } from '../curriculum/stagePolicyCatalog';
+
 export const BUILD_STAGE_2_OVERLAY_FILES: Record<string, string> = {
   'system/include/mcu.h': MCU_H,
   'system/include/ch1_contract.h': CH1_CONTRACT_H,
@@ -1891,72 +1893,33 @@ export const CH2_OVERLAY_FILES: Record<string, string> = {
   'system/include/ch2_contract.h': CH2_CONTRACT_H,
 };
 
-const STAGE_PROGRESS_RANK: Record<string, number> = {
-  '0-1': 0,
-  '1-1': 1,
-  '1-2': 2,
-  '1-3': 3,
-  '1-4': 4,
-  '1-5': 5,
-  'ch1-cert': 6,
-  '2-1': 7,
-  '2-2': 8,
-  b1: 9,
-  '2-3': 10,
-  '2-4': 11,
-  '2-5': 12,
-  'ch2-cert': 12,
-  '3-1': 13,
-  b2: 14,
-  '3-2': 15,
-  '3-3': 16,
-  '3-4': 17,
-  'ch3-cert': 17,
-  '4-1': 18,
-  '4-2': 19,
-  b3: 20,
-  '4-3': 21,
-  '4-4': 22,
-  'ch4-cert': 22,
-  '5-1': 23,
-  '5-2': 24,
-  'ch5-cert': 24,
-};
-
 export function getStageRank(stageId?: string): number {
-  if (!stageId) {
-    return 0;
-  }
-  if (STAGE_PROGRESS_RANK[stageId] !== undefined) {
-    return STAGE_PROGRESS_RANK[stageId];
-  }
-  if (/^(?:[3-9]|ch[3-9])/.test(stageId)) {
-    return 100;
-  }
-  return 0;
+  return getStagePolicy(stageId).rank;
 }
 
 export function isBuildStage2(stageId?: string): boolean {
-  return getStageRank(stageId) >= STAGE_PROGRESS_RANK['1-4'];
+  const tier = getStagePolicy(stageId).overlayTier;
+  return tier === 'ch1_contract' || tier === 'ch2_contract';
 }
 
 export function hasAdc0AnalogStage(stageId?: string): boolean {
-  return getStageRank(stageId) >= STAGE_PROGRESS_RANK['1-5'];
+  return getStagePolicy(stageId).rank >= getStagePolicy('1-5').rank;
 }
 
 export function hasCh2ContractStage(stageId?: string): boolean {
-  return getStageRank(stageId) >= STAGE_PROGRESS_RANK['2-1'];
+  return getStagePolicy(stageId).overlayTier === 'ch2_contract';
 }
 
 export function getSystemOverlayFilesForStage(stageId?: string): Record<string, string> {
-  if (hasCh2ContractStage(stageId)) {
+  const tier = getStagePolicy(stageId).overlayTier;
+  if (tier === 'ch2_contract') {
     return {
       ...SYSTEM_OVERLAY_FILES,
       ...BUILD_STAGE_2_OVERLAY_FILES,
       ...CH2_OVERLAY_FILES,
     };
   }
-  if (isBuildStage2(stageId)) {
+  if (tier === 'ch1_contract') {
     return {
       ...SYSTEM_OVERLAY_FILES,
       ...BUILD_STAGE_2_OVERLAY_FILES,

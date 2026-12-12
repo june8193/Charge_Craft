@@ -4,8 +4,8 @@ import {
   SaveDirectoryStore,
   SaveQuarantineError,
 } from '../../src/core/persistence/SaveDirectoryStore';
-import { createDefaultDockedWorkbenchLayout } from '../../src/core/persistence/WorkbenchLayout';
-import { InMemoryStorage } from '../../src/core/persistence/WorkspacePersistence';
+import { createDefaultDockedWorkbenchLayout } from '../../src/core/persistence/DockedWorkbenchLayout';
+import { InMemoryStorage } from '../../src/core/persistence/StorageBackend';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
 import { IPC_CHANNELS } from '../../src/main/ipcContract';
 import { registerWorkspaceIpcHandlers, type IpcMainLike } from '../../src/main/ipcHandlers';
@@ -196,7 +196,7 @@ describe('Multi-Save Repository & IPC Bridge Contract', () => {
     );
     await storage.writeTextAtomic('saves/save-corrupt/save.json', '{broken');
 
-    const runBuildPipeline = vi.fn(async () => ({
+    const executePlan = vi.fn(async () => ({
       ok: true,
       elfBytes: createMinimalElfBytes(),
       objectsByPath: {
@@ -205,8 +205,7 @@ describe('Multi-Save Repository & IPC Bridge Contract', () => {
       rawLog: 'ok',
     }));
     const toolchain: ToolchainRunner = {
-      runBuildPipeline,
-      runVerifyPipeline: vi.fn(),
+      executePlan,
     };
 
     const service = createWorkspaceService(storage, toolchain);
@@ -218,11 +217,11 @@ describe('Multi-Save Repository & IPC Bridge Contract', () => {
     expect(loadedA.milestoneSnapshots?.['ch1-cert']?.certId).toBe('ch1-cert');
 
     await service.build(loadedA.playerFiles, '3-1');
-    expect(runBuildPipeline).toHaveBeenCalledTimes(1);
+    expect(executePlan).toHaveBeenCalledTimes(1);
 
     await service.build(loadedA.playerFiles, '3-1');
     // Still 1 because IncrementalBuildCache hit for Save A
-    expect(runBuildPipeline).toHaveBeenCalledTimes(1);
+    expect(executePlan).toHaveBeenCalledTimes(1);
 
     // Switch to Save B: cache must be cleared so Save B compiles fresh (not reusing Save A's cache)
     const loadedB = await service.loadSave('save-b', VIEWPORT);
@@ -231,7 +230,7 @@ describe('Multi-Save Repository & IPC Bridge Contract', () => {
     expect(loadedB.milestoneSnapshots).toEqual({});
 
     await service.build(loadedB.playerFiles, '3-1');
-    expect(runBuildPipeline).toHaveBeenCalledTimes(2);
+    expect(executePlan).toHaveBeenCalledTimes(2);
 
     // Quarantined saves must be rejected without changing active save
     await expect(service.loadSave('save-future', VIEWPORT)).rejects.toThrow(SaveQuarantineError);
@@ -522,10 +521,27 @@ describe('Multi-Save Repository & IPC Bridge Contract', () => {
       },
     });
 
-    // Add reserved circuit data directly to store to verify v4 export/import preservation
+    // Add reserved circuit data and domains.hardware directly to store to verify v4 export/import preservation
     await storage.writeTextAtomic(
       `saves/${first.activeSaveId}/circuits/board.json`,
       '{"board":"evse-v1"}',
+    );
+    const firstRawManifest = JSON.parse(
+      (await storage.readText(`saves/${first.activeSaveId}/save.json`))!,
+    ) as Record<string, unknown>;
+    const originalCreatedAt = firstRawManifest.createdAt as string;
+    const hardwareDomain = {
+      schemaVersion: 1,
+      boardCircuitPath: 'circuits/board.json',
+      stageCircuits: { '1-1': { path: 'circuits/stage-1-1.json', rev: 1 } },
+    };
+    firstRawManifest.domains = {
+      ...(firstRawManifest.domains as Record<string, unknown>),
+      hardware: hardwareDomain,
+    };
+    await storage.writeTextAtomic(
+      `saves/${first.activeSaveId}/save.json`,
+      JSON.stringify(firstRawManifest, null, 2),
     );
 
     const exported = await service.exportSaveZip(first.activeSaveId!);
@@ -547,6 +563,11 @@ describe('Multi-Save Repository & IPC Bridge Contract', () => {
     expect(
       await storage.readText(`saves/${importedNew.activeSaveId}/circuits/board.json`),
     ).toBe('{"board":"evse-v1"}');
+    const importedManifest = JSON.parse(
+      (await storage.readText(`saves/${importedNew.activeSaveId}/save.json`))!,
+    ) as { createdAt: string; domains: { hardware?: unknown } };
+    expect(importedManifest.createdAt).toBe(originalCreatedAt);
+    expect(importedManifest.domains.hardware).toEqual(hardwareDomain);
 
     // Import with overwrite -> updates target save in place
     const { createZipArchive } = await import('../../src/core/persistence/ZipArchive');
@@ -597,8 +618,108 @@ describe('Multi-Save Repository & IPC Bridge Contract', () => {
       }),
     ).rejects.toBeInstanceOf(SaveQuarantineError);
 
+    // Reject corrupt ZIP in overwrite mode without mutating target save
+    await expect(
+      service.importSaveZip({
+        zipBytes: new Uint8Array([1, 2, 3, 4]),
+        mode: 'overwrite',
+        targetSaveId: first.activeSaveId!,
+        viewport: VIEWPORT,
+      }),
+    ).rejects.toThrow();
+
+    const reloadedTarget = await service.loadSave(first.activeSaveId!, VIEWPORT);
+    expect(reloadedTarget.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(
+      'int main(void) { return 77; }\n',
+    );
+
     // Ensure store list still has only the 2 valid saves
     const listed = await service.listSaves();
     expect(listed.saves).toHaveLength(2);
+  });
+
+  it('resets workspace atomically via bridge.resetWorkspace and IPC handler', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace(VIEWPORT);
+    await bridge.saveWorkspace({
+      playerFiles: [
+        ...initial.playerFiles.filter((f) => f.path !== 'src/main.c'),
+        { path: 'src/main.c', content: '// custom', mtimeSeq: 2 },
+        { path: 'src/extra.c', content: 'int x = 1;\n', mtimeSeq: 3 },
+      ],
+      layout: { ...initial.layout, activeMode: 'lab', activeStageId: '1-4' },
+      stageProgress: { '0-1': { status: 'cleared' }, '1-1': { status: 'cleared' } },
+      milestoneSnapshots: {
+        'ch1-cert': {
+          certId: 'ch1-cert',
+          capturedAt: '2026-01-01T00:00:00.000Z',
+          files: [{ path: 'src/main.c', content: '// snap', mtimeSeq: 1 }],
+        },
+      },
+      buildConfig: {
+        ...initial.buildConfig!,
+        optLevel: '-O2',
+        wall: true,
+      },
+    });
+
+    const bridgeReset = await bridge.resetWorkspace!(VIEWPORT);
+    expect(bridgeReset.hasSavedWorkspace).toBe(true);
+    expect(bridgeReset.playerFiles.some((f) => f.path === 'src/extra.c')).toBe(false);
+    expect(bridgeReset.stageProgress).toEqual({});
+    expect(bridgeReset.milestoneSnapshots).toEqual({});
+    expect(bridgeReset.layout.activeMode).toBe('tech_tree');
+    expect(bridgeReset.layout.activeStageId).toBe('0-1');
+    expect(bridgeReset.layout.leftSidebar.view).toBe('briefing');
+    expect(bridgeReset.buildConfig?.optLevel).toBe('-O0');
+    expect(bridgeReset.buildConfig?.wall).toBe(false);
+
+    const bridgeReloaded = await bridge.loadWorkspace(VIEWPORT);
+    expect(bridgeReloaded.hasSavedWorkspace).toBe(true);
+    expect(bridgeReloaded.playerFiles.some((f) => f.path === 'src/extra.c')).toBe(false);
+    expect(bridgeReloaded.stageProgress).toEqual({});
+    expect(bridgeReloaded.milestoneSnapshots).toEqual({});
+
+    // Electron IPC handler contract
+    const handlers = new Map<string, (event: unknown, ...args: any[]) => unknown>();
+    const fakeIpcMain: IpcMainLike = {
+      handle: (channel, listener) => {
+        handlers.set(channel, listener);
+      },
+      on: () => {},
+    };
+    const ipcStorage = new InMemoryStorage();
+    registerWorkspaceIpcHandlers(ipcStorage, { ipcMain: fakeIpcMain });
+    const saveHandler = handlers.get(IPC_CHANNELS.WORKSPACE_SAVE);
+    const resetHandler = handlers.get(IPC_CHANNELS.WORKSPACE_RESET);
+    const loadHandler = handlers.get(IPC_CHANNELS.WORKSPACE_LOAD);
+    expect(resetHandler).toBeDefined();
+
+    const dirtyLayout = createDefaultDockedWorkbenchLayout(VIEWPORT);
+    dirtyLayout.activeMode = 'lab';
+    dirtyLayout.activeStageId = '2-1';
+
+    await saveHandler!({}, {
+      playerFiles: [{ path: 'src/extra.c', content: 'int y = 2;\n', mtimeSeq: 1 }],
+      layout: dirtyLayout,
+      stageProgress: { '0-1': { status: 'cleared' } },
+      milestoneSnapshots: {},
+    });
+
+    const ipcResetDto = (await resetHandler!({}, VIEWPORT)) as Awaited<
+      ReturnType<typeof bridge.loadWorkspace>
+    >;
+    expect(ipcResetDto.hasSavedWorkspace).toBe(true);
+    expect(ipcResetDto.playerFiles.some((f) => f.path === 'src/extra.c')).toBe(false);
+    expect(ipcResetDto.stageProgress).toEqual({});
+    expect(ipcResetDto.layout.activeMode).toBe('tech_tree');
+    expect(ipcResetDto.layout.activeStageId).toBe('0-1');
+
+    const ipcReloaded = (await loadHandler!({}, VIEWPORT)) as Awaited<
+      ReturnType<typeof bridge.loadWorkspace>
+    >;
+    expect(ipcReloaded.hasSavedWorkspace).toBe(true);
+    expect(ipcReloaded.playerFiles.some((f) => f.path === 'src/extra.c')).toBe(false);
+    expect(ipcReloaded.stageProgress).toEqual({});
   });
 });

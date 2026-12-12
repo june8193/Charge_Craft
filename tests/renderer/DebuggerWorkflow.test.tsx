@@ -1,9 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { BuildEngine } from '../../src/core/build/BuildEngine';
-import { SYSTEM_OVERLAY_FILES } from '../../src/core/starter/systemOverlay';
-import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
@@ -12,31 +9,18 @@ import { DebugWatchPanel } from '../../src/renderer/workbench/DebugWatchPanel';
 import type { SimulationSnapshot } from '../../src/core/simulation/SimulationSession';
 
 function createDebuggerTestBridge(initialCode: string): WorkspaceBridgeApi {
-  const base = createInMemoryWorkspaceBridge();
-  const buildEngine = new BuildEngine(new NativeCompilerToolchain());
+  const base = createInMemoryWorkspaceBridge({
+    toolchain: new NativeCompilerToolchain(),
+  });
 
   return {
+    ...base,
     async loadWorkspace(viewport) {
       const snap = await base.loadWorkspace(viewport);
       return {
         ...snap,
         playerFiles: [{ path: 'src/main.c', content: initialCode, mtimeSeq: 1 }],
       };
-    },
-    saveWorkspace: (payload) => base.saveWorkspace(payload),
-    buildProject(playerFiles) {
-      const vfs = new WorkspaceVfs({
-        overlayFiles: SYSTEM_OVERLAY_FILES,
-        playerFiles,
-      });
-      return buildEngine.build(vfs);
-    },
-    buildVerify(playerFiles, stageId, cachedMainObjectBytes) {
-      const vfs = new WorkspaceVfs({
-        overlayFiles: SYSTEM_OVERLAY_FILES,
-        playerFiles,
-      });
-      return buildEngine.buildVerify(vfs, stageId, cachedMainObjectBytes);
     },
   };
 }

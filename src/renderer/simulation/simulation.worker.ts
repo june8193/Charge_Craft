@@ -26,11 +26,21 @@ function emitSnapshotCursor(snapshot: SimulationSnapshot | null): void {
   (self as unknown as { postMessage: (msg: unknown) => void }).postMessage(event);
 }
 
+function emitBackgroundVerifyResult(requestId: string, result: VerificationResult): void {
+  const event: SimulationWorkerEvent = {
+    type: 'verify_background_result',
+    requestId,
+    result,
+  };
+  (self as unknown as { postMessage: (msg: unknown) => void }).postMessage(event);
+}
+
 const scheduler = new SimulationFrameScheduler(
   emitDelta,
   16,
   emitVerifyResult,
   emitSnapshotCursor,
+  emitBackgroundVerifyResult,
 );
 
 self.onmessage = (event: MessageEvent<SimulationWorkerCommand>) => {

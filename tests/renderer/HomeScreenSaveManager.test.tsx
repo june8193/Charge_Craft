@@ -8,6 +8,8 @@ import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
 import { SimulationClient } from '../../src/renderer/simulation/SimulationClient';
+import { getCertStageMetas } from '../../src/core/curriculum/stagePolicyCatalog';
+import { CERT_LABEL_BY_ID, formatCertLabel } from '../../src/renderer/workbench/useSaveManager';
 
 describe('Home Screen Save Manager & Switching UI', () => {
   const originalScrollTo = HTMLElement.prototype.scrollTo;
@@ -620,5 +622,17 @@ int main(void) {
         configurable: true,
       });
     }
+  });
+
+  it('derives CERT_LABEL_BY_ID and formatCertLabel from the single catalog cert metadata', () => {
+    const metas = getCertStageMetas();
+    expect(metas).toHaveLength(5);
+    for (const meta of metas) {
+      expect(CERT_LABEL_BY_ID[meta.id]).toBe(meta.label);
+      expect(formatCertLabel(meta.id)).toBe(meta.label);
+      expect(formatCertLabel(meta.id.toUpperCase())).toBe(meta.label);
+    }
+    expect(formatCertLabel(undefined)).toBeUndefined();
+    expect(formatCertLabel('unknown-cert')).toBe('unknown-cert');
   });
 });

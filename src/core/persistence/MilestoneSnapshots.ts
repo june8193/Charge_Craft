@@ -1,22 +1,20 @@
+import type { RegressionGroupId } from '../curriculum/stagePolicyCatalog';
+import { getCertStageMetas, getStagePolicy } from '../curriculum/stagePolicyCatalog';
 import type { PlayerFileRecord } from '../vfs/WorkspaceVfs';
 import {
   cloneSourceFiles,
   isBinaryArtifact,
   type MilestoneSnapshotRecord,
-} from './WorkspacePersistence';
+} from './SaveSchema';
 
-export const CERT_STAGE_IDS = [
-  'ch1-cert',
-  'ch2-cert',
-  'ch3-cert',
-  'ch4-cert',
-  'ch5-cert',
-] as const;
+export type CertStageId = `${RegressionGroupId}-cert`;
 
-export type CertStageId = (typeof CERT_STAGE_IDS)[number];
+export const CERT_STAGE_IDS: readonly CertStageId[] = getCertStageMetas().map(
+  (meta) => meta.id as CertStageId,
+);
 
 export function isCertStageId(stageId: string): stageId is CertStageId {
-  return (CERT_STAGE_IDS as readonly string[]).includes(stageId);
+  return getStagePolicy(stageId).category === 'cert';
 }
 
 export interface DiffLine {

@@ -1,14 +1,18 @@
 import type { BuildConfiguration } from '../core/build/BuildConfig';
 import type { BuildResult } from '../core/build/BuildEngine';
+import type { BuildDiagnostic } from '../core/build/DiagnosticsParser';
+import type { NavigationLocation } from '../core/editor/NavigationHistory';
 import type { ListSavesResult } from '../core/persistence/SaveDirectoryStore';
 import type { SaveSummary } from '../core/persistence/SaveSchema';
 import type {
   DockedWorkbenchLayout,
   EditorDocTab,
+  ViewportSize,
+} from '../core/persistence/DockedWorkbenchLayout';
+import type {
   MilestoneSnapshotRecord,
   StageProgressEntry,
-  ViewportSize,
-} from '../core/persistence/WorkspacePersistence';
+} from '../core/persistence/SaveSchema';
 import type {
   SimulationSnapshot,
   SimulationStatus,
@@ -87,6 +91,13 @@ export interface AuxiliaryClosedEvent {
   target: AuxiliaryWindowTarget;
 }
 
+export interface AuxiliaryJumpLocation {
+  filePath: string;
+  line: number;
+  column?: number | null;
+  seq: number;
+}
+
 export interface AuxiliarySyncState {
   activeStageId: string;
   playerFiles: readonly PlayerFileRecord[];
@@ -97,13 +108,21 @@ export interface AuxiliarySyncState {
   cursorSnapshot: SimulationSnapshot | null;
   isSnapshotCursorActive: boolean;
   scopeFrames: readonly ScopeWaveformFrame[];
+  includeDirs: readonly string[];
+  diagnostics: readonly BuildDiagnostic[];
+  auxJumpToLocation?: AuxiliaryJumpLocation | null;
 }
 
 export type AuxiliaryCommand =
   | { type: 'code-change'; filePath: string; content: string }
   | { type: 'toggle-breakpoint'; filePath: string; line: number }
   | { type: 'select-snapshot-cycle'; cycle: number | null }
-  | { type: 'open-manual-section'; manualSectionId: string };
+  | { type: 'open-manual-section'; manualSectionId: string }
+  | {
+      type: 'navigate-to-location';
+      target: NavigationLocation;
+      origin?: NavigationLocation | null;
+    };
 
 export interface WorkspaceSnapshotDto {
   hasSavedWorkspace: boolean;
@@ -143,15 +162,15 @@ export type WorkspaceSavePayload = Omit<WorkspaceSnapshotDto, 'hasSavedWorkspace
 export interface WorkspaceBridgeApi {
   loadWorkspace(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;
   saveWorkspace(payload: WorkspaceSavePayload): Promise<WorkspaceSnapshotDto>;
-  resetWorkspace?(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;
-  listSaves?(): Promise<ListSavesResult>;
-  createSave?(payload?: CreateSavePayload): Promise<WorkspaceSnapshotDto>;
-  loadSave?(saveId: string, viewport?: ViewportSize): Promise<WorkspaceSnapshotDto>;
-  renameSave?(saveId: string, newName: string): Promise<SaveSummary>;
-  duplicateSave?(saveId: string, newName?: string): Promise<SaveSummary>;
-  deleteSave?(saveId: string): Promise<ListSavesResult>;
-  exportSaveZip?(saveId?: string): Promise<ExportSaveZipResult>;
-  importSaveZip?(payload: ImportSaveZipPayload): Promise<WorkspaceSnapshotDto>;
+  resetWorkspace(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;
+  listSaves(): Promise<ListSavesResult>;
+  createSave(payload?: CreateSavePayload): Promise<WorkspaceSnapshotDto>;
+  loadSave(saveId: string, viewport?: ViewportSize): Promise<WorkspaceSnapshotDto>;
+  renameSave(saveId: string, newName: string): Promise<SaveSummary>;
+  duplicateSave(saveId: string, newName?: string): Promise<SaveSummary>;
+  deleteSave(saveId: string): Promise<ListSavesResult>;
+  exportSaveZip(saveId?: string): Promise<ExportSaveZipResult>;
+  importSaveZip(payload: ImportSaveZipPayload): Promise<WorkspaceSnapshotDto>;
   buildProject(
     playerFiles: PlayerFileRecord[],
     stageId?: string,
@@ -160,24 +179,23 @@ export interface WorkspaceBridgeApi {
   buildVerify(
     playerFiles: PlayerFileRecord[],
     stageId: string,
-    cachedMainObjectBytes?: Uint8Array,
     buildConfig?: BuildConfiguration,
   ): Promise<BuildResult>;
-  openAuxiliaryWindow?(target: AuxiliaryWindowTarget): Promise<AuxiliaryOpenResult>;
-  closeAuxiliaryWindow?(windowId: string): Promise<boolean>;
-  closeAllAuxiliaryWindows?(): Promise<number>;
-  requestAuxiliarySync?(windowId: string): void;
-  syncAuxiliaryState?(state: AuxiliarySyncState): void;
-  sendAuxiliaryCommand?(command: AuxiliaryCommand): void;
-  onAuxiliaryStateSync?(listener: (state: AuxiliarySyncState) => void): () => void;
-  onAuxiliaryCommand?(listener: (command: AuxiliaryCommand) => void): () => void;
-  onAuxiliaryClosed?(listener: (event: AuxiliaryClosedEvent) => void): () => void;
-  onAuxiliarySyncRequested?(listener: (windowId: string) => void): () => void;
-  getAppVersion?(): Promise<string>;
-  quitApp?(): Promise<void>;
-  showAppVersion?(): Promise<void>;
-  getUpdateStatus?(): Promise<AppUpdateStatus>;
-  checkForUpdates?(): Promise<AppUpdateStatus>;
-  quitAndInstallUpdate?(): Promise<boolean>;
-  onUpdateStatus?(listener: (status: AppUpdateStatus) => void): () => void;
+  openAuxiliaryWindow(target: AuxiliaryWindowTarget): Promise<AuxiliaryOpenResult>;
+  closeAuxiliaryWindow(windowId: string): Promise<boolean>;
+  closeAllAuxiliaryWindows(): Promise<number>;
+  requestAuxiliarySync(windowId: string): void;
+  syncAuxiliaryState(state: AuxiliarySyncState): void;
+  sendAuxiliaryCommand(command: AuxiliaryCommand): void;
+  onAuxiliaryStateSync(listener: (state: AuxiliarySyncState) => void): () => void;
+  onAuxiliaryCommand(listener: (command: AuxiliaryCommand) => void): () => void;
+  onAuxiliaryClosed(listener: (event: AuxiliaryClosedEvent) => void): () => void;
+  onAuxiliarySyncRequested(listener: (windowId: string) => void): () => void;
+  getAppVersion(): Promise<string>;
+  quitApp(): Promise<void>;
+  showAppVersion(): Promise<void>;
+  getUpdateStatus(): Promise<AppUpdateStatus>;
+  checkForUpdates(): Promise<AppUpdateStatus>;
+  quitAndInstallUpdate(): Promise<boolean>;
+  onUpdateStatus(listener: (status: AppUpdateStatus) => void): () => void;
 }

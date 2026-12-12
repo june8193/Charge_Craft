@@ -1,75 +1,26 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { WorkbenchIcon } from './WorkbenchIcons';
-import {
-  addSourceToBuildConfig,
-  applyStageStarterFiles,
-  createDefaultBuildConfiguration,
-  ensureStage4Makefile,
-  getNextMtimeSeq,
-  isBuildStage3Unlocked,
-  isBuildStage4Active,
-  isO2OptimizationUnlocked,
-  removeSourceFromBuildConfig,
-  removeSourcesFromBuildConfig,
-  renameSourceInBuildConfig,
-  renameSourcesInBuildConfig,
-  validateEditableSourcePath,
-  type BuildConfiguration,
-} from '../../core/build/BuildConfig';
 import type { BuildSuccessResult } from '../../core/build/BuildEngine';
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
 import type { MemoryUsageSummary } from '../../core/build/ElfParser';
-import { WorkspaceSymbolIndexer } from '../../core/editor/CSymbolIndexer';
-import {
-  findReferencesAt,
-  findReferencesForSymbol,
-  type FindReferencesResult,
-  type SymbolReference,
-} from '../../core/editor/FindReferences';
-import {
-  resolveDefinitionAt,
-  resolveHoverLinkRange as resolveSymbolHoverLinkRange,
-} from '../../core/editor/GoToDefinition';
-import type { CompletionContext } from '@codemirror/autocomplete';
-import { resolveSymbolHoverInfo } from '../../core/editor/SymbolHover';
-import { resolveCodeMirrorWorkspaceCompletions } from '../../core/editor/WorkspaceAutocomplete';
 import {
   CurriculumRegistry,
   DEFAULT_STAGE_ID,
-  resolveStageInitialFilePath,
+  getAllRegressionStageIds,
+  getCertStageMetas,
+  getStageCapabilities,
 } from '../../core/curriculum/CurriculumRegistry';
-import type {
-  SimulationSnapshot,
-  SourceBreakpoint,
-} from '../../core/simulation/SimulationSession';
-import {
-  CH1_GENERAL_STAGE_IDS,
-  CH2_GENERAL_STAGE_IDS,
-  CH3_GENERAL_STAGE_IDS,
-  CH4_GENERAL_STAGE_IDS,
-  CH5_GENERAL_STAGE_IDS,
-  recheckCh1Stages,
-  recheckCh2Stages,
-  recheckCh3Stages,
-  recheckCh4Stages,
-} from '../../core/simulation/VerificationRunner';
+import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
 import {
   BOTTOM_PANEL_DEFAULT_HEIGHT,
   LEFT_SIDEBAR_DEFAULT_WIDTH,
   RIGHT_SIDEBAR_DEFAULT_WIDTH,
-  clampDockedWorkbenchLayout,
   closeEditorTab,
-  createDefaultDockedWorkbenchLayout,
   getActiveFilePathFromDockedLayout,
   mergeEditorPanesSelectingTab,
   openEditorTab,
   openLeftSidebarView,
   openSideBySideEditorTabs,
-  removeFileFromDockedLayout,
-  removeFilesFromDockedLayout,
-  renameFileInDockedLayout,
-  renameFilesInDockedLayout,
-  resetEditorToTab,
   selectBottomPanelTab,
   setBottomPanelHeight,
   setBottomPanelSplitRatio,
@@ -85,61 +36,31 @@ import {
   type DockedWorkbenchLayout,
   type EditorPaneId,
   type EditorTabKind,
-  type MilestoneSnapshotRecord,
-  type StageProgressEntry,
-} from '../../core/persistence/WorkspacePersistence';
-import {
-  createMilestoneSnapshot,
-  isCertStageId,
-  restoreSnapshotFiles,
-} from '../../core/persistence/MilestoneSnapshots';
-import {
-  exportSaveV4Zip,
-  formatSaveZipFileName,
-  importDockedWorkspaceZip,
-} from '../../core/persistence/ZipArchive';
-import { DEFAULT_SAVE_ID, DEFAULT_SAVE_NAME } from '../../core/persistence/SaveSchema';
+} from '../../core/persistence/DockedWorkbenchLayout';
+import { WorkspaceCampaignSession } from '../../core/session/WorkspaceCampaignSession';
 import { downloadZipBlob } from './zipDownload';
 import {
   unpackAnalogScopeBuffer,
   unpackScopeBuffer,
 } from '../../core/simulation/OscilloscopeTrace';
-import { SYSTEM_OVERLAY_FILES } from '../../core/starter/starterFiles';
-import {
-  getPublicSystemHeadersForStage,
-  getStageRank,
-  isPublicSystemHeaderPath,
-  resolveEditorFile,
-} from '../../core/starter/systemOverlay';
-import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
+import { isPublicSystemHeaderPath } from '../../core/starter/systemOverlay';
 import {
   formatAuxiliaryResourceKey,
   type AppUpdateStatus,
+  type AuxiliaryJumpLocation,
   type AuxiliarySyncState,
   type WorkspaceBridgeApi,
-  type WorkspaceSavePayload,
-  type WorkspaceSnapshotDto,
 } from '../../main/ipcContract';
 import { SimulationClient } from '../simulation/SimulationClient';
 import { type EditorJumpLocation } from './CodeMirrorEditor';
 import { PaneWorkspace } from './PaneWorkspace';
+import { useCWorkspaceIntelligence } from './useCWorkspaceIntelligence';
 import { DiagnosticsDrawer, type DrawerTab } from './DiagnosticsDrawer';
 import { DebugWatchPanel } from './DebugWatchPanel';
 import { OscilloscopePanel, type ScopeWaveformFrame } from './OscilloscopePanel';
 import { ResizeSash } from './ResizeSash';
 import { getViewportSize } from './viewport';
-import {
-  ExplorerSidebar,
-  type DeleteFolderResult,
-  type MoveExplorerItemResult,
-  type RenameFolderResult,
-} from './ExplorerSidebar';
-import {
-  isProtectedExplorerPath,
-  planExplorerMove,
-  planFolderDelete,
-  planFolderRename,
-} from './explorerTreeModel';
+import { ExplorerSidebar } from './ExplorerSidebar';
 import { FloatingDatasheet } from './FloatingDatasheet';
 import { MissionBriefingPanel } from './MissionBriefingPanel';
 import { SearchSidebar } from './SearchSidebar';
@@ -154,19 +75,11 @@ import {
   type MainSurfaceScreen,
 } from './HomeScreen';
 import { SaveManagerModal } from './SaveManagerModal';
-import { CERT_LABEL_BY_ID, formatCertLabel, useSaveManager } from './useSaveManager';
+import { formatCertLabel, useSaveManager } from './useSaveManager';
 import { TestbedStage } from './TestbedStage';
 import { VerifyClearModal } from './VerifyClearModal';
 import {
-  applyVerificationResult,
-  applyVerifyBuildError,
-  dismissVerifyFeedbackInline,
-  dismissVerifyFeedbackModal,
-  extractRegressedStageIds,
-  markVerifyFeedbackStale,
-  mergeVerifyRegressions,
   recommendNextStage,
-  type VerifyFeedbackState,
 } from './verifyFeedbackModel';
 import { TitleBar, type TitleBarMenu } from './TitleBar';
 import { formatUpdateProgressLabel, UpdateBanner } from './UpdateBanner';
@@ -193,18 +106,7 @@ import {
   startSpotlightSteps,
   type SpotlightWalkthroughState,
 } from './spotlightWalkthroughModel';
-import {
-  buildLineStarts,
-  offsetToLineColumn,
-} from '../../core/editor/CSymbolIndexer';
-import {
-  createNavigationHistory,
-  goBack,
-  goForward,
-  recordNavigationJump,
-  type NavigationHistoryState,
-  type NavigationLocation,
-} from '../../core/editor/NavigationHistory';
+import type { NavigationLocation } from '../../core/editor/NavigationHistory';
 
 export const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   status: 'idle',
@@ -245,10 +147,6 @@ export const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   watchVariables: [],
 };
 
-function isScopeUnlockedForStage(stageId?: string): boolean {
-  return getStageRank(stageId ?? DEFAULT_STAGE_ID) >= getStageRank('1-3');
-}
-
 function toDrawerTab(tab: BottomPanelTab, isScopeUnlocked: boolean): DrawerTab {
   if (tab === 'scope' && !isScopeUnlocked) {
     return 'diag';
@@ -263,34 +161,11 @@ interface WorkbenchShellProps {
 
 export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: WorkbenchShellProps) {
   const [screen, setScreen] = useState<MainSurfaceScreen>(initialScreen);
-  const [hasSavedWorkspace, setHasSavedWorkspace] = useState(false);
-  const [playerFiles, setPlayerFiles] = useState<PlayerFileRecord[]>([]);
-  const [layout, setLayout] = useState<DockedWorkbenchLayout | null>(null);
-  const [stageProgress, setStageProgress] = useState<Record<string, StageProgressEntry>>({});
-  const [milestoneSnapshots, setMilestoneSnapshots] = useState<
-    Record<string, MilestoneSnapshotRecord>
-  >({});
-  const [buildConfig, setBuildConfig] = useState<BuildConfiguration>(() =>
-    createDefaultBuildConfiguration(),
-  );
   const registry = useMemo(() => new CurriculumRegistry(), []);
   const playableStageIds = useMemo(() => new Set(registry.getPlayableStageIds()), [registry]);
-  const activeStageId = layout?.activeStageId ?? DEFAULT_STAGE_ID;
-  const isScopeUnlocked = isScopeUnlockedForStage(activeStageId);
 
   const [isBuilding, setIsBuilding] = useState(false);
-  const [isVerifying, setIsVerifying] = useState(false);
-  const [verifyFeedback, setVerifyFeedback] = useState<VerifyFeedbackState | null>(null);
-  const verifyRunSeqRef = useRef(0);
-  const recommendedNextStage = useMemo(
-    () =>
-      verifyFeedback?.outcome === 'pass'
-        ? recommendNextStage(activeStageId, stageProgress, registry)
-        : null,
-    [activeStageId, registry, stageProgress, verifyFeedback?.outcome],
-  );
   const [memoryUsage, setMemoryUsage] = useState<MemoryUsageSummary | null>(null);
-  const [diagnostics, setDiagnostics] = useState<BuildDiagnostic[]>([]);
   const [rawLog, setRawLog] = useState('');
   const [preprocessedSource, setPreprocessedSource] = useState<string | null>(null);
   const [lastBuildSuccess, setLastBuildSuccess] = useState<BuildSuccessResult | null>(null);
@@ -304,8 +179,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const poppedOutTabsRef = useRef<Map<string, { paneId: EditorPaneId; tab: EditorTabKind }>>(new Map());
   const [uartLog, setUartLog] = useState('');
   const [simSpeed, setSimSpeed] = useState(1);
-  const [breakpoints, setBreakpoints] = useState<SourceBreakpoint[]>([]);
-  const [dirtyPaths, setDirtyPaths] = useState<ReadonlySet<string>>(() => new Set());
   const [appVersion, setAppVersion] = useState('');
   const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus>({ state: 'idle' });
   const [isUpdateBannerDismissed, setIsUpdateBannerDismissed] = useState(false);
@@ -318,18 +191,72 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     INITIAL_STAGE_GOAL_DIALOG_STATE,
   );
 
+  const simClientRef = useRef<SimulationClient | null>(null);
+  if (simClientRef.current === null) {
+    simClientRef.current = new SimulationClient();
+  }
+
+  const sessionRef = useRef<WorkspaceCampaignSession | null>(null);
+  if (sessionRef.current === null) {
+    sessionRef.current = new WorkspaceCampaignSession({
+      persistence: bridge,
+      build: {
+        buildProject: (files, stageId, config) => bridge.buildProject(files, stageId, config),
+        buildVerify: async (files, stageId, config) => {
+          const res = await bridge.buildVerify(files, stageId, config);
+          setRawLog(res.rawLog);
+          return res;
+        },
+      },
+      simulation: simClientRef.current,
+      getViewport: getViewportSize,
+    });
+  }
+  const session = sessionRef.current;
+  const subscribeSession = useCallback(
+    (listener: () => void) => session.subscribe(listener),
+    [session],
+  );
+  const getSessionSnapshot = useCallback(() => session.getSnapshot(), [session]);
+  const sessionSnapshot = useSyncExternalStore(subscribeSession, getSessionSnapshot);
+
+  const {
+    activeSaveId,
+    activeSaveName,
+    hasSavedWorkspace,
+    playerFiles,
+    emptyFolders,
+    layout,
+    activeStageId,
+    stageProgress,
+    milestoneSnapshots,
+    buildConfig,
+    breakpoints,
+    dirtyPaths,
+    isVerifying,
+    diagnostics,
+    verifyFeedback,
+  } = sessionSnapshot;
+
+  const stageCapabilities = useMemo(
+    () => registry.getStageCapabilities({ activeStageId, stageProgress }),
+    [activeStageId, registry, stageProgress],
+  );
+  const isScopeUnlocked = stageCapabilities.oscilloscopeUnlocked;
+  const recommendedNextStage = useMemo(
+    () =>
+      verifyFeedback?.outcome === 'pass'
+        ? recommendNextStage(activeStageId, stageProgress, registry)
+        : null,
+    [activeStageId, registry, stageProgress, verifyFeedback?.outcome],
+  );
+
   useEffect(() => {
     if (layout && layout.activeMode !== 'lab') {
       setStageGoalDialogState((prev) => closeStageGoalDialog(prev));
     }
   }, [layout?.activeMode]);
-  const breakpointsRef = useRef<SourceBreakpoint[]>([]);
-  breakpointsRef.current = breakpoints;
 
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const simClientRef = useRef<SimulationClient | null>(null);
-  const elfDirtyRef = useRef(true);
-  const cachedMainObjectRef = useRef<Uint8Array | null>(null);
   const lastFaultCycleRef = useRef<number | null>(null);
   const sidebarStartWidthRef = useRef<Record<'left' | 'right', number>>({
     left: LEFT_SIDEBAR_DEFAULT_WIDTH,
@@ -337,38 +264,12 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   });
   const bottomStartHeightRef = useRef(BOTTOM_PANEL_DEFAULT_HEIGHT);
 
-  const latestWorkspaceRef = useRef<{
-    playerFiles: PlayerFileRecord[];
-    layout: DockedWorkbenchLayout | null;
-    stageProgress: Record<string, StageProgressEntry>;
-    milestoneSnapshots: Record<string, MilestoneSnapshotRecord>;
-    buildConfig: BuildConfiguration;
-  }>({
-    playerFiles: [],
-    layout: null,
-    stageProgress: {},
-    milestoneSnapshots: {},
-    buildConfig: createDefaultBuildConfiguration(),
-  });
-
-  latestWorkspaceRef.current = {
-    playerFiles,
-    layout,
-    stageProgress,
-    milestoneSnapshots,
-    buildConfig,
-  };
-
-  if (simClientRef.current === null) {
-    simClientRef.current = new SimulationClient();
-  }
-
-  const clearPendingSaveTimer = useCallback(() => {
-    if (saveTimerRef.current !== null) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-  }, []);
+  useEffect(() => {
+    return () => {
+      session.dispose();
+      sessionRef.current = null;
+    };
+  }, [session]);
 
   const resetSimulationSession = useCallback(() => {
     lastFaultCycleRef.current = null;
@@ -381,43 +282,45 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const resetSimulationAndFeedbackState = useCallback(() => {
     resetSimulationSession();
-    verifyRunSeqRef.current += 1;
-    setVerifyFeedback(null);
     setStageGoalDialogState(INITIAL_STAGE_GOAL_DIALOG_STATE);
   }, [resetSimulationSession]);
 
-  const resetTransientSessionState = useCallback(() => {
+  const resetTransientUiState = useCallback(() => {
     setIsBuilding(false);
-    setIsVerifying(false);
     setMemoryUsage(null);
-    setDiagnostics([]);
     setRawLog('');
     setPreprocessedSource(null);
     setLastBuildSuccess(null);
     setJumpToLocation(null);
     setSimSpeed(1);
-    setBreakpoints([]);
-    setDirtyPaths(new Set());
-    elfDirtyRef.current = true;
-    cachedMainObjectRef.current = null;
-    navigationHistoryRef.current = createNavigationHistory();
+    simClientRef.current?.setBreakpoints([]);
+    resetNavigationStateRef.current();
     cursorLocationsRef.current.clear();
-    setReferencesPeek(null);
     resetSimulationAndFeedbackState();
   }, [resetSimulationAndFeedbackState]);
 
+  const handleRenameActiveSave = useCallback(
+    (name: string) => {
+      session.setActiveSaveName(name);
+    },
+    [session],
+  );
+
+  const handleDeleteActiveSave = useCallback(
+    (hasOkSave: boolean) => {
+      session.clearActiveSaveMeta(hasOkSave);
+    },
+    [session],
+  );
+
   const {
-    activeSaveId,
-    activeSaveName,
     saveList,
     lastActiveSaveId,
     isSaveManagerOpen,
     setIsSaveManagerOpen,
     recentOkSave,
-    syncActiveSaveMeta,
     refreshSaveList,
     openSaveManager,
-    loadSaveFromManager: loadSaveRawFromManager,
     renameSaveFromManager: handleRenameSaveFromManager,
     duplicateSaveFromManager: handleDuplicateSaveFromManager,
     deleteSaveFromManager: handleDeleteSaveFromManager,
@@ -425,33 +328,24 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     importSaveZipFromManager: handleImportSaveZipFromManager,
   } = useSaveManager({
     bridge,
-    clearPendingSaveTimer,
-    resetTransientSessionState,
-    onUpdateHasSavedWorkspace: setHasSavedWorkspace,
+    activeSaveId,
+    onRenameActiveSave: handleRenameActiveSave,
+    onDeleteActiveSave: handleDeleteActiveSave,
   });
-
-  const persistNow = useCallback(
-    (payload: WorkspaceSavePayload) => {
-      void bridge.saveWorkspace(payload).then(() => {
-        setDirtyPaths((prev) => (prev.size === 0 ? prev : new Set()));
-      });
-    },
-    [bridge],
-  );
 
   useEffect(() => {
     let active = true;
-    void bridge.getAppVersion?.().then((ver) => {
+    void bridge.getAppVersion().then((ver) => {
       if (active && ver) {
         setAppVersion(ver);
       }
     });
-    void bridge.getUpdateStatus?.().then((status) => {
+    void bridge.getUpdateStatus().then((status) => {
       if (active && status) {
         setUpdateStatus(status);
       }
     });
-    const unsub = bridge.onUpdateStatus?.((nextStatus) => {
+    const unsub = bridge.onUpdateStatus((nextStatus) => {
       setUpdateStatus(nextStatus);
       setIsUpdateBannerDismissed(false);
       if (nextStatus.state !== 'downloaded') {
@@ -460,7 +354,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     });
     return () => {
       active = false;
-      unsub?.();
+      unsub();
     };
   }, [bridge]);
 
@@ -469,7 +363,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     if (updateStatus.state === 'downloaded') {
       return;
     }
-    void bridge.checkForUpdates?.();
+    void bridge.checkForUpdates();
   }, [bridge, updateStatus.state]);
 
   const triggerQuitAndInstall = useCallback(async () => {
@@ -478,7 +372,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     }
     setIsInstallingUpdate(true);
     try {
-      const accepted = await bridge.quitAndInstallUpdate?.();
+      const accepted = await bridge.quitAndInstallUpdate();
       if (!accepted) {
         setIsInstallingUpdate(false);
       }
@@ -500,58 +394,32 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const handleConfirmDirtyRestartAndInstall = useCallback(() => {
     setIsDirtyUpdateConfirmOpen(false);
+    void session.flushPendingSave();
     void triggerQuitAndInstall();
-  }, [triggerQuitAndInstall]);
-
-  const schedulePersist = useCallback(
-    (payload: WorkspaceSavePayload) => {
-      if (saveTimerRef.current !== null) {
-        clearTimeout(saveTimerRef.current);
-      }
-      saveTimerRef.current = setTimeout(() => {
-        saveTimerRef.current = null;
-        persistNow(payload);
-      }, 150);
-    },
-    [persistNow],
-  );
+  }, [session, triggerQuitAndInstall]);
 
   const updateLayout = useCallback(
     (
       updater: (prev: DockedWorkbenchLayout) => DockedWorkbenchLayout,
       immediate = true,
     ) => {
-      setLayout((prev) => {
-        const base = prev ?? createDefaultDockedWorkbenchLayout(getViewportSize());
-        const next = clampDockedWorkbenchLayout(updater(base), getViewportSize());
-        const latest = latestWorkspaceRef.current;
-        const payload: WorkspaceSavePayload = {
-          playerFiles: latest.playerFiles,
-          layout: next,
-          stageProgress: latest.stageProgress,
-          milestoneSnapshots: latest.milestoneSnapshots,
-          buildConfig: latest.buildConfig,
-        };
-        if (immediate) {
-          persistNow(payload);
-        } else {
-          schedulePersist(payload);
-        }
-        return next;
-      });
+      session.updateLayout(updater, { immediate });
     },
-    [persistNow, schedulePersist],
+    [session],
   );
 
   const openBottomTab = useCallback(
     (tab: BottomPanelTab) => {
-      updateLayout((prev) =>
+      session.updateLayout((prev) =>
         selectBottomPanelTab(prev, tab, getViewportSize(), {
-          isScopeUnlocked: isScopeUnlockedForStage(prev.activeStageId),
+          isScopeUnlocked: getStageCapabilities({
+            activeStageId: prev.activeStageId ?? DEFAULT_STAGE_ID,
+            stageProgress: session.getSnapshot().stageProgress,
+          }).oscilloscopeUnlocked,
         }),
       );
     },
-    [updateLayout],
+    [session],
   );
 
   useEffect(() => {
@@ -588,7 +456,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         }
       }
       if (snapshot.status === 'paused' && snapshot.cycleCount > 0) {
-        updateLayout((prev) => ({
+        session.updateLayout((prev) => ({
           ...prev,
           bottomPanel: {
             ...prev.bottomPanel,
@@ -611,7 +479,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
           column: fault.column,
           manualSectionId: 'mcu-memory-map',
         };
-        setDiagnostics([faultDiag]);
+        session.setDiagnostics([faultDiag]);
         openBottomTab('diag');
         if (fault.line) {
           setJumpToLocation((prev) => ({
@@ -623,16 +491,13 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       }
     });
 
-    let disposed = false;
     const unsubVerify = client.subscribeVerify((result) => {
-      const runSeq = verifyRunSeqRef.current;
-      setIsVerifying(false);
       setSimSnapshot(result.snapshot);
-      setVerifyFeedback(applyVerificationResult(result));
       if (result.passed) {
-        setDiagnostics([]);
+        if (result.stageId === SPOTLIGHT_STAGE_ID) {
+          setSpotlightState((prev) => completeSpotlightTour(prev));
+        }
       } else if (result.failureDiagnostic) {
-        setDiagnostics([result.failureDiagnostic]);
         openBottomTab('diag');
         if (result.failureDiagnostic.line) {
           setJumpToLocation((prev) => ({
@@ -642,103 +507,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
           }));
         }
       }
-
-      const latest = latestWorkspaceRef.current;
-      const nextLayout =
-        result.passed && latest.layout
-          ? {
-              ...latest.layout,
-              bottomPanel: { ...latest.layout.bottomPanel, isOpen: false },
-            }
-          : latest.layout;
-      if (result.passed && nextLayout) {
-        setLayout(nextLayout);
-      }
-
-      const nextProgress: Record<string, StageProgressEntry> = {
-        ...latest.stageProgress,
-      };
-      if (result.passed) {
-        nextProgress[result.stageId] = {
-          status: 'cleared',
-          clearedAt: new Date().toISOString(),
-          verifiedScenarioRev: registry.getScenarioRev(result.stageId),
-        };
-      }
-
-      const nextSnapshots =
-        result.passed && isCertStageId(result.stageId)
-          ? {
-              ...latest.milestoneSnapshots,
-              [result.stageId]: createMilestoneSnapshot(result.stageId, latest.playerFiles),
-            }
-          : latest.milestoneSnapshots;
-
-      const commitProgress = (
-        progress: Record<string, StageProgressEntry>,
-        snapshots: Record<string, MilestoneSnapshotRecord>,
-      ) => {
-        const reconciled = registry.withUnlockedDefaults(progress);
-        setStageProgress(reconciled);
-        setMilestoneSnapshots(snapshots);
-        const currentLatest = latestWorkspaceRef.current;
-        const layoutToSave = nextLayout ?? currentLatest.layout;
-        if (layoutToSave) {
-          persistNow({
-            playerFiles: currentLatest.playerFiles,
-            layout: layoutToSave,
-            stageProgress: reconciled,
-            milestoneSnapshots: snapshots,
-            buildConfig: currentLatest.buildConfig,
-          });
-        }
-      };
-
-      if (result.passed) {
-        commitProgress(nextProgress, nextSnapshots);
-        if (result.stageId === SPOTLIGHT_STAGE_ID) {
-          setSpotlightState((prev) => completeSpotlightTour(prev));
-        }
-      }
-
-      const runRecheckBuild = (prevStageId: string) =>
-        bridge.buildVerify(
-          latest.playerFiles,
-          prevStageId,
-          cachedMainObjectRef.current ?? undefined,
-          latest.buildConfig,
-        );
-      void recheckCh1Stages(result.stageId, nextProgress, runRecheckBuild)
-        .then(
-          (recheckedCh1) =>
-            recheckedCh1 ?? recheckCh2Stages(result.stageId, nextProgress, runRecheckBuild),
-        )
-        .then(
-          (recheckedCh1Or2) =>
-            recheckedCh1Or2 ?? recheckCh3Stages(result.stageId, nextProgress, runRecheckBuild),
-        )
-        .then(
-          (recheckedCh1To3) =>
-            recheckedCh1To3 ?? recheckCh4Stages(result.stageId, nextProgress, runRecheckBuild),
-        )
-        .then((recheckedProgress) => {
-          if (disposed || !recheckedProgress) {
-            return;
-          }
-          commitProgress(recheckedProgress, nextSnapshots);
-          if (
-            result.passed &&
-            verifyRunSeqRef.current === runSeq &&
-            latestWorkspaceRef.current.layout?.activeStageId === result.stageId
-          ) {
-            const regressedIds = extractRegressedStageIds(recheckedProgress, result.stageId);
-            if (regressedIds.length > 0) {
-              setVerifyFeedback((prev) =>
-                mergeVerifyRegressions(prev, result.stageId, regressedIds),
-              );
-            }
-          }
-        });
     });
 
     const unsubCursor = client.subscribeSnapshotCursor((snap) => {
@@ -746,88 +514,36 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     });
 
     return () => {
-      disposed = true;
       unsubscribe();
       unsubVerify();
       unsubCursor();
       client.dispose();
     };
-  }, [bridge, openBottomTab, registry, updateLayout]);
-
-  const applyWorkspaceSnapshot = useCallback(
-    (snapshot: WorkspaceSnapshotDto, fallbackBuildConfig?: BuildConfiguration) => {
-      const resolvedBuildConfig =
-        snapshot.buildConfig ??
-        fallbackBuildConfig ??
-        createDefaultBuildConfiguration(snapshot.playerFiles);
-      const ensured = ensureStage4Makefile(
-        snapshot.playerFiles,
-        snapshot.layout.activeStageId,
-        resolvedBuildConfig,
-      );
-      setPlayerFiles(ensured.playerFiles);
-      setLayout(snapshot.layout);
-      setStageProgress(snapshot.stageProgress);
-      setMilestoneSnapshots(snapshot.milestoneSnapshots ?? {});
-      setBuildConfig(resolvedBuildConfig);
-      setHasSavedWorkspace(snapshot.hasSavedWorkspace);
-      syncActiveSaveMeta(snapshot);
-      const loadedStageId = snapshot.layout.activeStageId ?? DEFAULT_STAGE_ID;
-      const isStage01Cleared = snapshot.stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared';
-      setSpotlightState(createInitialSpotlightState(loadedStageId, isStage01Cleared));
-      return { ensured, resolvedBuildConfig };
-    },
-    [syncActiveSaveMeta],
-  );
+  }, [openBottomTab, session]);
 
   useEffect(() => {
     let active = true;
-    void bridge.loadWorkspace(getViewportSize()).then((snapshot) => {
+    void session.loadWorkspace().then((loaded) => {
       if (!active) {
         return;
       }
-      const { ensured, resolvedBuildConfig } = applyWorkspaceSnapshot(snapshot);
-      if (ensured.added) {
-        void bridge.saveWorkspace({
-          playerFiles: ensured.playerFiles,
-          layout: snapshot.layout,
-          stageProgress: snapshot.stageProgress,
-          milestoneSnapshots: snapshot.milestoneSnapshots ?? {},
-          buildConfig: resolvedBuildConfig,
-        });
-      }
+      const isStage01Cleared = loaded.stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared';
+      setSpotlightState(createInitialSpotlightState(loaded.activeStageId, isStage01Cleared));
       void refreshSaveList();
     });
 
     return () => {
       active = false;
-      if (saveTimerRef.current !== null) {
-        clearTimeout(saveTimerRef.current);
-      }
     };
-  }, [applyWorkspaceSnapshot, bridge, refreshSaveList]);
+  }, [refreshSaveList, session]);
 
   useEffect(() => {
     const handleResize = () => {
-      setLayout((prev) => {
-        if (!prev) {
-          return prev;
-        }
-        const clamped = clampDockedWorkbenchLayout(prev, getViewportSize());
-        const latest = latestWorkspaceRef.current;
-        schedulePersist({
-          playerFiles: latest.playerFiles,
-          layout: clamped,
-          stageProgress: latest.stageProgress,
-          milestoneSnapshots: latest.milestoneSnapshots,
-          buildConfig: latest.buildConfig,
-        });
-        return clamped;
-      });
+      session.updateLayout((prev) => prev, { immediate: false });
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
-  }, [schedulePersist]);
+  }, [session]);
 
   const {
     manualTab,
@@ -861,73 +577,19 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const updateFileContent = useCallback(
     (targetPath: string, nextCode: string) => {
-      if (!layout || targetPath.startsWith('system/')) {
+      const res = session.updateFileContent(targetPath, nextCode);
+      if (!res.ok) {
         return;
       }
-      elfDirtyRef.current = true;
-      cachedMainObjectRef.current = null;
-      setVerifyFeedback((prev) => markVerifyFeedbackStale(prev));
-      setDirtyPaths((prev) => {
-        if (prev.has(targetPath)) {
-          return prev;
-        }
-        const next = new Set(prev);
-        next.add(targetPath);
-        return next;
-      });
-      setPlayerFiles((prev) => {
-        const nextSeq = getNextMtimeSeq(prev);
-        const exists = prev.some((f) => f.path === targetPath);
-        const nextFiles = exists
-          ? prev.map((f) =>
-              f.path === targetPath ? { ...f, content: nextCode, mtimeSeq: nextSeq } : f,
-            )
-          : [...prev, { path: targetPath, content: nextCode, mtimeSeq: nextSeq }];
-        schedulePersist({
-          playerFiles: nextFiles,
-          layout,
-          stageProgress,
-          milestoneSnapshots,
-          buildConfig,
-        });
-        return nextFiles;
-      });
       if (
-        activeStageId === SPOTLIGHT_STAGE_ID &&
+        session.getSnapshot().activeStageId === SPOTLIGHT_STAGE_ID &&
         targetPath === 'src/main.c' &&
         hasStage01Pin1Code(nextCode)
       ) {
         setSpotlightState((prev) => advanceSpotlightStep(prev, 'write-pin1-code'));
       }
     },
-    [activeStageId, buildConfig, layout, milestoneSnapshots, schedulePersist, stageProgress],
-  );
-
-  const commitWorkspaceMutation = useCallback(
-    (
-      nextFiles: PlayerFileRecord[],
-      nextBuildConfig: BuildConfiguration,
-      updateLayoutFn: (prev: DockedWorkbenchLayout) => DockedWorkbenchLayout,
-    ) => {
-      elfDirtyRef.current = true;
-      cachedMainObjectRef.current = null;
-      setVerifyFeedback((prev) => markVerifyFeedbackStale(prev));
-      setPlayerFiles(nextFiles);
-      setBuildConfig(nextBuildConfig);
-      setLayout((prev) => {
-        if (!prev) return prev;
-        const nextLayout = clampDockedWorkbenchLayout(updateLayoutFn(prev), getViewportSize());
-        persistNow({
-          playerFiles: nextFiles,
-          layout: nextLayout,
-          stageProgress,
-          milestoneSnapshots,
-          buildConfig: nextBuildConfig,
-        });
-        return nextLayout;
-      });
-    },
-    [milestoneSnapshots, persistNow, stageProgress],
+    [session],
   );
 
   const handleSelectFile = useCallback(
@@ -942,187 +604,47 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const handleCreateFile = useCallback(
     (rawPath: string): string | null => {
-      const check = validateEditableSourcePath(
-        rawPath,
-        playerFiles.map((f) => f.path),
-        SYSTEM_OVERLAY_FILES,
-      );
-      if (!check.ok) {
-        return check.error;
-      }
-      const newPath = check.path;
-      const starterContent = newPath.endsWith('.h') ? '#pragma once\n\n' : '\n';
-      const nextSeq = getNextMtimeSeq(playerFiles);
-      const nextFiles = [
-        ...playerFiles,
-        { path: newPath, content: starterContent, mtimeSeq: nextSeq },
-      ];
-      const nextBuildConfig = addSourceToBuildConfig(buildConfig, newPath);
-
-      commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) =>
-        openEditorTab(prev, { kind: 'file', path: newPath }, getViewportSize()),
-      );
-      return null;
+      const res = session.createFile(rawPath);
+      return res.ok ? null : res.error;
     },
-    [buildConfig, commitWorkspaceMutation, playerFiles],
+    [session],
+  );
+
+  const handleCreateFolder = useCallback(
+    (rawInput: string, targetFolder: string) => session.createFolder(rawInput, targetFolder),
+    [session],
   );
 
   const handleRenameFile = useCallback(
     (oldPath: string, rawNewPath: string): string | null => {
-      if (isProtectedExplorerPath(oldPath)) {
-        return `보호된 파일은 이름을 변경할 수 없습니다: ${oldPath}`;
-      }
-      if (oldPath === rawNewPath.trim()) {
-        return null;
-      }
-      const check = validateEditableSourcePath(
-        rawNewPath,
-        playerFiles.map((f) => f.path),
-        SYSTEM_OVERLAY_FILES,
-      );
-      if (!check.ok) {
-        return check.error;
-      }
-      const newPath = check.path;
-      const nextFiles = playerFiles.map((f) =>
-        f.path === oldPath ? { ...f, path: newPath } : f,
-      );
-      const nextBuildConfig = renameSourceInBuildConfig(buildConfig, oldPath, newPath);
-
-      commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) =>
-        renameFileInDockedLayout(prev, oldPath, newPath, getViewportSize()),
-      );
-      return null;
+      const res = session.renameFile(oldPath, rawNewPath);
+      return res.ok ? null : res.error;
     },
-    [buildConfig, commitWorkspaceMutation, playerFiles],
+    [session],
   );
 
   const handleDeleteFile = useCallback(
     (targetPath: string) => {
-      if (isProtectedExplorerPath(targetPath)) {
-        return;
-      }
-      const nextFiles = playerFiles.filter((f) => f.path !== targetPath);
-      if (nextFiles.length === 0) {
-        return;
-      }
-      const nextBuildConfig = removeSourceFromBuildConfig(buildConfig, targetPath);
-      const fallbackPath = nextFiles[0].path;
-
-      commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) =>
-        removeFileFromDockedLayout(prev, targetPath, fallbackPath, getViewportSize()),
-      );
+      session.deleteFile(targetPath);
     },
-    [buildConfig, commitWorkspaceMutation, playerFiles],
-  );
-
-  const applyBatchFileRenames = useCallback(
-    (fileRenames: readonly { oldPath: string; newPath: string }[]) => {
-      if (fileRenames.length === 0) return;
-      const renameMap = new Map(fileRenames.map((r) => [r.oldPath, r.newPath]));
-      const nextFiles = playerFiles.map((f) => {
-        const nextPath = renameMap.get(f.path);
-        return nextPath ? { ...f, path: nextPath } : f;
-      });
-      const nextBuildConfig = renameSourcesInBuildConfig(buildConfig, fileRenames);
-      commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) =>
-        renameFilesInDockedLayout(prev, fileRenames, getViewportSize()),
-      );
-    },
-    [buildConfig, commitWorkspaceMutation, playerFiles],
+    [session],
   );
 
   const handleRenameFolder = useCallback(
-    (
-      oldFolderPath: string,
-      newFolderName: string,
-      emptyFolders: readonly string[],
-    ): RenameFolderResult => {
-      const result = planFolderRename(
-        oldFolderPath,
-        newFolderName,
-        playerFiles.map((f) => f.path),
-        emptyFolders,
-        SYSTEM_OVERLAY_FILES,
-      );
-      if (!result.ok) {
-        return result;
-      }
-      const { plan } = result;
-      applyBatchFileRenames(plan.fileRenames);
-      return {
-        ok: true,
-        newFolderPath: plan.newFolderPath,
-        emptyFolderRenames: plan.emptyFolderRenames,
-      };
-    },
-    [applyBatchFileRenames, playerFiles],
+    (oldFolderPath: string, newFolderName: string) =>
+      session.renameFolder(oldFolderPath, newFolderName),
+    [session],
   );
 
   const handleMoveExplorerItem = useCallback(
-    (
-      sourceKind: 'file' | 'folder',
-      sourcePath: string,
-      targetFolderPath: string,
-      emptyFolders: readonly string[],
-    ): MoveExplorerItemResult => {
-      const result = planExplorerMove(
-        sourceKind,
-        sourcePath,
-        targetFolderPath,
-        playerFiles.map((f) => f.path),
-        emptyFolders,
-        SYSTEM_OVERLAY_FILES,
-      );
-      if (!result.ok) {
-        return result;
-      }
-      const { plan } = result;
-      if (plan.changed) {
-        applyBatchFileRenames(plan.fileRenames);
-      }
-      return {
-        ok: true,
-        newPath: plan.newPath,
-        changed: plan.changed,
-        emptyFolderRenames: plan.emptyFolderRenames,
-      };
-    },
-    [applyBatchFileRenames, playerFiles],
+    (sourceKind: 'file' | 'folder', sourcePath: string, targetFolderPath: string) =>
+      session.moveExplorerItem(sourceKind, sourcePath, targetFolderPath),
+    [session],
   );
 
   const handleDeleteFolder = useCallback(
-    (
-      folderPath: string,
-      emptyFolders: readonly string[],
-    ): DeleteFolderResult => {
-      const result = planFolderDelete(
-        folderPath,
-        playerFiles.map((f) => f.path),
-        emptyFolders,
-      );
-      if (!result.ok) {
-        return result;
-      }
-      const { plan } = result;
-      if (plan.deletedFilePaths.length > 0) {
-        const deletedSet = new Set(plan.deletedFilePaths);
-        const nextFiles = playerFiles.filter((f) => !deletedSet.has(f.path));
-        if (nextFiles.length === 0) {
-          return { ok: false, error: '워크스페이스의 마지막 파일은 삭제할 수 없습니다.' };
-        }
-        const nextBuildConfig = removeSourcesFromBuildConfig(buildConfig, plan.deletedFilePaths);
-        const fallbackPath = nextFiles[0].path;
-        commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) =>
-          removeFilesFromDockedLayout(prev, plan.deletedFilePaths, fallbackPath, getViewportSize()),
-        );
-      }
-      return {
-        ok: true,
-        deletedEmptyFolders: plan.deletedEmptyFolders,
-      };
-    },
-    [buildConfig, commitWorkspaceMutation, playerFiles],
+    (folderPath: string) => session.deleteFolder(folderPath),
+    [session],
   );
 
   const filePaths = useMemo(
@@ -1133,46 +655,41 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const handleBuild = useCallback(async (): Promise<boolean> => {
     setIsBuilding(true);
     try {
-      const result = await bridge.buildProject(playerFiles, activeStageId, buildConfig);
+      const result = await session.buildActiveStage();
       setRawLog(result.rawLog);
       if (result.ok) {
         setLastBuildSuccess(result);
         setMemoryUsage(result.elf.memoryUsage);
         setPreprocessedSource(result.preprocessedSource);
         const buildWarnings = result.diagnostics ?? [];
-        setDiagnostics(buildWarnings);
-        updateLayout((prev) =>
+        session.updateLayout((prev) =>
           buildWarnings.length === 0 &&
           prev.bottomPanel.activeTab === 'diag' &&
           !prev.bottomPanel.isSplitWatchOpen
             ? { ...prev, bottomPanel: { ...prev.bottomPanel, isOpen: false } }
             : prev,
         );
-        elfDirtyRef.current = false;
-        cachedMainObjectRef.current = result.objectBytes;
         lastFaultCycleRef.current = null;
         setCursorSnapshot(null);
         setScopeFrames([]);
         setUartLog('');
         simClientRef.current?.loadElf(result.elf);
-        simClientRef.current?.setBreakpoints(breakpointsRef.current);
+        simClientRef.current?.setBreakpoints([...session.getSnapshot().breakpoints]);
         return true;
       }
-      cachedMainObjectRef.current = null;
       setLastBuildSuccess(null);
       setMemoryUsage(null);
       setPreprocessedSource(null);
-      setDiagnostics(result.diagnostics);
       openBottomTab('diag');
       return false;
     } finally {
       setIsBuilding(false);
     }
-  }, [activeStageId, bridge, buildConfig, openBottomTab, playerFiles, updateLayout]);
+  }, [openBottomTab, session]);
 
   const handleSandboxRun = useCallback(async () => {
     setCursorSnapshot(null);
-    if (elfDirtyRef.current || simSnapshot.status === 'idle') {
+    if (session.getSnapshot().elfDirty || simSnapshot.status === 'idle') {
       const built = await handleBuild();
       if (!built) {
         return;
@@ -1184,10 +701,10 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       simClientRef.current?.reset();
     }
     simClientRef.current?.run();
-    if (activeStageId === SPOTLIGHT_STAGE_ID) {
+    if (session.getSnapshot().activeStageId === SPOTLIGHT_STAGE_ID) {
       setSpotlightState((prev) => advanceSpotlightStep(prev, 'run-sandbox'));
     }
-  }, [activeStageId, handleBuild, simSnapshot.status]);
+  }, [handleBuild, session, simSnapshot.status]);
 
   const handleSandboxPause = useCallback(() => {
     simClientRef.current?.pause();
@@ -1202,35 +719,15 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   }, []);
 
   const handleVerify = useCallback(async () => {
-    verifyRunSeqRef.current += 1;
-    setIsVerifying(true);
-    setVerifyFeedback(null);
     setStageGoalDialogState((prev) => closeStageGoalDialog(prev));
     setCursorSnapshot(null);
     setScopeFrames([]);
-    try {
-      const result = await bridge.buildVerify(
-        playerFiles,
-        activeStageId,
-        cachedMainObjectRef.current ?? undefined,
-        buildConfig,
-      );
-      setRawLog(result.rawLog);
-      if (!result.ok) {
-        setDiagnostics(result.diagnostics);
-        setVerifyFeedback(applyVerifyBuildError(activeStageId, result.diagnostics));
-        openBottomTab('diag');
-        setIsVerifying(false);
-        return;
-      }
-      cachedMainObjectRef.current = result.objectBytes;
-      lastFaultCycleRef.current = null;
-      simClientRef.current?.verifyElf(result.elf, activeStageId);
-    } catch (err) {
-      setIsVerifying(false);
-      throw err;
+    lastFaultCycleRef.current = null;
+    const outcome = await session.verifyActiveStage();
+    if (outcome?.status === 'build_error') {
+      openBottomTab('diag');
     }
-  }, [activeStageId, bridge, buildConfig, openBottomTab, playerFiles]);
+  }, [openBottomTab, session]);
 
   const handleChangeSpeed = useCallback((nextSpeed: number) => {
     setSimSpeed(nextSpeed);
@@ -1241,16 +738,13 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     simClientRef.current?.setAuxInput(!simSnapshot.auxInputOn);
   }, [simSnapshot.auxInputOn]);
 
-  const handleToggleBreakpoint = useCallback((targetPath: string, line: number) => {
-    setBreakpoints((prev) => {
-      const exists = prev.some((bp) => bp.file === targetPath && bp.line === line);
-      const next = exists
-        ? prev.filter((bp) => !(bp.file === targetPath && bp.line === line))
-        : [...prev, { file: targetPath, line }];
-      simClientRef.current?.setBreakpoints(next);
-      return next;
-    });
-  }, []);
+  const handleToggleBreakpoint = useCallback(
+    (targetPath: string, line: number) => {
+      session.toggleBreakpoint(targetPath, line);
+      simClientRef.current?.setBreakpoints([...session.getSnapshot().breakpoints]);
+    },
+    [session],
+  );
 
   const handleDebugContinue = useCallback(() => {
     setCursorSnapshot(null);
@@ -1274,6 +768,11 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const displayedSnapshot = cursorSnapshot ?? simSnapshot;
 
+  const [auxJumpToLocation, setAuxJumpToLocation] = useState<AuxiliaryJumpLocation | null>(null);
+  const navigateWithHistoryRef = useRef<
+    (target: NavigationLocation, originOverride?: NavigationLocation | null) => void
+  >(() => {});
+
   const buildAuxSyncState = useCallback(
     (): AuxiliarySyncState => ({
       activeStageId,
@@ -1285,11 +784,17 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       cursorSnapshot,
       isSnapshotCursorActive: cursorSnapshot !== null,
       scopeFrames,
+      includeDirs: buildConfig.includeDirs,
+      diagnostics,
+      auxJumpToLocation,
     }),
     [
       activeStageId,
+      auxJumpToLocation,
       breakpoints,
+      buildConfig.includeDirs,
       cursorSnapshot,
+      diagnostics,
       dirtyPaths,
       displayedSnapshot,
       playerFiles,
@@ -1303,16 +808,16 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   useEffect(() => {
     if (openAuxCount > 0) {
-      bridge.syncAuxiliaryState?.(buildAuxSyncState());
+      bridge.syncAuxiliaryState(buildAuxSyncState());
     }
   }, [bridge, buildAuxSyncState, openAuxCount]);
 
   useEffect(() => {
-    const unsubSyncReq = bridge.onAuxiliarySyncRequested?.(() => {
+    const unsubSyncReq = bridge.onAuxiliarySyncRequested(() => {
       setOpenAuxCount((c) => Math.max(1, c));
-      bridge.syncAuxiliaryState?.(buildAuxSyncStateRef.current());
+      bridge.syncAuxiliaryState(buildAuxSyncStateRef.current());
     });
-    const unsubClosed = bridge.onAuxiliaryClosed?.((ev) => {
+    const unsubClosed = bridge.onAuxiliaryClosed((ev) => {
       setOpenAuxCount((c) => Math.max(0, c - 1));
       if (ev.target.kind === 'scope') {
         setIsScopePoppedOut(false);
@@ -1324,7 +829,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       const targetPane = popped?.paneId ?? 'primary';
       updateLayout((prev) => openEditorTab(prev, tabToRestore, getViewportSize(), targetPane));
     });
-    const unsubCmd = bridge.onAuxiliaryCommand?.((cmd) => {
+    const unsubCmd = bridge.onAuxiliaryCommand((cmd) => {
       if (cmd.type === 'code-change') {
         updateFileContent(cmd.filePath, cmd.content);
       } else if (cmd.type === 'toggle-breakpoint') {
@@ -1333,25 +838,24 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         simClientRef.current?.querySnapshotAtCycle(cmd.cycle);
       } else if (cmd.type === 'open-manual-section') {
         openManualSection(cmd.manualSectionId);
+      } else if (cmd.type === 'navigate-to-location') {
+        navigateWithHistoryRef.current(cmd.target, cmd.origin ?? null);
       }
     });
     return () => {
-      unsubSyncReq?.();
-      unsubClosed?.();
-      unsubCmd?.();
+      unsubSyncReq();
+      unsubClosed();
+      unsubCmd();
     };
   }, [bridge, handleToggleBreakpoint, openManualSection, updateFileContent, updateLayout]);
 
   const openAndSyncAuxiliaryWindow = useCallback(
-    (target: Parameters<NonNullable<WorkspaceBridgeApi['openAuxiliaryWindow']>>[0]) => {
-      if (!bridge.openAuxiliaryWindow) {
-        return;
-      }
+    (target: Parameters<WorkspaceBridgeApi['openAuxiliaryWindow']>[0]) => {
       void bridge.openAuxiliaryWindow(target).then((res) => {
         if (!res.reused) {
           setOpenAuxCount((c) => c + 1);
         }
-        bridge.syncAuxiliaryState?.(buildAuxSyncStateRef.current());
+        bridge.syncAuxiliaryState(buildAuxSyncStateRef.current());
       });
     },
     [bridge],
@@ -1359,7 +863,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const handlePopOutTab = useCallback(
     (paneId: EditorPaneId, tabIndex: number) => {
-      if (!layout || !bridge.openAuxiliaryWindow) {
+      if (!layout) {
         return;
       }
       const pane =
@@ -1373,29 +877,21 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       updateLayout((prev) => closeEditorTab(prev, paneId, tabIndex, getViewportSize()));
       openAndSyncAuxiliaryWindow(tab);
     },
-    [bridge.openAuxiliaryWindow, layout, openAndSyncAuxiliaryWindow, updateLayout],
+    [layout, openAndSyncAuxiliaryWindow, updateLayout],
   );
 
   const handlePopOutScope = useCallback(() => {
-    if (!bridge.openAuxiliaryWindow) {
-      return;
-    }
     setIsScopePoppedOut(true);
     openAndSyncAuxiliaryWindow({ kind: 'scope' });
-  }, [bridge.openAuxiliaryWindow, openAndSyncAuxiliaryWindow]);
+  }, [openAndSyncAuxiliaryWindow]);
 
-  const navigationHistoryRef = useRef<NavigationHistoryState>(createNavigationHistory());
+  const resetNavigationStateRef = useRef<() => void>(() => {});
   const cursorLocationsRef = useRef<Map<string, { line: number; column: number }>>(new Map());
   const handleEditorCursorChange = useCallback(
     (filePath: string, line: number, column: number) => {
       cursorLocationsRef.current.set(filePath, { line, column });
     },
     [],
-  );
-
-  const publicSystemHeaders = useMemo(
-    () => getPublicSystemHeadersForStage(activeStageId),
-    [activeStageId],
   );
 
   const getCurrentActiveLocation = useCallback((): NavigationLocation | null => {
@@ -1418,13 +914,19 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     };
   }, [layout]);
 
-  const applyNavigationTarget = useCallback(
-    (target: NavigationLocation): boolean => {
-      const resolved = resolveEditorFile(target.file, playerFiles, publicSystemHeaders);
-      if (resolved.content === null) {
-        return false;
+  const handleNavigateToLocation = useCallback(
+    (target: NavigationLocation) => {
+      const poppedKey = formatAuxiliaryResourceKey({ kind: 'file', path: target.file });
+      if (poppedOutTabsRef.current.has(poppedKey)) {
+        void bridge.openAuxiliaryWindow({ kind: 'file', path: target.file });
+        setAuxJumpToLocation((prev) => ({
+          filePath: target.file,
+          line: target.line,
+          column: target.column,
+          seq: (prev?.seq ?? 0) + 1,
+        }));
+        return;
       }
-      setReferencesPeek(null);
       updateLayout(
         (prev) => openEditorTab(prev, { kind: 'file', path: target.file }, getViewportSize()),
         false,
@@ -1434,39 +936,26 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         column: target.column,
         seq: (prev?.seq ?? 0) + 1,
       }));
-      return true;
     },
-    [playerFiles, publicSystemHeaders, updateLayout],
+    [bridge, updateLayout],
   );
 
-  const navigateWithHistory = useCallback(
-    (target: NavigationLocation, originOverride?: NavigationLocation | null) => {
-      const origin = originOverride !== undefined ? originOverride : getCurrentActiveLocation();
-      if (!applyNavigationTarget(target)) {
-        return;
-      }
-      navigationHistoryRef.current = recordNavigationJump(
-        navigationHistoryRef.current,
-        origin,
-        target,
-      );
-    },
-    [applyNavigationTarget, getCurrentActiveLocation],
-  );
-
-  const stepNavigationHistory = useCallback(
-    (direction: 'back' | 'forward') => {
-      const step =
-        direction === 'back'
-          ? goBack(navigationHistoryRef.current)
-          : goForward(navigationHistoryRef.current);
-      navigationHistoryRef.current = step.state;
-      if (step.location) {
-        applyNavigationTarget(step.location);
-      }
-    },
-    [applyNavigationTarget],
-  );
+  const {
+    intelligence,
+    navigateWithHistory,
+    stepNavigationHistory,
+    resetNavigationState,
+  } = useCWorkspaceIntelligence({
+    playerFiles,
+    stageId: activeStageId,
+    includeDirs: buildConfig.includeDirs,
+    diagnostics,
+    getCurrentActiveLocation,
+    onNavigateToLocation: handleNavigateToLocation,
+    onCursorChange: handleEditorCursorChange,
+  });
+  resetNavigationStateRef.current = resetNavigationState;
+  navigateWithHistoryRef.current = navigateWithHistory;
 
   useEffect(() => {
     if (screen !== 'workbench' || layout?.activeMode !== 'lab') {
@@ -1478,9 +967,11 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       }
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
+        e.stopPropagation();
         stepNavigationHistory('back');
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
+        e.stopPropagation();
         stepNavigationHistory('forward');
       }
     };
@@ -1498,11 +989,11 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         stepNavigationHistory('forward');
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
     window.addEventListener('mousedown', handleMouseDown);
     window.addEventListener('mouseup', handleMouseUp);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('mouseup', handleMouseUp);
     };
@@ -1560,176 +1051,19 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     [navigateWithHistory, updateLayout],
   );
 
-  const symbolIndexerRef = useRef<WorkspaceSymbolIndexer | null>(null);
-  const symbolIndexCacheRef = useRef<{
-    playerFiles: readonly PlayerFileRecord[];
-    publicSystemHeaders: Record<string, string>;
-    index: ReturnType<WorkspaceSymbolIndexer['indexWorkspace']>;
-  } | null>(null);
-  const getSymbolIndex = useCallback(() => {
-    const cached = symbolIndexCacheRef.current;
-    if (
-      cached &&
-      cached.playerFiles === playerFiles &&
-      cached.publicSystemHeaders === publicSystemHeaders
-    ) {
-      return cached.index;
-    }
-    if (!symbolIndexerRef.current) {
-      symbolIndexerRef.current = new WorkspaceSymbolIndexer();
-    }
-    const index = symbolIndexerRef.current.indexWorkspace(playerFiles, publicSystemHeaders);
-    symbolIndexCacheRef.current = { playerFiles, publicSystemHeaders, index };
-    return index;
-  }, [playerFiles, publicSystemHeaders]);
-  const goToDefinitionOptions = useMemo(
-    () => ({
-      includeDirs: buildConfig.includeDirs,
-      playerFilePaths: playerFiles.map((f) => f.path),
-      publicSystemHeaders,
-    }),
-    [buildConfig.includeDirs, playerFiles, publicSystemHeaders],
-  );
-
-  const [referencesPeek, setReferencesPeek] = useState<FindReferencesResult | null>(null);
-
-  const handleGoToDefinition = useCallback(
-    (filePath: string, offset: number) => {
-      const resolved = resolveEditorFile(filePath, playerFiles, publicSystemHeaders);
-      if (resolved.content === null) {
-        return;
-      }
-      const index = getSymbolIndex();
-      const result = resolveDefinitionAt(
-        filePath,
-        resolved.content,
-        offset,
-        index,
-        goToDefinitionOptions,
-      );
-      if (result.kind === 'no-toggle-available') {
-        const refs = findReferencesForSymbol(result.symbolName, {
-          index,
-          playerFiles,
-          publicSystemHeaders,
-        });
-        if (refs) {
-          setReferencesPeek(refs);
-        }
-        return;
-      }
-      if (result.kind !== 'jumped') {
-        return;
-      }
-      const lineStarts = buildLineStarts(resolved.content);
-      const originPos = offsetToLineColumn(lineStarts, offset);
-      navigateWithHistory(
-        {
-          file: result.target.file,
-          line: result.target.line,
-          column: result.target.column,
-        },
-        {
-          file: filePath,
-          line: originPos.line,
-          column: originPos.column,
-        },
-      );
-    },
-    [getSymbolIndex, goToDefinitionOptions, navigateWithHistory, playerFiles, publicSystemHeaders],
-  );
-
-  const handleFindReferences = useCallback(
-    (filePath: string, offset: number) => {
-      const resolved = resolveEditorFile(filePath, playerFiles, publicSystemHeaders);
-      if (resolved.content === null) {
-        return;
-      }
-      const refs = findReferencesAt(resolved.content, offset, {
-        index: getSymbolIndex(),
-        playerFiles,
-        publicSystemHeaders,
-      });
-      if (refs) {
-        setReferencesPeek(refs);
-      }
-    },
-    [getSymbolIndex, playerFiles, publicSystemHeaders],
-  );
-
-  const handleSelectReference = useCallback(
-    (ref: SymbolReference) => {
-      navigateWithHistory({
-        file: ref.file,
-        line: ref.line,
-        column: ref.column,
-      });
-    },
-    [navigateWithHistory],
-  );
-
-  const handleGetHoverLinkRange = useCallback(
-    (filePath: string, offset: number) => {
-      const resolved = resolveEditorFile(filePath, playerFiles, publicSystemHeaders);
-      if (resolved.content === null) {
-        return null;
-      }
-      return resolveSymbolHoverLinkRange(
-        filePath,
-        resolved.content,
-        offset,
-        getSymbolIndex(),
-        goToDefinitionOptions,
-      );
-    },
-    [getSymbolIndex, goToDefinitionOptions, playerFiles, publicSystemHeaders],
-  );
-
-  const handleGetSymbolHoverInfo = useCallback(
-    (filePath: string, offset: number) => {
-      const resolved = resolveEditorFile(filePath, playerFiles, publicSystemHeaders);
-      if (resolved.content === null) {
-        return null;
-      }
-      return resolveSymbolHoverInfo(filePath, resolved.content, offset, getSymbolIndex());
-    },
-    [getSymbolIndex, playerFiles, publicSystemHeaders],
-  );
-
-  const handleGetCompletions = useCallback(
-    (filePath: string, context: CompletionContext) => {
-      return resolveCodeMirrorWorkspaceCompletions(filePath, context, {
-        index: getSymbolIndex(),
-        ...goToDefinitionOptions,
-      });
-    },
-    [getSymbolIndex, goToDefinitionOptions],
-  );
-
   const handleApplyQuickFix = useCallback(
     (fix: DiagnosticQuickFix) => {
-      if (!layout) return;
-      const target = playerFiles.find((f) => f.path === fix.file);
-      if (!target) return;
-      const lines = target.content.split(/\r?\n/);
-      const lineIdx = Math.max(0, Math.min(fix.line - 1, lines.length - 1));
-      lines[lineIdx] = fix.replacementLine;
-      const nextContent = lines.join('\n');
-      const nextSeq = getNextMtimeSeq(playerFiles);
-      const nextFiles = playerFiles.map((f) =>
-        f.path === fix.file ? { ...f, content: nextContent, mtimeSeq: nextSeq } : f,
-      );
-      setDiagnostics((prev) => prev.filter((d) => d.quickFix !== fix));
-      commitWorkspaceMutation(nextFiles, buildConfig, (prev) =>
-        openEditorTab(prev, { kind: 'file', path: fix.file }, getViewportSize()),
-      );
+      const res = session.applyQuickFix(fix);
+      if (!res.ok) {
+        return;
+      }
       setJumpToLocation((prev) => ({
         line: fix.line,
         column: 1,
         seq: (prev?.seq ?? 0) + 1,
       }));
     },
-    [buildConfig, commitWorkspaceMutation, layout, playerFiles],
+    [session],
   );
 
   const handleSelectStage = useCallback(
@@ -1738,43 +1072,20 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       if (!nextStage) {
         return;
       }
-      const injected = applyStageStarterFiles(playerFiles, buildConfig, nextStage.starterFiles, {
-        replaceStarterDemoMain: stageId === '1-1' || stageId === '1-2',
-      });
-      const ensured = ensureStage4Makefile(injected.playerFiles, stageId, injected.buildConfig);
-      if (injected.addedPaths.length > 0 || ensured.added) {
-        setPlayerFiles(ensured.playerFiles);
-        setBuildConfig(injected.buildConfig);
+      const res = session.selectStage(stageId);
+      if (!res.ok) {
+        return;
       }
-      const initialFilePath = resolveStageInitialFilePath(nextStage, ensured.playerFiles);
       setManualSectionId(nextStage.defaultManualSectionId ?? 'mcu-gpio');
-      verifyRunSeqRef.current += 1;
-      setVerifyFeedback(null);
       setSpotlightState(
         createInitialSpotlightState(
           stageId,
-          stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared',
+          session.getSnapshot().stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared',
         ),
       );
       setStageGoalDialogState(openStageGoalDialog(stageId));
-      updateLayout((prev) => {
-        const isStageChanged = (prev.activeStageId ?? DEFAULT_STAGE_ID) !== stageId;
-        const nextLayout: DockedWorkbenchLayout = {
-          ...prev,
-          activeStageId: stageId,
-          activeMode: 'lab',
-          leftSidebar: {
-            ...prev.leftSidebar,
-            view: 'briefing',
-            isOpen: true,
-          },
-        };
-        return isStageChanged
-          ? resetEditorToTab(nextLayout, { kind: 'file', path: initialFilePath }, getViewportSize())
-          : nextLayout;
-      });
     },
-    [buildConfig, playerFiles, registry, setManualSectionId, stageProgress, updateLayout],
+    [registry, session, setManualSectionId],
   );
 
   useEffect(() => {
@@ -1827,18 +1138,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     () => registry.getTechTree(stageProgress, activeStageId),
     [activeStageId, registry, stageProgress],
   );
-  const buildPipelineUnlocked = useMemo(
-    () => isBuildStage3Unlocked(activeStageId, stageProgress),
-    [activeStageId, stageProgress],
-  );
-  const buildStage4Active = useMemo(
-    () => isBuildStage4Active(activeStageId),
-    [activeStageId],
-  );
-  const o2Unlocked = useMemo(
-    () => isO2OptimizationUnlocked(activeStageId, stageProgress),
-    [activeStageId, stageProgress],
-  );
+  const buildPipelineUnlocked = stageCapabilities.visualBuildPipelineUnlocked;
+  const buildStage4Active = stageCapabilities.makefileSsotActive;
+  const o2Unlocked = stageCapabilities.o2OptimizationUnlocked;
   const availableSources = useMemo(
     () =>
       playerFiles
@@ -1850,53 +1152,21 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const regressedStages = useMemo(
     () =>
-      [
-        ...CH1_GENERAL_STAGE_IDS,
-        ...CH2_GENERAL_STAGE_IDS,
-        ...CH3_GENERAL_STAGE_IDS,
-        ...CH4_GENERAL_STAGE_IDS,
-      ].filter((id) => stageProgress[id]?.status === 'needs_reverify'),
+      getAllRegressionStageIds().filter(
+        (id) => stageProgress[id]?.status === 'needs_reverify',
+      ),
     [stageProgress],
   );
 
   const chapterBadgeMeta = useMemo(
-    () => [
-      {
-        certId: 'ch1-cert',
-        certLabel: CERT_LABEL_BY_ID['ch1-cert'],
-        certTestId: 'hud-ch1-cert-badge',
-        generalIds: CH1_GENERAL_STAGE_IDS,
-        regressionOkLabel: 'Ch 1 회귀: 통과',
-      },
-      {
-        certId: 'ch2-cert',
-        certLabel: CERT_LABEL_BY_ID['ch2-cert'],
-        certTestId: 'hud-ch2-cert-badge',
-        generalIds: CH2_GENERAL_STAGE_IDS,
-        regressionOkLabel: 'Ch 2 회귀: 통과',
-      },
-      {
-        certId: 'ch3-cert',
-        certLabel: CERT_LABEL_BY_ID['ch3-cert'],
-        certTestId: 'hud-ch3-cert-badge',
-        generalIds: CH3_GENERAL_STAGE_IDS,
-        regressionOkLabel: 'Ch 3 회귀: 통과',
-      },
-      {
-        certId: 'ch4-cert',
-        certLabel: CERT_LABEL_BY_ID['ch4-cert'],
-        certTestId: 'hud-ch4-cert-badge',
-        generalIds: CH4_GENERAL_STAGE_IDS,
-        regressionOkLabel: 'Ch 4 회귀: 통과',
-      },
-      {
-        certId: 'ch5-cert',
-        certLabel: CERT_LABEL_BY_ID['ch5-cert'],
-        certTestId: 'hud-ch5-cert-badge',
-        generalIds: CH5_GENERAL_STAGE_IDS,
-        regressionOkLabel: 'Ch 5 회귀: 통과',
-      },
-    ],
+    () =>
+      getCertStageMetas().map((meta) => ({
+        certId: meta.id,
+        certLabel: meta.label,
+        certTestId: meta.hudTestId,
+        generalIds: meta.generalStageIds,
+        regressionOkLabel: meta.regressionOkLabel,
+      })),
     [],
   );
 
@@ -1982,7 +1252,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         ? certifiedBadges[certifiedBadges.length - 1]?.certLabel
         : undefined;
 
-    if (bridge.listSaves && saveList.length > 0) {
+    if (saveList.length > 0) {
       if (!recentOkSave) {
         return {
           hasSavedWorkspace: false,
@@ -2024,7 +1294,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     activeSaveName,
     activeStage?.title,
     activeStageId,
-    bridge.listSaves,
     certifiedBadges,
     hasSavedWorkspace,
     recentOkSave,
@@ -2035,26 +1304,28 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const enterSaveInTechTree = useCallback(
     async (saveId: string) => {
-      const loaded = await loadSaveRawFromManager(saveId);
-      if (!loaded) {
-        return false;
-      }
-      applyWorkspaceSnapshot({
-        ...loaded,
-        layout: {
-          ...loaded.layout,
-          activeMode: 'tech_tree',
-        },
-      });
+      await bridge.closeAllAuxiliaryWindows();
+      resetTransientUiState();
+      const loaded = await session.loadSave(saveId);
+      session.updateLayout((prev) => ({
+        ...prev,
+        activeMode: 'tech_tree',
+      }));
+      setSpotlightState(
+        createInitialSpotlightState(
+          loaded.activeStageId,
+          loaded.stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared',
+        ),
+      );
       await refreshSaveList();
       setScreen('workbench');
       return true;
     },
-    [applyWorkspaceSnapshot, loadSaveRawFromManager, refreshSaveList],
+    [bridge, refreshSaveList, resetTransientUiState, session],
   );
 
   const handleContinueFromHome = useCallback(async () => {
-    if (homeSummary.saveId && homeSummary.saveId !== activeSaveId && bridge.loadSave) {
+    if (homeSummary.saveId && homeSummary.saveId !== activeSaveId) {
       await enterSaveInTechTree(homeSummary.saveId);
       return;
     }
@@ -2063,70 +1334,26 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       activeMode: 'tech_tree',
     }));
     setScreen('workbench');
-  }, [activeSaveId, bridge.loadSave, enterSaveInTechTree, homeSummary.saveId, updateLayout]);
+  }, [activeSaveId, enterSaveInTechTree, homeSummary.saveId, updateLayout]);
 
   const handleStartNewGameFromHome = useCallback(
     async (saveName?: string) => {
-      clearPendingSaveTimer();
-
+      resetTransientUiState();
       const viewport = getViewportSize();
-      if (bridge.createSave) {
-        const created = await bridge.createSave({
-          ...(saveName ? { name: saveName } : {}),
-          viewport,
-        });
-        const nextLayout: DockedWorkbenchLayout = {
-          ...created.layout,
-          activeStageId: DEFAULT_STAGE_ID,
-          activeMode: 'tech_tree',
-        };
-        applyWorkspaceSnapshot({
-          ...created,
-          layout: nextLayout,
-        });
-        resetTransientSessionState();
-        await bridge.saveWorkspace({
-          activeSaveId: created.activeSaveId,
-          activeSaveName: created.activeSaveName,
-          playerFiles: created.playerFiles,
-          layout: nextLayout,
-          stageProgress: created.stageProgress,
-          milestoneSnapshots: created.milestoneSnapshots ?? {},
-          buildConfig: created.buildConfig,
-        });
-        await refreshSaveList();
-        setScreen('workbench');
-        return;
-      }
-
-      const nextLayout: DockedWorkbenchLayout = {
-        ...createDefaultDockedWorkbenchLayout(viewport),
+      await session.createSave({
+        ...(saveName ? { name: saveName } : {}),
+        viewport,
+      });
+      session.updateLayout((prev) => ({
+        ...prev,
         activeStageId: DEFAULT_STAGE_ID,
         activeMode: 'tech_tree',
-      };
-      const nextFiles = playerFiles.length > 0 ? playerFiles : [];
-      const saved = await bridge.saveWorkspace({
-        playerFiles: nextFiles,
-        layout: nextLayout,
-        stageProgress,
-        milestoneSnapshots,
-        buildConfig,
-      });
-      applyWorkspaceSnapshot(saved, buildConfig);
-      resetTransientSessionState();
+      }));
+      setSpotlightState(createInitialSpotlightState(DEFAULT_STAGE_ID, false));
+      await refreshSaveList();
       setScreen('workbench');
     },
-    [
-      applyWorkspaceSnapshot,
-      bridge,
-      buildConfig,
-      clearPendingSaveTimer,
-      milestoneSnapshots,
-      playerFiles,
-      refreshSaveList,
-      resetTransientSessionState,
-      stageProgress,
-    ],
+    [refreshSaveList, resetTransientUiState, session],
   );
 
   const handleLoadSaveFromManager = useCallback(
@@ -2140,36 +1367,30 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   );
 
   const handleReturnToHome = useCallback(async () => {
-    clearPendingSaveTimer();
     resetSimulationAndFeedbackState();
 
     const pendingPopped = [...poppedOutTabsRef.current.values()];
-    await bridge.closeAllAuxiliaryWindows?.();
+    await bridge.closeAllAuxiliaryWindows();
 
     const viewport = getViewportSize();
-    const latest = latestWorkspaceRef.current;
-    let restoredLayout = latest.layout ?? createDefaultDockedWorkbenchLayout(viewport);
-    for (const popped of [...pendingPopped, ...poppedOutTabsRef.current.values()]) {
-      restoredLayout = openEditorTab(restoredLayout, popped.tab, viewport, popped.paneId);
+    const allPopped = [...pendingPopped, ...poppedOutTabsRef.current.values()];
+    if (allPopped.length > 0) {
+      session.updateLayout((prev) => {
+        let restored = prev;
+        for (const popped of allPopped) {
+          restored = openEditorTab(restored, popped.tab, viewport, popped.paneId);
+        }
+        return restored;
+      });
     }
     poppedOutTabsRef.current.clear();
-    setLayout(restoredLayout);
     setIsScopePoppedOut(false);
     setOpenAuxCount(0);
 
-    const saved = await bridge.saveWorkspace({
-      playerFiles: latest.playerFiles,
-      layout: restoredLayout,
-      stageProgress: latest.stageProgress,
-      milestoneSnapshots: latest.milestoneSnapshots,
-      buildConfig: latest.buildConfig,
-    });
-    setHasSavedWorkspace(saved.hasSavedWorkspace);
-    syncActiveSaveMeta(saved);
-    setDirtyPaths((prev) => (prev.size === 0 ? prev : new Set()));
+    await session.flushPendingSave({ force: true });
     await refreshSaveList();
     setScreen('home');
-  }, [bridge, clearPendingSaveTimer, refreshSaveList, resetSimulationAndFeedbackState, syncActiveSaveMeta]);
+  }, [bridge, refreshSaveList, resetSimulationAndFeedbackState, session]);
 
   const titleBarMenus: TitleBarMenu[] = useMemo(() => {
     const helpMenuItems: TitleBarMenu['items'] = [
@@ -2206,7 +1427,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         id: 'version',
         label: '버전 정보',
         onSelect: () => {
-          void bridge.showAppVersion?.();
+          void bridge.showAppVersion();
         },
       },
     ];
@@ -2234,7 +1455,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
             id: 'quit',
             label: '종료',
             onSelect: () => {
-              void bridge.quitApp?.();
+              void bridge.quitApp();
             },
           },
         ],
@@ -2278,8 +1499,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
           existingSaveNames={saveList.map((s) => s.name)}
           onContinue={() => void handleContinueFromHome()}
           onNewGame={(saveName) => void handleStartNewGameFromHome(saveName)}
-          onOpenSaveManager={bridge.listSaves ? openSaveManager : undefined}
-          onQuit={() => void bridge.quitApp?.()}
+          onOpenSaveManager={openSaveManager}
+          onQuit={() => void bridge.quitApp()}
         />
         <SaveManagerModal
           isOpen={isSaveManagerOpen}
@@ -2292,8 +1513,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
           onRenameSave={handleRenameSaveFromManager}
           onDuplicateSave={handleDuplicateSaveFromManager}
           onDeleteSave={handleDeleteSaveFromManager}
-          onExportSaveZip={bridge.exportSaveZip ? handleExportSaveZipFromManager : undefined}
-          onImportSaveZip={bridge.importSaveZip ? handleImportSaveZipFromManager : undefined}
+          onExportSaveZip={handleExportSaveZipFromManager}
+          onImportSaveZip={handleImportSaveZipFromManager}
         />
       </div>
     );
@@ -2540,12 +1761,14 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                 {layout.leftSidebar.view === 'explorer' && (
                   <ExplorerSidebar
                     filePaths={filePaths}
+                    emptyFolders={emptyFolders}
                     activeFilePath={activeFilePath}
                     dirtyPaths={dirtyPaths}
                     diagnostics={diagnostics}
                     buildStage4Active={buildStage4Active}
                     onSelectFile={handleSelectFile}
                     onCreateFile={handleCreateFile}
+                    onCreateFolder={handleCreateFolder}
                     onRenameFile={handleRenameFile}
                     onDeleteFile={handleDeleteFile}
                     onRenameFolder={handleRenameFolder}
@@ -2613,18 +1836,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               onDebugStepInstruction={handleDebugStepInstruction}
               onOpenManualSection={handleOpenManualSection}
               onPopOutTab={handlePopOutTab}
-              onGoToDefinition={handleGoToDefinition}
-              onFindReferences={handleFindReferences}
-              getHoverLinkRange={handleGetHoverLinkRange}
-              getSymbolHoverInfo={handleGetSymbolHoverInfo}
-              getCompletions={handleGetCompletions}
               diagnostics={diagnostics}
-              referencesPeek={referencesPeek}
-              onSelectReference={handleSelectReference}
-              onCloseReferencesPeek={() => setReferencesPeek(null)}
-              onCursorChange={handleEditorCursorChange}
-              onNavigateBack={() => stepNavigationHistory('back')}
-              onNavigateForward={() => stepNavigationHistory('forward')}
+              intelligence={intelligence}
             />
 
             {layout.bottomPanel.isOpen && (
@@ -2671,6 +1884,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                     scopePanelSlot={
                       <OscilloscopePanel
                         stageId={activeStageId}
+                        stageProgress={stageProgress}
                         simStatus={simSnapshot.status}
                         frames={scopeFrames}
                         cursorSnapshot={cursorSnapshot}
@@ -2680,10 +1894,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                       />
                     }
                     watchPanelSlot={<DebugWatchPanel snapshot={displayedSnapshot} />}
-                    uartMonitorUnlocked={
-                      stageProgress['1-4']?.status === 'cleared' ||
-                      stageProgress['1-4']?.status === 'needs_reverify'
-                    }
+                    uartMonitorUnlocked={stageCapabilities.uartMonitorUnlocked}
                     uartLog={uartLog}
                     onClearUartLog={() => setUartLog('')}
                     onSelectTab={(tab) => openBottomTab(tab)}
@@ -2727,6 +1938,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               >
                 <TestbedStage
                   stageId={activeStageId}
+                  stageProgress={stageProgress}
                   snapshot={displayedSnapshot}
                   isSnapshotCursorActive={cursorSnapshot !== null}
                   speed={simSpeed}
@@ -2758,9 +1970,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                     updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }))
                   }
                   onOpenDiagnostics={() => openBottomTab('diag')}
-                  onDismissVerifyFeedback={() =>
-                    setVerifyFeedback((prev) => dismissVerifyFeedbackInline(prev))
-                  }
+                  onDismissVerifyFeedback={() => session.dismissVerifyFeedbackInline()}
                 />
               </aside>
             </>
@@ -2800,9 +2010,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
             o2Unlocked={o2Unlocked}
             buildStage4Active={buildStage4Active}
             makefileContent={playerFiles.find((f) => f.path === 'Makefile')?.content}
-            onChangeBuildConfig={(nextConfig) =>
-              commitWorkspaceMutation(playerFiles, nextConfig, (prev) => prev)
-            }
+            onChangeBuildConfig={(nextConfig) => session.updateBuildConfig(nextConfig)}
             onBuild={() => void handleBuild()}
             onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
           />
@@ -2818,78 +2026,35 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
             milestoneSnapshots={milestoneSnapshots}
             onSelectStage={handleSelectStage}
             onRestoreSnapshotFiles={(certId, selectedPaths) => {
-              const snap = milestoneSnapshots[certId];
-              if (!snap) return;
-              const restored = restoreSnapshotFiles(playerFiles, snap, selectedPaths);
-              commitWorkspaceMutation(restored, buildConfig, (prev) => prev);
+              session.restoreMilestoneSnapshot(certId, selectedPaths);
             }}
-            onExportZip={() => {
-              const now = new Date().toISOString();
-              const zipBytes = exportSaveV4Zip({
-                manifest: {
-                  id: activeSaveId ?? DEFAULT_SAVE_ID,
-                  name: activeSaveName ?? DEFAULT_SAVE_NAME,
-                  createdAt: now,
-                  updatedAt: now,
-                  activeStageId: layout.activeStageId ?? activeStageId,
-                  stageProgress,
-                  workbenchLayout: layout,
-                  domains: {
-                    firmware: {
-                      schemaVersion: 1,
-                      buildConfig,
-                    },
-                  },
-                },
-                playerFiles,
-                milestoneSnapshots,
-              });
-              downloadZipBlob(
-                zipBytes,
-                formatSaveZipFileName(activeSaveName, 'charge-craft-backup'),
-              );
+            onExportZip={async () => {
+              await session.flushPendingSave();
+              const result = await bridge.exportSaveZip(activeSaveId ?? undefined);
+              downloadZipBlob(result.zipBytes, result.fileName);
             }}
             onImportZip={async (zipBytes, mode) => {
-              if (bridge.importSaveZip) {
-                clearPendingSaveTimer();
-                const imported = await bridge.importSaveZip({
-                  zipBytes,
-                  mode,
-                  targetSaveId: mode === 'overwrite' ? (activeSaveId ?? undefined) : undefined,
-                  viewport: getViewportSize(),
-                });
-                resetTransientSessionState();
-                const nextLayout = {
-                  ...imported.layout,
-                  activeMode: 'tech_tree' as const,
-                };
-                applyWorkspaceSnapshot({ ...imported, layout: nextLayout }, imported.buildConfig);
-                syncActiveSaveMeta(imported);
-                await refreshSaveList();
-                return;
-              }
-
-              const imported = await importDockedWorkspaceZip(zipBytes, {
+              const imported = await bridge.importSaveZip({
+                zipBytes,
+                mode,
+                targetSaveId: mode === 'overwrite' ? (activeSaveId ?? undefined) : undefined,
                 viewport: getViewportSize(),
-                overlayFiles: SYSTEM_OVERLAY_FILES,
-                stageScenarioRevs: registry.getAllScenarioRevs(),
               });
-              const importedFiles = imported.vfs.getPlayerFiles();
-              elfDirtyRef.current = true;
-              cachedMainObjectRef.current = null;
-              setPlayerFiles(importedFiles);
-              setLayout({ ...imported.layout, activeMode: 'tech_tree' });
-              setStageProgress(imported.stageProgress);
-              setMilestoneSnapshots(imported.milestoneSnapshots);
-              setBuildConfig(imported.buildConfig);
-              setStageGoalDialogState(INITIAL_STAGE_GOAL_DIALOG_STATE);
-              await bridge.saveWorkspace({
-                playerFiles: importedFiles,
-                layout: { ...imported.layout, activeMode: 'tech_tree' },
-                stageProgress: imported.stageProgress,
-                milestoneSnapshots: imported.milestoneSnapshots,
-                buildConfig: imported.buildConfig,
+              resetTransientUiState();
+              const loaded = await session.applyImportedSnapshot({
+                ...imported,
+                layout: {
+                  ...imported.layout,
+                  activeMode: 'tech_tree',
+                },
               });
+              setSpotlightState(
+                createInitialSpotlightState(
+                  loaded.activeStageId,
+                  loaded.stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared',
+                ),
+              );
+              await refreshSaveList();
             }}
             onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
             onReturnToHome={() => {
@@ -2942,10 +2107,10 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
           feedback={verifyFeedback}
           stageTitle={activeStage?.title ?? activeStageId}
           recommendedNextStage={recommendedNextStage}
-          onClose={() => setVerifyFeedback((prev) => dismissVerifyFeedbackModal(prev))}
+          onClose={() => session.dismissVerifyFeedbackModal()}
           onNavigateToStage={handleSelectStage}
           onOpenTechTree={() => {
-            setVerifyFeedback((prev) => dismissVerifyFeedbackModal(prev));
+            session.dismissVerifyFeedbackModal();
             updateLayout((prev) => ({ ...prev, activeMode: 'tech_tree' }));
           }}
         />

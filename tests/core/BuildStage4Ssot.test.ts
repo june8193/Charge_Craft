@@ -3,7 +3,9 @@ import {
   createDefaultBuildConfiguration,
   createDefaultMakefile,
   ensureStage4Makefile,
+  isBuildStage3Unlocked,
   isBuildStage4Active,
+  isO2OptimizationUnlocked,
 } from '../../src/core/build/BuildConfig';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
@@ -97,5 +99,25 @@ describe('Build Stage 4 SSOT (BuildConfig & WorkspaceService)', () => {
     // Persistence check: Makefile survives reload
     const reloaded = await bridge.loadWorkspace({ width: 1440, height: 900 });
     expect(reloaded.playerFiles.some((f) => f.path === 'Makefile')).toBe(true);
+  });
+
+  it('evaluates Build Stage 3, -O2 optimization, and Build Stage 4 capabilities via catalog without regex guessing', () => {
+    expect(isBuildStage3Unlocked('2-1')).toBe(false);
+    expect(isBuildStage3Unlocked('0-1', { '2-1': { status: 'cleared' } })).toBe(true);
+    expect(isBuildStage3Unlocked('2-2')).toBe(true);
+    expect(isBuildStage3Unlocked('b1')).toBe(true);
+    expect(isBuildStage3Unlocked('hw-1')).toBe(false);
+
+    expect(isO2OptimizationUnlocked('2-2')).toBe(false);
+    expect(isO2OptimizationUnlocked('0-1', { '2-2': { status: 'cleared' } })).toBe(true);
+    expect(isO2OptimizationUnlocked('b1')).toBe(true);
+    expect(isO2OptimizationUnlocked('3-1')).toBe(true);
+    expect(isO2OptimizationUnlocked('b99')).toBe(false);
+
+    expect(isBuildStage4Active('b3')).toBe(true);
+    expect(isBuildStage4Active('ch5-cert')).toBe(true);
+    expect(isBuildStage4Active('3-circuit')).toBe(false);
+    expect(isBuildStage4Active('b99')).toBe(false);
+    expect(isBuildStage4Active('hw-1')).toBe(false);
   });
 });

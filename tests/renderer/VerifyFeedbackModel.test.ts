@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BuildDiagnostic } from '../../src/core/build/DiagnosticsParser';
 import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
-import type { StageProgressEntry } from '../../src/core/persistence/WorkspacePersistence';
+import type { StageProgressEntry } from '../../src/core/persistence/SaveSchema';
 import type { SimulationSnapshot } from '../../src/core/simulation/SimulationSession';
 import type { VerificationResult } from '../../src/core/simulation/VerificationRunner';
 import {
@@ -255,6 +255,15 @@ describe('recommendNextStage', () => {
       'ch5-cert': { status: 'cleared' },
     };
     expect(recommendNextStage('2-2', progress, registry)?.id).toBe('b1');
+
+    // After 3-1 is cleared while 3-2 is still active, main stage 3-2 is preferred over bonus b2
+    const ch3Progress: Record<string, StageProgressEntry> = {
+      ...progress,
+      '3-1': { status: 'cleared' },
+      '3-2': { status: 'not_started' },
+    };
+    delete ch3Progress['ch3-cert'];
+    expect(recommendNextStage('3-1', ch3Progress, registry)?.id).toBe('3-2');
 
     // After 4-2 is cleared while 4-3 is still active, main stage 4-3 is preferred over bonus b3
     const ch4Progress: Record<string, StageProgressEntry> = {

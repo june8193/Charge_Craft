@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { isBuildStage4Active } from '../../core/build/BuildConfig';
+import { getStageCapabilities } from '../../core/curriculum/stagePolicyCatalog';
 import {
   CP_EV_STATES,
   PP_CABLE_STATES,
@@ -9,7 +9,6 @@ import {
 import { TIM0_CR_DC_LOW, TIM0_CR_PWM_EN } from '../../core/simulation/MemoryMap';
 import { SIMULATION_SPEED_OPTIONS } from '../../core/simulation/SimulationProtocol';
 import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
-import { hasAdc0AnalogStage } from '../../core/starter/systemOverlay';
 import { TestbedPcbBoard } from './TestbedPcbBoard';
 import { buildTestbedBoardViewModel } from './testbedBoardModel';
 import { VerifyRegressionBanner } from './VerifyRegressionBanner';
@@ -236,6 +235,7 @@ function VerifyFeedbackCard({
 
 interface TestbedStageProps {
   stageId?: string;
+  stageProgress?: Record<string, { status?: string }>;
   onCollapse?: () => void;
   snapshot: SimulationSnapshot;
   isSnapshotCursorActive?: boolean;
@@ -266,6 +266,7 @@ interface TestbedStageProps {
 
 export function TestbedStage({
   stageId = '1-1',
+  stageProgress,
   onCollapse,
   snapshot,
   isSnapshotCursorActive = false,
@@ -295,8 +296,9 @@ export function TestbedStage({
 }: TestbedStageProps) {
   const [showUsageGuide, setShowUsageGuide] = useState(false);
   const isRunning = snapshot.status === 'running';
-  const showAnalogPresets = hasAdc0AnalogStage(stageId);
-  const showEvseFaultControls = isBuildStage4Active(stageId);
+  const capabilities = getStageCapabilities({ activeStageId: stageId, stageProgress });
+  const showAnalogPresets = capabilities.analogPresetsUnlocked;
+  const showEvseFaultControls = capabilities.evseFaultControlsUnlocked;
   const currentMa = snapshot.currentMa ?? 0;
   const tempC = snapshot.tempC ?? 25;
   const isOvercurrent = currentMa > 32000;

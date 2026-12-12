@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { debugPathsMatch } from '../../core/build/ElfParser';
 import { CurriculumRegistry, DEFAULT_STAGE_ID } from '../../core/curriculum/CurriculumRegistry';
+import type { NavigationLocation } from '../../core/editor/NavigationHistory';
 import {
   getPublicSystemHeadersForStage,
   resolveEditorFile,
@@ -10,12 +11,14 @@ import type {
   AuxiliaryWindowTarget,
   WorkspaceBridgeApi,
 } from '../../main/ipcContract';
-import { CodeMirrorEditor } from './CodeMirrorEditor';
+import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
 import { ConceptDetailView, SectionDetailView } from './FloatingDatasheet';
 import { OscilloscopePanel } from './OscilloscopePanel';
+import { ReferencesPeekOverlay } from './ReferencesPeekOverlay';
 import { TitleBar } from './TitleBar';
 import { EditorTabIcon, type EditorTabIconTarget } from './WorkbenchIcons';
 import { formatWindowTitle } from '../../main/windowChrome';
+import { useCWorkspaceIntelligence } from './useCWorkspaceIntelligence';
 
 export interface AuxiliaryWindowViewProps {
   bridge: WorkspaceBridgeApi;
@@ -34,27 +37,23 @@ export function AuxiliaryWindowView({
 
   useEffect(() => {
     let active = true;
-    void bridge.getAppVersion?.().then((ver) => {
+    void bridge.getAppVersion().then((ver) => {
       if (active && ver) {
         setAppVersion(ver);
       }
     });
-    const unsub = bridge.onAuxiliaryStateSync?.((nextState) => {
+    const unsub = bridge.onAuxiliaryStateSync((nextState) => {
       setSyncState(nextState);
     });
-    bridge.requestAuxiliarySync?.(windowId);
+    bridge.requestAuxiliarySync(windowId);
     return () => {
       active = false;
-      unsub?.();
+      unsub();
     };
   }, [bridge, windowId]);
 
   const handleCloseToMain = () => {
-    if (bridge.closeAuxiliaryWindow) {
-      void bridge.closeAuxiliaryWindow(windowId);
-    } else {
-      window.close();
-    }
+    void bridge.closeAuxiliaryWindow(windowId);
   };
 
   const stageId = syncState?.activeStageId ?? DEFAULT_STAGE_ID;
@@ -85,6 +84,78 @@ export function AuxiliaryWindowView({
         : 'Oscilloscope';
 
   const publicSystemHeaders = useMemo(() => getPublicSystemHeadersForStage(stageId), [stageId]);
+  const cursorLocationRef = useRef<{ line: number; column: number }>({ line: 1, column: 1 });
+  const [localJumpToLocation, setLocalJumpToLocation] = useState<EditorJumpLocation | null>(null);
+  const lastAuxJumpSeqRef = useRef(0);
+
+  const triggerLocalJump = useCallback((line: number, column?: number | null) => {
+    setLocalJumpToLocation((prev) => ({
+      line,
+      column,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+  }, []);
+
+  useEffect(() => {
+    const auxJump = syncState?.auxJumpToLocation;
+    if (
+      !auxJump ||
+      target.kind !== 'file' ||
+      auxJump.filePath !== target.path ||
+      auxJump.seq <= lastAuxJumpSeqRef.current
+    ) {
+      return;
+    }
+    lastAuxJumpSeqRef.current = auxJump.seq;
+    triggerLocalJump(auxJump.line, auxJump.column);
+  }, [syncState?.auxJumpToLocation, target, triggerLocalJump]);
+
+  const getCurrentActiveLocation = useCallback((): NavigationLocation | null => {
+    if (target.kind !== 'file') {
+      return null;
+    }
+    return {
+      file: target.path,
+      line: cursorLocationRef.current.line,
+      column: cursorLocationRef.current.column,
+    };
+  }, [target]);
+
+  const handleNavigateToLocation = useCallback(
+    (navTarget: NavigationLocation) => {
+      if (target.kind !== 'file') {
+        return;
+      }
+      if (navTarget.file === target.path) {
+        triggerLocalJump(navTarget.line, navTarget.column);
+        return;
+      }
+      bridge.sendAuxiliaryCommand({
+        type: 'navigate-to-location',
+        target: navTarget,
+        origin: {
+          file: target.path,
+          line: cursorLocationRef.current.line,
+          column: cursorLocationRef.current.column,
+        },
+      });
+    },
+    [bridge, target, triggerLocalJump],
+  );
+
+  const handleCursorChange = useCallback((_filePath: string, line: number, column: number) => {
+    cursorLocationRef.current = { line, column };
+  }, []);
+
+  const { intelligence } = useCWorkspaceIntelligence({
+    playerFiles: syncState?.playerFiles ?? [],
+    stageId,
+    includeDirs: syncState?.includeDirs,
+    diagnostics: syncState?.diagnostics,
+    getCurrentActiveLocation,
+    onNavigateToLocation: handleNavigateToLocation,
+    onCursorChange: handleCursorChange,
+  });
   const resolvedFile =
     target.kind === 'file'
       ? resolveEditorFile(target.path, syncState?.playerFiles ?? [], publicSystemHeaders)
@@ -174,13 +245,21 @@ export function AuxiliaryWindowView({
         ) : target.kind === 'file' ? (
           <CodeMirrorEditor
             value={fileContent}
+            filePath={target.path}
+            diagnostics={syncState.diagnostics}
             isMakefile={target.path === 'Makefile'}
-            jumpToLocation={null}
+            jumpToLocation={localJumpToLocation}
             breakpoints={fileBreakpoints}
             executionLine={executionLine}
             readOnly={syncState.isSnapshotCursorActive || isPublicSystemHeader}
+            onGoToDefinition={(offset) => intelligence.goToDefinition(target.path, offset)}
+            onFindReferences={(offset) => intelligence.findReferences(target.path, offset)}
+            getHoverLinkRange={(offset) => intelligence.getHoverLinkRange(target.path, offset)}
+            getSymbolHoverInfo={(offset) => intelligence.getSymbolHoverInfo(target.path, offset)}
+            getCompletions={(context) => intelligence.getCompletions(target.path, context)}
+            onCursorChange={(line, column) => intelligence.onCursorChange?.(target.path, line, column)}
             onToggleBreakpoint={(line) =>
-              bridge.sendAuxiliaryCommand?.({
+              bridge.sendAuxiliaryCommand({
                 type: 'toggle-breakpoint',
                 filePath: target.path,
                 line,
@@ -188,7 +267,7 @@ export function AuxiliaryWindowView({
             }
             onChange={(nextCode) => {
               if (!isPublicSystemHeader) {
-                bridge.sendAuxiliaryCommand?.({
+                bridge.sendAuxiliaryCommand({
                   type: 'code-change',
                   filePath: target.path,
                   content: nextCode,
@@ -204,7 +283,7 @@ export function AuxiliaryWindowView({
                   concept={docEntry.concept}
                   relatedSection={docEntry.relatedSection}
                   onOpenRelatedSection={(sec) =>
-                    bridge.sendAuxiliaryCommand?.({
+                    bridge.sendAuxiliaryCommand({
                       type: 'open-manual-section',
                       manualSectionId: sec.id,
                     })
@@ -225,7 +304,7 @@ export function AuxiliaryWindowView({
                     : undefined
                 }
                 onOpenRelatedSection={(sec) =>
-                  bridge.sendAuxiliaryCommand?.({
+                  bridge.sendAuxiliaryCommand({
                     type: 'open-manual-section',
                     manualSectionId: sec.id,
                   })
@@ -242,11 +321,18 @@ export function AuxiliaryWindowView({
             frames={syncState.scopeFrames}
             cursorSnapshot={syncState.cursorSnapshot}
             onSelectSnapshotCycle={(cycle) =>
-              bridge.sendAuxiliaryCommand?.({
+              bridge.sendAuxiliaryCommand({
                 type: 'select-snapshot-cycle',
                 cycle,
               })
             }
+          />
+        )}
+        {target.kind === 'file' && intelligence.referencesPeek && (
+          <ReferencesPeekOverlay
+            result={intelligence.referencesPeek}
+            onSelectReference={intelligence.selectReference}
+            onClose={intelligence.closeReferencesPeek}
           />
         )}
       </main>

@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import type { BuildConfiguration } from '../core/build/BuildConfig';
-import type { StorageBackend, ViewportSize } from '../core/persistence/WorkspacePersistence';
+import type { ViewportSize } from '../core/persistence/DockedWorkbenchLayout';
+import type { StorageBackend } from '../core/persistence/StorageBackend';
 import type { PlayerFileRecord } from '../core/vfs/WorkspaceVfs';
 import type { AutoUpdateService } from './AutoUpdateService';
 import type { AuxiliaryBrowserWindowLike, AuxiliaryWindowManager } from './AuxiliaryWindowManager';
@@ -107,10 +108,9 @@ export function registerWorkspaceIpcHandlers(
       _event,
       playerFiles: PlayerFileRecord[],
       stageId: string,
-      cachedMainObjectBytes?: Uint8Array,
       buildConfig?: BuildConfiguration,
     ) => {
-      return service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig);
+      return service.buildVerify(playerFiles, stageId, buildConfig);
     },
   );
 

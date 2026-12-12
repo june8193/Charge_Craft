@@ -29,7 +29,7 @@ import {
   toggleLeftSidebar,
   toggleRightSidebar,
   type DockedWorkbenchLayout,
-} from '../../src/core/persistence/WorkbenchLayout';
+} from '../../src/core/persistence/DockedWorkbenchLayout';
 
 describe('DockedWorkbenchLayout', () => {
   it('creates default docked layout with left/right sidebars, bottom panel, and single-pane editor', () => {

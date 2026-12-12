@@ -10,7 +10,6 @@ import {
   resolveBasenameRenamePath,
   resolveExplorerArrowNavigation,
   resolveNewFilePath,
-  resolveNewFolderPath,
   resolveTargetFolder,
   type ExplorerContextMenuAction,
   type ExplorerDiagnosticInput,
@@ -18,49 +17,31 @@ import {
   type FlatExplorerRow,
 } from './explorerTreeModel';
 
-export type RenameFolderResult =
-  | {
-      ok: true;
-      newFolderPath: string;
-      emptyFolderRenames: Array<{ oldPath: string; newPath: string }>;
-    }
-  | { ok: false; error: string };
-
-export type DeleteFolderResult =
-  | { ok: true; deletedEmptyFolders: string[] }
-  | { ok: false; error: string };
-
-export type MoveExplorerItemResult =
-  | {
-      ok: true;
-      newPath: string;
-      changed: boolean;
-      emptyFolderRenames: Array<{ oldPath: string; newPath: string }>;
-    }
-  | { ok: false; error: string };
-
 interface ExplorerSidebarProps {
   filePaths: readonly string[];
+  emptyFolders: readonly string[];
   activeFilePath: string;
   dirtyPaths?: ReadonlySet<string>;
   diagnostics?: readonly ExplorerDiagnosticInput[];
   buildStage4Active?: boolean;
   onSelectFile: (path: string) => void;
   onCreateFile: (path: string) => string | null;
+  onCreateFolder: (
+    rawInput: string,
+    targetFolder: string,
+  ) => { ok: true; path: string } | { ok: false; error: string };
   onRenameFile: (oldPath: string, newPath: string) => string | null;
   onDeleteFile: (path: string) => void;
   onRenameFolder: (
     oldFolderPath: string,
     newFolderName: string,
-    emptyFolders: readonly string[],
-  ) => RenameFolderResult;
-  onDeleteFolder: (folderPath: string, emptyFolders: readonly string[]) => DeleteFolderResult;
+  ) => { ok: true; newFolderPath: string } | { ok: false; error: string };
+  onDeleteFolder: (folderPath: string) => { ok: true } | { ok: false; error: string };
   onMoveExplorerItem?: (
     sourceKind: 'file' | 'folder',
     sourcePath: string,
     targetFolderPath: string,
-    emptyFolders: readonly string[],
-  ) => MoveExplorerItemResult;
+  ) => { ok: true; newPath: string; changed: boolean } | { ok: false; error: string };
 }
 
 function FolderSvgIcon({ isOpen }: { isOpen: boolean }) {
@@ -223,12 +204,14 @@ function formatDiagnosticTitle(summary: ExplorerDiagnosticSummary): string {
 
 export function ExplorerSidebar({
   filePaths,
+  emptyFolders,
   activeFilePath,
   dirtyPaths,
   diagnostics = [],
   buildStage4Active = false,
   onSelectFile,
   onCreateFile,
+  onCreateFolder,
   onRenameFile,
   onDeleteFile,
   onRenameFolder,
@@ -237,7 +220,6 @@ export function ExplorerSidebar({
 }: ExplorerSidebarProps) {
   const [isWorkspaceExpanded, setIsWorkspaceExpanded] = useState(true);
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
-  const [emptyFolders, setEmptyFolders] = useState<string[]>([]);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
 
   const [creatingMode, setCreatingMode] = useState<'file' | 'folder' | null>(null);
@@ -380,31 +362,17 @@ export function ExplorerSidebar({
   };
 
   const handleConfirmCreateFolder = () => {
-    const resolved = resolveNewFolderPath(
-      createTargetFolder,
-      newEntryInput,
-      filePaths,
-      emptyFolders,
-    );
-    if (!resolved.ok) {
-      setTreeError(resolved.error);
+    const result = onCreateFolder(newEntryInput, createTargetFolder);
+    if (!result.ok) {
+      setTreeError(result.error);
       return;
     }
-    setEmptyFolders((prev) => (prev.includes(resolved.path) ? prev : [...prev, resolved.path]));
-    expandFolderAncestors(resolved.path);
-    setSelectedPath(resolved.path);
+    expandFolderAncestors(result.path);
+    setSelectedPath(result.path);
     resetCreateState();
   };
 
-  const remapFolderUiState = (
-    oldFolderPath: string,
-    newFolderPath: string,
-    emptyFolderRenames: Array<{ oldPath: string; newPath: string }>,
-  ) => {
-    const emptyRenameMap = new Map(emptyFolderRenames.map((r) => [r.oldPath, r.newPath]));
-    if (emptyRenameMap.size > 0) {
-      setEmptyFolders((prev) => prev.map((f) => emptyRenameMap.get(f) ?? f));
-    }
+  const remapFolderUiState = (oldFolderPath: string, newFolderPath: string) => {
     const oldPrefix = `${oldFolderPath}/`;
     setCollapsedFolders((prev) => {
       const next = new Set<string>();
@@ -439,12 +407,12 @@ export function ExplorerSidebar({
       return;
     }
 
-    const result = onRenameFolder(renamingTarget.path, renameValue, emptyFolders);
+    const result = onRenameFolder(renamingTarget.path, renameValue);
     if (!result.ok) {
       setTreeError(result.error);
       return;
     }
-    remapFolderUiState(renamingTarget.path, result.newFolderPath, result.emptyFolderRenames);
+    remapFolderUiState(renamingTarget.path, result.newFolderPath);
     setSelectedPath(result.newFolderPath);
     setTreeError(null);
     setRenamingTarget(null);
@@ -533,15 +501,11 @@ export function ExplorerSidebar({
       setPendingDelete(null);
       return;
     }
-    const result = onDeleteFolder(pendingDelete.path, emptyFolders);
+    const result = onDeleteFolder(pendingDelete.path);
     if (!result.ok) {
       setTreeError(result.error);
       setPendingDelete(null);
       return;
-    }
-    const deletedEmptySet = new Set(result.deletedEmptyFolders);
-    if (deletedEmptySet.size > 0) {
-      setEmptyFolders((prev) => prev.filter((f) => !deletedEmptySet.has(f)));
     }
     const prefix = `${pendingDelete.path}/`;
     if (selectedPath === pendingDelete.path || selectedPath?.startsWith(prefix)) {
@@ -666,7 +630,7 @@ export function ExplorerSidebar({
     setDraggingItem(null);
     if (!item || !onMoveExplorerItem) return;
 
-    const result = onMoveExplorerItem(item.kind, item.path, targetFolderPath, emptyFolders);
+    const result = onMoveExplorerItem(item.kind, item.path, targetFolderPath);
     if (!result.ok) {
       setTreeError(result.error);
       return;
@@ -676,7 +640,7 @@ export function ExplorerSidebar({
       return;
     }
     if (item.kind === 'folder') {
-      remapFolderUiState(item.path, result.newPath, result.emptyFolderRenames);
+      remapFolderUiState(item.path, result.newPath);
     }
     if (targetFolderPath) {
       expandFolderAncestors(targetFolderPath);
