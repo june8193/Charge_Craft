@@ -6,8 +6,8 @@
 
 **Blocked by:** `02-retire-legacy-singular-artifact-and-cache-plumbing`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 전 24개 스테이지 골든 펌웨어 빌드 및 `Verification Scenario` 통과 회귀 테스트가 새로운 액션 플랜 Seam 위에서 100% 통과한다.
-- [ ] `Build Pipeline` 오버레이(Stage 3 시각 빌드 설정 및 Stage 4 `Makefile` 의존성 그래프 인스펙터, `Cached`/`Rebuilt` 배지, `.o` 심볼 `T`/`U`/`t`, ELF Flash/SRAM 메모리 맵)와 하단 드로어 `.i Preview`/진단 카드 통합 테스트가 모두 통과한다.
-- [ ] 전체 테스트 수트 및 타입체크가 회귀 없이 모두 통과한다.
+- [x] 전 24개 스테이지 골든 펌웨어 빌드 및 `Verification Scenario` 통과 회귀 테스트가 새로운 액션 플랜 Seam 위에서 100% 통과한다.
+- [x] `Build Pipeline` 오버레이(Stage 3 시각 빌드 설정 및 Stage 4 `Makefile` 의존성 그래프 인스펙터, `Cached`/`Rebuilt` 배지, `.o` 심볼 `T`/`U`/`t`, ELF Flash/SRAM 메모리 맵)와 하단 드로어 `.i Preview`/진단 카드 통합 테스트가 모두 통과한다.
+- [x] 전체 테스트 수트 및 타입체크가 회귀 없이 모두 통과한다.
