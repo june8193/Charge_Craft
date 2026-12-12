@@ -386,26 +386,10 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
 
     async save(payload: WorkspaceSavePayload): Promise<WorkspaceSnapshotDto> {
       return enqueueOp(async () => {
-        if (!activeVfs) {
-          activeVfs = new WorkspaceVfs({
-            overlayFiles: SYSTEM_OVERLAY_FILES,
-            playerFiles: payload.playerFiles,
-          });
-        }
-
-        const incomingPaths = new Set(payload.playerFiles.map((f) => f.path));
-        for (const existing of activeVfs.getPlayerFiles()) {
-          if (!incomingPaths.has(existing.path)) {
-            activeVfs.delete(existing.path);
-          }
-        }
-
-        for (const file of payload.playerFiles) {
-          const existing = activeVfs.read(file.path);
-          if (!existing || existing.content !== file.content) {
-            activeVfs.write(file.path, file.content);
-          }
-        }
+        activeVfs = new WorkspaceVfs({
+          overlayFiles: SYSTEM_OVERLAY_FILES,
+          playerFiles: payload.playerFiles,
+        });
 
         if (payload.buildConfig) {
           activeBuildConfig = payload.buildConfig;

@@ -127,20 +127,20 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     const initialSeq = initial.playerFiles.find((f) => f.path === 'src/main.c')?.mtimeSeq ?? 0;
 
     const firstSave = await bridge.saveWorkspace({
-      playerFiles: [{ path: 'src/main.c', content: '// edited firmware v1\nint main(void) { return 1; }\n', mtimeSeq: initialSeq }],
+      playerFiles: [{ path: 'src/main.c', content: '// edited firmware v1\nint main(void) { return 1; }\n', mtimeSeq: initialSeq + 1 }],
       layout: initial.layout,
       stageProgress: {},
     });
     const firstSeq = firstSave.playerFiles.find((f) => f.path === 'src/main.c')?.mtimeSeq ?? 0;
-    expect(firstSeq).toBeGreaterThan(initialSeq);
+    expect(firstSeq).toBe(initialSeq + 1);
 
     const secondSave = await bridge.saveWorkspace({
-      playerFiles: [{ path: 'src/main.c', content: '// edited firmware v2\nint main(void) { return 2; }\n', mtimeSeq: firstSeq }],
+      playerFiles: [{ path: 'src/main.c', content: '// edited firmware v2\nint main(void) { return 2; }\n', mtimeSeq: firstSeq + 1 }],
       layout: initial.layout,
       stageProgress: {},
     });
     const secondSeq = secondSave.playerFiles.find((f) => f.path === 'src/main.c')?.mtimeSeq ?? 0;
-    expect(secondSeq).toBeGreaterThan(firstSeq);
+    expect(secondSeq).toBe(firstSeq + 1);
 
     unmount();
     render(<WorkbenchShell bridge={bridge} />);

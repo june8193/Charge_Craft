@@ -329,7 +329,10 @@ export class SaveDirectoryStore {
       const normalizedPath = validateVfsPath(relPath);
       const storageKey = `${prefix}/${normalizedPath}`;
       desiredKeys.add(storageKey);
-      await this.storage.writeTextAtomic(storageKey, content);
+      const existingContent = await this.storage.readText(storageKey);
+      if (existingContent !== content) {
+        await this.storage.writeTextAtomic(storageKey, content);
+      }
     }
 
     const existingKeys = await this.storage.listKeys(prefix);
@@ -482,6 +485,8 @@ export class SaveDirectoryStore {
       input.vfs.getPlayerFiles(),
     );
 
+    const snapshotsPrefix = saveSnapshotsPrefix(id);
+    const existingSnapshotKeys = await this.storage.listKeys(snapshotsPrefix);
     const snapshotManifests: Record<string, MilestoneSnapshotManifestEntry> = {};
     const desiredSnapshotPrefixes = new Set<string>();
 
@@ -491,11 +496,22 @@ export class SaveDirectoryStore {
         const relFilesPath = `snapshots/${safeCertId}/files`;
         const fullSnapshotFilesPrefix = `${saveRootPrefix(id)}/${relFilesPath}`;
         desiredSnapshotPrefixes.add(fullSnapshotFilesPrefix);
-        await this.syncFilesDirectory(fullSnapshotFilesPrefix, record.files);
-        const existingSnapCircuitsPath =
-          existing.kind === 'v4'
-            ? existing.manifest.milestoneSnapshots?.[safeCertId]?.circuitsPath
-            : undefined;
+
+        const existingSnapEntry =
+          existing.kind === 'v4' ? existing.manifest.milestoneSnapshots?.[safeCertId] : undefined;
+        const hasSnapshotFilesOnDisk =
+          record.files.length === 0 ||
+          existingSnapshotKeys.some((key) => key.startsWith(`${fullSnapshotFilesPrefix}/`));
+
+        if (
+          !existingSnapEntry ||
+          existingSnapEntry.capturedAt !== record.capturedAt ||
+          !hasSnapshotFilesOnDisk
+        ) {
+          await this.syncFilesDirectory(fullSnapshotFilesPrefix, record.files);
+        }
+
+        const existingSnapCircuitsPath = existingSnapEntry?.circuitsPath;
         snapshotManifests[safeCertId] = {
           certId: record.certId || safeCertId,
           capturedAt: record.capturedAt,
@@ -505,8 +521,6 @@ export class SaveDirectoryStore {
       }
     }
 
-    const snapshotsPrefix = saveSnapshotsPrefix(id);
-    const existingSnapshotKeys = await this.storage.listKeys(snapshotsPrefix);
     for (const key of existingSnapshotKeys) {
       const matched = [...desiredSnapshotPrefixes].some((prefix) => key.startsWith(`${prefix}/`));
       const relFromSnapshots = key.slice(`${snapshotsPrefix}/`.length);
