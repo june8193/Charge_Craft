@@ -9,3 +9,7 @@ release
 .toolchain
 *.local
 *.tsbuildinfo
+.playtest/
+test-results/
+playwright-report/
+blob-report/

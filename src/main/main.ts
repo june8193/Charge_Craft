@@ -7,11 +7,20 @@ import { IPC_CHANNELS, type AuxiliaryWindowTarget } from './ipcContract';
 import { LocalFsStorage } from './LocalFsStorage';
 import { registerWorkspaceIpcHandlers } from './ipcHandlers';
 import {
+  buildBrowserWindowRuntimeOptions,
+  resolveElectronRuntimeOptions,
+} from './runtimeOptions';
+import {
   applyApplicationMenuPolicy,
   buildWindowChromeOptions,
   configureWindowChrome,
   formatWindowTitle,
 } from './windowChrome';
+
+const runtimeOptions = resolveElectronRuntimeOptions(process.env, app.getPath('userData'));
+if (runtimeOptions.customUserDataDir) {
+  app.setPath('userData', runtimeOptions.customUserDataDir);
+}
 
 function resolveAppIcon() {
   const distIcon = nativeImage.createFromPath(join(__dirname, '../../dist/icon.png'));
@@ -50,6 +59,26 @@ function loadRendererEntry(
   }
 }
 
+function buildCommonBrowserWindowOptions(
+  title: string,
+): Electron.BrowserWindowConstructorOptions {
+  const { webPreferences: runtimeWebPreferences, ...windowRuntimeOptions } =
+    buildBrowserWindowRuntimeOptions(runtimeOptions.headlessWindow);
+  return {
+    backgroundColor: '#0b0f17',
+    icon: resolveAppIcon(),
+    title,
+    ...buildWindowChromeOptions(),
+    ...windowRuntimeOptions,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      preload: join(__dirname, 'preload.js'),
+      ...runtimeWebPreferences,
+    },
+  };
+}
+
 function createAuxiliaryBrowserWindow(
   target: AuxiliaryWindowTarget,
   windowId: string,
@@ -59,15 +88,7 @@ function createAuxiliaryBrowserWindow(
     height: target.kind === 'scope' ? 420 : 640,
     minWidth: 480,
     minHeight: 300,
-    backgroundColor: '#0b0f17',
-    icon: resolveAppIcon(),
-    title: formatAuxiliaryTitle(target),
-    ...buildWindowChromeOptions(),
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      preload: join(__dirname, 'preload.js'),
-    },
+    ...buildCommonBrowserWindowOptions(formatAuxiliaryTitle(target)),
   });
 
   configureWindowChrome(win);
@@ -85,15 +106,7 @@ function createMainWindow(): BrowserWindow {
     height: 900,
     minWidth: 960,
     minHeight: 600,
-    backgroundColor: '#0b0f17',
-    icon: resolveAppIcon(),
-    title: formatWindowTitle(app.getVersion()),
-    ...buildWindowChromeOptions(),
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      preload: join(__dirname, 'preload.js'),
-    },
+    ...buildCommonBrowserWindowOptions(formatWindowTitle(app.getVersion())),
   });
 
   configureWindowChrome(win);
@@ -104,11 +117,11 @@ function createMainWindow(): BrowserWindow {
 
 app.whenReady().then(() => {
   applyApplicationMenuPolicy(Menu);
-  const storageRoot = join(app.getPath('userData'), 'workspace');
-  const storage = new LocalFsStorage(storageRoot);
+  const storage = new LocalFsStorage(runtimeOptions.storageRoot);
   let mainWindow: BrowserWindow | null = null;
 
   const auxManager = new AuxiliaryWindowManager({
+    headless: runtimeOptions.headlessWindow,
     createWindow: (target, windowId) => createAuxiliaryBrowserWindow(target, windowId),
     onAuxiliaryClosed: (event) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -147,7 +160,9 @@ app.whenReady().then(() => {
   };
 
   openMain();
-  void updateService.checkOnStartup();
+  if (!runtimeOptions.disableAutoUpdate) {
+    void updateService.checkOnStartup();
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
