@@ -16,6 +16,7 @@ import { VerifyRegressionBanner } from './VerifyRegressionBanner';
 import { VerifyScenarioList } from './VerifyScenarioList';
 import {
   formatVerifyBuildStepLabel,
+  formatVerifyButtonLabel,
   getScenarioPassCounts,
   type NextStageRecommendation,
   type VerifyBuildStepState,
@@ -546,7 +547,7 @@ export function TestbedStage({
                     disabled={isBuilding || isVerifying}
                     onClick={onVerify}
                   >
-                    {isVerifying ? 'Verifying…' : 'Verify'}
+                    {formatVerifyButtonLabel(isVerifying, verifyFeedback)}
                   </button>
                 </div>
               </div>

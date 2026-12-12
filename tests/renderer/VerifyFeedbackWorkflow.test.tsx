@@ -511,4 +511,181 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
     expect(screen.queryByTestId('testbed-verify-feedback-card')).not.toBeInTheDocument();
     expect(screen.queryByTestId('verify-feedback-regression-banner')).not.toBeInTheDocument();
   });
+
+  it('streams verifyRunId-scoped build progress into the build row and Verify button, ignores mismatched IDs, and shows failedStage on build error', async () => {
+    const storage = new InMemoryStorage();
+    const baseBridge = createPersistentRealBridge(storage);
+    const progressListeners = new Set<(ev: { verifyRunId: string; stageId: string; phase: 'makefile' | 'compile' | 'link' }) => void>();
+    let capturedRunId: string | undefined;
+    let releaseBuild!: () => void;
+    let holdFirstBuild = true;
+
+    const bridge: WorkspaceBridgeApi = {
+      ...baseBridge,
+      onBuildVerifyProgress: (listener) => {
+        progressListeners.add(listener);
+        return () => progressListeners.delete(listener);
+      },
+      buildVerify: async (playerFiles, stageId, cachedMainObjectBytes, buildConfig, options) => {
+        if (holdFirstBuild) {
+          holdFirstBuild = false;
+          capturedRunId = options?.verifyRunId;
+          await new Promise<void>((resolve) => {
+            releaseBuild = resolve;
+          });
+          return {
+            ok: false,
+            failedStage: 'link',
+            rawLog: 'ld.lld: error: undefined symbol: missing_fn',
+            diagnostics: [
+              {
+                stage: 'link',
+                stageLabel: 'Linker',
+                severity: 'error',
+                message: 'undefined symbol: missing_fn',
+                explanation: 'missing_fn symbol missing',
+                file: 'src/main.c',
+                line: 1,
+                column: 1,
+                manualSectionId: 'linker-symbols',
+              },
+            ],
+          };
+        }
+        return baseBridge.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig, options);
+      },
+    };
+
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: { ...initial.layout, activeStageId: '0-1' },
+      playerFiles: [{ path: 'src/main.c', content: GOLDEN_0_1_FIRMWARE, mtimeSeq: 2 }],
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('verify-btn')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('verify-btn'));
+
+    await waitFor(() => {
+      expect(capturedRunId).toBeDefined();
+      expect(screen.getByTestId('testbed-verify-feedback-card')).toBeInTheDocument();
+    });
+
+    expect(screen.getByTestId('verify-feedback-build-row')).toHaveTextContent('1/2 컴파일 (.c → .o)…');
+    expect(screen.getByTestId('verify-btn')).toHaveTextContent('Compiling…');
+
+    // Mismatched verifyRunId must be ignored
+    act(() => {
+      for (const listener of progressListeners) {
+        listener({ verifyRunId: 'stale-other-run', stageId: '0-1', phase: 'link' });
+      }
+    });
+    expect(screen.getByTestId('verify-feedback-build-row')).toHaveTextContent('1/2 컴파일 (.c → .o)…');
+    expect(screen.getByTestId('verify-btn')).toHaveTextContent('Compiling…');
+
+    // Matching verifyRunId updates build row and Verify button
+    act(() => {
+      for (const listener of progressListeners) {
+        listener({ verifyRunId: capturedRunId!, stageId: '0-1', phase: 'link' });
+      }
+    });
+    expect(screen.getByTestId('verify-feedback-build-row')).toHaveTextContent('2/2 링크 (ld.lld)…');
+    expect(screen.getByTestId('verify-btn')).toHaveTextContent('Linking ELF…');
+
+    // Finish first build with link failure
+    await act(async () => {
+      releaseBuild();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('testbed-verify-feedback-card').querySelector('.cc-verify-status')).toHaveTextContent(
+        'BUILD ERROR',
+      );
+    });
+    expect(screen.getByTestId('verify-feedback-build-row')).toHaveTextContent('ld.lld 링크 실패');
+    expect(screen.getByTestId('verify-feedback-build-error-summary')).toHaveTextContent(
+      'undefined symbol: missing_fn',
+    );
+
+    // Re-run Verify with real build succeeding -> build row shows elapsed ms
+    fireEvent.click(screen.getByTestId('verify-btn'));
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('verify-clear-modal')).toBeInTheDocument();
+      },
+      { timeout: 10000 },
+    );
+    expect(screen.getByTestId('verify-feedback-build-row')).toHaveTextContent(/완료 \(\d+ ms\)/);
+  });
+
+  it('does not pass verifyRunId during background cumulative regression rechecks and isolates active PASS card', async () => {
+    const storage = new InMemoryStorage();
+    const baseBridge = createPersistentRealBridge(storage);
+    const buildVerifyCalls: Array<{ stageId: string; verifyRunId?: string }> = [];
+    const progressListeners = new Set<(ev: { verifyRunId: string; stageId: string; phase: 'makefile' | 'compile' | 'link' }) => void>();
+
+    const bridge: WorkspaceBridgeApi = {
+      ...baseBridge,
+      onBuildVerifyProgress: (listener) => {
+        progressListeners.add(listener);
+        return () => progressListeners.delete(listener);
+      },
+      buildVerify: async (playerFiles, stageId, cachedMainObjectBytes, buildConfig, options) => {
+        buildVerifyCalls.push({ stageId, verifyRunId: options?.verifyRunId });
+        return baseBridge.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig, options);
+      },
+    };
+
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: { ...initial.layout, activeStageId: '1-2' },
+      playerFiles: [
+        { path: 'include/bit_utils.h', content: GOLDEN_BIT_UTILS_H, mtimeSeq: 2 },
+        { path: 'src/main.c', content: GOLDEN_1_2_FIRMWARE, mtimeSeq: 2 },
+      ],
+      stageProgress: {
+        '0-1': { status: 'cleared', clearedAt: '2026-12-01T00:00:00Z' },
+        '1-1': { status: 'cleared', clearedAt: '2026-12-01T00:00:00Z' },
+      },
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('verify-btn')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('verify-btn'));
+
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('verify-clear-modal')).toBeInTheDocument();
+        expect(buildVerifyCalls.some((c) => c.stageId === '1-1')).toBe(true);
+      },
+      { timeout: 10000 },
+    );
+
+    const activeCall = buildVerifyCalls.find((c) => c.stageId === '1-2');
+    const recheckCall = buildVerifyCalls.find((c) => c.stageId === '1-1');
+    expect(activeCall?.verifyRunId).toEqual(expect.any(String));
+    expect(recheckCall?.verifyRunId).toBeUndefined();
+
+    // Even if a stray progress event fires after completion, active PASS card stays intact
+    act(() => {
+      for (const listener of progressListeners) {
+        listener({ verifyRunId: activeCall!.verifyRunId!, stageId: '1-1', phase: 'compile' });
+      }
+    });
+
+    expect(screen.getByTestId('testbed-verify-feedback-card').querySelector('.cc-verify-status')).toHaveTextContent(
+      'PASS',
+    );
+    expect(screen.getByTestId('verify-feedback-build-row')).toHaveTextContent(/완료 \(\d+ ms\)/);
+  });
 });

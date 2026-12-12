@@ -61,6 +61,8 @@ export function getRv32TargetFlags(useHwFpu: boolean): readonly string[] {
 
 export const RV32IM_TARGET_FLAGS = [...RV32IM_BASE_FLAGS, '-O0'] as const;
 
+export type VerifyBuildProgressPhase = 'makefile' | 'compile' | 'link';
+
 export interface ToolchainRequestBase {
   files: Record<string, string>;
   entrySourcePath: string;
@@ -72,6 +74,7 @@ export interface ToolchainRequestBase {
   linkerScriptPath: string;
   includeDir: string;
   targetFlags: readonly string[];
+  onProgress?: (phase: VerifyBuildProgressPhase) => void;
 }
 
 export interface ToolchainCompileRequest extends ToolchainRequestBase {
@@ -124,6 +127,11 @@ export interface MakefileBuildOptions {
   makefilePath?: string;
   target?: string;
   cache?: IncrementalBuildCache;
+  onProgress?: (phase: VerifyBuildProgressPhase) => void;
+}
+
+export interface EngineBuildVerifyOptions {
+  onProgress?: (phase: VerifyBuildProgressPhase) => void;
 }
 
 export interface BuildFailureResult {
@@ -312,6 +320,7 @@ export class BuildEngine {
     vfs: WorkspaceVfs,
     options: MakefileBuildOptions = {},
   ): Promise<BuildResult> {
+    options.onProgress?.('makefile');
     const prep = this.prepareMakefileBuildContext(vfs, options);
     if (!prep.ok) {
       return prep.error;
@@ -371,6 +380,7 @@ export class BuildEngine {
       linkerScriptPath: 'system/linker.ld',
       includeDir: 'system/include',
       targetFlags: getRv32TargetFlags(Boolean(flagOptions.useHwFpu)),
+      onProgress: options.onProgress,
     });
 
     const mergedOutput: ToolchainBuildOutput = output.ok
@@ -560,7 +570,11 @@ export class BuildEngine {
    * Builds the B3 cycle-benchmark verification harness using CFLAGS and module rules
    * extracted from the player's Makefile (without requiring edits to main.c).
    */
-  private async buildB3VerifyFromMakefile(vfs: WorkspaceVfs): Promise<BuildResult> {
+  private async buildB3VerifyFromMakefile(
+    vfs: WorkspaceVfs,
+    options?: EngineBuildVerifyOptions,
+  ): Promise<BuildResult> {
+    options?.onProgress?.('makefile');
     const prep = this.prepareMakefileBuildContext(vfs);
     if (!prep.ok) {
       return prep.error;
@@ -607,6 +621,7 @@ export class BuildEngine {
       linkerScriptPath: 'system/linker.ld',
       includeDir: 'system/include',
       entrySymbol: '__verify_main',
+      onProgress: options?.onProgress,
     });
 
     return this.toBuildResult(output, effectiveConfig, {
@@ -621,13 +636,14 @@ export class BuildEngine {
     stageId: string,
     cachedMainObjectBytes?: Uint8Array,
     buildConfig?: BuildConfiguration,
+    options?: EngineBuildVerifyOptions,
   ): Promise<BuildResult> {
     const normalizedStage = normalizeStageId(stageId);
     if (normalizedStage === 'b3') {
-      return this.buildB3VerifyFromMakefile(vfs);
+      return this.buildB3VerifyFromMakefile(vfs, options);
     }
     if (isBuildStage4Active(normalizedStage)) {
-      return this.buildFromMakefile(vfs);
+      return this.buildFromMakefile(vfs, { onProgress: options?.onProgress });
     }
     const harness = VERIFY_STAGE_HARNESS[normalizedStage];
     if (!harness) {
@@ -661,6 +677,7 @@ export class BuildEngine {
       includeDir: 'system/include',
       entrySymbol: '__verify_main',
       cachedMainObjectBytes,
+      onProgress: options?.onProgress,
     });
 
     return this.toBuildResult(output, effectiveConfig);

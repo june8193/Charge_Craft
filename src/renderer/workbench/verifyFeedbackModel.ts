@@ -1,4 +1,5 @@
 import { isBuildStage4Active } from '../../core/build/BuildConfig';
+import type { VerifyBuildProgressPhase } from '../../core/build/BuildEngine';
 import type { BuildDiagnostic, BuildStage } from '../../core/build/DiagnosticsParser';
 import {
   CurriculumRegistry,
@@ -11,7 +12,7 @@ import {
   type VerificationResult,
 } from '../../core/simulation/VerificationRunner';
 
-export type VerifyBuildProgressPhase = 'makefile' | 'compile' | 'link';
+export type { VerifyBuildProgressPhase };
 export type VerifyFeedbackPhase = 'building' | 'testing' | 'done';
 export type VerifyFeedbackOutcome = 'in_progress' | 'pass' | 'fail' | 'build_error';
 export type VerifyScenarioItemStatus = 'passed' | 'failed' | 'running' | 'pending';
@@ -189,6 +190,28 @@ export function formatVerifyBuildStepLabel(buildStep: VerifyBuildStepState): str
     : '1/2 컴파일 (.c → .o)…';
 }
 
+const VERIFY_BUTTON_BUILD_LABELS: Record<VerifyBuildProgressPhase, string> = {
+  makefile: 'Checking Makefile…',
+  compile: 'Compiling…',
+  link: 'Linking ELF…',
+};
+
+/**
+ * Formats the Verify action button label based on active build/test progress.
+ */
+export function formatVerifyButtonLabel(
+  isVerifying: boolean,
+  feedback?: VerifyFeedbackState | null,
+): string {
+  if (!isVerifying) {
+    return 'Verify';
+  }
+  if (feedback?.phase === 'building' && feedback.buildStep?.activePhase) {
+    return VERIFY_BUTTON_BUILD_LABELS[feedback.buildStep.activePhase] ?? 'Verifying…';
+  }
+  return 'Verifying…';
+}
+
 /**
  * Transitions from BUILDING to TESTING after build succeeds, marking the first active scenario running.
  */
@@ -308,6 +331,7 @@ export function applyVerificationResult(
 export interface ApplyVerifyBuildErrorOptions {
   hasMakefileStage?: boolean;
   scenarios?: readonly VerifyFeedbackScenario[];
+  failedStage?: BuildStage;
 }
 
 /**
@@ -330,7 +354,7 @@ export function applyVerifyBuildError(
       status: 'failed',
       hasMakefileStage,
       activePhase: null,
-      failedStage: primaryError?.stage ?? 'compile',
+      failedStage: options?.failedStage ?? primaryError?.stage ?? 'compile',
     },
     buildErrorSummary: extractBuildErrorSummary(diagnostics),
     isStale: false,

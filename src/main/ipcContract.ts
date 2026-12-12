@@ -1,5 +1,5 @@
 import type { BuildConfiguration } from '../core/build/BuildConfig';
-import type { BuildResult } from '../core/build/BuildEngine';
+import type { BuildResult, VerifyBuildProgressPhase } from '../core/build/BuildEngine';
 import type { ListSavesResult } from '../core/persistence/SaveDirectoryStore';
 import type { SaveSummary } from '../core/persistence/SaveSchema';
 import type {
@@ -31,6 +31,7 @@ export const IPC_CHANNELS = {
   SAVES_IMPORT_ZIP: 'charge-craft:saves:import-zip',
   BUILD_RUN: 'charge-craft:build:run',
   BUILD_VERIFY: 'charge-craft:build:verify',
+  BUILD_VERIFY_PROGRESS_EVENT: 'charge-craft:build:verify-progress',
   AUX_OPEN: 'charge-craft:aux:open',
   AUX_CLOSE: 'charge-craft:aux:close',
   AUX_CLOSE_ALL: 'charge-craft:aux:close-all',
@@ -136,6 +137,16 @@ export interface ImportSaveZipPayload {
 
 export type { ListSavesResult, SaveSummary };
 
+export interface BuildVerifyOptions {
+  verifyRunId?: string;
+}
+
+export interface VerifyBuildProgressEvent {
+  verifyRunId: string;
+  stageId: string;
+  phase: VerifyBuildProgressPhase;
+}
+
 export type WorkspaceSavePayload = Omit<WorkspaceSnapshotDto, 'hasSavedWorkspace'> & {
   hasSavedWorkspace?: boolean;
 };
@@ -162,7 +173,9 @@ export interface WorkspaceBridgeApi {
     stageId: string,
     cachedMainObjectBytes?: Uint8Array,
     buildConfig?: BuildConfiguration,
+    options?: BuildVerifyOptions,
   ): Promise<BuildResult>;
+  onBuildVerifyProgress?(listener: (event: VerifyBuildProgressEvent) => void): () => void;
   openAuxiliaryWindow?(target: AuxiliaryWindowTarget): Promise<AuxiliaryOpenResult>;
   closeAuxiliaryWindow?(windowId: string): Promise<boolean>;
   closeAllAuxiliaryWindows?(): Promise<number>;

@@ -376,4 +376,47 @@ describe('TestbedStage inline verify feedback card', () => {
       Element.prototype.scrollIntoView = origScrollIntoView;
     }
   });
+
+  it('updates Verify button label across Checking Makefile…, Compiling…, Linking ELF…, and Verifying…', () => {
+    const buildProps = (feedback: VerifyFeedbackState | null) => (
+      <TestbedStage
+        stageId="3-1"
+        snapshot={BASE_SNAPSHOT}
+        speed={1}
+        isBuilding={false}
+        isVerifying={true}
+        onRun={vi.fn()}
+        onPause={vi.fn()}
+        onReset={vi.fn()}
+        onVerify={vi.fn()}
+        onChangeSpeed={vi.fn()}
+        onToggleAux={vi.fn()}
+        verifyFeedback={feedback}
+      />
+    );
+
+    const buildingMakefile = createVerifyBuildingState('3-1');
+    const { rerender } = renderTestbed({
+      stageId: '3-1',
+      isVerifying: true,
+      verifyFeedback: buildingMakefile,
+    });
+    expect(screen.getByTestId('verify-btn')).toHaveTextContent('Checking Makefile…');
+
+    const buildingCompile = advanceVerifyBuildPhase(buildingMakefile, 'compile');
+    rerender(buildProps(buildingCompile));
+    expect(screen.getByTestId('verify-btn')).toHaveTextContent('Compiling…');
+
+    const buildingLink = advanceVerifyBuildPhase(buildingCompile, 'link');
+    rerender(buildProps(buildingLink));
+    expect(screen.getByTestId('verify-btn')).toHaveTextContent('Linking ELF…');
+
+    const testing = startVerifyScenarioTesting(
+      buildingLink,
+      [{ id: 1, name: buildingMakefile.scenarios[0]!.name, status: 'passed' }],
+      42,
+    );
+    rerender(buildProps(testing));
+    expect(screen.getByTestId('verify-btn')).toHaveTextContent('Verifying…');
+  });
 });

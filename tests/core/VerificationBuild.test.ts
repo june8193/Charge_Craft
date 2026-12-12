@@ -128,4 +128,55 @@ int main(void) { return 0; }
     });
     expect(out.ok).toBe(true);
   });
+
+  it('reports compile -> link progress phases for Ch 0-2 buildVerify', async () => {
+    const vfs = createVfs(STAGE_1_1_STARTER_MAIN_C);
+    const phases: string[] = [];
+
+    const verifyBuild = await engine.buildVerify(vfs, '1-2', undefined, undefined, {
+      onProgress: (phase) => phases.push(phase),
+    });
+
+    expect(verifyBuild.ok).toBe(true);
+    expect(phases).toEqual(['compile', 'link']);
+  });
+
+  it('reports makefile -> compile -> link progress phases for Ch 3+ Makefile buildVerify and stops at makefile on invalid Makefile', async () => {
+    const validMakefile = [
+      'CC := clang',
+      'LD := ld.lld',
+      'CFLAGS := --target=riscv32-unknown-elf -march=rv32im -mabi=ilp32 -ffreestanding -nostdlib -g -O0 -Wall -Iinclude',
+      'OBJS := build/src/main.o',
+      'TARGET := build/firmware.elf',
+      '.PHONY: all',
+      'all: $(TARGET)',
+      '$(TARGET): $(OBJS)',
+      '\t$(LD) -T system/linker.ld build/crt0.o $^ -o $@',
+      'build/%.o: %.c',
+      '\t$(CC) $(CFLAGS) -c $< -o $@',
+    ].join('\n');
+    const validVfs = new WorkspaceVfs({
+      overlayFiles: SYSTEM_OVERLAY_FILES,
+      playerFiles: [
+        { path: 'Makefile', content: validMakefile, mtimeSeq: 1 },
+        { path: 'src/main.c', content: 'int main(void) { return 0; }\n', mtimeSeq: 1 },
+      ],
+    });
+    const okPhases: string[] = [];
+
+    const okBuild = await engine.buildVerify(validVfs, '3-1', undefined, undefined, {
+      onProgress: (phase) => okPhases.push(phase),
+    });
+    expect(okBuild.ok).toBe(true);
+    expect(okPhases).toEqual(['makefile', 'compile', 'link']);
+
+    const brokenVfs = createVfs('int main(void) { return 0; }\n');
+    const failPhases: string[] = [];
+
+    const failBuild = await engine.buildVerify(brokenVfs, '3-1', undefined, undefined, {
+      onProgress: (phase) => failPhases.push(phase),
+    });
+    expect(failBuild.ok).toBe(false);
+    expect(failPhases).toEqual(['makefile']);
+  });
 });

@@ -158,6 +158,7 @@ import { CERT_LABEL_BY_ID, formatCertLabel, useSaveManager } from './useSaveMana
 import { TestbedStage } from './TestbedStage';
 import { VerifyClearModal } from './VerifyClearModal';
 import {
+  advanceVerifyBuildPhase,
   applyVerificationResult,
   applyVerifyBuildError,
   createVerifyBuildingState,
@@ -284,6 +285,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const [isVerifying, setIsVerifying] = useState(false);
   const [verifyFeedback, setVerifyFeedback] = useState<VerifyFeedbackState | null>(null);
   const verifyRunSeqRef = useRef(0);
+  const activeVerifyRunIdRef = useRef<string | null>(null);
   const recommendedNextStage = useMemo(
     () =>
       verifyFeedback?.outcome === 'pass'
@@ -384,9 +386,22 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const resetSimulationAndFeedbackState = useCallback(() => {
     resetSimulationSession();
     verifyRunSeqRef.current += 1;
+    activeVerifyRunIdRef.current = null;
     setVerifyFeedback(null);
     setStageGoalDialogState(INITIAL_STAGE_GOAL_DIALOG_STATE);
   }, [resetSimulationSession]);
+
+  useEffect(() => {
+    const unsubscribe = bridge.onBuildVerifyProgress?.((event) => {
+      if (!activeVerifyRunIdRef.current || event.verifyRunId !== activeVerifyRunIdRef.current) {
+        return;
+      }
+      setVerifyFeedback((prev) => advanceVerifyBuildPhase(prev, event.phase));
+    });
+    return () => {
+      unsubscribe?.();
+    };
+  }, [bridge]);
 
   const resetTransientSessionState = useCallback(() => {
     setIsBuilding(false);
@@ -1208,6 +1223,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const handleVerify = useCallback(async () => {
     verifyRunSeqRef.current += 1;
     const runSeq = verifyRunSeqRef.current;
+    const verifyRunId = `verify-${runSeq}`;
+    activeVerifyRunIdRef.current = verifyRunId;
     const buildStartedAt = performance.now();
     setIsVerifying(true);
     setVerifyFeedback(createVerifyBuildingState(activeStageId));
@@ -1220,14 +1237,22 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         activeStageId,
         cachedMainObjectRef.current ?? undefined,
         buildConfig,
+        { verifyRunId },
       );
+      if (activeVerifyRunIdRef.current === verifyRunId) {
+        activeVerifyRunIdRef.current = null;
+      }
       if (verifyRunSeqRef.current !== runSeq) {
         return;
       }
       setRawLog(result.rawLog);
       if (!result.ok) {
         setDiagnostics(result.diagnostics);
-        setVerifyFeedback(applyVerifyBuildError(activeStageId, result.diagnostics));
+        setVerifyFeedback(
+          applyVerifyBuildError(activeStageId, result.diagnostics, {
+            failedStage: result.failedStage,
+          }),
+        );
         openBottomTab('diag');
         setIsVerifying(false);
         return;
@@ -1240,6 +1265,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       );
       simClientRef.current?.verifyElf(result.elf, activeStageId);
     } catch (err) {
+      if (activeVerifyRunIdRef.current === verifyRunId) {
+        activeVerifyRunIdRef.current = null;
+      }
       if (verifyRunSeqRef.current === runSeq) {
         setIsVerifying(false);
       }
@@ -1764,6 +1792,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       const initialFilePath = resolveStageInitialFilePath(nextStage, ensured.playerFiles);
       setManualSectionId(nextStage.defaultManualSectionId ?? 'mcu-gpio');
       verifyRunSeqRef.current += 1;
+      activeVerifyRunIdRef.current = null;
       setVerifyFeedback(null);
       setSpotlightState(
         createInitialSpotlightState(

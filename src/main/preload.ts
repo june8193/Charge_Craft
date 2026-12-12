@@ -5,9 +5,11 @@ import type {
   AuxiliaryCommand,
   AuxiliarySyncState,
   AuxiliaryWindowTarget,
+  BuildVerifyOptions,
   CreateSavePayload,
   IPC_CHANNELS as IpcChannelsContract,
   ImportSaveZipPayload,
+  VerifyBuildProgressEvent,
   WorkspaceBridgeApi,
   WorkspaceSavePayload,
 } from './ipcContract';
@@ -30,6 +32,7 @@ const IPC_CHANNELS: typeof IpcChannelsContract = {
   SAVES_IMPORT_ZIP: 'charge-craft:saves:import-zip',
   BUILD_RUN: 'charge-craft:build:run',
   BUILD_VERIFY: 'charge-craft:build:verify',
+  BUILD_VERIFY_PROGRESS_EVENT: 'charge-craft:build:verify-progress',
   AUX_OPEN: 'charge-craft:aux:open',
   AUX_CLOSE: 'charge-craft:aux:close',
   AUX_CLOSE_ALL: 'charge-craft:aux:close-all',
@@ -87,6 +90,7 @@ const api: WorkspaceBridgeApi = {
     stageId: string,
     cachedMainObjectBytes?: Uint8Array,
     buildConfig?: BuildConfiguration,
+    options?: BuildVerifyOptions,
   ) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.BUILD_VERIFY,
@@ -94,7 +98,10 @@ const api: WorkspaceBridgeApi = {
       stageId,
       cachedMainObjectBytes,
       buildConfig,
+      options,
     ),
+  onBuildVerifyProgress: (listener) =>
+    subscribeIpc<VerifyBuildProgressEvent>(IPC_CHANNELS.BUILD_VERIFY_PROGRESS_EVENT, listener),
   openAuxiliaryWindow: (target: AuxiliaryWindowTarget) =>
     ipcRenderer.invoke(IPC_CHANNELS.AUX_OPEN, target),
   closeAuxiliaryWindow: (windowId: string) =>

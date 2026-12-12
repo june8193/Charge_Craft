@@ -235,6 +235,10 @@ export class NativeCompilerToolchain implements ToolchainRunner {
         }
       }
 
+      if (sources.length > 0) {
+        request.onProgress?.('compile');
+      }
+
       for (const srcPath of sources) {
         const safeSrc = validateVfsPath(srcPath);
         const ppRel = sourceToPreprocessedPath(safeSrc);
@@ -299,6 +303,7 @@ export class NativeCompilerToolchain implements ToolchainRunner {
         '-o',
         elfRel,
       ];
+      request.onProgress?.('link');
       const linkFail = await this.runStepOrFail(
         lldPath,
         linkArgs,
@@ -343,6 +348,7 @@ export class NativeCompilerToolchain implements ToolchainRunner {
       const elfRel = 'build/verify.elf';
 
       // 1. Type-check entry player source against stage contract header without modifying src/main.c
+      request.onProgress?.('compile');
       const contractFail = await this.runStepOrFail(
         clangPath,
         [
@@ -431,6 +437,7 @@ export class NativeCompilerToolchain implements ToolchainRunner {
       if (compileHarnessFail) return compileHarnessFail;
 
       // 4. Link with ld.lld -e __verify_main
+      request.onProgress?.('link');
       const verifyLinkArgs = [
         '-T',
         request.linkerScriptPath,

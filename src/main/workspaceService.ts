@@ -1,5 +1,11 @@
 import { isBuildStage4Active, type BuildConfiguration } from '../core/build/BuildConfig';
-import { BuildEngine, type BuildResult, type ToolchainRunner } from '../core/build/BuildEngine';
+import {
+  BuildEngine,
+  type BuildResult,
+  type EngineBuildVerifyOptions,
+  type ToolchainRunner,
+  type VerifyBuildProgressPhase,
+} from '../core/build/BuildEngine';
 import type { IncrementalBuildCache } from '../core/build/MakeSubsetRunner';
 import { CurriculumRegistry } from '../core/curriculum/CurriculumRegistry';
 import { normalizeStageId } from '../core/curriculum/curriculumData';
@@ -42,6 +48,7 @@ import type {
   CreateSavePayload,
   ExportSaveZipResult,
   ImportSaveZipPayload,
+  VerifyBuildProgressEvent,
   WorkspaceBridgeApi,
   WorkspaceSavePayload,
   WorkspaceSnapshotDto,
@@ -87,6 +94,7 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
   const commandBus = createSubscribable<AuxiliaryCommand>();
   const closedBus = createSubscribable<AuxiliaryClosedEvent>();
   const syncRequestBus = createSubscribable<string>();
+  const buildVerifyProgressBus = createSubscribable<VerifyBuildProgressEvent>();
   const updateStatusBus = createSubscribable<AppUpdateStatus>();
   let updateStatus: AppUpdateStatus = { state: 'idle' };
 
@@ -134,8 +142,22 @@ export function createInMemoryWorkspaceBridge(toolchain?: ToolchainRunner): Work
     importSaveZip: (payload) => service.importSaveZip(payload),
     buildProject: (playerFiles, stageId, buildConfig) =>
       service.build(playerFiles, stageId, buildConfig),
-    buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig) =>
-      service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig),
+    buildVerify: (playerFiles, stageId, cachedMainObjectBytes, buildConfig, options) => {
+      const verifyRunId = options?.verifyRunId;
+      return service.buildVerify(
+        playerFiles,
+        stageId,
+        cachedMainObjectBytes,
+        buildConfig,
+        verifyRunId
+          ? {
+              onProgress: (phase) =>
+                buildVerifyProgressBus.emit({ verifyRunId, stageId, phase }),
+            }
+          : undefined,
+      );
+    },
+    onBuildVerifyProgress: (listener) => buildVerifyProgressBus.subscribe(listener),
     openAuxiliaryWindow: async (target) => auxManager.openAuxiliaryWindow(target),
     closeAuxiliaryWindow: async (windowId) => auxManager.closeAuxiliaryWindow(windowId),
     closeAllAuxiliaryWindows: async () => auxManager.closeAll({ notifyClosed: true }),
@@ -184,8 +206,9 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
     vfs: WorkspaceVfs,
     stageId: string | undefined,
     enforceStage31Rules: boolean,
+    onProgress?: (phase: VerifyBuildProgressPhase) => void,
   ): Promise<BuildResult> {
-    const res = await buildEngine.buildFromMakefile(vfs, { cache: makeCache });
+    const res = await buildEngine.buildFromMakefile(vfs, { cache: makeCache, onProgress });
     if (enforceStage31Rules && res.ok && stageId && normalizeStageId(stageId) === '3-1') {
       const ruleFailure = buildEngine.verifyStage31IncrementalRules(vfs);
       if (ruleFailure) {
@@ -522,15 +545,16 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
       stageId: string,
       cachedMainObjectBytes?: Uint8Array,
       buildConfig?: BuildConfiguration,
+      options?: EngineBuildVerifyOptions,
     ): Promise<BuildResult> {
       const vfs = new WorkspaceVfs({
         overlayFiles: getSystemOverlayFilesForStage(stageId),
         playerFiles,
       });
       if (isBuildStage4Active(stageId)) {
-        return runStage4MakefileBuild(vfs, stageId, true);
+        return runStage4MakefileBuild(vfs, stageId, true, options?.onProgress);
       }
-      return buildEngine.buildVerify(vfs, stageId, cachedMainObjectBytes, buildConfig);
+      return buildEngine.buildVerify(vfs, stageId, cachedMainObjectBytes, buildConfig, options);
     },
   };
 }

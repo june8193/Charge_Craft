@@ -10,8 +10,10 @@ import {
   type AuxiliaryCommand,
   type AuxiliarySyncState,
   type AuxiliaryWindowTarget,
+  type BuildVerifyOptions,
   type CreateSavePayload,
   type ImportSaveZipPayload,
+  type VerifyBuildProgressEvent,
   type WorkspaceSavePayload,
 } from './ipcContract';
 import { createWorkspaceService } from './workspaceService';
@@ -104,13 +106,42 @@ export function registerWorkspaceIpcHandlers(
   ipc.handle(
     IPC_CHANNELS.BUILD_VERIFY,
     async (
-      _event,
+      event,
       playerFiles: PlayerFileRecord[],
       stageId: string,
       cachedMainObjectBytes?: Uint8Array,
       buildConfig?: BuildConfiguration,
+      buildOptions?: BuildVerifyOptions,
     ) => {
-      return service.buildVerify(playerFiles, stageId, cachedMainObjectBytes, buildConfig);
+      const verifyRunId = buildOptions?.verifyRunId;
+      const emitProgress = verifyRunId
+        ? (phase: VerifyBuildProgressEvent['phase']) => {
+            const payload: VerifyBuildProgressEvent = { verifyRunId, stageId, phase };
+            const mainWin = options.getMainWindow?.();
+            if (mainWin && !mainWin.isDestroyed()) {
+              mainWin.webContents.send(IPC_CHANNELS.BUILD_VERIFY_PROGRESS_EVENT, payload);
+              return;
+            }
+            const sender = (
+              event as {
+                sender?: {
+                  send?: (channel: string, data: unknown) => void;
+                  isDestroyed?: () => boolean;
+                };
+              } | null
+            )?.sender;
+            if (sender && typeof sender.send === 'function' && !sender.isDestroyed?.()) {
+              sender.send(IPC_CHANNELS.BUILD_VERIFY_PROGRESS_EVENT, payload);
+            }
+          }
+        : undefined;
+      return service.buildVerify(
+        playerFiles,
+        stageId,
+        cachedMainObjectBytes,
+        buildConfig,
+        emitProgress ? { onProgress: emitProgress } : undefined,
+      );
     },
   );
 
