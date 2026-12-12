@@ -196,7 +196,7 @@ describe('Multi-Save Repository & IPC Bridge Contract', () => {
     );
     await storage.writeTextAtomic('saves/save-corrupt/save.json', '{broken');
 
-    const runBuildPipeline = vi.fn(async () => ({
+    const executePlan = vi.fn(async () => ({
       ok: true,
       elfBytes: createMinimalElfBytes(),
       objectsByPath: {
@@ -205,8 +205,7 @@ describe('Multi-Save Repository & IPC Bridge Contract', () => {
       rawLog: 'ok',
     }));
     const toolchain: ToolchainRunner = {
-      runBuildPipeline,
-      runVerifyPipeline: vi.fn(),
+      executePlan,
     };
 
     const service = createWorkspaceService(storage, toolchain);
@@ -218,11 +217,11 @@ describe('Multi-Save Repository & IPC Bridge Contract', () => {
     expect(loadedA.milestoneSnapshots?.['ch1-cert']?.certId).toBe('ch1-cert');
 
     await service.build(loadedA.playerFiles, '3-1');
-    expect(runBuildPipeline).toHaveBeenCalledTimes(1);
+    expect(executePlan).toHaveBeenCalledTimes(1);
 
     await service.build(loadedA.playerFiles, '3-1');
     // Still 1 because IncrementalBuildCache hit for Save A
-    expect(runBuildPipeline).toHaveBeenCalledTimes(1);
+    expect(executePlan).toHaveBeenCalledTimes(1);
 
     // Switch to Save B: cache must be cleared so Save B compiles fresh (not reusing Save A's cache)
     const loadedB = await service.loadSave('save-b', VIEWPORT);
@@ -231,7 +230,7 @@ describe('Multi-Save Repository & IPC Bridge Contract', () => {
     expect(loadedB.milestoneSnapshots).toEqual({});
 
     await service.build(loadedB.playerFiles, '3-1');
-    expect(runBuildPipeline).toHaveBeenCalledTimes(2);
+    expect(executePlan).toHaveBeenCalledTimes(2);
 
     // Quarantined saves must be rejected without changing active save
     await expect(service.loadSave('save-future', VIEWPORT)).rejects.toThrow(SaveQuarantineError);

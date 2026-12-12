@@ -47,15 +47,8 @@ import type {
 } from './ipcContract';
 
 const NOOP_TOOLCHAIN: ToolchainRunner = {
-  async runBuildPipeline() {
-      return {
-      ok: false,
-      failedStage: 'compile',
-      rawLog: 'Native compiler toolchain is not configured in this environment.',
-    };
-  },
-  async runVerifyPipeline() {
-      return {
+  async executePlan() {
+    return {
       ok: false,
       failedStage: 'compile',
       rawLog: 'Native compiler toolchain is not configured in this environment.',

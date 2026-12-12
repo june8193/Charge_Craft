@@ -112,16 +112,12 @@ describe('BuildConfig & MakeSubsetRunner — FPU & -Wdouble-promotion', () => {
   });
 
   it('passes -march=rv32imf in targetFlags when useHwFpu is enabled', async () => {
-    const capturedTargetFlags: string[][] = [];
-    const capturedExtraFlags: string[][] = [];
+    const capturedCompileArgs: string[][] = [];
     const mockToolchain: ToolchainRunner = {
-      async runBuildPipeline(req) {
-        capturedTargetFlags.push([...req.targetFlags]);
-        capturedExtraFlags.push([...(req.extraFlags ?? [])]);
-        return { ok: false, failedStage: 'compile', rawLog: 'mock stop' };
-      },
-      async runVerifyPipeline(req) {
-        capturedTargetFlags.push([...req.targetFlags]);
+      async executePlan(plan) {
+        for (const step of plan.compileSteps) {
+          capturedCompileArgs.push([...step.compileArgs]);
+        }
         return { ok: false, failedStage: 'compile', rawLog: 'mock stop' };
       },
     };
@@ -137,9 +133,9 @@ describe('BuildConfig & MakeSubsetRunner — FPU & -Wdouble-promotion', () => {
       wDoublePromotion: true,
     };
     await engine.build(vfs, cfg);
-    expect(capturedTargetFlags[0]).toContain('-march=rv32imf');
-    expect(capturedTargetFlags[0]).not.toContain('-march=rv32im');
-    expect(capturedExtraFlags[0]).toContain('-Wdouble-promotion');
+    expect(capturedCompileArgs[0]).toContain('-march=rv32imf');
+    expect(capturedCompileArgs[0]).not.toContain('-march=rv32im');
+    expect(capturedCompileArgs[0]).toContain('-Wdouble-promotion');
   });
 
   it('captures -Wdouble-promotion warning diagnostics on successful real Clang/LLD build', async () => {
