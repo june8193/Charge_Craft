@@ -227,4 +227,25 @@ describe('AuxiliaryWindowManager', () => {
     unsubState?.();
     unsubCmd?.();
   });
+
+  it('skips show() and focus() when reusing an auxiliary window in headless mode', () => {
+    const fakes: Array<ReturnType<typeof createFakeWindow>> = [];
+    const manager = new AuxiliaryWindowManager({
+      headless: true,
+      createWindow: () => {
+        const fake = createFakeWindow();
+        fakes.push(fake);
+        return fake.win;
+      },
+    });
+
+    const first = manager.openAuxiliaryWindow({ kind: 'file', path: 'src/main.c' });
+    expect(first.reused).toBe(false);
+
+    const dup = manager.openAuxiliaryWindow({ kind: 'file', path: 'src/main.c' });
+    expect(dup.reused).toBe(true);
+    expect(dup.windowId).toBe(first.windowId);
+    expect(fakes[0].win.show).not.toHaveBeenCalled();
+    expect(fakes[0].win.focus).not.toHaveBeenCalled();
+  });
 });

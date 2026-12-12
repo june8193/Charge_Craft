@@ -382,6 +382,7 @@ export function SpotlightOverlay({
         <div
           className="cc-spotlight-cutout"
           data-testid="spotlight-cutout"
+          data-spotlight-targets={step.targetSelectors.join(',')}
           aria-hidden="true"
           style={{
             top: `${cutoutRect.top}px`,

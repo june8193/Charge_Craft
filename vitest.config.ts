@@ -25,6 +25,7 @@ const E2E_NATIVE_TESTS = [
   'tests/core/VerificationBuild.test.ts',
   'tests/core/VerificationRunner.test.ts',
   'tests/main/CompilerToolchain.test.ts',
+  'tests/main/stageSeedBuilder.test.ts',
   'tests/renderer/BuildPipelineStage4.test.tsx',
   'tests/renderer/DebuggerWorkflow.test.tsx',
   'tests/renderer/MakefileEditorAndQuickFix.test.tsx',

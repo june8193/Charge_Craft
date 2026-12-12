@@ -26,6 +26,7 @@ export interface AuxiliaryWindowEntry {
 export interface AuxiliaryWindowManagerOptions {
   createWindow: (target: AuxiliaryWindowTarget, windowId: string) => AuxiliaryBrowserWindowLike;
   onAuxiliaryClosed?: (event: AuxiliaryClosedEvent) => void;
+  headless?: boolean;
 }
 
 /**
@@ -36,6 +37,7 @@ export interface AuxiliaryWindowManagerOptions {
 export class AuxiliaryWindowManager {
   private readonly createWindow: AuxiliaryWindowManagerOptions['createWindow'];
   private readonly onAuxiliaryClosed?: AuxiliaryWindowManagerOptions['onAuxiliaryClosed'];
+  private readonly headless: boolean;
   private readonly windowsById = new Map<string, AuxiliaryWindowEntry>();
   private readonly windowIdByResourceKey = new Map<string, string>();
   private mainWindow: AuxiliaryBrowserWindowLike | null = null;
@@ -45,6 +47,7 @@ export class AuxiliaryWindowManager {
   constructor(options: AuxiliaryWindowManagerOptions) {
     this.createWindow = options.createWindow;
     this.onAuxiliaryClosed = options.onAuxiliaryClosed;
+    this.headless = options.headless ?? false;
   }
 
   attachMainWindow(mainWindow: AuxiliaryBrowserWindowLike): void {
@@ -60,8 +63,10 @@ export class AuxiliaryWindowManager {
     if (existingId) {
       const existing = this.windowsById.get(existingId);
       if (existing && !existing.window.isDestroyed()) {
-        existing.window.show();
-        existing.window.focus();
+        if (!this.headless) {
+          existing.window.show();
+          existing.window.focus();
+        }
         return { windowId: existingId, resourceKey, reused: true };
       }
       this.windowIdByResourceKey.delete(resourceKey);
