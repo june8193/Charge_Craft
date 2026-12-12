@@ -521,10 +521,27 @@ describe('Multi-Save Repository & IPC Bridge Contract', () => {
       },
     });
 
-    // Add reserved circuit data directly to store to verify v4 export/import preservation
+    // Add reserved circuit data and domains.hardware directly to store to verify v4 export/import preservation
     await storage.writeTextAtomic(
       `saves/${first.activeSaveId}/circuits/board.json`,
       '{"board":"evse-v1"}',
+    );
+    const firstRawManifest = JSON.parse(
+      (await storage.readText(`saves/${first.activeSaveId}/save.json`))!,
+    ) as Record<string, unknown>;
+    const originalCreatedAt = firstRawManifest.createdAt as string;
+    const hardwareDomain = {
+      schemaVersion: 1,
+      boardCircuitPath: 'circuits/board.json',
+      stageCircuits: { '1-1': { path: 'circuits/stage-1-1.json', rev: 1 } },
+    };
+    firstRawManifest.domains = {
+      ...(firstRawManifest.domains as Record<string, unknown>),
+      hardware: hardwareDomain,
+    };
+    await storage.writeTextAtomic(
+      `saves/${first.activeSaveId}/save.json`,
+      JSON.stringify(firstRawManifest, null, 2),
     );
 
     const exported = await service.exportSaveZip(first.activeSaveId!);
@@ -546,6 +563,11 @@ describe('Multi-Save Repository & IPC Bridge Contract', () => {
     expect(
       await storage.readText(`saves/${importedNew.activeSaveId}/circuits/board.json`),
     ).toBe('{"board":"evse-v1"}');
+    const importedManifest = JSON.parse(
+      (await storage.readText(`saves/${importedNew.activeSaveId}/save.json`))!,
+    ) as { createdAt: string; domains: { hardware?: unknown } };
+    expect(importedManifest.createdAt).toBe(originalCreatedAt);
+    expect(importedManifest.domains.hardware).toEqual(hardwareDomain);
 
     // Import with overwrite -> updates target save in place
     const { createZipArchive } = await import('../../src/core/persistence/ZipArchive');
@@ -595,6 +617,21 @@ describe('Multi-Save Repository & IPC Bridge Contract', () => {
         viewport: VIEWPORT,
       }),
     ).rejects.toBeInstanceOf(SaveQuarantineError);
+
+    // Reject corrupt ZIP in overwrite mode without mutating target save
+    await expect(
+      service.importSaveZip({
+        zipBytes: new Uint8Array([1, 2, 3, 4]),
+        mode: 'overwrite',
+        targetSaveId: first.activeSaveId!,
+        viewport: VIEWPORT,
+      }),
+    ).rejects.toThrow();
+
+    const reloadedTarget = await service.loadSave(first.activeSaveId!, VIEWPORT);
+    expect(reloadedTarget.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(
+      'int main(void) { return 77; }\n',
+    );
 
     // Ensure store list still has only the 2 valid saves
     const listed = await service.listSaves();

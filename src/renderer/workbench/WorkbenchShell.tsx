@@ -89,12 +89,6 @@ import {
   isCertStageId,
   restoreSnapshotFiles,
 } from '../../core/persistence/MilestoneSnapshots';
-import {
-  exportSaveV4Zip,
-  formatSaveZipFileName,
-  importDockedWorkspaceZip,
-} from '../../core/persistence/ZipArchive';
-import { DEFAULT_SAVE_ID, DEFAULT_SAVE_NAME } from '../../core/persistence/SaveSchema';
 import { downloadZipBlob } from './zipDownload';
 import {
   unpackAnalogScopeBuffer,
@@ -431,6 +425,25 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     },
     [bridge],
   );
+
+  const flushPendingSave = useCallback(async () => {
+    const hasPendingTimer = saveTimerRef.current !== null;
+    if (hasPendingTimer) {
+      clearPendingSaveTimer();
+    }
+    const latest = latestWorkspaceRef.current;
+    if (!latest.layout || (!hasPendingTimer && dirtyPaths.size === 0)) {
+      return;
+    }
+    await bridge.saveWorkspace({
+      playerFiles: latest.playerFiles,
+      layout: latest.layout,
+      stageProgress: latest.stageProgress,
+      milestoneSnapshots: latest.milestoneSnapshots,
+      buildConfig: latest.buildConfig,
+    });
+    setDirtyPaths((prev) => (prev.size === 0 ? prev : new Set()));
+  }, [bridge, clearPendingSaveTimer, dirtyPaths.size]);
 
   useEffect(() => {
     let active = true;
@@ -2770,72 +2783,33 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               const restored = restoreSnapshotFiles(playerFiles, snap, selectedPaths);
               commitWorkspaceMutation(restored, buildConfig, (prev) => prev);
             }}
-            onExportZip={() => {
-              const now = new Date().toISOString();
-              const zipBytes = exportSaveV4Zip({
-                manifest: {
-                  id: activeSaveId ?? DEFAULT_SAVE_ID,
-                  name: activeSaveName ?? DEFAULT_SAVE_NAME,
-                  createdAt: now,
-                  updatedAt: now,
-                  activeStageId: layout.activeStageId ?? activeStageId,
-                  stageProgress,
-                  workbenchLayout: layout,
-                  domains: {
-                    firmware: {
-                      schemaVersion: 1,
-                      buildConfig,
-                    },
-                  },
-                },
-                playerFiles,
-                milestoneSnapshots,
-              });
-              downloadZipBlob(
-                zipBytes,
-                formatSaveZipFileName(activeSaveName, 'charge-craft-backup'),
-              );
+            onExportZip={async () => {
+              if (!bridge.exportSaveZip) {
+                throw new Error('ZIP 내보내기를 지원하지 않는 환경입니다.');
+              }
+              await flushPendingSave();
+              const result = await bridge.exportSaveZip(activeSaveId ?? undefined);
+              downloadZipBlob(result.zipBytes, result.fileName);
             }}
             onImportZip={async (zipBytes, mode) => {
-              if (bridge.importSaveZip) {
-                clearPendingSaveTimer();
-                const imported = await bridge.importSaveZip({
-                  zipBytes,
-                  mode,
-                  targetSaveId: mode === 'overwrite' ? (activeSaveId ?? undefined) : undefined,
-                  viewport: getViewportSize(),
-                });
-                resetTransientSessionState();
-                const nextLayout = {
-                  ...imported.layout,
-                  activeMode: 'tech_tree' as const,
-                };
-                applyWorkspaceSnapshot({ ...imported, layout: nextLayout }, imported.buildConfig);
-                syncActiveSaveMeta(imported);
-                await refreshSaveList();
-                return;
+              if (!bridge.importSaveZip) {
+                throw new Error('ZIP 가져오기를 지원하지 않는 환경입니다.');
               }
-
-              const imported = await importDockedWorkspaceZip(zipBytes, {
+              clearPendingSaveTimer();
+              const imported = await bridge.importSaveZip({
+                zipBytes,
+                mode,
+                targetSaveId: mode === 'overwrite' ? (activeSaveId ?? undefined) : undefined,
                 viewport: getViewportSize(),
-                overlayFiles: SYSTEM_OVERLAY_FILES,
-                stageScenarioRevs: registry.getAllScenarioRevs(),
               });
-              const importedFiles = imported.vfs.getPlayerFiles();
-              elfDirtyRef.current = true;
-              setPlayerFiles(importedFiles);
-              setLayout({ ...imported.layout, activeMode: 'tech_tree' });
-              setStageProgress(imported.stageProgress);
-              setMilestoneSnapshots(imported.milestoneSnapshots);
-              setBuildConfig(imported.buildConfig);
-              setStageGoalDialogState(INITIAL_STAGE_GOAL_DIALOG_STATE);
-              await bridge.saveWorkspace({
-                playerFiles: importedFiles,
-                layout: { ...imported.layout, activeMode: 'tech_tree' },
-                stageProgress: imported.stageProgress,
-                milestoneSnapshots: imported.milestoneSnapshots,
-                buildConfig: imported.buildConfig,
-              });
+              resetTransientSessionState();
+              const nextLayout = {
+                ...imported.layout,
+                activeMode: 'tech_tree' as const,
+              };
+              applyWorkspaceSnapshot({ ...imported, layout: nextLayout }, imported.buildConfig);
+              syncActiveSaveMeta(imported);
+              await refreshSaveList();
             }}
             onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
             onReturnToHome={() => {

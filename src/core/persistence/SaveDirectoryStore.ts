@@ -492,10 +492,15 @@ export class SaveDirectoryStore {
         const fullSnapshotFilesPrefix = `${saveRootPrefix(id)}/${relFilesPath}`;
         desiredSnapshotPrefixes.add(fullSnapshotFilesPrefix);
         await this.syncFilesDirectory(fullSnapshotFilesPrefix, record.files);
+        const existingSnapCircuitsPath =
+          existing.kind === 'v4'
+            ? existing.manifest.milestoneSnapshots?.[safeCertId]?.circuitsPath
+            : undefined;
         snapshotManifests[safeCertId] = {
           certId: record.certId || safeCertId,
           capturedAt: record.capturedAt,
           filesPath: relFilesPath,
+          ...(existingSnapCircuitsPath ? { circuitsPath: existingSnapCircuitsPath } : {}),
         };
       }
     }
@@ -515,6 +520,9 @@ export class SaveDirectoryStore {
       await this.syncTextEntries(saveCircuitsPrefix(id), Object.entries(input.circuitFiles));
     }
 
+    const resolvedHardware =
+      input.hardware ?? (existing.kind === 'v4' ? existing.manifest.domains?.hardware : undefined);
+
     const manifest: SaveManifestV4 = {
       schemaVersion: CURRENT_SCHEMA_VERSION,
       id,
@@ -531,7 +539,7 @@ export class SaveDirectoryStore {
           ...(input.buildConfig ? { buildConfig: input.buildConfig } : {}),
           fileMeta,
         },
-        ...(input.hardware ? { hardware: input.hardware } : {}),
+        ...(resolvedHardware ? { hardware: resolvedHardware } : {}),
       },
     };
 

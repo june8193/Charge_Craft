@@ -4,10 +4,13 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   InMemoryStorage,
   WorkspacePersistence,
+  createDefaultDockedWorkbenchLayout,
   createDefaultWorkbenchLayout,
 } from '../../src/core/persistence/WorkspacePersistence';
 import { createMilestoneSnapshot } from '../../src/core/persistence/MilestoneSnapshots';
-import { exportWorkspaceZip } from '../../src/core/persistence/ZipArchive';
+import { exportWorkspaceZip, importSaveV4Zip } from '../../src/core/persistence/ZipArchive';
+import { SaveDirectoryStore } from '../../src/core/persistence/SaveDirectoryStore';
+import { CURRENT_SCHEMA_VERSION, type SaveManifestV4 } from '../../src/core/persistence/SaveSchema';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
 import { createWorkspaceService } from '../../src/main/workspaceService';
 import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
@@ -123,7 +126,9 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
     });
 
     fireEvent.click(screen.getByTestId('backup-export-zip-btn'));
-    expect(createObjectUrlMock).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(createObjectUrlMock).toHaveBeenCalledTimes(1);
+    });
 
     // Prepare an external .zip backup to import
     const importVfs = new WorkspaceVfs();
@@ -248,6 +253,31 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
     const listedAfterReject = await bridge.listSaves!();
     expect(listedAfterReject.saves).toHaveLength(2);
 
+    // Reject corrupt ZIP in overwrite mode without mutating active save
+    const corruptBytes = new Uint8Array([0x01, 0x02, 0x03, 0x04]);
+    const corruptFile = new File([corruptBytes], 'corrupt.zip', { type: 'application/zip' });
+    Object.defineProperty(corruptFile, 'arrayBuffer', {
+      value: async () =>
+        corruptBytes.buffer.slice(
+          corruptBytes.byteOffset,
+          corruptBytes.byteOffset + corruptBytes.byteLength,
+        ),
+    });
+    fireEvent.change(input, { target: { files: [corruptFile] } });
+    await waitFor(() => {
+      expect(screen.getByTestId('zip-import-confirm-modal')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('zip-import-overwrite-btn'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('backup-zip-status')).toHaveTextContent(/백업 가져오기 실패/);
+    });
+    expect(screen.queryByTestId('zip-import-confirm-modal')).not.toBeInTheDocument();
+    const intactAfterCorrupt = await bridge.loadWorkspace({ width: 1280, height: 720 });
+    expect(intactAfterCorrupt.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(
+      'int main(void) { return 202; }\n',
+    );
+
     Object.defineProperty(URL, 'createObjectURL', {
       value: originalCreateObjectUrl,
       configurable: true,
@@ -257,4 +287,230 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
       configurable: true,
     });
   }, 15000);
+
+  it('flushes pending unsaved edits and exports V4 ZIP via bridge.exportSaveZip preserving createdAt, files/, snapshots/, circuits/, and domains.hardware', async () => {
+    const storage = new InMemoryStorage();
+    const saveStore = new SaveDirectoryStore(storage);
+    const layout = createDefaultDockedWorkbenchLayout({ width: 1280, height: 720 });
+    layout.activeMode = 'tech_tree';
+
+    const originalCreatedAt = '2026-01-15T10:20:30.000Z';
+    const hardwareDomain = {
+      schemaVersion: 1 as const,
+      boardCircuitPath: 'circuits/board.json',
+      stageCircuits: { '1-1': { path: 'circuits/stage-1-1.json', rev: 1 } },
+    };
+
+    const initialManifest: SaveManifestV4 = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      id: 'save-alpha',
+      name: 'Alpha Campaign',
+      createdAt: originalCreatedAt,
+      updatedAt: originalCreatedAt,
+      activeStageId: '1-1',
+      stageProgress: {
+        '0-1': { status: 'cleared', verifiedScenarioRev: 1 },
+        'ch1-cert': { status: 'cleared', clearedAt: '2026-01-15T11:00:00.000Z', verifiedScenarioRev: 1 },
+      },
+      milestoneSnapshots: {
+        'ch1-cert': {
+          certId: 'ch1-cert',
+          capturedAt: '2026-01-15T11:00:00.000Z',
+          filesPath: 'snapshots/ch1-cert/files',
+        },
+      },
+      workbenchLayout: layout,
+      domains: {
+        firmware: {
+          schemaVersion: 1,
+          fileMeta: { 'src/main.c': { mtimeSeq: 1 } },
+        },
+        hardware: hardwareDomain,
+      },
+    };
+
+    await storage.writeTextAtomic(
+      'saves/index.json',
+      JSON.stringify({
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        lastActiveSaveId: 'save-alpha',
+        saves: {
+          'save-alpha': {
+            id: 'save-alpha',
+            name: 'Alpha Campaign',
+            createdAt: originalCreatedAt,
+            updatedAt: originalCreatedAt,
+            activeStageId: '1-1',
+            clearedCount: 2,
+            totalStages: 20,
+            latestCertId: 'ch1-cert',
+          },
+        },
+      }),
+    );
+    await storage.writeTextAtomic('saves/save-alpha/save.json', JSON.stringify(initialManifest));
+    await storage.writeTextAtomic(
+      'saves/save-alpha/files/src/main.c',
+      'int main(void) { return 7; }\n',
+    );
+    await storage.writeTextAtomic(
+      'saves/save-alpha/snapshots/ch1-cert/files/src/main.c',
+      'int main(void) { return 1; }\n',
+    );
+    await storage.writeTextAtomic('saves/save-alpha/circuits/board.json', '{"board":"evse-v1"}');
+    // Ensure SaveDirectoryStore can load it cleanly
+    await saveStore.loadSave('save-alpha', { viewport: { width: 1280, height: 720 } });
+
+    const service = createWorkspaceService(storage);
+    const callOrder: string[] = [];
+    const saveWorkspaceSpy = vi.fn(async (payload) => {
+      callOrder.push('saveWorkspace');
+      return service.save(payload);
+    });
+    const exportSaveZipSpy = vi.fn(async (saveId?: string) => {
+      callOrder.push('exportSaveZip');
+      return service.exportSaveZip(saveId);
+    });
+
+    const bridge: WorkspaceBridgeApi = {
+      loadWorkspace: (viewport) => service.load(viewport),
+      saveWorkspace: saveWorkspaceSpy,
+      listSaves: () => service.listSaves(),
+      createSave: (payload) => service.createSave(payload),
+      loadSave: (saveId, viewport) => service.loadSave(saveId, viewport),
+      exportSaveZip: exportSaveZipSpy,
+      importSaveZip: (payload) => service.importSaveZip(payload),
+      buildProject: (playerFiles, stageId, buildConfig) =>
+        service.build(playerFiles, stageId, buildConfig),
+      buildVerify: (playerFiles, stageId, buildConfig) =>
+        service.buildVerify(playerFiles, stageId, buildConfig),
+    };
+
+    const originalCreateObjectUrl = URL.createObjectURL;
+    const originalRevokeObjectUrl = URL.revokeObjectURL;
+    let capturedBlob: Blob | null = null;
+    const createObjectUrlMock = vi.fn((blob: Blob) => {
+      capturedBlob = blob;
+      return 'blob:chargecraft-v4-export';
+    });
+    const revokeObjectUrlMock = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectUrlMock, configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectUrlMock, configurable: true });
+
+    try {
+      render(<WorkbenchShell bridge={bridge} />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('backup-export-zip-btn')).toBeInTheDocument();
+      });
+
+      // Trigger a debounced save via window resize so saveTimerRef is pending
+      fireEvent(window, new Event('resize'));
+      callOrder.length = 0;
+
+      fireEvent.click(screen.getByTestId('backup-export-zip-btn'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('backup-zip-status')).toHaveTextContent('.zip 백업 내보내기 완료');
+      });
+
+      expect(saveWorkspaceSpy).toHaveBeenCalledTimes(1);
+      expect(exportSaveZipSpy).toHaveBeenCalledWith('save-alpha');
+      expect(callOrder).toEqual(['saveWorkspace', 'exportSaveZip']);
+      expect(capturedBlob).not.toBeNull();
+
+      const exportedResult = await exportSaveZipSpy.mock.results[0]!.value;
+      const exportedBytes = exportedResult.zipBytes;
+      const imported = await importSaveV4Zip(exportedBytes, {
+        viewport: { width: 1280, height: 720 },
+        saveId: 'verify-roundtrip',
+      });
+
+      expect(imported.manifest.createdAt).toBe(originalCreatedAt);
+      expect(imported.manifest.domains.hardware).toEqual(hardwareDomain);
+      expect(imported.circuitFiles).toEqual({ 'board.json': '{"board":"evse-v1"}' });
+      expect(imported.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(
+        'int main(void) { return 7; }\n',
+      );
+      expect(imported.snapshotFiles['ch1-cert']?.[0]?.content).toBe(
+        'int main(void) { return 1; }\n',
+      );
+    } finally {
+      Object.defineProperty(URL, 'createObjectURL', {
+        value: originalCreateObjectUrl,
+        configurable: true,
+      });
+      Object.defineProperty(URL, 'revokeObjectURL', {
+        value: originalRevokeObjectUrl,
+        configurable: true,
+      });
+    }
+  });
+
+  it('rejects TechTree ZIP export/import without falling back to legacy importDockedWorkspaceZip when bridge V4 ZIP methods are unavailable', async () => {
+    const storage = new InMemoryStorage();
+    const service = createWorkspaceService(storage);
+    const layout = createDefaultDockedWorkbenchLayout({ width: 1280, height: 720 });
+    layout.activeMode = 'tech_tree';
+
+    const vfs = new WorkspaceVfs();
+    vfs.write('src/main.c', 'int main(void) { return 11; }\n');
+    await service.save({
+      playerFiles: vfs.getPlayerFiles(),
+      layout,
+      stageProgress: { '0-1': { status: 'cleared', verifiedScenarioRev: 1 } },
+      milestoneSnapshots: {},
+    });
+
+    const bridgeWithoutV4Zip: WorkspaceBridgeApi = {
+      loadWorkspace: (viewport) => service.load(viewport),
+      saveWorkspace: (payload) => service.save(payload),
+      buildProject: (playerFiles, stageId, buildConfig) =>
+        service.build(playerFiles, stageId, buildConfig),
+      buildVerify: (playerFiles, stageId, buildConfig) =>
+        service.buildVerify(playerFiles, stageId, buildConfig),
+    };
+
+    render(<WorkbenchShell bridge={bridgeWithoutV4Zip} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('backup-export-zip-btn')).toBeInTheDocument();
+    });
+
+    // Export without bridge.exportSaveZip shows error status
+    fireEvent.click(screen.getByTestId('backup-export-zip-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('backup-zip-status')).toHaveTextContent(/백업 내보내기 실패/);
+    });
+
+    // Import without bridge.importSaveZip does NOT fall back to importDockedWorkspaceZip
+    const importVfs = new WorkspaceVfs();
+    importVfs.write('src/main.c', 'int main(void) { return 999; }\n');
+    const zipBytes = exportWorkspaceZip({
+      playerFiles: importVfs.getPlayerFiles(),
+      layout,
+      stageProgress: { '1-1': { status: 'cleared', verifiedScenarioRev: 1 } },
+    });
+    const file = new File([new Uint8Array(zipBytes)], 'legacy.zip', { type: 'application/zip' });
+    Object.defineProperty(file, 'arrayBuffer', {
+      value: async () =>
+        zipBytes.buffer.slice(zipBytes.byteOffset, zipBytes.byteOffset + zipBytes.byteLength),
+    });
+
+    const input = screen.getByTestId('backup-import-zip-input') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => {
+      expect(screen.getByTestId('zip-import-confirm-modal')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('zip-import-overwrite-btn'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('backup-zip-status')).toHaveTextContent(/백업 가져오기 실패/);
+    });
+
+    const loaded = await service.load({ width: 1280, height: 720 });
+    expect(loaded.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(
+      'int main(void) { return 11; }\n',
+    );
+  });
 });
