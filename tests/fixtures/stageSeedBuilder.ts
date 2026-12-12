@@ -9,18 +9,18 @@ import {
 import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
 import { SaveDirectoryStore, type SaveManifestV4 } from '../../src/core/persistence/SaveDirectoryStore';
 import {
+  createDefaultDockedWorkbenchLayout,
+  createInitialDockedLayout,
+  type DockedWorkbenchLayout,
+  type ViewportSize,
+} from '../../src/core/persistence/DockedWorkbenchLayout';
+import {
   DEFAULT_FALLBACK_VIEWPORT,
   DEFAULT_SAVE_ID,
   DEFAULT_SAVE_NAME,
-} from '../../src/core/persistence/SaveSchema';
-import {
-  createDefaultDockedWorkbenchLayout,
-  createInitialDockedLayout,
   createSeededWorkspaceVfs,
-  type DockedWorkbenchLayout,
   type StageProgressEntry,
-  type ViewportSize,
-} from '../../src/core/persistence/WorkspacePersistence';
+} from '../../src/core/persistence/SaveSchema';
 import { STARTER_FILES, SYSTEM_OVERLAY_FILES } from '../../src/core/starter/starterFiles';
 import { getSystemOverlayFilesForStage } from '../../src/core/starter/systemOverlay';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
