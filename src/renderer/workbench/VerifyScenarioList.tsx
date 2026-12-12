@@ -12,6 +12,7 @@ interface VerifyScenarioListProps {
   scenarios: readonly VerifyFeedbackScenario[];
   className: string;
   testIdPrefix: string;
+  showFailureSummary?: boolean;
 }
 
 /**
@@ -21,6 +22,7 @@ export function VerifyScenarioList({
   scenarios,
   className,
   testIdPrefix,
+  showFailureSummary = false,
 }: VerifyScenarioListProps) {
   const itemRefs = useRef<Map<number, HTMLLIElement>>(new Map());
   const activeScenario =
@@ -57,7 +59,7 @@ export function VerifyScenarioList({
           </span>
           <div className="cc-verify-feedback-scenario-body">
             <span className="cc-verify-feedback-scenario-name">{scenario.name}</span>
-            {scenario.status === 'failed' && scenario.failureSummary && (
+            {showFailureSummary && scenario.status === 'failed' && scenario.failureSummary && (
               <div
                 className="cc-verify-feedback-scenario-failure"
                 data-testid={`${testIdPrefix}-${scenario.id}-failure`}

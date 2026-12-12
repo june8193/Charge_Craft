@@ -319,6 +319,7 @@ export function applyVerificationResult(
       id: scenario.id,
       name: scenario.name,
       status: scenario.status,
+      ...(scenario.failureSummary ? { failureSummary: scenario.failureSummary } : {}),
     })),
     ...(options?.buildStep ? { buildStep: options.buildStep } : {}),
     isStale: false,

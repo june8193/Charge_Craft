@@ -302,6 +302,7 @@ function VerifyFeedbackCard({
           scenarios={feedback.scenarios}
           className="cc-verify-feedback-scenarios"
           testIdPrefix="verify-feedback-scenario"
+          showFailureSummary
         />
       )}
 

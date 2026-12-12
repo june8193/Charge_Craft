@@ -1267,3 +1267,91 @@ describe('getStageVerificationScenarios', () => {
     ]);
   });
 });
+
+describe('VerificationRunner scenario checkpoints and failure summaries', () => {
+  const toolchain = new NativeCompilerToolchain();
+  const engine = new BuildEngine(toolchain);
+
+  it('captures per-scenario SimulationSnapshot on pass and expected/actual failureSummary on ebreak_fail', async () => {
+    const passVfs = new WorkspaceVfs({
+      overlayFiles: SYSTEM_OVERLAY_FILES,
+      playerFiles: [{ path: 'src/main.c', content: GOLDEN_0_1_MAIN_C, mtimeSeq: 1 }],
+    });
+    const passBuild = await engine.buildVerify(passVfs, '0-1');
+    if (!passBuild.ok) throw new Error(passBuild.rawLog);
+
+    const runner = new VerificationRunner();
+    const passResult = runner.runStage(new SimulationSession(), passBuild.elf, '0-1');
+    expect(passResult.passed).toBe(true);
+    expect(passResult.scenarios[0]?.snapshot?.gpioDir).toBe(0x0000a5f2);
+    expect(passResult.scenarios[1]?.snapshot?.gpioOut).toBe(0x00005a0a);
+
+    const failScenario2 = GOLDEN_0_1_MAIN_C.replace('GPIO_OUT |= (1u << 1);', '');
+    const failVfs = new WorkspaceVfs({
+      overlayFiles: SYSTEM_OVERLAY_FILES,
+      playerFiles: [{ path: 'src/main.c', content: failScenario2, mtimeSeq: 1 }],
+    });
+    const failBuild = await engine.buildVerify(failVfs, '0-1');
+    if (!failBuild.ok) throw new Error(failBuild.rawLog);
+
+    const failResult = runner.runStage(new SimulationSession(), failBuild.elf, '0-1');
+    expect(failResult.passed).toBe(false);
+    expect(failResult.haltReason).toBe('ebreak_fail');
+    expect(failResult.scenarios[0]?.status).toBe('passed');
+    expect(failResult.scenarios[0]?.snapshot?.gpioDir).toBe(0x0000a5f2);
+    expect(failResult.scenarios[1]?.status).toBe('failed');
+    expect(failResult.scenarios[1]?.snapshot).toBeDefined();
+    expect(failResult.scenarios[1]?.failureSummary).toContain('0x00005a0a');
+    expect(failResult.scenarios[1]?.failureSummary).toContain('0x00005a08');
+  });
+
+  it('preserves prior passed scenarios and marks interrupted scenario failed on hard_fault and timeout', async () => {
+    const runner = new VerificationRunner();
+
+    const faultAfterScenario1 = GOLDEN_BITMASK_MAIN_C.replace(
+      'if (on) { GPIO_OUT |= (1u << 1); } else { GPIO_OUT &= ~(1u << 1); }',
+      '*(volatile uint32_t *)0x30000000u = 1u;',
+    );
+    const faultVfs = new WorkspaceVfs({
+      overlayFiles: SYSTEM_OVERLAY_FILES,
+      playerFiles: [{ path: 'src/main.c', content: faultAfterScenario1, mtimeSeq: 1 }],
+    });
+    const faultBuild = await engine.buildVerify(faultVfs, '1-2');
+    if (!faultBuild.ok) throw new Error(faultBuild.rawLog);
+
+    const faultResult = runner.runStage(new SimulationSession(), faultBuild.elf, '1-2');
+    expect(faultResult.passed).toBe(false);
+    expect(faultResult.haltReason).toBe('hard_fault');
+    expect(faultResult.failedScenarioId).toBe(2);
+    expect(faultResult.scenarios[0]?.status).toBe('passed');
+    expect(faultResult.scenarios[0]?.snapshot?.gpioDir).toBe(0x0000a5f7);
+    expect(faultResult.scenarios[1]?.status).toBe('failed');
+    expect(faultResult.scenarios[1]?.snapshot?.hardFault).not.toBeNull();
+    expect(faultResult.scenarios[1]?.failureSummary).toContain('HardFault');
+    expect(faultResult.scenarios[2]?.status).toBe('pending');
+
+    const timeoutAfterScenario1 = GOLDEN_BITMASK_MAIN_C.replace(
+      'if (on) { GPIO_OUT |= (1u << 1); } else { GPIO_OUT &= ~(1u << 1); }',
+      'while (1) {}',
+    );
+    const timeoutVfs = new WorkspaceVfs({
+      overlayFiles: SYSTEM_OVERLAY_FILES,
+      playerFiles: [{ path: 'src/main.c', content: timeoutAfterScenario1, mtimeSeq: 1 }],
+    });
+    const timeoutBuild = await engine.buildVerify(timeoutVfs, '1-2');
+    if (!timeoutBuild.ok) throw new Error(timeoutBuild.rawLog);
+
+    const timeoutResult = runner.runStage(new SimulationSession(), timeoutBuild.elf, '1-2', {
+      maxCycles: 20_000,
+    });
+    expect(timeoutResult.passed).toBe(false);
+    expect(timeoutResult.haltReason).toBe('timeout');
+    expect(timeoutResult.failedScenarioId).toBe(2);
+    expect(timeoutResult.scenarios[0]?.status).toBe('passed');
+    expect(timeoutResult.scenarios[0]?.snapshot?.gpioDir).toBe(0x0000a5f7);
+    expect(timeoutResult.scenarios[1]?.status).toBe('failed');
+    expect(timeoutResult.scenarios[1]?.snapshot).toBeDefined();
+    expect(timeoutResult.scenarios[1]?.failureSummary).toContain('타임아웃');
+    expect(timeoutResult.scenarios[2]?.status).toBe('pending');
+  });
+});

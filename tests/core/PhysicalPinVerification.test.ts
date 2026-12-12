@@ -225,4 +225,71 @@ int main(void) {
     expect(result.failureDiagnostic).not.toBeNull();
     expect(result.snapshot.cycleCount).toBeGreaterThan(0);
   });
+
+  it('captures per-scenario SimulationSnapshot on pass and preserves passed snapshots with failureSummary on scenario 2 failure', async () => {
+    const engine = new BuildEngine(new NativeCompilerToolchain());
+    const scenarios: PhysicalPinScenario[] = [
+      {
+        id: 1,
+        name: 'State C 충전 허가',
+        summary: 'State C에서 CONTACTOR_COIL ON',
+        manualSectionId: 'mcu-tim0',
+        steps: [
+          {
+            inputs: { evState: 'C', ppState: '32A' },
+            runCycles: 20_000,
+            observe: { contactorCoilOn: true, faultLedOn: false },
+          },
+        ],
+      },
+      {
+        id: 2,
+        name: '비규격 +3V 차단',
+        summary: '+3V 비규격에서 CONTACTOR_COIL OFF 및 FAULT_LED ON',
+        manualSectionId: 'iec-cp-pp',
+        steps: [
+          {
+            inputs: { evState: 'invalid_3v', ppState: '13A' },
+            runCycles: 20_000,
+            observe: { contactorCoilOn: false, faultLedOn: true },
+          },
+        ],
+      },
+    ];
+
+    const passBuild = await engine.buildVerify(createCustomCh3Vfs(), '3-2');
+    if (!passBuild.ok) throw new Error(passBuild.rawLog);
+
+    const runner = new VerificationRunner();
+    const passResult = runner.runStage(new SimulationSession(), passBuild.elf, '3-2', {
+      physicalScenarios: scenarios,
+    });
+    expect(passResult.passed).toBe(true);
+    expect(passResult.scenarios[0]?.snapshot?.contactorCoilOn).toBe(true);
+    expect(passResult.scenarios[1]?.snapshot?.faultLedOn).toBe(true);
+    expect(passResult.scenarios[1]!.snapshot!.cycleCount).toBeGreaterThan(
+      passResult.scenarios[0]!.snapshot!.cycleCount,
+    );
+
+    const brokenScenario2Evse = CUSTOM_EVSE_C.replace(
+      'GPIO->BSRR = (1u << (16 + 0)) | (1u << 2); // COIL OFF, FAULT_LED ON',
+      'GPIO->BSRR = (1u << (16 + 0)); // missing FAULT_LED ON',
+    );
+    const failBuild = await engine.buildVerify(
+      createCustomCh3Vfs(CUSTOM_MAIN_C, brokenScenario2Evse),
+      '3-2',
+    );
+    if (!failBuild.ok) throw new Error(failBuild.rawLog);
+
+    const failResult = runner.runStage(new SimulationSession(), failBuild.elf, '3-2', {
+      physicalScenarios: scenarios,
+    });
+    expect(failResult.passed).toBe(false);
+    expect(failResult.failedScenarioId).toBe(2);
+    expect(failResult.scenarios[0]?.status).toBe('passed');
+    expect(failResult.scenarios[0]?.snapshot?.contactorCoilOn).toBe(true);
+    expect(failResult.scenarios[1]?.status).toBe('failed');
+    expect(failResult.scenarios[1]?.snapshot).toBeDefined();
+    expect(failResult.scenarios[1]?.failureSummary).toContain('FAULT_LED');
+  });
 });

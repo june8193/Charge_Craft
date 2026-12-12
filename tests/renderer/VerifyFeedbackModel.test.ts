@@ -385,4 +385,24 @@ describe('verifyFeedbackModel progressive state machine & pacing', () => {
     expect(computeVerifyScenarioStepDelayMs(14)).toBe(80);
     expect(computeVerifyScenarioStepDelayMs(30)).toBe(80);
   });
+
+  it('preserves scenario failureSummary when applying VerificationResult', () => {
+    const baseResult = makeVerificationResult({ stageId: '0-1', passed: false });
+    const result = {
+      ...baseResult,
+      scenarios: [
+        { id: 1, name: 'S1', status: 'passed' as const },
+        {
+          id: 2,
+          name: 'S2',
+          status: 'failed' as const,
+          failureSummary: '기대값: 0x00005a0a, 실제값: 0x00005a08',
+        },
+      ],
+    };
+    const feedback = applyVerificationResult(result);
+    expect(feedback.scenarios[1]?.failureSummary).toBe(
+      '기대값: 0x00005a0a, 실제값: 0x00005a08',
+    );
+  });
 });

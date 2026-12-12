@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { SimulationSnapshot } from '../../src/core/simulation/SimulationSession';
 import { TestbedStage } from '../../src/renderer/workbench/TestbedStage';
+import { VerifyScenarioList } from '../../src/renderer/workbench/VerifyScenarioList';
 import {
   advanceVerifyBuildPhase,
   advanceVerifyScenarioPlayback,
@@ -418,5 +419,38 @@ describe('TestbedStage inline verify feedback card', () => {
     );
     rerender(buildProps(testing));
     expect(screen.getByTestId('verify-btn')).toHaveTextContent('Verifying…');
+  });
+
+  it('renders inline failureSummary in VerifyScenarioList only when showFailureSummary is true', () => {
+    const scenarios = [
+      { id: 1, name: 'S1', status: 'passed' as const },
+      {
+        id: 2,
+        name: 'S2',
+        status: 'failed' as const,
+        failureSummary: 'Pin 1 기대값=1, 실제값=0',
+      },
+    ];
+
+    const { rerender } = render(
+      <VerifyScenarioList
+        scenarios={scenarios}
+        className="cc-verify-clear-modal-scenarios"
+        testIdPrefix="modal-scenario"
+      />,
+    );
+    expect(screen.queryByTestId('modal-scenario-2-failure')).toBeNull();
+
+    rerender(
+      <VerifyScenarioList
+        scenarios={scenarios}
+        className="cc-verify-feedback-scenarios"
+        testIdPrefix="inline-scenario"
+        showFailureSummary
+      />,
+    );
+    expect(screen.getByTestId('inline-scenario-2-failure')).toHaveTextContent(
+      'Pin 1 기대값=1, 실제값=0',
+    );
   });
 });

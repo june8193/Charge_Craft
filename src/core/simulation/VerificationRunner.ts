@@ -31,6 +31,8 @@ export interface VerificationScenarioResult {
   id: number;
   name: string;
   status: ScenarioStatus;
+  snapshot?: SimulationSnapshot;
+  failureSummary?: string;
 }
 
 export interface VerificationResult {
@@ -573,6 +575,7 @@ const VERIFY_SYSCALL_UART_GET_BYTE = 3;
 const VERIFY_SYSCALL_UART_CLEAR = 4;
 const VERIFY_SYSCALL_SET_CP_MV = 5;
 const VERIFY_SYSCALL_SET_PP_MV = 6;
+const VERIFY_SYSCALL_SCENARIO_PASS = 7;
 
 const DEFAULT_MAX_VERIFY_CYCLES = 500_000;
 const VERIFY_STEP_CHUNK_CYCLES = 10_000;
@@ -581,23 +584,68 @@ function formatHex32(value: number): string {
   return `0x${(value >>> 0).toString(16).padStart(8, '0')}`;
 }
 
-function buildScenarioResults(
+function findInterruptedScenarioId(
   stageScenarios: readonly ScenarioMeta[],
-  passed: boolean,
-  failedScenarioId: number | null,
-): VerificationScenarioResult[] {
-  return stageScenarios.map((meta) => {
+  passedSnapshots: ReadonlyMap<number, SimulationSnapshot>,
+  lastPassedScenarioId: number,
+): number | null {
+  if (stageScenarios.length === 0) {
+    return null;
+  }
+  const nextPending =
+    stageScenarios.find(
+      (meta) => meta.id > lastPassedScenarioId && !passedSnapshots.has(meta.id),
+    ) ?? stageScenarios.find((meta) => !passedSnapshots.has(meta.id));
+  return nextPending?.id ?? stageScenarios[stageScenarios.length - 1]!.id;
+}
+
+export interface BuildVerificationScenarioResultsOptions {
+  scenarios: readonly { id: number; name: string }[];
+  passed: boolean;
+  failedScenarioId: number | null;
+  passedSnapshots: ReadonlyMap<number, SimulationSnapshot>;
+  finalSnapshot?: SimulationSnapshot;
+  failureSummary?: string;
+}
+
+/**
+ * Maps scenario metadata and captured checkpoint snapshots into VerificationScenarioResult rows.
+ */
+export function buildVerificationScenarioResults({
+  scenarios,
+  passed,
+  failedScenarioId,
+  passedSnapshots,
+  finalSnapshot,
+  failureSummary,
+}: BuildVerificationScenarioResultsOptions): VerificationScenarioResult[] {
+  return scenarios.map((meta) => {
+    const capturedSnapshot = passedSnapshots.get(meta.id);
     if (passed) {
-      return { id: meta.id, name: meta.name, status: 'passed' };
+      const snapshot = capturedSnapshot ?? finalSnapshot;
+      return {
+        id: meta.id,
+        name: meta.name,
+        status: 'passed',
+        ...(snapshot ? { snapshot } : {}),
+      };
     }
-    if (failedScenarioId === null) {
-      return { id: meta.id, name: meta.name, status: 'pending' };
+    if (capturedSnapshot || (failedScenarioId !== null && meta.id < failedScenarioId)) {
+      return {
+        id: meta.id,
+        name: meta.name,
+        status: 'passed',
+        ...(capturedSnapshot ? { snapshot: capturedSnapshot } : {}),
+      };
     }
-    if (meta.id < failedScenarioId) {
-      return { id: meta.id, name: meta.name, status: 'passed' };
-    }
-    if (meta.id === failedScenarioId) {
-      return { id: meta.id, name: meta.name, status: 'failed' };
+    if (failedScenarioId !== null && meta.id === failedScenarioId) {
+      return {
+        id: meta.id,
+        name: meta.name,
+        status: 'failed',
+        ...(finalSnapshot ? { snapshot: finalSnapshot } : {}),
+        ...(failureSummary ? { failureSummary } : {}),
+      };
     }
     return { id: meta.id, name: meta.name, status: 'pending' };
   });
@@ -635,6 +683,9 @@ export class VerificationRunner {
     const maxCycles = options.maxCycles ?? DEFAULT_MAX_VERIFY_CYCLES;
     session.loadElf(elf);
 
+    const passedSnapshots = new Map<number, SimulationSnapshot>();
+    let lastPassedScenarioId = 0;
+
     let totalCycles = 0;
     while (totalCycles < maxCycles) {
       const chunk = Math.min(VERIFY_STEP_CHUNK_CYCLES, maxCycles - totalCycles);
@@ -658,6 +709,12 @@ export class VerificationRunner {
             session.setCpVoltageMv(ecall.arg0 | 0);
           } else if (ecall.syscallId === VERIFY_SYSCALL_SET_PP_MV) {
             session.setPpVoltageMv(ecall.arg0 | 0);
+          } else if (ecall.syscallId === VERIFY_SYSCALL_SCENARIO_PASS) {
+            const scenarioId = ecall.arg0 >>> 0;
+            passedSnapshots.set(scenarioId, session.getSnapshot());
+            if (scenarioId > lastPassedScenarioId) {
+              lastPassedScenarioId = scenarioId;
+            }
           }
           continue;
         }
@@ -672,12 +729,25 @@ export class VerificationRunner {
 
     if (snapshot.status === 'fault' && snapshot.hardFault) {
       const fault = snapshot.hardFault;
+      const failedScenarioId = findInterruptedScenarioId(
+        stageScenarios,
+        passedSnapshots,
+        lastPassedScenarioId,
+      );
+      const failureSummary = `HardFault: ${fault.reason}`;
       return {
         stageId,
         passed: false,
         haltReason: 'hard_fault',
-        failedScenarioId: null,
-        scenarios: buildScenarioResults(stageScenarios, false, null),
+        failedScenarioId,
+        scenarios: buildVerificationScenarioResults({
+          scenarios: stageScenarios,
+          passed: false,
+          failedScenarioId,
+          passedSnapshots,
+          finalSnapshot: snapshot,
+          failureSummary,
+        }),
         failureDiagnostic: {
           stage: 'runtime',
           stageLabel: 'HardFault',
@@ -701,7 +771,13 @@ export class VerificationRunner {
           passed: true,
           haltReason: 'ebreak_pass',
           failedScenarioId: null,
-          scenarios: buildScenarioResults(stageScenarios, true, null),
+          scenarios: buildVerificationScenarioResults({
+            scenarios: stageScenarios,
+            passed: true,
+            failedScenarioId: null,
+            passedSnapshots,
+            finalSnapshot: snapshot,
+          }),
           failureDiagnostic: null,
           snapshot,
         };
@@ -709,18 +785,26 @@ export class VerificationRunner {
 
       const meta =
         stageScenarios.find((s) => s.id === report.scenarioId) ?? stageScenarios[0];
+      const failureSummary = `기대값: ${formatHex32(report.expected)}, 실제값: ${formatHex32(report.actual)}`;
       return {
         stageId,
         passed: false,
         haltReason: 'ebreak_fail',
         failedScenarioId: report.scenarioId,
-        scenarios: buildScenarioResults(stageScenarios, false, report.scenarioId),
+        scenarios: buildVerificationScenarioResults({
+          scenarios: stageScenarios,
+          passed: false,
+          failedScenarioId: report.scenarioId,
+          passedSnapshots,
+          finalSnapshot: snapshot,
+          failureSummary,
+        }),
         failureDiagnostic: {
           stage: 'runtime',
           stageLabel: `Verify 실패 #${report.scenarioId}`,
           severity: 'error',
           message: `${meta.name} 검증 실패`,
-          explanation: `${meta.summary} (기대값: ${formatHex32(report.expected)}, 실제값: ${formatHex32(report.actual)})`,
+          explanation: `${meta.summary} (${failureSummary})`,
           file: 'src/main.c',
           line: null,
           column: null,
@@ -731,12 +815,27 @@ export class VerificationRunner {
     }
 
     const isB1Timeout = normalizeStageId(stageId) === 'b1';
+    const failedScenarioId = findInterruptedScenarioId(
+      stageScenarios,
+      passedSnapshots,
+      lastPassedScenarioId,
+    );
+    const timeoutSummary = isB1Timeout
+      ? '타임아웃: -O2 volatile 누락 의심 (제한 사이클 초과)'
+      : `타임아웃: 제한 사이클(${maxCycles.toLocaleString()} cyc) 초과`;
     return {
       stageId,
       passed: false,
       haltReason: 'timeout',
-      failedScenarioId: null,
-      scenarios: buildScenarioResults(stageScenarios, false, null),
+      failedScenarioId,
+      scenarios: buildVerificationScenarioResults({
+        scenarios: stageScenarios,
+        passed: false,
+        failedScenarioId,
+        passedSnapshots,
+        finalSnapshot: snapshot,
+        failureSummary: timeoutSummary,
+      }),
       failureDiagnostic: {
         stage: 'runtime',
         stageLabel: 'Verify 타임아웃',
