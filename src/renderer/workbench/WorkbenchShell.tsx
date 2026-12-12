@@ -158,17 +158,22 @@ import { CERT_LABEL_BY_ID, formatCertLabel, useSaveManager } from './useSaveMana
 import { TestbedStage } from './TestbedStage';
 import { VerifyClearModal } from './VerifyClearModal';
 import {
+  VERIFY_CLEAR_MODAL_DELAY_MS,
   advanceVerifyBuildPhase,
+  advanceVerifyScenarioPlayback,
   applyVerificationResult,
   applyVerifyBuildError,
+  computeVerifyScenarioStepDelayMs,
   createVerifyBuildingState,
   dismissVerifyFeedbackInline,
   dismissVerifyFeedbackModal,
   extractRegressedStageIds,
   markVerifyFeedbackStale,
   mergeVerifyRegressions,
+  openVerifyFeedbackModal,
   recommendNextStage,
   startVerifyScenarioTesting,
+  type VerifyFeedbackScenario,
   type VerifyFeedbackState,
 } from './verifyFeedbackModel';
 import { TitleBar, type TitleBarMenu } from './TitleBar';
@@ -286,6 +291,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const [verifyFeedback, setVerifyFeedback] = useState<VerifyFeedbackState | null>(null);
   const verifyRunSeqRef = useRef(0);
   const activeVerifyRunIdRef = useRef<string | null>(null);
+  const pendingVerifySeqRef = useRef<number | null>(null);
+  const verifyPlaybackTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const recommendedNextStage = useMemo(
     () =>
       verifyFeedback?.outcome === 'pass'
@@ -383,13 +390,27 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     simClientRef.current?.reset();
   }, []);
 
-  const resetSimulationAndFeedbackState = useCallback(() => {
-    resetSimulationSession();
+  const clearVerifyPlaybackTimers = useCallback(() => {
+    for (const timerId of verifyPlaybackTimersRef.current) {
+      clearTimeout(timerId);
+    }
+    verifyPlaybackTimersRef.current.clear();
+  }, []);
+
+  const invalidateVerifyRun = useCallback(() => {
+    clearVerifyPlaybackTimers();
     verifyRunSeqRef.current += 1;
     activeVerifyRunIdRef.current = null;
+    pendingVerifySeqRef.current = null;
+    setIsVerifying(false);
+  }, [clearVerifyPlaybackTimers]);
+
+  const resetSimulationAndFeedbackState = useCallback(() => {
+    resetSimulationSession();
+    invalidateVerifyRun();
     setVerifyFeedback(null);
     setStageGoalDialogState(INITIAL_STAGE_GOAL_DIALOG_STATE);
-  }, [resetSimulationSession]);
+  }, [invalidateVerifyRun, resetSimulationSession]);
 
   useEffect(() => {
     const unsubscribe = bridge.onBuildVerifyProgress?.((event) => {
@@ -642,122 +663,181 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
     let disposed = false;
     const unsubVerify = client.subscribeVerify((result) => {
+      if (
+        disposed ||
+        pendingVerifySeqRef.current !== verifyRunSeqRef.current ||
+        result.stageId !== (latestWorkspaceRef.current.layout?.activeStageId ?? DEFAULT_STAGE_ID)
+      ) {
+        return;
+      }
       const runSeq = verifyRunSeqRef.current;
-      setIsVerifying(false);
-      setSimSnapshot(result.snapshot);
-      setVerifyFeedback((prev) =>
-        applyVerificationResult(result, { buildStep: prev?.buildStep }),
-      );
-      if (result.passed) {
-        setDiagnostics([]);
-      } else if (result.failureDiagnostic) {
-        setDiagnostics([result.failureDiagnostic]);
-        openBottomTab('diag');
-        if (result.failureDiagnostic.line) {
-          setJumpToLocation((prev) => ({
-            line: result.failureDiagnostic!.line!,
-            column: result.failureDiagnostic!.column,
-            seq: (prev?.seq ?? 0) + 1,
-          }));
-        }
-      }
+      pendingVerifySeqRef.current = null;
 
-      const latest = latestWorkspaceRef.current;
-      const nextLayout =
-        result.passed && latest.layout
-          ? {
-              ...latest.layout,
-              bottomPanel: { ...latest.layout.bottomPanel, isOpen: false },
-            }
-          : latest.layout;
-      if (result.passed && nextLayout) {
-        setLayout(nextLayout);
-      }
-
-      const nextProgress: Record<string, StageProgressEntry> = {
-        ...latest.stageProgress,
-      };
-      if (result.passed) {
-        nextProgress[result.stageId] = {
-          status: 'cleared',
-          clearedAt: new Date().toISOString(),
-          verifiedScenarioRev: registry.getScenarioRev(result.stageId),
-        };
-      }
-
-      const nextSnapshots =
-        result.passed && isCertStageId(result.stageId)
-          ? {
-              ...latest.milestoneSnapshots,
-              [result.stageId]: createMilestoneSnapshot(result.stageId, latest.playerFiles),
-            }
-          : latest.milestoneSnapshots;
-
-      const commitProgress = (
-        progress: Record<string, StageProgressEntry>,
-        snapshots: Record<string, MilestoneSnapshotRecord>,
-      ) => {
-        const reconciled = registry.withUnlockedDefaults(progress);
-        setStageProgress(reconciled);
-        setMilestoneSnapshots(snapshots);
-        const currentLatest = latestWorkspaceRef.current;
-        const layoutToSave = nextLayout ?? currentLatest.layout;
-        if (layoutToSave) {
-          persistNow({
-            playerFiles: currentLatest.playerFiles,
-            layout: layoutToSave,
-            stageProgress: reconciled,
-            milestoneSnapshots: snapshots,
-            buildConfig: currentLatest.buildConfig,
-          });
-        }
-      };
-
-      if (result.passed) {
-        commitProgress(nextProgress, nextSnapshots);
-        if (result.stageId === SPOTLIGHT_STAGE_ID) {
-          setSpotlightState((prev) => completeSpotlightTour(prev));
-        }
-      }
-
-      const runRecheckBuild = (prevStageId: string) =>
-        bridge.buildVerify(
-          latest.playerFiles,
-          prevStageId,
-          cachedMainObjectRef.current ?? undefined,
-          latest.buildConfig,
+      const finalizeVerification = () => {
+        setIsVerifying(false);
+        setVerifyFeedback((prev) =>
+          applyVerificationResult(result, {
+            openModal: false,
+            buildStep: prev?.buildStep,
+          }),
         );
-      void recheckCh1Stages(result.stageId, nextProgress, runRecheckBuild)
-        .then(
-          (recheckedCh1) =>
-            recheckedCh1 ?? recheckCh2Stages(result.stageId, nextProgress, runRecheckBuild),
-        )
-        .then(
-          (recheckedCh1Or2) =>
-            recheckedCh1Or2 ?? recheckCh3Stages(result.stageId, nextProgress, runRecheckBuild),
-        )
-        .then(
-          (recheckedCh1To3) =>
-            recheckedCh1To3 ?? recheckCh4Stages(result.stageId, nextProgress, runRecheckBuild),
-        )
-        .then((recheckedProgress) => {
-          if (disposed || !recheckedProgress) {
+        if (result.passed) {
+          setDiagnostics([]);
+        } else if (result.failureDiagnostic) {
+          setDiagnostics([result.failureDiagnostic]);
+          openBottomTab('diag');
+          if (result.failureDiagnostic.line) {
+            setJumpToLocation((prev) => ({
+              line: result.failureDiagnostic!.line!,
+              column: result.failureDiagnostic!.column,
+              seq: (prev?.seq ?? 0) + 1,
+            }));
+          }
+        }
+
+        const latest = latestWorkspaceRef.current;
+        const nextLayout =
+          result.passed && latest.layout
+            ? {
+                ...latest.layout,
+                bottomPanel: { ...latest.layout.bottomPanel, isOpen: false },
+              }
+            : latest.layout;
+        if (result.passed && nextLayout) {
+          setLayout(nextLayout);
+        }
+
+        const nextProgress: Record<string, StageProgressEntry> = {
+          ...latest.stageProgress,
+        };
+        if (result.passed) {
+          nextProgress[result.stageId] = {
+            status: 'cleared',
+            clearedAt: new Date().toISOString(),
+            verifiedScenarioRev: registry.getScenarioRev(result.stageId),
+          };
+        }
+
+        const nextSnapshots =
+          result.passed && isCertStageId(result.stageId)
+            ? {
+                ...latest.milestoneSnapshots,
+                [result.stageId]: createMilestoneSnapshot(result.stageId, latest.playerFiles),
+              }
+            : latest.milestoneSnapshots;
+
+        const commitProgress = (
+          progress: Record<string, StageProgressEntry>,
+          snapshots: Record<string, MilestoneSnapshotRecord>,
+        ) => {
+          const reconciled = registry.withUnlockedDefaults(progress);
+          setStageProgress(reconciled);
+          setMilestoneSnapshots(snapshots);
+          const currentLatest = latestWorkspaceRef.current;
+          const layoutToSave = nextLayout ?? currentLatest.layout;
+          if (layoutToSave) {
+            persistNow({
+              playerFiles: currentLatest.playerFiles,
+              layout: layoutToSave,
+              stageProgress: reconciled,
+              milestoneSnapshots: snapshots,
+              buildConfig: currentLatest.buildConfig,
+            });
+          }
+        };
+
+        if (result.passed) {
+          commitProgress(nextProgress, nextSnapshots);
+          if (result.stageId === SPOTLIGHT_STAGE_ID) {
+            setSpotlightState((prev) => completeSpotlightTour(prev));
+          }
+          const modalTimerId = setTimeout(() => {
+            verifyPlaybackTimersRef.current.delete(modalTimerId);
+            if (disposed || verifyRunSeqRef.current !== runSeq) {
+              return;
+            }
+            setVerifyFeedback((prev) => openVerifyFeedbackModal(prev));
+          }, VERIFY_CLEAR_MODAL_DELAY_MS);
+          verifyPlaybackTimersRef.current.add(modalTimerId);
+        }
+
+        const runRecheckBuild = (prevStageId: string) =>
+          bridge.buildVerify(
+            latest.playerFiles,
+            prevStageId,
+            cachedMainObjectRef.current ?? undefined,
+            latest.buildConfig,
+          );
+        void recheckCh1Stages(result.stageId, nextProgress, runRecheckBuild)
+          .then(
+            (recheckedCh1) =>
+              recheckedCh1 ?? recheckCh2Stages(result.stageId, nextProgress, runRecheckBuild),
+          )
+          .then(
+            (recheckedCh1Or2) =>
+              recheckedCh1Or2 ?? recheckCh3Stages(result.stageId, nextProgress, runRecheckBuild),
+          )
+          .then(
+            (recheckedCh1To3) =>
+              recheckedCh1To3 ?? recheckCh4Stages(result.stageId, nextProgress, runRecheckBuild),
+          )
+          .then((recheckedProgress) => {
+            if (disposed || !recheckedProgress) {
+              return;
+            }
+            commitProgress(recheckedProgress, nextSnapshots);
+            if (
+              result.passed &&
+              verifyRunSeqRef.current === runSeq &&
+              latestWorkspaceRef.current.layout?.activeStageId === result.stageId
+            ) {
+              const regressedIds = extractRegressedStageIds(recheckedProgress, result.stageId);
+              if (regressedIds.length > 0) {
+                setVerifyFeedback((prev) =>
+                  mergeVerifyRegressions(prev, result.stageId, regressedIds),
+                );
+              }
+            }
+          });
+      };
+
+      const targetScenarios: VerifyFeedbackScenario[] = result.scenarios.map((scenario) => ({
+        id: scenario.id,
+        name: scenario.name,
+        status: scenario.status,
+        ...(scenario.failureSummary ? { failureSummary: scenario.failureSummary } : {}),
+      }));
+      const executedScenarios = result.scenarios.filter((scenario) => scenario.status !== 'pending');
+
+      if (executedScenarios.length === 0) {
+        setSimSnapshot(result.snapshot);
+        finalizeVerification();
+        return;
+      }
+
+      setVerifyFeedback((prev) =>
+        startVerifyScenarioTesting(prev, targetScenarios, prev?.buildStep?.elapsedMs),
+      );
+      const stepDelayMs = computeVerifyScenarioStepDelayMs(executedScenarios.length);
+
+      for (let stepIndex = 1; stepIndex <= executedScenarios.length; stepIndex += 1) {
+        const timerId = setTimeout(() => {
+          verifyPlaybackTimersRef.current.delete(timerId);
+          if (disposed || verifyRunSeqRef.current !== runSeq) {
             return;
           }
-          commitProgress(recheckedProgress, nextSnapshots);
-          if (
-            result.passed &&
-            verifyRunSeqRef.current === runSeq &&
-            latestWorkspaceRef.current.layout?.activeStageId === result.stageId
-          ) {
-            const regressedIds = extractRegressedStageIds(recheckedProgress, result.stageId);
-            if (regressedIds.length > 0) {
-              setVerifyFeedback((prev) =>
-                mergeVerifyRegressions(prev, result.stageId, regressedIds),
-              );
-            }
+          const completedScenario = executedScenarios[stepIndex - 1];
+          setSimSnapshot(completedScenario?.snapshot ?? result.snapshot);
+          if (stepIndex < executedScenarios.length) {
+            setVerifyFeedback((prev) =>
+              advanceVerifyScenarioPlayback(prev, stepIndex, targetScenarios),
+            );
+            return;
           }
-        });
+          finalizeVerification();
+        }, stepIndex * stepDelayMs);
+        verifyPlaybackTimersRef.current.add(timerId);
+      }
     });
 
     const unsubCursor = client.subscribeSnapshotCursor((snap) => {
@@ -766,12 +846,13 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
     return () => {
       disposed = true;
+      clearVerifyPlaybackTimers();
       unsubscribe();
       unsubVerify();
       unsubCursor();
       client.dispose();
     };
-  }, [bridge, openBottomTab, registry, updateLayout]);
+  }, [bridge, clearVerifyPlaybackTimers, openBottomTab, registry, updateLayout]);
 
   const applyWorkspaceSnapshot = useCallback(
     (snapshot: WorkspaceSnapshotDto, fallbackBuildConfig?: BuildConfiguration) => {
@@ -1213,18 +1294,21 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   }, []);
 
   const handleSandboxReset = useCallback(() => {
+    invalidateVerifyRun();
     lastFaultCycleRef.current = null;
     setCursorSnapshot(null);
     setScopeFrames([]);
     setUartLog('');
     simClientRef.current?.reset();
-  }, []);
+  }, [invalidateVerifyRun]);
 
   const handleVerify = useCallback(async () => {
+    clearVerifyPlaybackTimers();
     verifyRunSeqRef.current += 1;
     const runSeq = verifyRunSeqRef.current;
     const verifyRunId = `verify-${runSeq}`;
     activeVerifyRunIdRef.current = verifyRunId;
+    pendingVerifySeqRef.current = null;
     const buildStartedAt = performance.now();
     setIsVerifying(true);
     setVerifyFeedback(createVerifyBuildingState(activeStageId));
@@ -1263,17 +1347,19 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       setVerifyFeedback((prev) =>
         startVerifyScenarioTesting(prev, prev?.scenarios ?? [], buildElapsedMs),
       );
+      pendingVerifySeqRef.current = runSeq;
       simClientRef.current?.verifyElf(result.elf, activeStageId);
     } catch (err) {
       if (activeVerifyRunIdRef.current === verifyRunId) {
         activeVerifyRunIdRef.current = null;
       }
       if (verifyRunSeqRef.current === runSeq) {
+        pendingVerifySeqRef.current = null;
         setIsVerifying(false);
       }
       throw err;
     }
-  }, [activeStageId, bridge, buildConfig, openBottomTab, playerFiles]);
+  }, [activeStageId, bridge, buildConfig, clearVerifyPlaybackTimers, openBottomTab, playerFiles]);
 
   const handleChangeSpeed = useCallback((nextSpeed: number) => {
     setSimSpeed(nextSpeed);
@@ -1791,8 +1877,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       }
       const initialFilePath = resolveStageInitialFilePath(nextStage, ensured.playerFiles);
       setManualSectionId(nextStage.defaultManualSectionId ?? 'mcu-gpio');
-      verifyRunSeqRef.current += 1;
-      activeVerifyRunIdRef.current = null;
+      invalidateVerifyRun();
       setVerifyFeedback(null);
       setSpotlightState(
         createInitialSpotlightState(
