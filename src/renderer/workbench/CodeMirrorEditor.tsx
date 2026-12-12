@@ -25,6 +25,7 @@ import {
 } from '@codemirror/autocomplete';
 import { indentLess, indentMore } from '@codemirror/commands';
 import { cpp, cppLanguage } from '@codemirror/lang-cpp';
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { indentUnit } from '@codemirror/language';
 import { oneDark } from '@codemirror/theme-one-dark';
 import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
@@ -40,12 +41,36 @@ export interface EditorJumpLocation {
   seq: number;
 }
 
+export type CodeEditorLanguageMode = 'c' | 'makefile' | 'markdown';
+
+interface CodeEditorCapabilities {
+  readonly cFeatures: boolean;
+  readonly breakpoints: boolean;
+}
+
+const CODE_EDITOR_CAPABILITIES: Record<CodeEditorLanguageMode, CodeEditorCapabilities> = {
+  c: { cFeatures: true, breakpoints: true },
+  makefile: { cFeatures: false, breakpoints: true },
+  markdown: { cFeatures: false, breakpoints: false },
+};
+
+export function resolveCodeEditorLanguageMode(
+  languageMode?: CodeEditorLanguageMode,
+  isMakefile = false,
+): CodeEditorLanguageMode {
+  if (languageMode) {
+    return languageMode;
+  }
+  return isMakefile ? 'makefile' : 'c';
+}
+
 interface CodeMirrorEditorProps {
   value: string;
   onChange: (nextValue: string) => void;
   filePath?: string;
   diagnostics?: readonly BuildDiagnostic[];
   isMakefile?: boolean;
+  languageMode?: CodeEditorLanguageMode;
   jumpToLocation?: EditorJumpLocation | null;
   breakpoints?: readonly number[];
   onToggleBreakpoint?: (line: number) => void;
@@ -226,6 +251,7 @@ const executionLineField = StateField.define<DecorationSet>({
 });
 
 const modeCompartment = new Compartment();
+const breakpointGutterCompartment = new Compartment();
 const readOnlyCompartment = new Compartment();
 const externalSyncAnnotation = Annotation.define<boolean>();
 
@@ -235,6 +261,33 @@ const MAKEFILE_TAB_SIZE = 4;
 
 export function buildReadOnlyExtension(readOnly: boolean) {
   return [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)];
+}
+
+function buildBreakpointGutterExtension(
+  mode: CodeEditorLanguageMode,
+  getLanguageMode: () => CodeEditorLanguageMode,
+  getOnToggleBreakpoint: () => ((line: number) => void) | undefined,
+) {
+  if (!CODE_EDITOR_CAPABILITIES[mode].breakpoints) {
+    return [];
+  }
+  return [
+    gutter({
+      class: 'cm-breakpoint-gutter',
+      markers: (v) => v.state.field(breakpointField),
+      initialSpacer: () => breakpointMarker,
+      domEventHandlers: {
+        mousedown(view, line) {
+          if (!CODE_EDITOR_CAPABILITIES[getLanguageMode()].breakpoints) {
+            return false;
+          }
+          const lineNo = view.state.doc.lineAt(line.from).number;
+          getOnToggleBreakpoint()?.(lineNo);
+          return true;
+        },
+      },
+    }),
+  ];
 }
 
 function isMultiLineSelection(state: EditorState): boolean {
@@ -304,10 +357,17 @@ function buildTabIndentKeymap(isMakefile: boolean) {
 }
 
 export function buildModeExtension(
-  isMakefile: boolean,
+  modeOrIsMakefile: CodeEditorLanguageMode | boolean,
   getCompletions?: (context: CompletionContext) => CompletionResult | null,
 ) {
-  if (!isMakefile) {
+  const mode: CodeEditorLanguageMode =
+    typeof modeOrIsMakefile === 'boolean'
+      ? modeOrIsMakefile
+        ? 'makefile'
+        : 'c'
+      : modeOrIsMakefile;
+
+  if (mode === 'c') {
     const extensions = [
       cpp(),
       indentUnit.of(C_INDENT_UNIT),
@@ -328,6 +388,21 @@ export function buildModeExtension(
     }
     return extensions;
   }
+
+  if (mode === 'markdown') {
+    return [
+      markdown({
+        base: markdownLanguage,
+        completeHTMLTags: false,
+        codeLanguages: (info) =>
+          /^(?:c|cpp|c\+\+|h|hpp)$/i.test(info.trim()) ? cppLanguage : null,
+      }),
+      indentUnit.of(C_INDENT_UNIT),
+      EditorState.tabSize.of(C_INDENT_SIZE),
+      buildTabIndentKeymap(false),
+    ];
+  }
+
   return [
     highlightWhitespace(),
     indentUnit.of('\t'),
@@ -342,6 +417,7 @@ export function CodeMirrorEditor({
   filePath,
   diagnostics = [],
   isMakefile = false,
+  languageMode,
   jumpToLocation,
   breakpoints = [],
   onToggleBreakpoint,
@@ -356,6 +432,7 @@ export function CodeMirrorEditor({
   onNavigateBack,
   onNavigateForward,
 }: CodeMirrorEditorProps) {
+  const effectiveLanguageMode = resolveCodeEditorLanguageMode(languageMode, isMakefile);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -379,8 +456,8 @@ export function CodeMirrorEditor({
   onNavigateBackRef.current = onNavigateBack;
   const onNavigateForwardRef = useRef(onNavigateForward);
   onNavigateForwardRef.current = onNavigateForward;
-  const isMakefileRef = useRef(isMakefile);
-  isMakefileRef.current = isMakefile;
+  const languageModeRef = useRef<CodeEditorLanguageMode>(effectiveLanguageMode);
+  languageModeRef.current = effectiveLanguageMode;
   const lastPointerRef = useRef<{ x: number; y: number; target: EventTarget | null } | null>(null);
   const activeHoverRangeRef = useRef<{ from: number; to: number } | null>(null);
   const [cursorLine, setCursorLine] = useState(1);
@@ -403,23 +480,13 @@ export function CodeMirrorEditor({
       return;
     }
 
-    const breakpointGutter = gutter({
-      class: 'cm-breakpoint-gutter',
-      markers: (v) => v.state.field(breakpointField),
-      initialSpacer: () => breakpointMarker,
-      domEventHandlers: {
-        mousedown(view, line) {
-          const lineNo = view.state.doc.lineAt(line.from).number;
-          onToggleBreakpointRef.current?.(lineNo);
-          return true;
-        },
-      },
-    });
-
     const breakpointKeymap = keymap.of([
       {
         key: 'F9',
         run(view) {
+          if (!CODE_EDITOR_CAPABILITIES[languageModeRef.current].breakpoints) {
+            return false;
+          }
           const lineNo = view.state.doc.lineAt(view.state.selection.main.head).number;
           onToggleBreakpointRef.current?.(lineNo);
           return true;
@@ -428,7 +495,7 @@ export function CodeMirrorEditor({
       {
         key: 'F12',
         run(view) {
-          if (isMakefileRef.current || !onGoToDefinitionRef.current) {
+          if (!CODE_EDITOR_CAPABILITIES[languageModeRef.current].cFeatures || !onGoToDefinitionRef.current) {
             return false;
           }
           onGoToDefinitionRef.current(view.state.selection.main.head);
@@ -438,7 +505,7 @@ export function CodeMirrorEditor({
       {
         key: 'Shift-F12',
         run(view) {
-          if (isMakefileRef.current || !onFindReferencesRef.current) {
+          if (!CODE_EDITOR_CAPABILITIES[languageModeRef.current].cFeatures || !onFindReferencesRef.current) {
             return false;
           }
           onFindReferencesRef.current(view.state.selection.main.head);
@@ -474,11 +541,20 @@ export function CodeMirrorEditor({
         executionLineField,
         hoverLinkField,
         diagnosticField,
-        breakpointGutter,
+        breakpointGutterCompartment.of(
+          buildBreakpointGutterExtension(
+            effectiveLanguageMode,
+            () => languageModeRef.current,
+            () => onToggleBreakpointRef.current,
+          ),
+        ),
         breakpointKeymap,
         basicSetup,
         modeCompartment.of(
-          buildModeExtension(isMakefile, (context) => getCompletionsRef.current?.(context) ?? null),
+          buildModeExtension(
+            effectiveLanguageMode,
+            (context) => getCompletionsRef.current?.(context) ?? null,
+          ),
         ),
         readOnlyCompartment.of(buildReadOnlyExtension(readOnly)),
         oneDark,
@@ -552,7 +628,7 @@ export function CodeMirrorEditor({
     const refreshHoverAtPointer = (modifierHeld: boolean) => {
       if (
         !modifierHeld ||
-        isMakefileRef.current ||
+        !CODE_EDITOR_CAPABILITIES[languageModeRef.current].cFeatures ||
         !getHoverLinkRangeRef.current ||
         !lastPointerRef.current
       ) {
@@ -573,7 +649,7 @@ export function CodeMirrorEditor({
       lastPointerRef.current = { x: e.clientX, y: e.clientY, target: e.target };
       refreshHoverAtPointer(e.ctrlKey || e.metaKey);
 
-      if (isMakefileRef.current) {
+      if (!CODE_EDITOR_CAPABILITIES[languageModeRef.current].cFeatures) {
         setHoverState(null);
         return;
       }
@@ -613,7 +689,7 @@ export function CodeMirrorEditor({
       if (
         !(e.ctrlKey || e.metaKey) ||
         e.button !== 0 ||
-        isMakefileRef.current ||
+        !CODE_EDITOR_CAPABILITIES[languageModeRef.current].cFeatures ||
         !onGoToDefinitionRef.current
       ) {
         return;
@@ -673,11 +749,23 @@ export function CodeMirrorEditor({
       return;
     }
     view.dispatch({
-      effects: modeCompartment.reconfigure(
-        buildModeExtension(isMakefile, (context) => getCompletionsRef.current?.(context) ?? null),
-      ),
+      effects: [
+        modeCompartment.reconfigure(
+          buildModeExtension(
+            effectiveLanguageMode,
+            (context) => getCompletionsRef.current?.(context) ?? null,
+          ),
+        ),
+        breakpointGutterCompartment.reconfigure(
+          buildBreakpointGutterExtension(
+            effectiveLanguageMode,
+            () => languageModeRef.current,
+            () => onToggleBreakpointRef.current,
+          ),
+        ),
+      ],
     });
-  }, [isMakefile]);
+  }, [effectiveLanguageMode]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -709,17 +797,17 @@ export function CodeMirrorEditor({
       return;
     }
     const spans =
-      filePath && diagnostics.length > 0 && !isMakefile
+      filePath && diagnostics.length > 0 && CODE_EDITOR_CAPABILITIES[effectiveLanguageMode].cFeatures
         ? computeDiagnosticSpans(view.state.doc.toString(), filePath, diagnostics)
         : [];
     view.dispatch({
       effects: setDiagnosticSpansEffect.of(spans),
     });
-  }, [diagnostics, filePath, isMakefile]);
+  }, [diagnostics, filePath, effectiveLanguageMode]);
 
   useEffect(() => {
     setHoverState(null);
-  }, [filePath]);
+  }, [filePath, effectiveLanguageMode]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -727,9 +815,11 @@ export function CodeMirrorEditor({
       return;
     }
     view.dispatch({
-      effects: setBreakpointsEffect.of(breakpoints),
+      effects: setBreakpointsEffect.of(
+        CODE_EDITOR_CAPABILITIES[effectiveLanguageMode].breakpoints ? breakpoints : [],
+      ),
     });
-  }, [breakpoints]);
+  }, [breakpoints, effectiveLanguageMode]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -782,7 +872,10 @@ export function CodeMirrorEditor({
       ref={wrapRef}
       className={`cc-codemirror-wrap ${hasHoverLink ? 'is-ctrl-link-hover' : ''}`}
       onContextMenu={(e) => {
-        if (isMakefile || (!onGoToDefinitionRef.current && !onFindReferencesRef.current)) {
+        if (
+          !CODE_EDITOR_CAPABILITIES[effectiveLanguageMode].cFeatures ||
+          (!onGoToDefinitionRef.current && !onFindReferencesRef.current)
+        ) {
           return;
         }
         const view = viewRef.current;
@@ -800,7 +893,8 @@ export function CodeMirrorEditor({
         ref={hostRef}
         className="cc-codemirror-host"
         data-testid="codemirror-editor"
-        data-tab-visualization={isMakefile ? 'true' : 'false'}
+        data-language-mode={effectiveLanguageMode}
+        data-tab-visualization={effectiveLanguageMode === 'makefile' ? 'true' : 'false'}
         data-cursor-line={String(cursorLine)}
         data-breakpoints={breakpoints.join(',')}
         data-execution-line={executionLine !== null && executionLine !== undefined ? String(executionLine) : ''}
