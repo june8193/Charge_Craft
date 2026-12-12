@@ -21,6 +21,13 @@ const runtimeOptions = resolveElectronRuntimeOptions(process.env, app.getPath('u
 if (runtimeOptions.customUserDataDir) {
   app.setPath('userData', runtimeOptions.customUserDataDir);
 }
+if (runtimeOptions.headlessWindow) {
+  // Keep requestAnimationFrame active in hidden (show: false) windows for simulation & Playwright stability checks.
+  app.commandLine.appendSwitch('disable-gpu');
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+  app.commandLine.appendSwitch('disable-renderer-backgrounding');
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+}
 
 function resolveAppIcon() {
   const distIcon = nativeImage.createFromPath(join(__dirname, '../../dist/icon.png'));

@@ -38,6 +38,14 @@ function shouldRunHeadless(explicit?: boolean): boolean {
   return true;
 }
 
+export function cleanupUserDataDir(userDataDir: string): void {
+  try {
+    rmSync(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch {
+    // Windows Chromium child processes may briefly retain profile locks after close().
+  }
+}
+
 /**
  * Launches the built Electron application against a unique temporary `userData`
  * directory with auto-update disabled and background window mode enabled by default.
@@ -76,14 +84,14 @@ export async function launchIsolatedElectron(
   });
 
   const page = await electronApp.firstWindow();
-  await page.waitForLoadState('domcontentloaded');
+  await page.waitForLoadState('load');
 
   const close = async () => {
     try {
       await electronApp.close();
     } finally {
       if (ownsUserDataDir) {
-        rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        cleanupUserDataDir(userDataDir);
       }
     }
   };
