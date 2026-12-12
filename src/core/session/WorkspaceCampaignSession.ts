@@ -32,7 +32,7 @@ import {
   type MilestoneSnapshotRecord,
   type StageProgressEntry,
 } from '../persistence/SaveSchema';
-import type { SourceBreakpoint } from '../simulation/SimulationSession';
+import type { SourceBreakpoint, SimulationSnapshot } from '../simulation/SimulationSession';
 import {
   recheckChapterRegression,
   type VerificationResult,
@@ -45,7 +45,9 @@ import {
   type VfsFileEntry,
 } from '../vfs/WorkspaceVfs';
 import type {
+  BuildVerifyOptions,
   CreateSavePayload,
+  VerifyBuildProgressEvent,
   WorkspaceSavePayload,
   WorkspaceSnapshotDto,
 } from '../../main/ipcContract';
@@ -57,13 +59,21 @@ import {
   resolveNewFolderPath,
 } from '../../renderer/workbench/explorerTreeModel';
 import {
+  VERIFY_CLEAR_MODAL_DELAY_MS,
+  advanceVerifyBuildPhase,
+  advanceVerifyScenarioPlayback,
   applyVerificationResult,
   applyVerifyBuildError,
+  computeVerifyScenarioStepDelayMs,
+  createVerifyBuildingState,
   dismissVerifyFeedbackInline,
   dismissVerifyFeedbackModal,
   extractRegressedStageIds,
   markVerifyFeedbackStale,
   mergeVerifyRegressions,
+  openVerifyFeedbackModal,
+  startVerifyScenarioTesting,
+  type VerifyFeedbackScenario,
   type VerifyFeedbackState,
 } from '../../renderer/workbench/verifyFeedbackModel';
 
@@ -87,7 +97,9 @@ export interface WorkspaceBuildPort {
     playerFiles: PlayerFileRecord[],
     stageId: string,
     buildConfig?: BuildConfiguration,
+    options?: BuildVerifyOptions,
   ): Promise<BuildResult>;
+  onBuildVerifyProgress?(listener: (event: VerifyBuildProgressEvent) => void): () => void;
 }
 
 export interface WorkspaceSimulationPort {
@@ -107,6 +119,7 @@ export interface WorkspaceCampaignSessionOptions {
   overlayFiles?: Record<string, string>;
   getViewport?: () => ViewportSize;
   saveDebounceMs?: number;
+  onVerifyScenarioSnapshot?: (snapshot: SimulationSnapshot) => void;
 }
 
 export interface WorkspaceCampaignSessionSnapshot {
@@ -144,6 +157,7 @@ export class WorkspaceCampaignSession {
   private readonly overlayFiles: Record<string, string>;
   private readonly getViewport: () => ViewportSize;
   private readonly saveDebounceMs: number;
+  private readonly onVerifyScenarioSnapshot?: (snapshot: SimulationSnapshot) => void;
   private readonly registry = new CurriculumRegistry();
   private readonly listeners = new Set<(snapshot: WorkspaceCampaignSessionSnapshot) => void>();
 
@@ -164,6 +178,10 @@ export class WorkspaceCampaignSession {
   private diagnostics: BuildDiagnostic[] = [];
   private verifyFeedback: VerifyFeedbackState | null = null;
   private verifyRunSeq = 0;
+  private activeVerifyRunId: string | null = null;
+  private verifyPlaybackTimers = new Set<ReturnType<typeof setTimeout>>();
+  private verifyPlaybackCancelResolvers = new Set<() => void>();
+  private unsubscribeBuildVerifyProgress: (() => void) | null = null;
 
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingPersistPromise: Promise<WorkspaceSnapshotDto | null> = Promise.resolve(null);
@@ -177,8 +195,20 @@ export class WorkspaceCampaignSession {
     this.overlayFiles = options.overlayFiles ?? SYSTEM_OVERLAY_FILES;
     this.getViewport = options.getViewport ?? (() => DEFAULT_FALLBACK_VIEWPORT);
     this.saveDebounceMs = options.saveDebounceMs ?? DEFAULT_SAVE_DEBOUNCE_MS;
+    this.onVerifyScenarioSnapshot = options.onVerifyScenarioSnapshot;
     this.vfs = new WorkspaceVfs({ overlayFiles: this.overlayFiles });
     this.cachedSnapshot = this.buildSnapshot();
+    this.unsubscribeBuildVerifyProgress =
+      this.build?.onBuildVerifyProgress?.((event) => {
+        if (!this.activeVerifyRunId || event.verifyRunId !== this.activeVerifyRunId) {
+          return;
+        }
+        const next = advanceVerifyBuildPhase(this.verifyFeedback, event.phase);
+        if (next !== this.verifyFeedback) {
+          this.verifyFeedback = next;
+          this.commitAndNotify();
+        }
+      }) ?? null;
   }
 
   getSnapshot(): WorkspaceCampaignSessionSnapshot {
@@ -604,13 +634,26 @@ export class WorkspaceCampaignSession {
         viewport,
       );
 
+      this.clearVerifyPlaybackTimers();
       this.verifyRunSeq += 1;
+      this.activeVerifyRunId = null;
       this.isVerifying = false;
       this.verifyFeedback = null;
       this.commitAndNotify();
       void this.persistNow();
       return { ok: true };
     });
+  }
+
+  invalidateVerifyRun(options?: { clearFeedback?: boolean }): void {
+    this.clearVerifyPlaybackTimers();
+    this.verifyRunSeq += 1;
+    this.activeVerifyRunId = null;
+    this.isVerifying = false;
+    if (options?.clearFeedback) {
+      this.verifyFeedback = null;
+    }
+    this.commitAndNotify();
   }
 
   async buildActiveStage(): Promise<BuildResult> {
@@ -648,13 +691,17 @@ export class WorkspaceCampaignSession {
       throw new Error('Build and simulation ports are required for verification.');
     }
 
+    this.clearVerifyPlaybackTimers();
     const runSeq = ++this.verifyRunSeq;
+    const verifyRunId = `verify-${runSeq}`;
+    this.activeVerifyRunId = verifyRunId;
     const targetStageId = this.layout.activeStageId ?? DEFAULT_STAGE_ID;
     const filesSnapshot = this.vfs.getPlayerFiles();
     const buildConfigSnapshot = this.buildConfig;
+    const buildStartedAt = Date.now();
 
     this.isVerifying = true;
-    this.verifyFeedback = null;
+    this.verifyFeedback = createVerifyBuildingState(targetStageId);
     this.diagnostics = [];
     this.commitAndNotify();
 
@@ -663,25 +710,81 @@ export class WorkspaceCampaignSession {
         filesSnapshot,
         targetStageId,
         buildConfigSnapshot,
+        { verifyRunId },
       );
+      if (this.activeVerifyRunId === verifyRunId) {
+        this.activeVerifyRunId = null;
+      }
       if (this.isStaleVerifyRun(runSeq, targetStageId)) {
         return null;
       }
       if (!buildRes.ok) {
         this.isVerifying = false;
         this.diagnostics = [...buildRes.diagnostics];
-        this.verifyFeedback = applyVerifyBuildError(targetStageId, buildRes.diagnostics);
+        this.verifyFeedback = applyVerifyBuildError(targetStageId, buildRes.diagnostics, {
+          failedStage: buildRes.failedStage,
+        });
         this.commitAndNotify();
         return { status: 'build_error', diagnostics: buildRes.diagnostics };
       }
+
+      const buildElapsedMs = Date.now() - buildStartedAt;
+      this.verifyFeedback = startVerifyScenarioTesting(
+        this.verifyFeedback,
+        this.verifyFeedback?.scenarios ?? [],
+        buildElapsedMs,
+      );
+      this.commitAndNotify();
 
       const verifyResult = await this.simulation.verifyElf(buildRes.elf, targetStageId);
       if (this.isStaleVerifyRun(runSeq, targetStageId)) {
         return null;
       }
 
+      const targetScenarios: VerifyFeedbackScenario[] = verifyResult.scenarios.map((scenario) => ({
+        id: scenario.id,
+        name: scenario.name,
+        status: scenario.status,
+        ...(scenario.failureSummary ? { failureSummary: scenario.failureSummary } : {}),
+      }));
+      const executedScenarios = verifyResult.scenarios.filter(
+        (scenario) => scenario.status !== 'pending',
+      );
+
+      if (executedScenarios.length === 0) {
+        this.onVerifyScenarioSnapshot?.(verifyResult.snapshot);
+      } else {
+        this.verifyFeedback = startVerifyScenarioTesting(
+          this.verifyFeedback,
+          targetScenarios,
+          this.verifyFeedback?.buildStep?.elapsedMs,
+        );
+        this.commitAndNotify();
+        const stepDelayMs = computeVerifyScenarioStepDelayMs(executedScenarios.length);
+
+        for (let stepIndex = 1; stepIndex <= executedScenarios.length; stepIndex += 1) {
+          const completed = await this.waitVerifyPlaybackDelay(stepDelayMs);
+          if (!completed || this.isStaleVerifyRun(runSeq, targetStageId)) {
+            return null;
+          }
+          const completedScenario = executedScenarios[stepIndex - 1];
+          this.onVerifyScenarioSnapshot?.(completedScenario?.snapshot ?? verifyResult.snapshot);
+          if (stepIndex < executedScenarios.length) {
+            this.verifyFeedback = advanceVerifyScenarioPlayback(
+              this.verifyFeedback,
+              stepIndex,
+              targetScenarios,
+            );
+            this.commitAndNotify();
+          }
+        }
+      }
+
       this.isVerifying = false;
-      this.verifyFeedback = applyVerificationResult(verifyResult);
+      this.verifyFeedback = applyVerificationResult(verifyResult, {
+        openModal: false,
+        buildStep: this.verifyFeedback?.buildStep,
+      });
 
       if (!verifyResult.passed) {
         this.diagnostics = verifyResult.failureDiagnostic ? [verifyResult.failureDiagnostic] : [];
@@ -690,6 +793,18 @@ export class WorkspaceCampaignSession {
       }
 
       await this.recordPrimaryVerifyPass(targetStageId, filesSnapshot);
+      const modalTimerId = setTimeout(() => {
+        this.verifyPlaybackTimers.delete(modalTimerId);
+        if (this.isStaleVerifyRun(runSeq, targetStageId)) {
+          return;
+        }
+        const nextModal = openVerifyFeedbackModal(this.verifyFeedback);
+        if (nextModal !== this.verifyFeedback) {
+          this.verifyFeedback = nextModal;
+          this.commitAndNotify();
+        }
+      }, VERIFY_CLEAR_MODAL_DELAY_MS);
+      this.verifyPlaybackTimers.add(modalTimerId);
 
       const regressedStageIds = await this.runPostVerifyRegression(
         runSeq,
@@ -703,6 +818,9 @@ export class WorkspaceCampaignSession {
 
       return { status: 'passed', result: verifyResult, regressedStageIds };
     } catch (err) {
+      if (this.activeVerifyRunId === verifyRunId) {
+        this.activeVerifyRunId = null;
+      }
       if (!this.isStaleVerifyRun(runSeq, targetStageId)) {
         this.isVerifying = false;
         this.commitAndNotify();
@@ -720,10 +838,41 @@ export class WorkspaceCampaignSession {
 
   dispose(): void {
     this.isDisposed = true;
+    this.clearVerifyPlaybackTimers();
     this.verifyRunSeq += 1;
+    this.activeVerifyRunId = null;
     this.isVerifying = false;
+    this.unsubscribeBuildVerifyProgress?.();
+    this.unsubscribeBuildVerifyProgress = null;
     this.clearPendingDebounceTimer();
     this.listeners.clear();
+  }
+
+  private clearVerifyPlaybackTimers(): void {
+    for (const timerId of this.verifyPlaybackTimers) {
+      clearTimeout(timerId);
+    }
+    this.verifyPlaybackTimers.clear();
+    for (const cancel of this.verifyPlaybackCancelResolvers) {
+      cancel();
+    }
+    this.verifyPlaybackCancelResolvers.clear();
+  }
+
+  private waitVerifyPlaybackDelay(delayMs: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      const cancel = () => {
+        this.verifyPlaybackCancelResolvers.delete(cancel);
+        resolve(false);
+      };
+      this.verifyPlaybackCancelResolvers.add(cancel);
+      const timerId = setTimeout(() => {
+        this.verifyPlaybackTimers.delete(timerId);
+        this.verifyPlaybackCancelResolvers.delete(cancel);
+        resolve(true);
+      }, delayMs);
+      this.verifyPlaybackTimers.add(timerId);
+    });
   }
 
   private isStaleVerifyRun(runSeq: number, targetStageId: string): boolean {
@@ -1018,10 +1167,12 @@ export class WorkspaceCampaignSession {
     this.breakpoints = [];
     this.dirtyPaths = new Set();
     this.clearCachedElf();
+    this.clearVerifyPlaybackTimers();
     this.isVerifying = false;
     this.diagnostics = [];
     this.verifyFeedback = null;
     this.verifyRunSeq += 1;
+    this.activeVerifyRunId = null;
     this.commitAndNotify();
     return ensured.added;
   }

@@ -61,6 +61,8 @@ export function getRv32TargetFlags(useHwFpu: boolean): readonly string[] {
 
 export const RV32IM_TARGET_FLAGS = [...RV32IM_BASE_FLAGS, '-O0'] as const;
 
+export type VerifyBuildProgressPhase = 'makefile' | 'compile' | 'link';
+
 export interface ToolchainRequestBase {
   files: Record<string, string>;
   entrySourcePath: string;
@@ -72,6 +74,7 @@ export interface ToolchainRequestBase {
   linkerScriptPath: string;
   includeDir: string;
   targetFlags: readonly string[];
+  onProgress?: (phase: VerifyBuildProgressPhase) => void;
 }
 
 export interface ToolchainCompileRequest extends ToolchainRequestBase {
@@ -122,6 +125,7 @@ export interface ToolchainActionPlan {
   syntaxCheckSteps?: readonly ToolchainSyntaxCheckStep[];
   compileSteps: readonly ToolchainCompileStep[];
   linkStep: ToolchainLinkStep;
+  onProgress?: (phase: VerifyBuildProgressPhase) => void;
 }
 
 export interface ToolchainRunner {
@@ -226,6 +230,7 @@ export function createBuildActionPlan(request: ToolchainCompileRequest): Toolcha
   return {
     files: request.files,
     ...(request.cachedObjectsByPath ? { cachedObjectsByPath: request.cachedObjectsByPath } : {}),
+    ...(request.onProgress ? { onProgress: request.onProgress } : {}),
     compileSteps: [
       ...sources.map((sourcePath) => ({
         sourcePath,
@@ -259,6 +264,7 @@ export function createVerifyActionPlan(request: ToolchainVerifyRequest): Toolcha
   return {
     files: request.files,
     cachedObjectsByPath: {},
+    ...(request.onProgress ? { onProgress: request.onProgress } : {}),
     syntaxCheckSteps: [
       createContractSyntaxCheckStep(
         request.entrySourcePath,
@@ -300,6 +306,11 @@ export interface MakefileBuildOptions {
   makefilePath?: string;
   target?: string;
   cache?: IncrementalBuildCache;
+  onProgress?: (phase: VerifyBuildProgressPhase) => void;
+}
+
+export interface EngineBuildVerifyOptions {
+  onProgress?: (phase: VerifyBuildProgressPhase) => void;
 }
 
 export interface BuildFailureResult {
@@ -490,6 +501,7 @@ export class BuildEngine {
     vfs: WorkspaceVfs,
     options: MakefileBuildOptions = {},
   ): Promise<BuildResult> {
+    options.onProgress?.('makefile');
     const prep = this.prepareMakefileBuildContext(vfs, options);
     if (!prep.ok) {
       return prep.error;
@@ -544,6 +556,7 @@ export class BuildEngine {
     const output = await this.toolchain.executePlan({
       files,
       cachedObjectsByPath,
+      ...(options.onProgress ? { onProgress: options.onProgress } : {}),
       compileSteps,
       linkStep: {
         linkerScriptPath: 'system/linker.ld',
@@ -764,7 +777,11 @@ export class BuildEngine {
    * Builds the B3 cycle-benchmark verification harness using CFLAGS and module rules
    * extracted from the player's Makefile (without requiring edits to main.c).
    */
-  private async buildB3VerifyFromMakefile(vfs: WorkspaceVfs): Promise<BuildResult> {
+  private async buildB3VerifyFromMakefile(
+    vfs: WorkspaceVfs,
+    options?: EngineBuildVerifyOptions,
+  ): Promise<BuildResult> {
+    options?.onProgress?.('makefile');
     const prep = this.prepareMakefileBuildContext(vfs);
     if (!prep.ok) {
       return prep.error;
@@ -803,6 +820,7 @@ export class BuildEngine {
 
     const output = await this.toolchain.executePlan({
       files,
+      ...(options?.onProgress ? { onProgress: options.onProgress } : {}),
       syntaxCheckSteps: [
         createContractSyntaxCheckStep(
           'src/b3_filter_lab.c',
@@ -834,11 +852,11 @@ export class BuildEngine {
     vfs: WorkspaceVfs,
     stageId: string,
     buildConfig?: BuildConfiguration,
-    makefileOptions?: MakefileBuildOptions,
+    makefileOptions?: MakefileBuildOptions & EngineBuildVerifyOptions,
   ): Promise<BuildResult> {
     const policy = getStagePolicy(stageId);
     if (policy.verifyKind === 'b3_fpu_makefile') {
-      return this.buildB3VerifyFromMakefile(vfs);
+      return this.buildB3VerifyFromMakefile(vfs, makefileOptions);
     }
     if (policy.buildMode === 'makefile_ssot') {
       const res = await this.buildFromMakefile(vfs, makefileOptions);
@@ -882,6 +900,7 @@ export class BuildEngine {
         linkerScriptPath: 'system/linker.ld',
         includeDir: 'system/include',
         entrySymbol: '__verify_main',
+        ...(makefileOptions?.onProgress ? { onProgress: makefileOptions.onProgress } : {}),
       }),
     );
 

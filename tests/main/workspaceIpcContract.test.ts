@@ -30,6 +30,7 @@ const BRIDGE_METHOD_INVOKERS: BridgeMethodInvokers = {
     api.importSaveZip({ zipBytes: new Uint8Array(), mode: 'new' }),
   buildProject: (api) => api.buildProject([], 'stage-1'),
   buildVerify: (api) => api.buildVerify([], 'stage-1'),
+  onBuildVerifyProgress: (api) => api.onBuildVerifyProgress(() => {})(),
   openAuxiliaryWindow: (api) => api.openAuxiliaryWindow({ kind: 'scope' }),
   closeAuxiliaryWindow: (api) => api.closeAuxiliaryWindow('win-1'),
   closeAllAuxiliaryWindows: (api) => api.closeAllAuxiliaryWindows(),
@@ -51,6 +52,7 @@ const BRIDGE_METHOD_INVOKERS: BridgeMethodInvokers = {
 };
 
 const MAIN_TO_RENDERER_EVENT_CHANNELS = new Set<string>([
+  IPC_CHANNELS.BUILD_VERIFY_PROGRESS_EVENT,
   IPC_CHANNELS.AUX_CLOSED_EVENT,
   IPC_CHANNELS.AUX_SYNC_REQUESTED_EVENT,
   IPC_CHANNELS.UPDATE_STATUS_EVENT,

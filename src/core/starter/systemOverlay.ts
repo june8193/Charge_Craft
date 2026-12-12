@@ -561,6 +561,15 @@ __verify_set_pp_mv:
   ecall
   ret
 .size __verify_set_pp_mv, . - __verify_set_pp_mv
+
+.globl __verify_scenario_pass
+.type __verify_scenario_pass, @function
+__verify_scenario_pass:
+  /* a0: scenarioId */
+  li a7, 7
+  ecall
+  ret
+.size __verify_scenario_pass, . - __verify_scenario_pass
 `,
 );
 
@@ -579,6 +588,7 @@ const VERIFY_HARNESS_0_1_C = `#include <stdint.h>
 #define GPIO_OUT (*(volatile uint32_t *)0x40001004u)
 
 extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+extern void __verify_scenario_pass(uint32_t scenario_id);
 
 static void assert_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
   if (actual != expected) {
@@ -593,9 +603,11 @@ int verify_main(void) {
 
   /* Scenario 1: Pin 1 DIR output setup while preserving adjacent bits */
   assert_eq(1u, 0x0000A5F2u, GPIO_DIR);
+  __verify_scenario_pass(1u);
 
   /* Scenario 2: Pin 1 STATUS_LED ON while preserving adjacent bits */
   assert_eq(2u, 0x00005A0Au, GPIO_OUT);
+  __verify_scenario_pass(2u);
 
   __verify_report(0u, 2u, 0u, 0u);
   return 0;
@@ -621,6 +633,7 @@ const VERIFY_HARNESS_1_1_BITMASK_C = `#include <stdbool.h>
 
 extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
 extern void __verify_set_aux(uint32_t on);
+extern void __verify_scenario_pass(uint32_t scenario_id);
 
 static void assert_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
   if (actual != expected) {
@@ -647,6 +660,7 @@ int verify_main(void) {
     reg_set_bit(&sram_reg, b);
   }
   assert_eq(1u, 0x1234FFFFu, sram_reg);
+  __verify_scenario_pass(1u);
 
   /* Scenario 2: reg_clear_bit SRAM bit 0~31 boundaries + adjacent preservation */
   sram_reg = 0xFFFFFFFFu;
@@ -656,6 +670,7 @@ int verify_main(void) {
   assert_eq(2u, 0x7FFFFFFEu, sram_reg);
   reg_clear_bit(&sram_reg, 16u);
   assert_eq(2u, 0x7FFEFFFEu, sram_reg);
+  __verify_scenario_pass(2u);
 
   /* Scenario 3: reg_write_bit (true/false) SRAM bit 0~31 + adjacent preservation */
   sram_reg = 0x00FF00FFu;
@@ -665,6 +680,7 @@ int verify_main(void) {
   assert_eq(3u, 0x80FF00FEu, sram_reg);
   reg_write_bit(&sram_reg, 31u, false);
   assert_eq(3u, 0x00FF00FEu, sram_reg);
+  __verify_scenario_pass(3u);
 
   /* Scenario 4: reg_read_bit (const volatile uint32_t *) SRAM bit 0~31 */
   sram_reg = 0x80010001u;
@@ -674,6 +690,7 @@ int verify_main(void) {
   assert_eq(4u, 1u, reg_read_bit(ro_ptr, 16u) ? 1u : 0u);
   assert_eq(4u, 0u, reg_read_bit(ro_ptr, 30u) ? 1u : 0u);
   assert_eq(4u, 1u, reg_read_bit(ro_ptr, 31u) ? 1u : 0u);
+  __verify_scenario_pass(4u);
 
   /* Scenario 5: GPIO MMIO DIR, OUT, IN integration */
   GPIO_DIR = 0x0000A4F0u;
@@ -690,6 +707,7 @@ int verify_main(void) {
   assert_eq(5u, 0u, reg_read_bit(&GPIO_IN, 8u) ? 1u : 0u);
   __verify_set_aux(1u);
   assert_eq(5u, 1u, reg_read_bit(&GPIO_IN, 8u) ? 1u : 0u);
+  __verify_scenario_pass(5u);
 
   __verify_report(0u, 5u, 0u, 0u);
   return 0;
@@ -718,6 +736,7 @@ const VERIFY_HARNESS_1_1_C = `#include <stdbool.h>
 #define GPIO_OUT (*(volatile uint32_t *)0x40001004u)
 
 extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+extern void __verify_scenario_pass(uint32_t scenario_id);
 
 static void assert_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
   if (actual != expected) {
@@ -730,36 +749,43 @@ int verify_main(void) {
   GPIO_DIR = 0x0000A5F0u;
   gpio_init_outputs();
   assert_eq(1u, 0x0000A5F7u, GPIO_DIR);
+  __verify_scenario_pass(1u);
 
   /* Scenario 2: STATUS_LED (Pin 1) ON without clobbering adjacent bits */
   GPIO_OUT = 0x00005A08u;
   gpio_set_status_led(true);
   assert_eq(2u, 0x00005A0Au, GPIO_OUT);
+  __verify_scenario_pass(2u);
 
   /* Scenario 3: STATUS_LED (Pin 1) OFF without clobbering adjacent bits */
   GPIO_OUT = 0x00005A0Fu;
   gpio_set_status_led(false);
   assert_eq(3u, 0x00005A0Du, GPIO_OUT);
+  __verify_scenario_pass(3u);
 
   /* Scenario 4: FAULT_LED (Pin 2) ON without clobbering adjacent bits */
   GPIO_OUT = 0x00003C03u;
   gpio_set_fault_led(true);
   assert_eq(4u, 0x00003C07u, GPIO_OUT);
+  __verify_scenario_pass(4u);
 
   /* Scenario 5: FAULT_LED (Pin 2) OFF without clobbering adjacent bits */
   GPIO_OUT = 0x00003C07u;
   gpio_set_fault_led(false);
   assert_eq(5u, 0x00003C03u, GPIO_OUT);
+  __verify_scenario_pass(5u);
 
   /* Scenario 6: CONTACTOR_COIL (Pin 0) ON without clobbering adjacent bits */
   GPIO_OUT = 0x00007E06u;
   gpio_set_contactor_coil(true);
   assert_eq(6u, 0x00007E07u, GPIO_OUT);
+  __verify_scenario_pass(6u);
 
   /* Scenario 7: CONTACTOR_COIL (Pin 0) OFF without clobbering adjacent bits */
   GPIO_OUT = 0x00007E07u;
   gpio_set_contactor_coil(false);
   assert_eq(7u, 0x00007E06u, GPIO_OUT);
+  __verify_scenario_pass(7u);
 
   /* Scenario 8: Sequential bit-safe / BSRR toggle */
   GPIO_OUT = 0x0000A000u;
@@ -775,6 +801,7 @@ int verify_main(void) {
   assert_eq(8u, 0x0000A001u, GPIO_OUT);
   gpio_set_contactor_coil(false);
   assert_eq(8u, 0x0000A000u, GPIO_OUT);
+  __verify_scenario_pass(8u);
 
   __verify_report(0u, 8u, 0u, 0u);
   return 0;
@@ -801,6 +828,7 @@ const VERIFY_HARNESS_1_2_C = `#include <stdbool.h>
 
 extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
 extern void __verify_set_aux(uint32_t on);
+extern void __verify_scenario_pass(uint32_t scenario_id);
 
 static void assert_bool(uint32_t scenario_id, bool expected, bool actual) {
   if (actual != expected) {
@@ -814,16 +842,19 @@ int verify_main(void) {
   GPIO_OUT = 0x00000007u;
   __verify_set_aux(0u);
   assert_bool(1u, false, gpio_read_aux());
+  __verify_scenario_pass(1u);
 
   /* Scenario 2: AUX HIGH (1) while output pins are LOW */
   GPIO_OUT = 0x00000000u;
   __verify_set_aux(1u);
   assert_bool(2u, true, gpio_read_aux());
+  __verify_scenario_pass(2u);
 
   /* Scenario 3: AUX HIGH (1) while output pins 0..2 are HIGH */
   GPIO_OUT = 0x00000007u;
   __verify_set_aux(1u);
   assert_bool(3u, true, gpio_read_aux());
+  __verify_scenario_pass(3u);
 
   /* Scenario 4: Real-time LOW <-> HIGH toggle tracking without stale caching */
   __verify_set_aux(0u);
@@ -832,6 +863,7 @@ int verify_main(void) {
   assert_bool(4u, true, gpio_read_aux());
   __verify_set_aux(0u);
   assert_bool(4u, false, gpio_read_aux());
+  __verify_scenario_pass(4u);
 
   __verify_report(0u, 4u, 0u, 0u);
   return 0;
@@ -991,6 +1023,7 @@ extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expe
 extern uint32_t __verify_uart_len(void);
 extern uint32_t __verify_uart_byte(uint32_t index);
 extern void __verify_uart_clear(void);
+extern void __verify_scenario_pass(uint32_t scenario_id);
 
 static void assert_uart_str(uint32_t scenario_id, const char *expected) {
   uint32_t exp_len = 0u;
@@ -1017,22 +1050,26 @@ int verify_main(void) {
   uart0_putc('B');
   uart0_putc('C');
   assert_uart_str(1u, "ABC");
+  __verify_scenario_pass(1u);
 
   /* Scenario 2: uart0_puts string + empty string */
   __verify_uart_clear();
   uart0_puts("");
   uart0_puts("EVSE:OK\\n");
   assert_uart_str(2u, "EVSE:OK\\n");
+  __verify_scenario_pass(2u);
 
   /* Scenario 3: uart0_put_dec(0) */
   __verify_uart_clear();
   uart0_put_dec(0);
   assert_uart_str(3u, "0");
+  __verify_scenario_pass(3u);
 
   /* Scenario 4: uart0_put_dec positive integer */
   __verify_uart_clear();
   uart0_put_dec(12345);
   assert_uart_str(4u, "12345");
+  __verify_scenario_pass(4u);
 
   /* Scenario 5: uart0_put_dec negative integer & INT32_MIN */
   __verify_uart_clear();
@@ -1040,6 +1077,7 @@ int verify_main(void) {
   uart0_putc(',');
   uart0_put_dec((int32_t)(-2147483647 - 1));
   assert_uart_str(5u, "-9876,-2147483648");
+  __verify_scenario_pass(5u);
 
   __verify_report(0u, 5u, 0u, 0u);
   return 0;
@@ -1064,6 +1102,7 @@ const VERIFY_HARNESS_1_4_C = `#include <stdint.h>
 extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
 extern void __verify_set_cp_mv(int32_t mv);
 extern void __verify_set_pp_mv(int32_t mv);
+extern void __verify_scenario_pass(uint32_t scenario_id);
 
 static void assert_i32_eq(uint32_t scenario_id, int32_t expected, int32_t actual) {
   if (actual != expected) {
@@ -1077,6 +1116,7 @@ int verify_main(void) {
   assert_i32_eq(1u, 3548, (int32_t)adc0_read_raw(0u));
   __verify_set_cp_mv(0);
   assert_i32_eq(1u, 2048, (int32_t)adc0_read_raw(0u));
+  __verify_scenario_pass(1u);
 
   /* Scenario 2: CP bipolar mV scaling (+12V / +9V / +6V / 0V / -12V) */
   __verify_set_cp_mv(12000);
@@ -1089,6 +1129,7 @@ int verify_main(void) {
   assert_i32_eq(2u, 0, adc0_read_cp_mv());
   __verify_set_cp_mv(-12000);
   assert_i32_eq(2u, -12000, adc0_read_cp_mv());
+  __verify_scenario_pass(2u);
 
   /* Scenario 3: PP unipolar mV scaling (3300 mV, 1980 mV, 726 mV, 0 mV) */
   __verify_set_pp_mv(3300);
@@ -1099,6 +1140,7 @@ int verify_main(void) {
   assert_i32_eq(3u, 726, adc0_read_pp_mv());
   __verify_set_pp_mv(0);
   assert_i32_eq(3u, 0, adc0_read_pp_mv());
+  __verify_scenario_pass(3u);
 
   /* Scenario 4: Unassigned channel returns 0 & CH0/CH1 isolation */
   __verify_set_cp_mv(9000);
@@ -1106,6 +1148,7 @@ int verify_main(void) {
   assert_i32_eq(4u, 0, (int32_t)adc0_read_raw(2u));
   assert_i32_eq(4u, 9000, adc0_read_cp_mv());
   assert_i32_eq(4u, 1320, adc0_read_pp_mv());
+  __verify_scenario_pass(4u);
 
   __verify_report(0u, 4u, 0u, 0u);
   return 0;
@@ -1126,6 +1169,7 @@ extern uint32_t __verify_uart_byte(uint32_t index);
 extern void __verify_uart_clear(void);
 extern void __verify_set_cp_mv(int32_t mv);
 extern void __verify_set_pp_mv(int32_t mv);
+extern void __verify_scenario_pass(uint32_t scenario_id);
 
 static void assert_u32_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
   if (actual != expected) {
@@ -1173,6 +1217,7 @@ int verify_main(void) {
   gpio_set_fault_led(false);
   gpio_set_contactor_coil(false);
   assert_u32_eq(1u, 0x5500u, HARNESS_GPIO_OUT);
+  __verify_scenario_pass(1u);
 
   /* Scenario 2 (1-2 cumulative): gpio_read_aux() LOW/HIGH toggle */
   __verify_set_aux(0u);
@@ -1181,6 +1226,7 @@ int verify_main(void) {
   assert_u32_eq(2u, 1u, gpio_read_aux() ? 1u : 0u);
   __verify_set_aux(0u);
   assert_u32_eq(2u, 0u, gpio_read_aux() ? 1u : 0u);
+  __verify_scenario_pass(2u);
 
   /* Scenario 3 (1-3 cumulative): UART0 putc/puts/put_dec */
   __verify_uart_clear();
@@ -1188,6 +1234,7 @@ int verify_main(void) {
   uart0_put_dec(-42);
   uart0_putc('\\n');
   assert_uart_eq(3u, "CH1:-42\\n");
+  __verify_scenario_pass(3u);
 
   /* Scenario 4 (1-4 cumulative): ADC0 CP/PP scaling & unassigned channel */
   __verify_set_cp_mv(9000);
@@ -1195,6 +1242,7 @@ int verify_main(void) {
   assert_i32_eq(4u, 9000, adc0_read_cp_mv());
   assert_i32_eq(4u, 1980, adc0_read_pp_mv());
   assert_u32_eq(4u, 0u, (uint32_t)adc0_read_raw(2u));
+  __verify_scenario_pass(4u);
 
   /* Scenario 5 (1-5 POST PASS): AUX=0, CP=+12V+-1V (12000, 11000, 13000) */
   __verify_set_aux(0u);
@@ -1215,6 +1263,7 @@ int verify_main(void) {
   __verify_uart_clear();
   assert_u32_eq(5u, 1u, post_run() ? 1u : 0u);
   assert_uart_eq(5u, "POST:PASS CP=13000\\n");
+  __verify_scenario_pass(5u);
 
   /* Scenario 6 (1-5 POST FAIL): AUX=1 stuck relay detected */
   __verify_set_aux(1u);
@@ -1225,6 +1274,7 @@ int verify_main(void) {
   assert_u32_eq(6u, 0u, post_run() ? 1u : 0u);
   assert_u32_eq(6u, 0x4u, HARNESS_GPIO_OUT & 0x7u);
   assert_uart_eq(6u, "POST:FAIL AUX=1 CP=12000\\n");
+  __verify_scenario_pass(6u);
 
   /* Scenario 7 (1-5 POST FAIL): CP out of +12V+-1V range */
   __verify_set_aux(0u);
@@ -1244,6 +1294,7 @@ int verify_main(void) {
   __verify_uart_clear();
   assert_u32_eq(7u, 0u, post_run() ? 1u : 0u);
   assert_uart_eq(7u, "POST:FAIL AUX=0 CP=-12000\\n");
+  __verify_scenario_pass(7u);
 
   __verify_report(0u, 7u, 0u, 0u);
   return 0;
@@ -1266,6 +1317,7 @@ const VERIFY_HARNESS_2_1_C = `#include <stdint.h>
 #include "verify_contract_2_1.h"
 
 extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+extern void __verify_scenario_pass(uint32_t scenario_id);
 
 static void assert_u32_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
   if (expected != actual) {
@@ -1276,12 +1328,15 @@ static void assert_u32_eq(uint32_t scenario_id, uint32_t expected, uint32_t actu
 int verify_main(void) {
   /* Scenario 1: Macro collision resolved (PREP_CP_SCALE_MV == 8u) */
   assert_u32_eq(1u, 8u, prep_lab_get_cp_scale());
+  __verify_scenario_pass(1u);
 
   /* Scenario 2: Header guard & -I include path resolved (BoardPrepConfig.baud_div == 104u) */
   assert_u32_eq(2u, 104u, prep_lab_get_baud_div());
+  __verify_scenario_pass(2u);
 
   /* Scenario 3: Combined checksum == 112u */
   assert_u32_eq(3u, 112u, prep_lab_checksum());
+  __verify_scenario_pass(3u);
 
   __verify_report(0u, 3u, 0u, 0u);
   return 0;
@@ -1308,6 +1363,7 @@ const VERIFY_HARNESS_2_2_C = `#include <stdint.h>
 #include "verify_contract_2_2.h"
 
 extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+extern void __verify_scenario_pass(uint32_t scenario_id);
 
 static void assert_u32_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
   if (expected != actual) {
@@ -1320,6 +1376,7 @@ int verify_main(void) {
   hal_status_reset();
   assert_u32_eq(1u, 0u, hal_status_get_count());
   assert_u32_eq(1u, 0u, g_hal_status_count);
+  __verify_scenario_pass(1u);
 
   /* Scenario 2: Step increments both getter and extern counter */
   hal_status_step();
@@ -1327,10 +1384,12 @@ int verify_main(void) {
   hal_status_step();
   assert_u32_eq(2u, 3u, hal_status_get_count());
   assert_u32_eq(2u, 3u, g_hal_status_count);
+  __verify_scenario_pass(2u);
 
   /* Scenario 3: Shared extern flag across split .c modules */
   assert_u32_eq(3u, 1u, hal_client_probe());
   assert_u32_eq(3u, 1u, g_hal_duplicate_flag);
+  __verify_scenario_pass(3u);
 
   __verify_report(0u, 3u, 0u, 0u);
   return 0;
@@ -1351,6 +1410,7 @@ const VERIFY_HARNESS_B1_C = `#include <stdint.h>
 #include "verify_contract_b1.h"
 
 extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+extern void __verify_scenario_pass(uint32_t scenario_id);
 
 int verify_main(void) {
   /* Scenario 1: Poll SYS->CYCLE_LO under -O2 without hanging */
@@ -1358,12 +1418,14 @@ int verify_main(void) {
   if (delta < 40u) {
     __verify_report(1u, 1u, 40u, delta);
   }
+  __verify_scenario_pass(1u);
 
   /* Scenario 2: Second poll succeeds deterministically */
   uint32_t delta2 = b1_wait_sys_cycle_delta(60u);
   if (delta2 < 60u) {
     __verify_report(1u, 2u, 60u, delta2);
   }
+  __verify_scenario_pass(2u);
 
   __verify_report(0u, 2u, 0u, 0u);
   return 0;
@@ -1386,6 +1448,7 @@ const VERIFY_HARNESS_B3_C = `#include <stdint.h>
 #include "verify_contract_b3.h"
 
 extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+extern void __verify_scenario_pass(uint32_t scenario_id);
 
 #define B3_CYCLE_BUDGET 30000u
 
@@ -1408,11 +1471,13 @@ int verify_main(void) {
   if (st.temp_c < 44.5f || st.temp_c > 45.5f) {
     __verify_report(1u, 1u, 45000u, (uint32_t)(st.temp_c * 1000.0f));
   }
+  __verify_scenario_pass(1u);
 
   /* Scenario 2: Cycle budget (Soft-Float or double promotion exceeds 30,000 cycles) */
   if (elapsed > B3_CYCLE_BUDGET) {
     __verify_report(1u, 2u, B3_CYCLE_BUDGET, elapsed);
   }
+  __verify_scenario_pass(2u);
 
   __verify_report(0u, 2u, 0u, elapsed);
   return 0;
@@ -1451,6 +1516,7 @@ const VERIFY_HARNESS_2_3_C = `#include <stdbool.h>
 #define TIM0_CNT      (*(volatile uint32_t *)0x40005018u)
 
 extern void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual);
+extern void __verify_scenario_pass(uint32_t scenario_id);
 
 static void assert_eq(uint32_t scenario_id, uint32_t expected, uint32_t actual) {
   if (actual != expected) {
@@ -1490,6 +1556,7 @@ int verify_main(void) {
   assert_eq(1u, 0x3u, TIM0_CR & 0x3u);
   assert_eq(1u, 1u, IRQ_CTRL_IER & 1u);
   assert_eq(1u, 1u, IRQ_CTRL_GIE & 1u);
+  __verify_scenario_pass(1u);
 
   /* Scenario 2: 1kHz periodic ISR_TIM0 tick count (no missed IRQ or infinite W1C re-entry) */
   uint32_t t0 = tim0_get_tick_count();
@@ -1505,6 +1572,7 @@ int verify_main(void) {
   if (delta2 < 1u || delta2 > 3u) {
     __verify_report(1u, 2u, 2u, delta2);
   }
+  __verify_scenario_pass(2u);
 
   /* Scenario 3: Duty precision (25% = 250, 80% = 800, 50% = 500) & CP PWM polarity */
   tim0_set_duty_permille(250u);
@@ -1532,6 +1600,7 @@ int verify_main(void) {
   if (cp_lo_80 > -11000) {
     __verify_report(1u, 3u, (uint32_t)(-12000), (uint32_t)cp_lo_80);
   }
+  __verify_scenario_pass(3u);
 
   /* Scenario 4: DC (+12V/-12V) <-> PWM mode switching */
   tim0_set_dc_mode(false);
@@ -1550,6 +1619,7 @@ int verify_main(void) {
 
   tim0_init_pwm_1khz(500u);
   assert_eq(4u, 0x3u, TIM0_CR & 0x3u);
+  __verify_scenario_pass(4u);
 
   __verify_report(0u, 4u, 0u, 0u);
   return 0;
@@ -1584,6 +1654,7 @@ const VERIFY_HARNESS_2_4_C = `#include <stdbool.h>
 #define TIM0_CCR      (*(volatile uint32_t *)0x4000500Cu)
 
 #define VERIFY_SYSCALL_SET_CP_MV 5u
+#define VERIFY_SYSCALL_SCENARIO_PASS 7u
 
 static inline void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual) {
   register uint32_t a0 __asm__("a0") = status;
@@ -1597,6 +1668,12 @@ static inline void __verify_report(uint32_t status, uint32_t scenario_id, uint32
 static inline void __verify_set_cp_mv(int32_t mv) {
   register uint32_t a7 __asm__("a7") = VERIFY_SYSCALL_SET_CP_MV;
   register uint32_t a0 __asm__("a0") = (uint32_t)mv;
+  __asm__ volatile("ecall" : : "r"(a7), "r"(a0) : "memory");
+}
+
+static inline void __verify_scenario_pass(uint32_t scenario_id) {
+  register uint32_t a7 __asm__("a7") = VERIFY_SYSCALL_SCENARIO_PASS;
+  register uint32_t a0 __asm__("a0") = scenario_id;
   __asm__ volatile("ecall" : : "r"(a7), "r"(a0) : "memory");
 }
 
@@ -1627,6 +1704,7 @@ int verify_main(void) {
   assert_eq(1u, 1u, (ADC0_CR >> 5) & 0x1u);
   assert_eq(1u, 1u, (IRQ_CTRL_IER >> 1) & 0x1u);
   assert_eq(1u, 1u, IRQ_CTRL_GIE & 0x1u);
+  __verify_scenario_pass(1u);
 
   /* Scenario 2: Periodic ISR_ADC0 triggers without software START */
   uint32_t c0 = cp_adc_get_sample_count();
@@ -1636,6 +1714,7 @@ int verify_main(void) {
   if (delta < 3u || delta > 10u) {
     __verify_report(1u, 2u, 6u, delta);
   }
+  __verify_scenario_pass(2u);
 
   /* Scenario 3: +9V EV state (25% duty) peak separation (+9000mV / -12000mV) */
   int32_t pos9 = cp_adc_get_pos_peak_mv();
@@ -1646,6 +1725,7 @@ int verify_main(void) {
   if (neg9 < -12300 || neg9 > -11700) {
     __verify_report(1u, 3u, (uint32_t)(-12000), (uint32_t)neg9);
   }
+  __verify_scenario_pass(3u);
 
   /* Scenario 4: +6V EV state (50% duty) dynamic peak tracking (+6000mV / -12000mV) */
   __verify_set_cp_mv(6000);
@@ -1659,6 +1739,7 @@ int verify_main(void) {
   if (neg6 < -12300 || neg6 > -11700) {
     __verify_report(1u, 4u, (uint32_t)(-12000), (uint32_t)neg6);
   }
+  __verify_scenario_pass(4u);
 
   __verify_report(0u, 4u, 0u, 0u);
   return 0;
@@ -1681,6 +1762,7 @@ const VERIFY_HARNESS_2_5_C = `#include <stdbool.h>
 #define TIM0_CCR      (*(volatile uint32_t *)0x4000500Cu)
 
 #define VERIFY_SYSCALL_SET_CP_MV 5u
+#define VERIFY_SYSCALL_SCENARIO_PASS 7u
 
 static inline void __verify_report(uint32_t status, uint32_t scenario_id, uint32_t expected, uint32_t actual) {
   register uint32_t a0 __asm__("a0") = status;
@@ -1694,6 +1776,12 @@ static inline void __verify_report(uint32_t status, uint32_t scenario_id, uint32
 static inline void __verify_set_cp_mv(int32_t mv) {
   register uint32_t a7 __asm__("a7") = VERIFY_SYSCALL_SET_CP_MV;
   register uint32_t a0 __asm__("a0") = (uint32_t)mv;
+  __asm__ volatile("ecall" : : "r"(a7), "r"(a0) : "memory");
+}
+
+static inline void __verify_scenario_pass(uint32_t scenario_id) {
+  register uint32_t a7 __asm__("a7") = VERIFY_SYSCALL_SCENARIO_PASS;
+  register uint32_t a0 __asm__("a0") = scenario_id;
   __asm__ volatile("ecall" : : "r"(a7), "r"(a0) : "memory");
 }
 
@@ -1735,6 +1823,7 @@ int verify_main(void) {
   if (tick_delta < 2u || tick_delta > 4u) {
     __verify_report(1u, 1u, 3u, tick_delta);
   }
+  __verify_scenario_pass(1u);
 
   /* Scenario 2 (2-3 cumulative): Duty precision & DC (+12V/-12V) mode switching */
   tim0_set_duty_permille(250u);
@@ -1751,6 +1840,7 @@ int verify_main(void) {
   if (dc_neg > -11000) {
     __verify_report(1u, 2u, (uint32_t)(-12000), (uint32_t)dc_neg);
   }
+  __verify_scenario_pass(2u);
 
   /* Scenario 3 (2-4 cumulative): TIM0 TRGO -> ADC0 hardware trigger & ISR_ADC0 */
   __verify_set_cp_mv(9000);
@@ -1770,6 +1860,7 @@ int verify_main(void) {
   if (sample_delta < 3u || sample_delta > 10u) {
     __verify_report(1u, 3u, 6u, sample_delta);
   }
+  __verify_scenario_pass(3u);
 
   /* Scenario 4 (2-4 cumulative): +9V EV state peak separation (5us settling avoided) */
   int32_t pos9 = cp_adc_get_pos_peak_mv();
@@ -1780,6 +1871,7 @@ int verify_main(void) {
   if (neg9 < -12300 || neg9 > -11700) {
     __verify_report(1u, 4u, (uint32_t)(-12000), (uint32_t)neg9);
   }
+  __verify_scenario_pass(4u);
 
   /* Scenario 5 (2-5 integrated): +6V dynamic tracking + live duty update */
   __verify_set_cp_mv(6000);
@@ -1795,6 +1887,7 @@ int verify_main(void) {
   }
   tim0_set_duty_permille(800u);
   assert_eq(5u, 800u, TIM0_CCR);
+  __verify_scenario_pass(5u);
 
   __verify_report(0u, 5u, 0u, 0u);
   return 0;

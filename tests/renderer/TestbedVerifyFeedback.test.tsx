@@ -3,7 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { SimulationSnapshot } from '../../src/core/simulation/SimulationSession';
 import { TestbedStage } from '../../src/renderer/workbench/TestbedStage';
-import type { VerifyFeedbackState } from '../../src/renderer/workbench/verifyFeedbackModel';
+import { VerifyScenarioList } from '../../src/renderer/workbench/VerifyScenarioList';
+import {
+  advanceVerifyBuildPhase,
+  advanceVerifyScenarioPlayback,
+  createVerifyBuildingState,
+  startVerifyScenarioTesting,
+  type VerifyFeedbackState,
+} from '../../src/renderer/workbench/verifyFeedbackModel';
 
 const BASE_SNAPSHOT: SimulationSnapshot = {
   status: 'halted',
@@ -263,5 +270,187 @@ describe('TestbedStage inline verify feedback card', () => {
 
     fireEvent.click(screen.getByTestId('verify-feedback-regression-tech-tree-btn'));
     expect(onOpenTechTree).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps card hidden before Verify, opens in BUILDING -> TESTING, shows tick bar previews, build row, auto-scroll, and disables Sandbox Run', () => {
+    const scrollIntoViewSpy = vi.fn();
+    const origScrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoViewSpy;
+
+    try {
+      const { rerender } = renderTestbed({
+        stageId: '3-1',
+        verifyFeedback: null,
+        isVerifying: false,
+      });
+
+      expect(screen.queryByTestId('testbed-verify-feedback-card')).not.toBeInTheDocument();
+      expect(screen.getByTestId('sandbox-run-btn')).not.toBeDisabled();
+
+      const building = createVerifyBuildingState('3-1');
+      rerender(
+        <TestbedStage
+          stageId="3-1"
+          snapshot={BASE_SNAPSHOT}
+          speed={1}
+          isBuilding={false}
+          isVerifying={true}
+          onRun={vi.fn()}
+          onPause={vi.fn()}
+          onReset={vi.fn()}
+          onVerify={vi.fn()}
+          onChangeSpeed={vi.fn()}
+          onToggleAux={vi.fn()}
+          verifyFeedback={building}
+        />,
+      );
+
+      expect(screen.getByTestId('sandbox-run-btn')).toBeDisabled();
+      const card = screen.getByTestId('testbed-verify-feedback-card');
+      expect(card.querySelector('.cc-verify-status')).toHaveTextContent('BUILDING');
+      expect(screen.getByTestId('verify-feedback-build-row')).toHaveTextContent('펌웨어 빌드');
+      expect(screen.getByTestId('verify-feedback-build-row')).toHaveTextContent(
+        '1/3 Makefile 확인…',
+      );
+      expect(screen.getByTestId('verify-tick-build')).toHaveClass('is-running');
+      expect(screen.getByTestId('verify-tick-scenario-1')).toHaveClass('is-pending');
+
+      // Hover & focus tick cells to verify 1-line item name preview
+      fireEvent.mouseEnter(screen.getByTestId('verify-tick-scenario-1'));
+      expect(screen.getByTestId('verify-tick-preview')).toHaveTextContent(
+        building.scenarios[0]!.name,
+      );
+      fireEvent.focus(screen.getByTestId('verify-tick-build'));
+      expect(screen.getByTestId('verify-tick-preview')).toHaveTextContent('펌웨어 빌드');
+
+      const compilePhase = advanceVerifyBuildPhase(building, 'compile');
+      const testing = startVerifyScenarioTesting(
+        compilePhase,
+        [
+          { id: 1, name: building.scenarios[0]!.name, status: 'passed' },
+          {
+            id: 2,
+            name: building.scenarios[1]?.name ?? 'Scenario 2',
+            status: 'failed',
+            failureSummary: 'CP 9V 응답 불일치',
+          },
+        ],
+        125,
+      );
+      const step2 = advanceVerifyScenarioPlayback(testing, 2, [
+        { id: 1, name: building.scenarios[0]!.name, status: 'passed' },
+        {
+          id: 2,
+          name: building.scenarios[1]?.name ?? 'Scenario 2',
+          status: 'failed',
+          failureSummary: 'CP 9V 응답 불일치',
+        },
+      ]);
+
+      rerender(
+        <TestbedStage
+          stageId="3-1"
+          snapshot={BASE_SNAPSHOT}
+          speed={1}
+          isBuilding={false}
+          isVerifying={true}
+          onRun={vi.fn()}
+          onPause={vi.fn()}
+          onReset={vi.fn()}
+          onVerify={vi.fn()}
+          onChangeSpeed={vi.fn()}
+          onToggleAux={vi.fn()}
+          verifyFeedback={step2}
+        />,
+      );
+
+      expect(card.querySelector('.cc-verify-status')).toHaveTextContent('TESTING');
+      expect(screen.getByTestId('verify-feedback-build-row')).toHaveTextContent('완료 (125 ms)');
+      expect(screen.getByTestId('verify-tick-build')).toHaveClass('is-passed');
+      expect(screen.getByTestId('verify-tick-scenario-1')).toHaveClass('is-passed');
+      expect(screen.getByTestId('verify-tick-scenario-2')).toHaveClass('is-failed');
+      expect(screen.getByTestId('verify-feedback-scenario-2-failure')).toHaveTextContent(
+        'CP 9V 응답 불일치',
+      );
+      expect(scrollIntoViewSpy).toHaveBeenCalled();
+    } finally {
+      Element.prototype.scrollIntoView = origScrollIntoView;
+    }
+  });
+
+  it('updates Verify button label across Checking Makefile…, Compiling…, Linking ELF…, and Verifying…', () => {
+    const buildProps = (feedback: VerifyFeedbackState | null) => (
+      <TestbedStage
+        stageId="3-1"
+        snapshot={BASE_SNAPSHOT}
+        speed={1}
+        isBuilding={false}
+        isVerifying={true}
+        onRun={vi.fn()}
+        onPause={vi.fn()}
+        onReset={vi.fn()}
+        onVerify={vi.fn()}
+        onChangeSpeed={vi.fn()}
+        onToggleAux={vi.fn()}
+        verifyFeedback={feedback}
+      />
+    );
+
+    const buildingMakefile = createVerifyBuildingState('3-1');
+    const { rerender } = renderTestbed({
+      stageId: '3-1',
+      isVerifying: true,
+      verifyFeedback: buildingMakefile,
+    });
+    expect(screen.getByTestId('verify-btn')).toHaveTextContent('Checking Makefile…');
+
+    const buildingCompile = advanceVerifyBuildPhase(buildingMakefile, 'compile');
+    rerender(buildProps(buildingCompile));
+    expect(screen.getByTestId('verify-btn')).toHaveTextContent('Compiling…');
+
+    const buildingLink = advanceVerifyBuildPhase(buildingCompile, 'link');
+    rerender(buildProps(buildingLink));
+    expect(screen.getByTestId('verify-btn')).toHaveTextContent('Linking ELF…');
+
+    const testing = startVerifyScenarioTesting(
+      buildingLink,
+      [{ id: 1, name: buildingMakefile.scenarios[0]!.name, status: 'passed' }],
+      42,
+    );
+    rerender(buildProps(testing));
+    expect(screen.getByTestId('verify-btn')).toHaveTextContent('Verifying…');
+  });
+
+  it('renders inline failureSummary in VerifyScenarioList only when showFailureSummary is true', () => {
+    const scenarios = [
+      { id: 1, name: 'S1', status: 'passed' as const },
+      {
+        id: 2,
+        name: 'S2',
+        status: 'failed' as const,
+        failureSummary: 'Pin 1 기대값=1, 실제값=0',
+      },
+    ];
+
+    const { rerender } = render(
+      <VerifyScenarioList
+        scenarios={scenarios}
+        className="cc-verify-clear-modal-scenarios"
+        testIdPrefix="modal-scenario"
+      />,
+    );
+    expect(screen.queryByTestId('modal-scenario-2-failure')).toBeNull();
+
+    rerender(
+      <VerifyScenarioList
+        scenarios={scenarios}
+        className="cc-verify-feedback-scenarios"
+        testIdPrefix="inline-scenario"
+        showFailureSummary
+      />,
+    );
+    expect(screen.getByTestId('inline-scenario-2-failure')).toHaveTextContent(
+      'Pin 1 기대값=1, 실제값=0',
+    );
   });
 });

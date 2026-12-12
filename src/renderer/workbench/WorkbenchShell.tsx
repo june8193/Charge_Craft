@@ -78,9 +78,7 @@ import { SaveManagerModal } from './SaveManagerModal';
 import { formatCertLabel, useSaveManager } from './useSaveManager';
 import { TestbedStage } from './TestbedStage';
 import { VerifyClearModal } from './VerifyClearModal';
-import {
-  recommendNextStage,
-} from './verifyFeedbackModel';
+import { recommendNextStage } from './verifyFeedbackModel';
 import { TitleBar, type TitleBarMenu } from './TitleBar';
 import { formatUpdateProgressLabel, UpdateBanner } from './UpdateBanner';
 import { formatWindowTitle } from '../../main/windowChrome';
@@ -202,14 +200,16 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       persistence: bridge,
       build: {
         buildProject: (files, stageId, config) => bridge.buildProject(files, stageId, config),
-        buildVerify: async (files, stageId, config) => {
-          const res = await bridge.buildVerify(files, stageId, config);
+        buildVerify: async (files, stageId, config, options) => {
+          const res = await bridge.buildVerify(files, stageId, config, options);
           setRawLog(res.rawLog);
           return res;
         },
+        onBuildVerifyProgress: (listener) => bridge.onBuildVerifyProgress(listener),
       },
       simulation: simClientRef.current,
       getViewport: getViewportSize,
+      onVerifyScenarioSnapshot: (snap) => setSimSnapshot(snap),
     });
   }
   const session = sessionRef.current;
@@ -282,8 +282,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const resetSimulationAndFeedbackState = useCallback(() => {
     resetSimulationSession();
+    session.invalidateVerifyRun({ clearFeedback: true });
     setStageGoalDialogState(INITIAL_STAGE_GOAL_DIALOG_STATE);
-  }, [resetSimulationSession]);
+  }, [resetSimulationSession, session]);
 
   const resetTransientUiState = useCallback(() => {
     setIsBuilding(false);
@@ -491,31 +492,12 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       }
     });
 
-    const unsubVerify = client.subscribeVerify((result) => {
-      setSimSnapshot(result.snapshot);
-      if (result.passed) {
-        if (result.stageId === SPOTLIGHT_STAGE_ID) {
-          setSpotlightState((prev) => completeSpotlightTour(prev));
-        }
-      } else if (result.failureDiagnostic) {
-        openBottomTab('diag');
-        if (result.failureDiagnostic.line) {
-          setJumpToLocation((prev) => ({
-            line: result.failureDiagnostic!.line!,
-            column: result.failureDiagnostic!.column,
-            seq: (prev?.seq ?? 0) + 1,
-          }));
-        }
-      }
-    });
-
     const unsubCursor = client.subscribeSnapshotCursor((snap) => {
       setCursorSnapshot(snap);
     });
 
     return () => {
       unsubscribe();
-      unsubVerify();
       unsubCursor();
       client.dispose();
     };
@@ -711,12 +693,13 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   }, []);
 
   const handleSandboxReset = useCallback(() => {
+    session.invalidateVerifyRun();
     lastFaultCycleRef.current = null;
     setCursorSnapshot(null);
     setScopeFrames([]);
     setUartLog('');
     simClientRef.current?.reset();
-  }, []);
+  }, [session]);
 
   const handleVerify = useCallback(async () => {
     setStageGoalDialogState((prev) => closeStageGoalDialog(prev));
@@ -726,6 +709,17 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     const outcome = await session.verifyActiveStage();
     if (outcome?.status === 'build_error') {
       openBottomTab('diag');
+    } else if (outcome?.status === 'failed' && outcome.result.failureDiagnostic) {
+      openBottomTab('diag');
+      if (outcome.result.failureDiagnostic.line) {
+        setJumpToLocation((prev) => ({
+          line: outcome.result.failureDiagnostic!.line!,
+          column: outcome.result.failureDiagnostic!.column,
+          seq: (prev?.seq ?? 0) + 1,
+        }));
+      }
+    } else if (outcome?.status === 'passed' && outcome.result.stageId === SPOTLIGHT_STAGE_ID) {
+      setSpotlightState((prev) => completeSpotlightTour(prev));
     }
   }, [openBottomTab, session]);
 

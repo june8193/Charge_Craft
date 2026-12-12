@@ -9,7 +9,10 @@ import {
   WDT_SR_EN,
 } from './MemoryMap';
 import { SimulationSession, type SimulationSnapshot } from './SimulationSession';
-import type { VerificationResult, VerificationScenarioResult } from './VerificationRunner';
+import {
+  buildVerificationScenarioResults,
+  type VerificationResult,
+} from './VerificationRunner';
 
 export interface PhysicalPinInputState {
   powerReset?: boolean;
@@ -1136,25 +1139,6 @@ function checkObservation(
   return { ok: true };
 }
 
-function buildPhysicalScenarioResults(
-  scenarios: readonly PhysicalPinScenario[],
-  passed: boolean,
-  failedScenarioId: number | null,
-): VerificationScenarioResult[] {
-  return scenarios.map((meta) => {
-    if (passed) {
-      return { id: meta.id, name: meta.name, status: 'passed' };
-    }
-    if (failedScenarioId === null || meta.id > failedScenarioId) {
-      return { id: meta.id, name: meta.name, status: 'pending' };
-    }
-    if (meta.id < failedScenarioId) {
-      return { id: meta.id, name: meta.name, status: 'passed' };
-    }
-    return { id: meta.id, name: meta.name, status: 'failed' };
-  });
-}
-
 function formatHex32(value: number): string {
   return `0x${(value >>> 0).toString(16).padStart(8, '0')}`;
 }
@@ -1163,6 +1147,7 @@ interface PhysicalVerifyContext {
   stageId: string;
   scenarios: readonly PhysicalPinScenario[];
   scenario: PhysicalPinScenario;
+  passedSnapshots: ReadonlyMap<number, SimulationSnapshot>;
 }
 
 function buildScenarioFailureResult(
@@ -1170,6 +1155,7 @@ function buildScenarioFailureResult(
   message: string,
   explanation: string,
   snapshot: SimulationSnapshot,
+  failureSummary: string,
 ): VerificationResult {
   const diagnostic: BuildDiagnostic = {
     stage: 'runtime',
@@ -1187,7 +1173,14 @@ function buildScenarioFailureResult(
     passed: false,
     haltReason: 'ebreak_fail',
     failedScenarioId: ctx.scenario.id,
-    scenarios: buildPhysicalScenarioResults(ctx.scenarios, false, ctx.scenario.id),
+    scenarios: buildVerificationScenarioResults({
+      scenarios: ctx.scenarios,
+      passed: false,
+      failedScenarioId: ctx.scenario.id,
+      passedSnapshots: ctx.passedSnapshots,
+      finalSnapshot: snapshot,
+      failureSummary,
+    }),
     failureDiagnostic: diagnostic,
     snapshot,
   };
@@ -1212,7 +1205,14 @@ function stepAndCheckExecutionStatus(
         passed: false,
         haltReason: 'hard_fault',
         failedScenarioId: ctx.scenario.id,
-        scenarios: buildPhysicalScenarioResults(ctx.scenarios, false, ctx.scenario.id),
+        scenarios: buildVerificationScenarioResults({
+          scenarios: ctx.scenarios,
+          passed: false,
+          failedScenarioId: ctx.scenario.id,
+          passedSnapshots: ctx.passedSnapshots,
+          finalSnapshot: snap,
+          failureSummary: `HardFault: ${fault.reason}`,
+        }),
         failureDiagnostic: {
           stage: 'runtime',
           stageLabel: 'HardFault',
@@ -1233,6 +1233,7 @@ function stepAndCheckExecutionStatus(
         `${ctx.scenario.name} 조기 종료`,
         '정식 ELF의 main()이 while (1) 루프 없이 종료되었습니다. 제어 루프를 유지하세요.',
         session.getSnapshot(),
+        'main() 조기 종료 (while (1) 루프 필요)',
       );
     }
     if (res.cyclesExecuted === 0) {
@@ -1257,6 +1258,7 @@ function verifyObservationOrFail(
       `${ctx.scenario.name} 물리 핀 검증 실패`,
       `${ctx.scenario.summary} (${check.mismatch})`,
       snap,
+      check.mismatch ?? `${ctx.scenario.name} 물리 핀 검증 실패`,
     );
   }
   return null;
@@ -1271,8 +1273,15 @@ export function runPhysicalPinTimeline(
   scenarios: readonly PhysicalPinScenario[],
   stepChunkCycles: number,
 ): VerificationResult {
+  const passedSnapshots = new Map<number, SimulationSnapshot>();
+
   for (const scenario of scenarios) {
-    const ctx: PhysicalVerifyContext = { stageId, scenarios, scenario };
+    const ctx: PhysicalVerifyContext = {
+      stageId,
+      scenarios,
+      scenario,
+      passedSnapshots,
+    };
     applyPhysicalInputs(session, scenario.initialInputs);
 
     for (const step of scenario.steps) {
@@ -1323,6 +1332,8 @@ export function runPhysicalPinTimeline(
         }
       }
     }
+
+    passedSnapshots.set(scenario.id, session.getSnapshot());
   }
 
   return {
@@ -1330,7 +1341,12 @@ export function runPhysicalPinTimeline(
     passed: true,
     haltReason: 'ebreak_pass',
     failedScenarioId: null,
-    scenarios: buildPhysicalScenarioResults(scenarios, true, null),
+    scenarios: buildVerificationScenarioResults({
+      scenarios,
+      passed: true,
+      failedScenarioId: null,
+      passedSnapshots,
+    }),
     failureDiagnostic: null,
     snapshot: session.getSnapshot(),
   };

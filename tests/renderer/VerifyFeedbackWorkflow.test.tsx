@@ -127,11 +127,16 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
       expect(screen.getByTestId('verify-btn')).toBeInTheDocument();
     });
 
+    expect(screen.queryByTestId('testbed-verify-feedback-card')).not.toBeInTheDocument();
+
     fireEvent.click(screen.getByTestId('verify-btn'));
+
+    expect(screen.getByTestId('testbed-verify-feedback-card')).toHaveTextContent('BUILDING');
+    expect(screen.getByTestId('sandbox-run-btn')).toBeDisabled();
 
     await waitFor(
       () => {
-        expect(screen.getByTestId('testbed-verify-feedback-card')).toBeInTheDocument();
+        expect(screen.getByTestId('testbed-verify-feedback-card')).toHaveTextContent('PASS');
       },
       { timeout: 10000 },
     );
@@ -191,7 +196,7 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
 
     await waitFor(
       () => {
-        expect(screen.getByTestId('testbed-verify-feedback-card')).toBeInTheDocument();
+        expect(screen.getByTestId('testbed-verify-feedback-card')).toHaveTextContent('FAIL');
         expect(screen.getByTestId('diagnostics-drawer')).toBeInTheDocument();
       },
       { timeout: 10000 },
@@ -225,7 +230,7 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
 
     await waitFor(
       () => {
-        expect(screen.getByTestId('testbed-verify-feedback-card')).toBeInTheDocument();
+        expect(screen.getByTestId('testbed-verify-feedback-card')).toHaveTextContent('BUILD ERROR');
         expect(screen.getByTestId('diagnostics-drawer')).toBeInTheDocument();
       },
       { timeout: 10000 },
@@ -500,5 +505,326 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
     expect(screen.queryByTestId('verify-clear-modal')).not.toBeInTheDocument();
     expect(screen.queryByTestId('testbed-verify-feedback-card')).not.toBeInTheDocument();
     expect(screen.queryByTestId('verify-feedback-regression-banner')).not.toBeInTheDocument();
+  });
+
+  it('streams verifyRunId-scoped build progress into the build row and Verify button, ignores mismatched IDs, and shows failedStage on build error', async () => {
+    const storage = new InMemoryStorage();
+    const baseBridge = createPersistentRealBridge(storage);
+    const progressListeners = new Set<(ev: { verifyRunId: string; stageId: string; phase: 'makefile' | 'compile' | 'link' }) => void>();
+    let capturedRunId: string | undefined;
+    let releaseBuild!: () => void;
+    let holdFirstBuild = true;
+
+    const bridge: WorkspaceBridgeApi = {
+      ...baseBridge,
+      onBuildVerifyProgress: (listener) => {
+        progressListeners.add(listener);
+        return () => progressListeners.delete(listener);
+      },
+      buildVerify: async (playerFiles, stageId, buildConfig, options) => {
+        if (holdFirstBuild) {
+          holdFirstBuild = false;
+          capturedRunId = options?.verifyRunId;
+          await new Promise<void>((resolve) => {
+            releaseBuild = resolve;
+          });
+          return {
+            ok: false,
+            failedStage: 'link',
+            rawLog: 'ld.lld: error: undefined symbol: missing_fn',
+            diagnostics: [
+              {
+                stage: 'link',
+                stageLabel: 'Linker',
+                severity: 'error',
+                message: 'undefined symbol: missing_fn',
+                explanation: 'missing_fn symbol missing',
+                file: 'src/main.c',
+                line: 1,
+                column: 1,
+                manualSectionId: 'linker-symbols',
+              },
+            ],
+          };
+        }
+        return baseBridge.buildVerify(playerFiles, stageId, buildConfig, options);
+      },
+    };
+
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: { ...initial.layout, activeStageId: '0-1' },
+      playerFiles: [{ path: 'src/main.c', content: GOLDEN_0_1_FIRMWARE, mtimeSeq: 2 }],
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('verify-btn')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('verify-btn'));
+
+    await waitFor(() => {
+      expect(capturedRunId).toBeDefined();
+      expect(screen.getByTestId('testbed-verify-feedback-card')).toBeInTheDocument();
+    });
+
+    expect(screen.getByTestId('verify-feedback-build-row')).toHaveTextContent('1/2 컴파일 (.c → .o)…');
+    expect(screen.getByTestId('verify-btn')).toHaveTextContent('Compiling…');
+
+    // Mismatched verifyRunId must be ignored
+    act(() => {
+      for (const listener of progressListeners) {
+        listener({ verifyRunId: 'stale-other-run', stageId: '0-1', phase: 'link' });
+      }
+    });
+    expect(screen.getByTestId('verify-feedback-build-row')).toHaveTextContent('1/2 컴파일 (.c → .o)…');
+    expect(screen.getByTestId('verify-btn')).toHaveTextContent('Compiling…');
+
+    // Matching verifyRunId updates build row and Verify button
+    act(() => {
+      for (const listener of progressListeners) {
+        listener({ verifyRunId: capturedRunId!, stageId: '0-1', phase: 'link' });
+      }
+    });
+    expect(screen.getByTestId('verify-feedback-build-row')).toHaveTextContent('2/2 링크 (ld.lld)…');
+    expect(screen.getByTestId('verify-btn')).toHaveTextContent('Linking ELF…');
+
+    // Finish first build with link failure
+    await act(async () => {
+      releaseBuild();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('testbed-verify-feedback-card').querySelector('.cc-verify-status')).toHaveTextContent(
+        'BUILD ERROR',
+      );
+    });
+    expect(screen.getByTestId('verify-feedback-build-row')).toHaveTextContent('ld.lld 링크 실패');
+    expect(screen.getByTestId('verify-feedback-build-error-summary')).toHaveTextContent(
+      'undefined symbol: missing_fn',
+    );
+
+    // Re-run Verify with real build succeeding -> build row shows elapsed ms
+    fireEvent.click(screen.getByTestId('verify-btn'));
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('verify-clear-modal')).toBeInTheDocument();
+      },
+      { timeout: 10000 },
+    );
+    expect(screen.getByTestId('verify-feedback-build-row')).toHaveTextContent(/완료 \(\d+ ms\)/);
+  });
+
+  it('does not pass verifyRunId during background cumulative regression rechecks and isolates active PASS card', async () => {
+    const storage = new InMemoryStorage();
+    const baseBridge = createPersistentRealBridge(storage);
+    const buildVerifyCalls: Array<{ stageId: string; verifyRunId?: string }> = [];
+    const progressListeners = new Set<(ev: { verifyRunId: string; stageId: string; phase: 'makefile' | 'compile' | 'link' }) => void>();
+
+    const bridge: WorkspaceBridgeApi = {
+      ...baseBridge,
+      onBuildVerifyProgress: (listener) => {
+        progressListeners.add(listener);
+        return () => progressListeners.delete(listener);
+      },
+      buildVerify: async (playerFiles, stageId, buildConfig, options) => {
+        buildVerifyCalls.push({ stageId, verifyRunId: options?.verifyRunId });
+        return baseBridge.buildVerify(playerFiles, stageId, buildConfig, options);
+      },
+    };
+
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: { ...initial.layout, activeStageId: '1-2' },
+      playerFiles: [
+        { path: 'include/bit_utils.h', content: GOLDEN_BIT_UTILS_H, mtimeSeq: 2 },
+        { path: 'src/main.c', content: GOLDEN_1_2_FIRMWARE, mtimeSeq: 2 },
+      ],
+      stageProgress: {
+        '0-1': { status: 'cleared', clearedAt: '2026-12-01T00:00:00Z' },
+        '1-1': { status: 'cleared', clearedAt: '2026-12-01T00:00:00Z' },
+      },
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('verify-btn')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('verify-btn'));
+
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('verify-clear-modal')).toBeInTheDocument();
+        expect(buildVerifyCalls.some((c) => c.stageId === '1-1')).toBe(true);
+      },
+      { timeout: 10000 },
+    );
+
+    const activeCall = buildVerifyCalls.find((c) => c.stageId === '1-2');
+    const recheckCall = buildVerifyCalls.find((c) => c.stageId === '1-1');
+    expect(activeCall?.verifyRunId).toEqual(expect.any(String));
+    expect(recheckCall?.verifyRunId).toBeUndefined();
+
+    // Even if a stray progress event fires after completion, active PASS card stays intact
+    act(() => {
+      for (const listener of progressListeners) {
+        listener({ verifyRunId: activeCall!.verifyRunId!, stageId: '1-1', phase: 'compile' });
+      }
+    });
+
+    expect(screen.getByTestId('testbed-verify-feedback-card').querySelector('.cc-verify-status')).toHaveTextContent(
+      'PASS',
+    );
+    expect(screen.getByTestId('verify-feedback-build-row')).toHaveTextContent(/완료 \(\d+ ms\)/);
+  });
+
+  it('plays back scenarios sequentially with live PCB/LED/clock snapshots and opens VerifyClearModal after 350ms delay on PASS', async () => {
+    const storage = new InMemoryStorage();
+    const bridge = createPersistentRealBridge(storage);
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: { ...initial.layout, activeStageId: '0-1' },
+      playerFiles: [{ path: 'src/main.c', content: GOLDEN_0_1_FIRMWARE, mtimeSeq: 2 }],
+    });
+
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('verify-btn')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('verify-btn'));
+
+    // First scenario starts running in TESTING phase before final PASS
+    await waitFor(
+      () => {
+        const card = screen.getByTestId('testbed-verify-feedback-card');
+        expect(card).toHaveTextContent('TESTING');
+        expect(screen.getByTestId('verify-feedback-scenario-1')).toHaveTextContent('▸');
+        expect(screen.getByTestId('verify-feedback-scenario-2')).toHaveTextContent('○');
+      },
+      { timeout: 10000, interval: 10 },
+    );
+    expect(screen.queryByTestId('verify-clear-modal')).not.toBeInTheDocument();
+
+    // Scenario 1 passes while Scenario 2 is running -> Scenario 1 snapshot reflected on LED and clock
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('verify-feedback-scenario-1')).toHaveTextContent('✓');
+        expect(screen.getByTestId('verify-feedback-scenario-2')).toHaveTextContent('▸');
+      },
+      { timeout: 10000, interval: 10 },
+    );
+    expect(screen.getByTestId('testbed-led-status')).toHaveAttribute('data-on', 'true');
+    expect(screen.getByTestId('testbed-clock')).not.toHaveTextContent('(0 cyc)');
+    expect(screen.queryByTestId('verify-clear-modal')).not.toBeInTheDocument();
+
+    // Both scenarios complete -> PASS inline card updates live LED/clock, modal still delayed 350ms
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('testbed-verify-feedback-card')).toHaveTextContent('PASS');
+      },
+      { timeout: 10000, interval: 10 },
+    );
+    expect(screen.getByTestId('testbed-led-status')).toHaveAttribute('data-on', 'true');
+    expect(screen.getByTestId('testbed-clock')).not.toHaveTextContent('(0 cyc)');
+    expect(screen.queryByTestId('verify-clear-modal')).not.toBeInTheDocument();
+
+    // After ~350ms confirmation beat, VerifyClearModal opens
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('verify-clear-modal')).toBeInTheDocument();
+      },
+      { timeout: 5000, interval: 20 },
+    );
+  });
+
+  it('cancels pending playback and modal timers on sandbox reset, stage switch, and unmount', async () => {
+    const storage = new InMemoryStorage();
+    const bridge = createPersistentRealBridge(storage);
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      ...initial,
+      layout: { ...initial.layout, activeStageId: '0-1' },
+      playerFiles: [{ path: 'src/main.c', content: GOLDEN_0_1_FIRMWARE, mtimeSeq: 2 }],
+    });
+
+    const { unmount } = render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('verify-btn')).toBeInTheDocument();
+    });
+
+    // 1) Sandbox Reset during 350ms modal delay cancels VerifyClearModal opening
+    fireEvent.click(screen.getByTestId('verify-btn'));
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('testbed-verify-feedback-card')).toHaveTextContent('PASS');
+      },
+      { timeout: 10000, interval: 10 },
+    );
+    expect(screen.queryByTestId('verify-clear-modal')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('sandbox-reset-btn'));
+    expect(screen.getByTestId('sandbox-run-btn')).not.toBeDisabled();
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+    });
+    expect(screen.queryByTestId('verify-clear-modal')).not.toBeInTheDocument();
+
+    // 2) Re-Verify during 350ms modal delay cancels old modal timer and runs new verification cleanly
+    fireEvent.click(screen.getByTestId('verify-btn'));
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('testbed-verify-feedback-card')).toHaveTextContent('PASS');
+      },
+      { timeout: 10000, interval: 10 },
+    );
+    expect(screen.queryByTestId('verify-clear-modal')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('verify-btn'));
+    expect(screen.getByTestId('testbed-verify-feedback-card')).toHaveTextContent('BUILDING');
+    expect(screen.queryByTestId('verify-clear-modal')).not.toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('verify-clear-modal')).toBeInTheDocument();
+      },
+      { timeout: 10000, interval: 20 },
+    );
+    fireEvent.click(screen.getByTestId('verify-clear-modal-keep-coding-btn'));
+    expect(screen.queryByTestId('verify-clear-modal')).not.toBeInTheDocument();
+
+    // 3) Stage switch during 350ms modal delay cancels VerifyClearModal opening
+    fireEvent.click(screen.getByTestId('verify-btn'));
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('testbed-verify-feedback-card')).toHaveTextContent('PASS');
+      },
+      { timeout: 10000, interval: 10 },
+    );
+    expect(screen.queryByTestId('verify-clear-modal')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('verify-feedback-next-stage-btn'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('testbed-stage')).toHaveTextContent('STAGE 1-1');
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+    });
+    expect(screen.queryByTestId('verify-clear-modal')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('testbed-verify-feedback-card')).not.toBeInTheDocument();
+
+    // 4) Unmount during active playback does not throw or leak
+    fireEvent.click(screen.getByTestId('verify-btn'));
+    unmount();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
   });
 });
