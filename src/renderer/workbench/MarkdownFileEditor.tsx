@@ -1,15 +1,21 @@
-import { useCallback, useRef, useState } from 'react';
-import { CodeMirrorEditor } from './CodeMirrorEditor';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
 import { useExternalMarkdownSync } from './useExternalMarkdownSync';
 import { WysiwygMarkdownEditor } from './WysiwygMarkdownEditor';
 
 export type MarkdownEditorMode = 'wysiwyg' | 'raw';
+
+export function isMarkdownFilePath(filePath: string): boolean {
+  return filePath.trim().toLowerCase().endsWith('.md');
+}
 
 export interface MarkdownFileEditorProps {
   value: string;
   onChange: (nextValue: string) => void;
   filePath?: string;
   readOnly?: boolean;
+  jumpToLocation?: EditorJumpLocation | null;
+  onJumpHandled?: (seq: number) => void;
 }
 
 const MODE_OPTIONS: ReadonlyArray<{ mode: MarkdownEditorMode; label: string }> = [
@@ -22,13 +28,39 @@ export function MarkdownFileEditor({
   onChange,
   filePath,
   readOnly = false,
+  jumpToLocation = null,
+  onJumpHandled,
 }: MarkdownFileEditorProps) {
   const [mode, setMode] = useState<MarkdownEditorMode>('wysiwyg');
   const [currentMarkdown, setCurrentMarkdown] = useState(value);
+  const [pendingJump, setPendingJump] = useState<EditorJumpLocation | null>(null);
+  const lastJumpSeqRef = useRef<number | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onJumpHandledRef = useRef(onJumpHandled);
+  onJumpHandledRef.current = onJumpHandled;
 
   const { recordLocalChange } = useExternalMarkdownSync(value, filePath, setCurrentMarkdown);
+
+  useEffect(() => {
+    if (!jumpToLocation) {
+      return;
+    }
+    if (jumpToLocation.filePath && filePath && jumpToLocation.filePath !== filePath) {
+      return;
+    }
+    if (lastJumpSeqRef.current === jumpToLocation.seq) {
+      return;
+    }
+    lastJumpSeqRef.current = jumpToLocation.seq;
+    setMode('raw');
+    setPendingJump(jumpToLocation);
+  }, [filePath, jumpToLocation]);
+
+  const handleRawJumpHandled = useCallback((seq: number) => {
+    setPendingJump((prev) => (prev?.seq === seq ? null : prev));
+    onJumpHandledRef.current?.(seq);
+  }, []);
 
   const handleContentChange = useCallback(
     (nextMarkdown: string) => {
@@ -86,6 +118,8 @@ export function MarkdownFileEditor({
           filePath={filePath}
           languageMode="markdown"
           readOnly={readOnly}
+          jumpToLocation={pendingJump}
+          onJumpHandled={handleRawJumpHandled}
         />
       )}
     </div>

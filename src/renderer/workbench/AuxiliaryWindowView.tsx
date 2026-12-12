@@ -11,6 +11,7 @@ import type {
   WorkspaceBridgeApi,
 } from '../../main/ipcContract';
 import { CodeMirrorEditor } from './CodeMirrorEditor';
+import { isMarkdownFilePath, MarkdownFileEditor } from './MarkdownFileEditor';
 import { ConceptDetailView, SectionDetailView } from './FloatingDatasheet';
 import { OscilloscopePanel } from './OscilloscopePanel';
 import { TitleBar } from './TitleBar';
@@ -172,30 +173,47 @@ export function AuxiliaryWindowView({
         {!syncState ? (
           <div className="cc-editor-empty">메인 창과 동기화 중…</div>
         ) : target.kind === 'file' ? (
-          <CodeMirrorEditor
-            value={fileContent}
-            isMakefile={target.path === 'Makefile'}
-            jumpToLocation={null}
-            breakpoints={fileBreakpoints}
-            executionLine={executionLine}
-            readOnly={syncState.isSnapshotCursorActive || isPublicSystemHeader}
-            onToggleBreakpoint={(line) =>
-              bridge.sendAuxiliaryCommand?.({
-                type: 'toggle-breakpoint',
-                filePath: target.path,
-                line,
-              })
-            }
-            onChange={(nextCode) => {
-              if (!isPublicSystemHeader) {
+          isMarkdownFilePath(target.path) ? (
+            <MarkdownFileEditor
+              value={fileContent}
+              filePath={target.path}
+              readOnly={syncState.isSnapshotCursorActive || isPublicSystemHeader}
+              onChange={(nextCode) => {
+                if (!isPublicSystemHeader) {
+                  bridge.sendAuxiliaryCommand?.({
+                    type: 'code-change',
+                    filePath: target.path,
+                    content: nextCode,
+                  });
+                }
+              }}
+            />
+          ) : (
+            <CodeMirrorEditor
+              value={fileContent}
+              isMakefile={target.path === 'Makefile'}
+              jumpToLocation={null}
+              breakpoints={fileBreakpoints}
+              executionLine={executionLine}
+              readOnly={syncState.isSnapshotCursorActive || isPublicSystemHeader}
+              onToggleBreakpoint={(line) =>
                 bridge.sendAuxiliaryCommand?.({
-                  type: 'code-change',
+                  type: 'toggle-breakpoint',
                   filePath: target.path,
-                  content: nextCode,
-                });
+                  line,
+                })
               }
-            }}
-          />
+              onChange={(nextCode) => {
+                if (!isPublicSystemHeader) {
+                  bridge.sendAuxiliaryCommand?.({
+                    type: 'code-change',
+                    filePath: target.path,
+                    content: nextCode,
+                  });
+                }
+              }}
+            />
+          )
         ) : docEntry ? (
           <div className="cc-editor-doc-view">
             {docEntry.kind === 'concepts' ? (

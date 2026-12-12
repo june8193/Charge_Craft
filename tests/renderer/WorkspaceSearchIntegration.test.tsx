@@ -182,4 +182,49 @@ describe('Workspace Search Sidebar Integration', () => {
       expect(getActivePrimaryTabLabel()).toBe('src/main.c');
     });
   }, 15000);
+
+  it('searches docs/ markdown files via Ctrl+Shift+F and jumps to Raw mode at exact line/column', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1440, height: 900 });
+    await bridge.saveWorkspace({
+      playerFiles: [
+        { path: 'src/main.c', content: 'int main(void) { return 0; }\n', mtimeSeq: 1 },
+        { path: 'docs/memo.md', content: '# Design Notes\n\nVerify CP_STATE_C transition timing.\n', mtimeSeq: 2 },
+      ],
+      stageProgress: initial.stageProgress,
+      milestoneSnapshots: initial.milestoneSnapshots,
+      layout: initial.layout,
+    });
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('activity-bar-search')).toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(window, {
+      key: 'F',
+      code: 'KeyF',
+      ctrlKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    const input = await screen.findByTestId('workspace-search-input');
+    fireEvent.change(input, { target: { value: 'CP_STATE_C' } });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('workspace-search-summary')).toHaveTextContent('1 result in 1 file');
+    });
+    expect(screen.getByTestId('search-file-header-docs/memo.md')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('search-match-row'));
+
+    await waitFor(() => {
+      expect(getActivePrimaryTabLabel()).toBe('docs/memo.md');
+    });
+    const mdEditor = await screen.findByTestId('markdown-file-editor');
+    expect(mdEditor).toHaveAttribute('data-editor-mode', 'raw');
+    expect(screen.getByTestId('codemirror-editor')).toHaveAttribute('data-cursor-line', '3');
+  }, 15000);
 });

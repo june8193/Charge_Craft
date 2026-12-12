@@ -568,6 +568,48 @@ describe('Slice 5: readOnly locking in WYSIWYG and Raw modes', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.calls[0][0]).toContain('- [x] 잠금 체크 항목');
   });
+
+  it('switches to Raw mode and jumps cursor when jumpToLocation is provided, and invokes onJumpHandled once', () => {
+    const onChange = vi.fn();
+    const onJumpHandled = vi.fn();
+    const md = '# Title\n\nCheck CP_VOLT here\n';
+
+    const { rerender } = render(
+      <MarkdownFileEditor
+        value={md}
+        filePath="docs/memo.md"
+        onChange={onChange}
+        jumpToLocation={null}
+        onJumpHandled={onJumpHandled}
+      />,
+    );
+
+    expect(screen.getByTestId('markdown-file-editor')).toHaveAttribute('data-editor-mode', 'wysiwyg');
+
+    rerender(
+      <MarkdownFileEditor
+        value={md}
+        filePath="docs/memo.md"
+        onChange={onChange}
+        jumpToLocation={{ line: 3, column: 7, seq: 1, filePath: 'docs/memo.md' }}
+        onJumpHandled={onJumpHandled}
+      />,
+    );
+
+    expect(screen.getByTestId('markdown-file-editor')).toHaveAttribute('data-editor-mode', 'raw');
+    const cmHost = screen.getByTestId('codemirror-editor');
+    expect(cmHost).toHaveAttribute('data-cursor-line', '3');
+    expect(onJumpHandled).toHaveBeenCalledTimes(1);
+    expect(onJumpHandled).toHaveBeenCalledWith(1);
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Switching back to 위지윅 and then Raw without a new jump does not re-call onJumpHandled
+    const modeGroup = screen.getByRole('group', { name: '마크다운 에디터 모드 전환' });
+    fireEvent.click(within(modeGroup).getByRole('button', { name: '위지윅' }));
+    expect(screen.getByTestId('markdown-file-editor')).toHaveAttribute('data-editor-mode', 'wysiwyg');
+    fireEvent.click(within(modeGroup).getByRole('button', { name: 'Raw' }));
+    expect(onJumpHandled).toHaveBeenCalledTimes(1);
+  });
 });
 
 

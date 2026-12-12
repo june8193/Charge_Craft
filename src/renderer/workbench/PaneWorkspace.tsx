@@ -25,6 +25,7 @@ import {
 import type { SimulationSnapshot, SimulationStatus } from '../../core/simulation/SimulationSession';
 import type { CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
+import { isMarkdownFilePath, MarkdownFileEditor } from './MarkdownFileEditor';
 import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
 import type { SymbolHoverInfo } from '../../core/editor/SymbolHover';
 import type { FindReferencesResult, SymbolReference } from '../../core/editor/FindReferences';
@@ -116,6 +117,7 @@ export interface PaneWorkspaceProps {
   isSnapshotCursorActive: boolean;
   breakpoints: readonly { file: string; line: number }[];
   jumpToLocation: EditorJumpLocation | null;
+  onJumpHandled?: (seq: number) => void;
   onUpdateLayout: (
     updater: (prev: DockedWorkbenchLayout) => DockedWorkbenchLayout,
     immediate?: boolean,
@@ -174,6 +176,7 @@ export function PaneWorkspace({
   isSnapshotCursorActive,
   breakpoints,
   jumpToLocation,
+  onJumpHandled,
   onUpdateLayout,
   onCodeChange,
   onToggleBreakpoint,
@@ -693,48 +696,75 @@ export function PaneWorkspace({
             />
           )}
           {activeFilePath && activeFileContent !== null ? (
-            <CodeMirrorEditor
-              value={activeFileContent}
-              filePath={activeFilePath}
-              diagnostics={diagnostics}
-              isMakefile={activeFilePath === 'Makefile'}
-              jumpToLocation={isActivePane ? jumpToLocation : null}
-              breakpoints={paneBreakpoints}
-              executionLine={executionLine}
-              readOnly={isSnapshotCursorActive || isActivePublicHeader}
-              onToggleBreakpoint={(line) => onToggleBreakpoint(activeFilePath, line)}
-              onGoToDefinition={
-                onGoToDefinition ? (offset) => onGoToDefinition(activeFilePath, offset) : undefined
-              }
-              onFindReferences={
-                onFindReferences ? (offset) => onFindReferences(activeFilePath, offset) : undefined
-              }
-              getHoverLinkRange={
-                getHoverLinkRange ? (offset) => getHoverLinkRange(activeFilePath, offset) : undefined
-              }
-              getSymbolHoverInfo={
-                getSymbolHoverInfo
-                  ? (offset) => getSymbolHoverInfo(activeFilePath, offset)
-                  : undefined
-              }
-              getCompletions={
-                getCompletions
-                  ? (context) => getCompletions(activeFilePath, context)
-                  : undefined
-              }
-              onCursorChange={
-                onCursorChange
-                  ? (line, column) => onCursorChange(activeFilePath, line, column)
-                  : undefined
-              }
-              onNavigateBack={onNavigateBack}
-              onNavigateForward={onNavigateForward}
-              onChange={(nextCode) => {
+            (() => {
+              const effectiveJumpLocation =
+                isActivePane &&
+                jumpToLocation &&
+                (!jumpToLocation.filePath || jumpToLocation.filePath === activeFilePath)
+                  ? jumpToLocation
+                  : null;
+              const isReadOnly = isSnapshotCursorActive || isActivePublicHeader;
+              const handleEditorChange = (nextCode: string) => {
                 if (!isActivePublicHeader) {
                   onCodeChange(activeFilePath, nextCode);
                 }
-              }}
-            />
+              };
+
+              if (isMarkdownFilePath(activeFilePath)) {
+                return (
+                  <MarkdownFileEditor
+                    value={activeFileContent}
+                    filePath={activeFilePath}
+                    readOnly={isReadOnly}
+                    jumpToLocation={effectiveJumpLocation}
+                    onJumpHandled={onJumpHandled}
+                    onChange={handleEditorChange}
+                  />
+                );
+              }
+
+              return (
+                <CodeMirrorEditor
+                  value={activeFileContent}
+                  filePath={activeFilePath}
+                  diagnostics={diagnostics}
+                  isMakefile={activeFilePath === 'Makefile'}
+                  jumpToLocation={effectiveJumpLocation}
+                  onJumpHandled={onJumpHandled}
+                  breakpoints={paneBreakpoints}
+                  executionLine={executionLine}
+                  readOnly={isReadOnly}
+                  onToggleBreakpoint={(line) => onToggleBreakpoint(activeFilePath, line)}
+                  onGoToDefinition={
+                    onGoToDefinition ? (offset) => onGoToDefinition(activeFilePath, offset) : undefined
+                  }
+                  onFindReferences={
+                    onFindReferences ? (offset) => onFindReferences(activeFilePath, offset) : undefined
+                  }
+                  getHoverLinkRange={
+                    getHoverLinkRange ? (offset) => getHoverLinkRange(activeFilePath, offset) : undefined
+                  }
+                  getSymbolHoverInfo={
+                    getSymbolHoverInfo
+                      ? (offset) => getSymbolHoverInfo(activeFilePath, offset)
+                      : undefined
+                  }
+                  getCompletions={
+                    getCompletions
+                      ? (context) => getCompletions(activeFilePath, context)
+                      : undefined
+                  }
+                  onCursorChange={
+                    onCursorChange
+                      ? (line, column) => onCursorChange(activeFilePath, line, column)
+                      : undefined
+                  }
+                  onNavigateBack={onNavigateBack}
+                  onNavigateForward={onNavigateForward}
+                  onChange={handleEditorChange}
+                />
+              );
+            })()
           ) : activeFilePath ? (
             <div className="cc-editor-empty" data-testid={`editor-empty-${paneId}`}>
               열 수 없는 파일입니다.

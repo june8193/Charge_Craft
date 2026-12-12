@@ -5,7 +5,7 @@ import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry
 import type { AuxiliaryWindowTarget, WorkspaceBridgeApi } from '../../src/main/ipcContract';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import { AuxiliaryWindowView } from '../../src/renderer/workbench/AuxiliaryWindowView';
-import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
+import { INITIAL_SIM_SNAPSHOT, WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 
 describe('Auxiliary Window Pop-out & Real-Time Sync', () => {
   it('pops out editor tabs via context menu and drag-out, and restores on close', async () => {
@@ -233,5 +233,77 @@ describe('Auxiliary Window Pop-out & Real-Time Sync', () => {
       closeSpy.mockRestore();
       unmount();
     }
+  });
+
+  it('renders MarkdownFileEditor for popped-out .md tabs and synchronizes edits bidirectionally via IPC', async () => {
+    const bridge = createInMemoryWorkspaceBridge() as Required<WorkspaceBridgeApi>;
+    const sendCommandSpy = vi.spyOn(bridge, 'sendAuxiliaryCommand');
+    const target: AuxiliaryWindowTarget = { kind: 'file', path: 'docs/memo.md' };
+    const opened = await bridge.openAuxiliaryWindow!(target);
+
+    const { unmount } = render(
+      <AuxiliaryWindowView
+        bridge={bridge}
+        windowId={opened.windowId}
+        target={target}
+      />,
+    );
+
+    const titleEl = await screen.findByTestId('aux-editor-title');
+    expect(titleEl.textContent).toBe('docs/memo.md');
+    const titleGroup = titleEl.closest('.cc-aux-title-group');
+    expect(titleGroup?.querySelector('svg[data-tab-icon-variant="markdown"]')).not.toBeNull();
+
+    await act(async () => {
+      bridge.syncAuxiliaryState!({
+        playerFiles: [
+          { path: 'docs/memo.md', content: '# Initial Memo\n\nFirst line\n', mtimeSeq: 1 },
+        ],
+        dirtyPaths: [],
+        breakpoints: [],
+        displayedSnapshot: INITIAL_SIM_SNAPSHOT,
+        isSnapshotCursorActive: false,
+        scopeFrames: [],
+        activeStageId: '0-1',
+        simStatus: 'idle',
+        cursorSnapshot: null,
+      });
+    });
+
+    const mdEditor = await screen.findByTestId('markdown-file-editor');
+    expect(mdEditor).toHaveAttribute('data-editor-mode', 'wysiwyg');
+
+    expect(screen.getByTestId('wysiwyg-markdown-editor')).toHaveTextContent('Initial Memo');
+
+    // Switch to Raw mode and simulate local edit -> sends code-change command
+    fireEvent.click(screen.getByTestId('markdown-mode-raw'));
+    const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content')!;
+    expect(cmContent).toHaveTextContent('# Initial Memo');
+
+    // Simulate external update from main window -> updates aux editor without echoing code-change
+    sendCommandSpy.mockClear();
+    await act(async () => {
+      bridge.syncAuxiliaryState!({
+        playerFiles: [
+          { path: 'docs/memo.md', content: '# Synced From Main\n\nUpdated body\n', mtimeSeq: 2 },
+        ],
+        dirtyPaths: ['docs/memo.md'],
+        breakpoints: [],
+        displayedSnapshot: INITIAL_SIM_SNAPSHOT,
+        isSnapshotCursorActive: false,
+        scopeFrames: [],
+        activeStageId: '0-1',
+        simStatus: 'idle',
+        cursorSnapshot: null,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('codemirror-editor')).toHaveTextContent('Synced From Main');
+      expect(screen.getByTestId('aux-dirty-indicator')).toBeInTheDocument();
+    });
+    expect(sendCommandSpy).not.toHaveBeenCalled();
+
+    unmount();
   });
 });

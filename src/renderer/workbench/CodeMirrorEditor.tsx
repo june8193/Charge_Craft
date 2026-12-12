@@ -39,6 +39,7 @@ export interface EditorJumpLocation {
   line: number;
   column?: number | null;
   seq: number;
+  filePath?: string;
 }
 
 export type CodeEditorLanguageMode = 'c' | 'makefile' | 'markdown';
@@ -72,6 +73,7 @@ interface CodeMirrorEditorProps {
   isMakefile?: boolean;
   languageMode?: CodeEditorLanguageMode;
   jumpToLocation?: EditorJumpLocation | null;
+  onJumpHandled?: (seq: number) => void;
   breakpoints?: readonly number[];
   onToggleBreakpoint?: (line: number) => void;
   executionLine?: number | null;
@@ -419,6 +421,7 @@ export function CodeMirrorEditor({
   isMakefile = false,
   languageMode,
   jumpToLocation,
+  onJumpHandled,
   breakpoints = [],
   onToggleBreakpoint,
   executionLine = null,
@@ -452,6 +455,8 @@ export function CodeMirrorEditor({
   getCompletionsRef.current = getCompletions;
   const onCursorChangeRef = useRef(onCursorChange);
   onCursorChangeRef.current = onCursorChange;
+  const onJumpHandledRef = useRef(onJumpHandled);
+  onJumpHandledRef.current = onJumpHandled;
   const onNavigateBackRef = useRef(onNavigateBack);
   onNavigateBackRef.current = onNavigateBack;
   const onNavigateForwardRef = useRef(onNavigateForward);
@@ -847,6 +852,7 @@ export function CodeMirrorEditor({
     });
     view.focus();
     setCursorLine(clampedLine);
+    onJumpHandledRef.current?.(jumpToLocation.seq);
   }, [jumpToLocation]);
 
   useEffect(() => {

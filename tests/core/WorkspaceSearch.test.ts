@@ -166,4 +166,49 @@ describe('WorkspaceSearch', () => {
     expect(result.fileCount).toBe(0);
     expect(result.groups).toEqual([]);
   });
+
+  it('includes docs/ markdown files (including nested folders) in workspace search results', () => {
+    const files = [
+      {
+        path: 'docs/memo.md',
+        content: '# Design Memo\n\nCheck CP_VOLT threshold before relay close.\n',
+      },
+      {
+        path: 'docs/ch2/hal_notes.md',
+        content: 'Pin mapping for CP_VOLT ADC channel.\n',
+      },
+      {
+        path: 'src/main.c',
+        content: 'int read_cp(void) { return 0; } // CP_VOLT\n',
+      },
+      {
+        path: 'system/include/mcu.h',
+        content: '#define CP_VOLT 0\n',
+      },
+    ];
+
+    const result = searchWorkspaceFiles(files, {
+      query: 'CP_VOLT',
+      isCaseSensitive: true,
+      isWholeWord: false,
+      isRegex: false,
+    });
+
+    expect(result.error).toBeNull();
+    expect(result.totalResults).toBe(3);
+    expect(result.fileCount).toBe(3);
+    expect(result.groups.map((g) => g.file)).toEqual([
+      'docs/ch2/hal_notes.md',
+      'docs/memo.md',
+      'src/main.c',
+    ]);
+    expect(result.groups[1].matches[0]).toEqual({
+      file: 'docs/memo.md',
+      line: 3,
+      column: 7,
+      lineText: 'Check CP_VOLT threshold before relay close.',
+      matchStart: 6,
+      matchEnd: 13,
+    });
+  });
 });

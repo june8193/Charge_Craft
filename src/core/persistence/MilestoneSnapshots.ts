@@ -1,4 +1,8 @@
-import type { PlayerFileRecord } from '../vfs/WorkspaceVfs';
+import { getEditableWorkspaceDomain, type PlayerFileRecord } from '../vfs/WorkspaceVfs';
+
+function isSnapshotExcludedPath(filePath: string): boolean {
+  return isBinaryArtifact(filePath) || getEditableWorkspaceDomain(filePath) === 'docs';
+}
 import {
   cloneSourceFiles,
   isBinaryArtifact,
@@ -50,7 +54,7 @@ export function createMilestoneSnapshot(
   return {
     certId,
     capturedAt,
-    files: cloneSourceFiles(files),
+    files: cloneSourceFiles(files.filter((f) => !isSnapshotExcludedPath(f.path))),
   };
 }
 
@@ -127,9 +131,11 @@ export function diffSnapshotFiles(
   snapshot: MilestoneSnapshotRecord,
 ): SnapshotFileDiff[] {
   const currentMap = new Map(
-    currentFiles.filter((f) => !isBinaryArtifact(f.path)).map((f) => [f.path, f.content]),
+    currentFiles.filter((f) => !isSnapshotExcludedPath(f.path)).map((f) => [f.path, f.content]),
   );
-  const snapshotMap = new Map(snapshot.files.map((f) => [f.path, f.content]));
+  const snapshotMap = new Map(
+    snapshot.files.filter((f) => !isSnapshotExcludedPath(f.path)).map((f) => [f.path, f.content]),
+  );
   const allPaths = Array.from(new Set([...currentMap.keys(), ...snapshotMap.keys()])).sort();
 
   return allPaths.map((path) => {
@@ -174,6 +180,9 @@ export function restoreSnapshotFiles(
   );
 
   for (const snapFile of snapshot.files) {
+    if (isSnapshotExcludedPath(snapFile.path)) {
+      continue;
+    }
     if (targetSet && !targetSet.has(snapFile.path)) {
       continue;
     }

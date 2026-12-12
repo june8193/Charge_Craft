@@ -748,4 +748,99 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
     expect(screen.queryByTestId('codemirror-editor')).not.toBeInTheDocument();
     expect(screen.getByTestId('editor-empty-primary')).toBeInTheDocument();
   });
+
+  it('renders .md tabs with MarkdownFileEditor in 2-pane split alongside C files and switches to Raw on jumpToLocation', () => {
+    const onCodeChange = vi.fn();
+    const { rerender } = render(
+      <PaneWorkspace
+        editorLayout={{
+          primaryPane: {
+            tabs: [{ kind: 'file', path: 'docs/memo.md' }],
+            activeTabIndex: 0,
+          },
+          secondaryPane: {
+            tabs: [{ kind: 'file', path: 'src/main.c' }],
+            activeTabIndex: 0,
+          },
+          activePane: 'primary',
+          splitRatio: 0.5,
+        }}
+        playerFiles={[
+          { path: 'docs/memo.md', content: '# Memo\n\nLine three target\n', mtimeSeq: 1 },
+          { path: 'src/main.c', content: 'int main(void) { return 0; }\n', mtimeSeq: 1 },
+        ]}
+        dirtyPaths={new Set()}
+        activeStageId="1-4"
+        simStatus="idle"
+        displayedSnapshot={INITIAL_SIM_SNAPSHOT}
+        isSnapshotCursorActive={false}
+        breakpoints={[]}
+        jumpToLocation={null}
+        onUpdateLayout={vi.fn()}
+        onCodeChange={onCodeChange}
+        onToggleBreakpoint={vi.fn()}
+        onDebugContinue={vi.fn()}
+        onDebugStepOver={vi.fn()}
+        onDebugStepInto={vi.fn()}
+        onDebugStepInstruction={vi.fn()}
+        onOpenManualSection={vi.fn()}
+        onPopOutTab={vi.fn()}
+      />,
+    );
+
+    const primaryPane = screen.getByTestId('editor-pane-primary');
+    const secondaryPane = screen.getByTestId('editor-pane-secondary');
+    expect(within(primaryPane).getByTestId('markdown-file-editor')).toHaveAttribute(
+      'data-editor-mode',
+      'wysiwyg',
+    );
+    expect(within(secondaryPane).getByTestId('codemirror-editor')).toBeInTheDocument();
+
+    // Jump to line 3 in docs/memo.md -> switches MarkdownFileEditor to Raw mode
+    rerender(
+      <PaneWorkspace
+        editorLayout={{
+          primaryPane: {
+            tabs: [{ kind: 'file', path: 'docs/memo.md' }],
+            activeTabIndex: 0,
+          },
+          secondaryPane: {
+            tabs: [{ kind: 'file', path: 'src/main.c' }],
+            activeTabIndex: 0,
+          },
+          activePane: 'primary',
+          splitRatio: 0.5,
+        }}
+        playerFiles={[
+          { path: 'docs/memo.md', content: '# Memo\n\nLine three target\n', mtimeSeq: 1 },
+          { path: 'src/main.c', content: 'int main(void) { return 0; }\n', mtimeSeq: 1 },
+        ]}
+        dirtyPaths={new Set()}
+        activeStageId="1-4"
+        simStatus="idle"
+        displayedSnapshot={INITIAL_SIM_SNAPSHOT}
+        isSnapshotCursorActive={false}
+        breakpoints={[]}
+        jumpToLocation={{ line: 3, column: 6, seq: 1, filePath: 'docs/memo.md' }}
+        onUpdateLayout={vi.fn()}
+        onCodeChange={onCodeChange}
+        onToggleBreakpoint={vi.fn()}
+        onDebugContinue={vi.fn()}
+        onDebugStepOver={vi.fn()}
+        onDebugStepInto={vi.fn()}
+        onDebugStepInstruction={vi.fn()}
+        onOpenManualSection={vi.fn()}
+        onPopOutTab={vi.fn()}
+      />,
+    );
+
+    expect(within(primaryPane).getByTestId('markdown-file-editor')).toHaveAttribute(
+      'data-editor-mode',
+      'raw',
+    );
+    expect(within(primaryPane).getByTestId('codemirror-editor')).toHaveAttribute(
+      'data-cursor-line',
+      '3',
+    );
+  });
 });
