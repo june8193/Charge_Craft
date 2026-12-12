@@ -14,6 +14,7 @@ import {
   CH4_GENERAL_STAGE_IDS,
   CH5_GENERAL_STAGE_IDS,
   recheckCh2Stages,
+  recheckChapterRegression,
   VerificationRunner,
 } from '../../src/core/simulation/VerificationRunner';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
@@ -1224,5 +1225,60 @@ describe('Stage 2-5 / Ch 2 Certification E2E', () => {
     expect(rechecked!['2-3']?.status).toBe('needs_reverify');
     expect(rechecked!.b1?.status).toBe('cleared');
     expect(rechecked!['2-4']?.status).toBe('cleared');
+  });
+
+  it('recheckChapterRegression delegates verification via async verifyElf and preserves clearedAt and verifiedScenarioRev', async () => {
+    const engine = new BuildEngine(new NativeCompilerToolchain());
+    const vfs = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('2-4'),
+      playerFiles: [
+        { path: 'include/tim0.h', content: GOLDEN_TIM0_H, mtimeSeq: 1 },
+        { path: 'src/tim0.c', content: GOLDEN_TIM0_C, mtimeSeq: 2 },
+        { path: 'include/cp_adc_sync.h', content: GOLDEN_CP_ADC_H, mtimeSeq: 3 },
+        { path: 'src/cp_adc_sync.c', content: GOLDEN_CP_ADC_C, mtimeSeq: 4 },
+        { path: 'src/main.c', content: GOLDEN_CH2_MAIN_C, mtimeSeq: 5 },
+      ],
+    });
+    const buildConfig = createDefaultBuildConfiguration(vfs.getPlayerFiles());
+    const delegatedStages: string[] = [];
+
+    const rechecked = await recheckChapterRegression(
+      '2-4',
+      {
+        '2-3': {
+          status: 'cleared',
+          clearedAt: '2026-11-24T00:01:00Z',
+          verifiedScenarioRev: 3,
+        },
+        '2-4': {
+          status: 'cleared',
+          clearedAt: '2026-11-24T00:03:00Z',
+          verifiedScenarioRev: 2,
+        },
+      },
+      (stageId) => engine.buildVerify(vfs, stageId, buildConfig),
+      {
+        verifyElf: async (_elf, stageId) => {
+          delegatedStages.push(stageId);
+          return {
+            stageId,
+            passed: true,
+            scenarios: [],
+            failedScenarioId: null,
+            failureDiagnostic: null,
+            haltReason: 'ebreak_pass',
+            snapshot: {} as never,
+          };
+        },
+      },
+    );
+
+    expect(delegatedStages).toEqual(['2-3']);
+    expect(rechecked).not.toBeNull();
+    expect(rechecked!['2-3']).toEqual({
+      status: 'cleared',
+      clearedAt: '2026-11-24T00:01:00Z',
+      verifiedScenarioRev: 3,
+    });
   });
 });

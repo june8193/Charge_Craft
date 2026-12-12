@@ -92,6 +92,8 @@ export class SimulationLoopController {
         break;
       case 'verify_elf':
         return this.handleVerifyCommand(command).delta;
+      case 'verify_background':
+        break;
     }
 
     return this.createDelta();
@@ -122,6 +124,12 @@ export class SimulationLoopController {
       delta: this.createDelta(this.session.finishScopeFrame()),
       verifyResult,
     };
+  }
+
+  handleBackgroundVerifyCommand(
+    command: Extract<SimulationWorkerCommand, { type: 'verify_background' }>,
+  ): VerificationResult {
+    return this.verifier.runStage(new SimulationSession(), command.elf, command.stageId);
   }
 
   tickFrame(frameIntervalMs = 16): SimulationFrameDelta {
@@ -163,6 +171,10 @@ export class SimulationFrameScheduler {
   private readonly onFrame: (delta: SimulationFrameDelta) => void;
   private readonly onVerifyResult?: (result: VerificationResult) => void;
   private readonly onSnapshotCursor?: (snapshot: SimulationSnapshot | null) => void;
+  private readonly onBackgroundVerifyResult?: (
+    requestId: string,
+    result: VerificationResult,
+  ) => void;
   private readonly frameIntervalMs: number;
   private timerId: ReturnType<typeof setInterval> | null = null;
 
@@ -171,16 +183,23 @@ export class SimulationFrameScheduler {
     frameIntervalMs = 16,
     onVerifyResult?: (result: VerificationResult) => void,
     onSnapshotCursor?: (snapshot: SimulationSnapshot | null) => void,
+    onBackgroundVerifyResult?: (requestId: string, result: VerificationResult) => void,
   ) {
     this.onFrame = onFrame;
     this.frameIntervalMs = frameIntervalMs;
     this.onVerifyResult = onVerifyResult;
     this.onSnapshotCursor = onSnapshotCursor;
+    this.onBackgroundVerifyResult = onBackgroundVerifyResult;
   }
 
   dispatch(command: SimulationWorkerCommand): void {
     if (command.type === 'query_snapshot') {
       this.onSnapshotCursor?.(this.controller.querySnapshotAtCycle(command.cycle));
+      return;
+    }
+    if (command.type === 'verify_background') {
+      const result = this.controller.handleBackgroundVerifyCommand(command);
+      this.onBackgroundVerifyResult?.(command.requestId, result);
       return;
     }
     if (command.type === 'verify_elf') {

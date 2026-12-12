@@ -1,5 +1,9 @@
+import type { BuildDiagnostic } from '../build/DiagnosticsParser';
+import type { BuildResult } from '../build/BuildEngine';
+import type { ParsedElf } from '../build/ElfParser';
 import {
   addSourceToBuildConfig,
+  applyStageStarterFiles,
   createDefaultBuildConfiguration,
   ensureStage4Makefile,
   removeSourcesFromBuildConfig,
@@ -7,21 +11,32 @@ import {
   validateEditableSourcePath,
   type BuildConfiguration,
 } from '../build/BuildConfig';
-import { DEFAULT_STAGE_ID } from '../curriculum/curriculumData';
+import {
+  CurriculumRegistry,
+  DEFAULT_STAGE_ID,
+  getStagePolicy,
+  resolveStageInitialFilePath,
+} from '../curriculum/CurriculumRegistry';
 import {
   clampDockedWorkbenchLayout,
   openEditorTab,
   removeFilesFromDockedLayout,
   renameFilesInDockedLayout,
+  resetEditorToTab,
   type DockedWorkbenchLayout,
   type ViewportSize,
 } from '../persistence/DockedWorkbenchLayout';
+import { createMilestoneSnapshot, isCertStageId } from '../persistence/MilestoneSnapshots';
 import {
   DEFAULT_FALLBACK_VIEWPORT,
   type MilestoneSnapshotRecord,
   type StageProgressEntry,
 } from '../persistence/SaveSchema';
 import type { SourceBreakpoint } from '../simulation/SimulationSession';
+import {
+  recheckChapterRegression,
+  type VerificationResult,
+} from '../simulation/VerificationRunner';
 import { SYSTEM_OVERLAY_FILES } from '../starter/systemOverlay';
 import {
   VfsError,
@@ -42,7 +57,11 @@ import {
   resolveNewFolderPath,
 } from '../../renderer/workbench/explorerTreeModel';
 import {
+  applyVerificationResult,
+  applyVerifyBuildError,
+  extractRegressedStageIds,
   markVerifyFeedbackStale,
+  mergeVerifyRegressions,
   type VerifyFeedbackState,
 } from '../../renderer/workbench/verifyFeedbackModel';
 
@@ -56,8 +75,33 @@ export interface WorkspacePersistencePort {
   loadSave(saveId: string, viewport?: ViewportSize): Promise<WorkspaceSnapshotDto>;
 }
 
+export interface WorkspaceBuildPort {
+  buildProject(
+    playerFiles: PlayerFileRecord[],
+    stageId?: string,
+    buildConfig?: BuildConfiguration,
+  ): Promise<BuildResult>;
+  buildVerify(
+    playerFiles: PlayerFileRecord[],
+    stageId: string,
+    buildConfig?: BuildConfiguration,
+  ): Promise<BuildResult>;
+}
+
+export interface WorkspaceSimulationPort {
+  verifyElf(elf: ParsedElf, stageId: string): Promise<VerificationResult>;
+  verifyElfBackground(elf: ParsedElf, stageId: string): Promise<VerificationResult>;
+}
+
+export type VerifyRunOutcome =
+  | { status: 'build_error'; diagnostics: readonly BuildDiagnostic[] }
+  | { status: 'failed'; result: VerificationResult }
+  | { status: 'passed'; result: VerificationResult; regressedStageIds: string[] };
+
 export interface WorkspaceCampaignSessionOptions {
   persistence: WorkspacePersistencePort;
+  build?: WorkspaceBuildPort;
+  simulation?: WorkspaceSimulationPort;
   overlayFiles?: Record<string, string>;
   getViewport?: () => ViewportSize;
   saveDebounceMs?: number;
@@ -77,6 +121,9 @@ export interface WorkspaceCampaignSessionSnapshot {
   breakpoints: readonly SourceBreakpoint[];
   dirtyPaths: ReadonlySet<string>;
   elfDirty: boolean;
+  cachedElf: ParsedElf | null;
+  isVerifying: boolean;
+  diagnostics: readonly BuildDiagnostic[];
   verifyFeedback: VerifyFeedbackState | null;
 }
 
@@ -90,9 +137,12 @@ const WORKSPACE_NOT_LOADED_ERROR = '워크스페이스가 아직 로드되지 �
  */
 export class WorkspaceCampaignSession {
   private readonly persistence: WorkspacePersistencePort;
+  private readonly build?: WorkspaceBuildPort;
+  private readonly simulation?: WorkspaceSimulationPort;
   private readonly overlayFiles: Record<string, string>;
   private readonly getViewport: () => ViewportSize;
   private readonly saveDebounceMs: number;
+  private readonly registry = new CurriculumRegistry();
   private readonly listeners = new Set<(snapshot: WorkspaceCampaignSessionSnapshot) => void>();
 
   private vfs: WorkspaceVfs;
@@ -107,7 +157,11 @@ export class WorkspaceCampaignSession {
   private breakpoints: SourceBreakpoint[] = [];
   private dirtyPaths = new Set<string>();
   private elfDirty = true;
+  private cachedElf: ParsedElf | null = null;
+  private isVerifying = false;
+  private diagnostics: BuildDiagnostic[] = [];
   private verifyFeedback: VerifyFeedbackState | null = null;
+  private verifyRunSeq = 0;
 
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingPersistPromise: Promise<WorkspaceSnapshotDto | null> = Promise.resolve(null);
@@ -116,6 +170,8 @@ export class WorkspaceCampaignSession {
 
   constructor(options: WorkspaceCampaignSessionOptions) {
     this.persistence = options.persistence;
+    this.build = options.build;
+    this.simulation = options.simulation;
     this.overlayFiles = options.overlayFiles ?? SYSTEM_OVERLAY_FILES;
     this.getViewport = options.getViewport ?? (() => DEFAULT_FALLBACK_VIEWPORT);
     this.saveDebounceMs = options.saveDebounceMs ?? DEFAULT_SAVE_DEBOUNCE_MS;
@@ -383,6 +439,178 @@ export class WorkspaceCampaignSession {
     this.commitAndNotify();
   }
 
+  selectStage(stageId: string): SessionMutationResult {
+    return this.withLoadedLayout((layout) => {
+      const stage = this.registry.getStage(stageId);
+      if (!stage) {
+        return { ok: false, error: `스테이지를 찾을 수 없습니다: ${stageId}` };
+      }
+
+      const targetStageId = stage.id;
+      const isStageChanged = (layout.activeStageId ?? DEFAULT_STAGE_ID) !== targetStageId;
+      const currentFiles = this.vfs.getPlayerFiles();
+      const injected = applyStageStarterFiles(
+        currentFiles,
+        this.buildConfig,
+        stage.starterFiles,
+        { replaceStarterDemoMain: getStagePolicy(targetStageId).replaceStarterDemoMain },
+      );
+      const ensured = ensureStage4Makefile(
+        injected.playerFiles,
+        targetStageId,
+        injected.buildConfig,
+      );
+
+      const changedPaths = new Set(injected.addedPaths);
+      if (ensured.added) {
+        changedPaths.add('Makefile');
+      }
+
+      if (changedPaths.size > 0) {
+        const vfsRes = this.runVfsMutation(() => {
+          for (const file of ensured.playerFiles) {
+            if (changedPaths.has(file.path)) {
+              this.vfs.write(file.path, file.content);
+            }
+          }
+        });
+        if (!vfsRes.ok) {
+          return vfsRes;
+        }
+        this.buildConfig = injected.buildConfig;
+        this.pruneEmptyFoldersContaining([...changedPaths]);
+      }
+      if (changedPaths.size > 0 || isStageChanged) {
+        this.clearCachedElf();
+      }
+
+      const updatedFiles = this.vfs.getPlayerFiles();
+      const initialFilePath = resolveStageInitialFilePath(stage, updatedFiles);
+      const viewport = this.getViewport();
+      const baseLayout: DockedWorkbenchLayout = {
+        ...layout,
+        activeStageId: targetStageId,
+        activeMode: 'lab',
+        leftSidebar: {
+          ...layout.leftSidebar,
+          view: 'briefing',
+          isOpen: true,
+        },
+      };
+      this.layout = clampDockedWorkbenchLayout(
+        isStageChanged
+          ? resetEditorToTab(baseLayout, { kind: 'file', path: initialFilePath }, viewport)
+          : baseLayout,
+        viewport,
+      );
+
+      this.verifyRunSeq += 1;
+      this.isVerifying = false;
+      this.verifyFeedback = null;
+      this.commitAndNotify();
+      void this.persistNow();
+      return { ok: true };
+    });
+  }
+
+  async buildActiveStage(): Promise<BuildResult> {
+    if (!this.layout) {
+      throw new Error(WORKSPACE_NOT_LOADED_ERROR);
+    }
+    if (!this.build) {
+      throw new Error('Build port is not configured.');
+    }
+    const result = await this.build.buildProject(
+      this.vfs.getPlayerFiles(),
+      this.layout.activeStageId,
+      this.buildConfig,
+    );
+    if (this.isDisposed) {
+      return result;
+    }
+    if (result.ok) {
+      this.diagnostics = [];
+      this.elfDirty = false;
+      this.cachedElf = result.elf;
+    } else {
+      this.diagnostics = [...result.diagnostics];
+      this.clearCachedElf();
+    }
+    this.commitAndNotify();
+    return result;
+  }
+
+  async verifyActiveStage(): Promise<VerifyRunOutcome | null> {
+    if (!this.layout) {
+      throw new Error(WORKSPACE_NOT_LOADED_ERROR);
+    }
+    if (!this.build || !this.simulation) {
+      throw new Error('Build and simulation ports are required for verification.');
+    }
+
+    const runSeq = ++this.verifyRunSeq;
+    const targetStageId = this.layout.activeStageId ?? DEFAULT_STAGE_ID;
+    const filesSnapshot = this.vfs.getPlayerFiles();
+    const buildConfigSnapshot = this.buildConfig;
+
+    this.isVerifying = true;
+    this.verifyFeedback = null;
+    this.diagnostics = [];
+    this.commitAndNotify();
+
+    try {
+      const buildRes = await this.build.buildVerify(
+        filesSnapshot,
+        targetStageId,
+        buildConfigSnapshot,
+      );
+      if (this.isStaleVerifyRun(runSeq, targetStageId)) {
+        return null;
+      }
+      if (!buildRes.ok) {
+        this.isVerifying = false;
+        this.diagnostics = [...buildRes.diagnostics];
+        this.verifyFeedback = applyVerifyBuildError(targetStageId, buildRes.diagnostics);
+        this.commitAndNotify();
+        return { status: 'build_error', diagnostics: buildRes.diagnostics };
+      }
+
+      const verifyResult = await this.simulation.verifyElf(buildRes.elf, targetStageId);
+      if (this.isStaleVerifyRun(runSeq, targetStageId)) {
+        return null;
+      }
+
+      this.isVerifying = false;
+      this.verifyFeedback = applyVerificationResult(verifyResult);
+
+      if (!verifyResult.passed) {
+        this.diagnostics = verifyResult.failureDiagnostic ? [verifyResult.failureDiagnostic] : [];
+        this.commitAndNotify();
+        return { status: 'failed', result: verifyResult };
+      }
+
+      await this.recordPrimaryVerifyPass(targetStageId, filesSnapshot);
+
+      const regressedStageIds = await this.runPostVerifyRegression(
+        runSeq,
+        targetStageId,
+        filesSnapshot,
+        buildConfigSnapshot,
+      );
+      if (regressedStageIds === null) {
+        return null;
+      }
+
+      return { status: 'passed', result: verifyResult, regressedStageIds };
+    } catch (err) {
+      if (!this.isStaleVerifyRun(runSeq, targetStageId)) {
+        this.isVerifying = false;
+        this.commitAndNotify();
+      }
+      throw err;
+    }
+  }
+
   async flushPendingSave(): Promise<WorkspaceSnapshotDto | null> {
     if (this.debounceTimer === null && this.dirtyPaths.size === 0) {
       return this.pendingPersistPromise;
@@ -392,8 +620,94 @@ export class WorkspaceCampaignSession {
 
   dispose(): void {
     this.isDisposed = true;
+    this.verifyRunSeq += 1;
+    this.isVerifying = false;
     this.clearPendingDebounceTimer();
     this.listeners.clear();
+  }
+
+  private isStaleVerifyRun(runSeq: number, targetStageId: string): boolean {
+    return (
+      this.isDisposed ||
+      this.verifyRunSeq !== runSeq ||
+      this.layout?.activeStageId !== targetStageId
+    );
+  }
+
+  private async recordPrimaryVerifyPass(
+    targetStageId: string,
+    filesSnapshot: PlayerFileRecord[],
+  ): Promise<void> {
+    this.diagnostics = [];
+    if (this.layout) {
+      this.layout = clampDockedWorkbenchLayout(
+        {
+          ...this.layout,
+          bottomPanel: { ...this.layout.bottomPanel, isOpen: false },
+        },
+        this.getViewport(),
+      );
+    }
+
+    const nextProgress: Record<string, StageProgressEntry> = {
+      ...this.stageProgress,
+      [targetStageId]: {
+        status: 'cleared',
+        clearedAt: new Date().toISOString(),
+        verifiedScenarioRev: this.registry.getScenarioRev(targetStageId),
+      },
+    };
+    this.stageProgress = this.registry.withUnlockedDefaults(nextProgress, targetStageId);
+    if (isCertStageId(targetStageId)) {
+      this.milestoneSnapshots = {
+        ...this.milestoneSnapshots,
+        [targetStageId]: createMilestoneSnapshot(targetStageId, filesSnapshot),
+      };
+    }
+    this.commitAndNotify();
+    await this.persistNow();
+  }
+
+  private async runPostVerifyRegression(
+    runSeq: number,
+    targetStageId: string,
+    filesSnapshot: PlayerFileRecord[],
+    buildConfigSnapshot: BuildConfiguration,
+  ): Promise<string[] | null> {
+    const recheckedProgress = await recheckChapterRegression(
+      targetStageId,
+      this.stageProgress,
+      (prevStageId) =>
+        this.build!.buildVerify(filesSnapshot, prevStageId, buildConfigSnapshot),
+      {
+        verifyElf: (elf, prevStageId) =>
+          this.simulation!.verifyElfBackground(elf, prevStageId),
+        getScenarioRev: (prevStageId) => this.registry.getScenarioRev(prevStageId),
+      },
+    );
+    if (this.isStaleVerifyRun(runSeq, targetStageId)) {
+      return null;
+    }
+
+    if (!recheckedProgress) {
+      return [];
+    }
+
+    this.stageProgress = this.registry.withUnlockedDefaults(
+      recheckedProgress,
+      targetStageId,
+    );
+    const regressedStageIds = extractRegressedStageIds(this.stageProgress, targetStageId);
+    if (regressedStageIds.length > 0) {
+      this.verifyFeedback = mergeVerifyRegressions(
+        this.verifyFeedback,
+        targetStageId,
+        regressedStageIds,
+      );
+    }
+    this.commitAndNotify();
+    await this.persistNow();
+    return regressedStageIds;
   }
 
   private applyBatchRenames(
@@ -540,8 +854,13 @@ export class WorkspaceCampaignSession {
     }
   }
 
-  private invalidateBuildAndVerify(): void {
+  private clearCachedElf(): void {
     this.elfDirty = true;
+    this.cachedElf = null;
+  }
+
+  private invalidateBuildAndVerify(): void {
+    this.clearCachedElf();
     this.verifyFeedback = markVerifyFeedbackStale(this.verifyFeedback);
   }
 
@@ -598,8 +917,11 @@ export class WorkspaceCampaignSession {
     this.buildConfig = resolvedBuildConfig;
     this.breakpoints = [];
     this.dirtyPaths = new Set();
-    this.elfDirty = true;
+    this.clearCachedElf();
+    this.isVerifying = false;
+    this.diagnostics = [];
     this.verifyFeedback = null;
+    this.verifyRunSeq += 1;
     this.commitAndNotify();
     return ensured.added;
   }
@@ -675,6 +997,9 @@ export class WorkspaceCampaignSession {
       breakpoints: [...this.breakpoints],
       dirtyPaths: new Set(this.dirtyPaths),
       elfDirty: this.elfDirty,
+      cachedElf: this.cachedElf,
+      isVerifying: this.isVerifying,
+      diagnostics: [...this.diagnostics],
       verifyFeedback: this.verifyFeedback,
     };
   }

@@ -466,11 +466,17 @@ export const CH3_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch3');
 export const CH4_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch4');
 export const CH5_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch5');
 
+export interface RecheckChapterOptions {
+  verifyElf?: (elf: ParsedElf, stageId: string) => Promise<VerificationResult>;
+  getScenarioRev?: (stageId: string) => number;
+}
+
 async function recheckChapterStages(
   chapterStageIds: readonly string[],
   activeStageId: string,
   progress: Record<string, StageProgressEntry>,
   buildStageVerify: (stageId: string) => Promise<BuildResult>,
+  options?: RecheckChapterOptions,
 ): Promise<Record<string, StageProgressEntry> | null> {
   if (!chapterStageIds.includes(activeStageId)) {
     return null;
@@ -484,18 +490,55 @@ async function recheckChapterStages(
     return null;
   }
 
-  const runner = new VerificationRunner();
+  const runner = options?.verifyElf ? null : new VerificationRunner();
   const nextProgress: Record<string, StageProgressEntry> = { ...progress };
   for (const prevStageId of stagesToRecheck) {
     const prevEntry = nextProgress[prevStageId];
     const buildRes = await buildStageVerify(prevStageId);
-    const passed =
-      buildRes.ok && runner.runStage(new SimulationSession(), buildRes.elf, prevStageId).passed;
+    let passed = false;
+    if (buildRes.ok) {
+      if (options?.verifyElf) {
+        passed = (await options.verifyElf(buildRes.elf, prevStageId)).passed;
+      } else {
+        passed = runner!.runStage(new SimulationSession(), buildRes.elf, prevStageId).passed;
+      }
+    }
+    const preservedRev = options?.getScenarioRev
+      ? options.getScenarioRev(prevStageId)
+      : prevEntry?.verifiedScenarioRev;
     nextProgress[prevStageId] = passed
-      ? { status: 'cleared', clearedAt: prevEntry?.clearedAt ?? new Date().toISOString() }
+      ? {
+          status: 'cleared',
+          clearedAt: prevEntry?.clearedAt ?? new Date().toISOString(),
+          ...(preservedRev !== undefined ? { verifiedScenarioRev: preservedRev } : {}),
+        }
       : { ...prevEntry, status: 'needs_reverify' };
   }
   return nextProgress;
+}
+
+/**
+ * Re-verifies previously cleared (or needs_reverify) stages in the active stage's
+ * chapter regression group, delegating ELF execution through `options.verifyElf` when provided
+ * and preserving `clearedAt` and `verifiedScenarioRev` for stages that pass.
+ */
+export async function recheckChapterRegression(
+  activeStageId: string,
+  progress: Record<string, StageProgressEntry>,
+  buildStageVerify: (stageId: string) => Promise<BuildResult>,
+  options?: RecheckChapterOptions,
+): Promise<Record<string, StageProgressEntry> | null> {
+  const group = getStagePolicy(activeStageId).regressionGroup;
+  if (!group) {
+    return null;
+  }
+  return recheckChapterStages(
+    getRegressionGroupStageIds(group),
+    activeStageId,
+    progress,
+    buildStageVerify,
+    options,
+  );
 }
 
 /**

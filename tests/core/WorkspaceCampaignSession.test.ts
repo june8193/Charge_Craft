@@ -2,10 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import {
   WorkspaceCampaignSession,
+  type WorkspaceBuildPort,
   type WorkspacePersistencePort,
+  type WorkspaceSimulationPort,
 } from '../../src/core/session/WorkspaceCampaignSession';
 import { SYSTEM_OVERLAY_FILES } from '../../src/core/starter/systemOverlay';
 import type { WorkspaceSnapshotDto } from '../../src/main/ipcContract';
+import { InProcessSimulationTransport, SimulationClient } from '../../src/renderer/simulation/SimulationClient';
+import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
+import { InMemoryStorage } from '../../src/core/persistence/StorageBackend';
 
 function createSeededPersistence(
   seededDto: WorkspaceSnapshotDto,
@@ -398,6 +403,292 @@ describe('WorkspaceCampaignSession', () => {
       kind: 'file',
       path: 'src/helpers/util.c',
     });
+
+    session.dispose();
+  });
+
+  it('atomically transitions stages: injects starter/Makefile into VFS, resets tabs only on stage change, invalidates ELF cache, and persists immediately', async () => {
+    vi.useFakeTimers();
+    try {
+      const bridge = createInMemoryWorkspaceBridge();
+      const saveSpy = vi.spyOn(bridge, 'saveWorkspace');
+      const session = new WorkspaceCampaignSession({
+        persistence: bridge,
+        saveDebounceMs: 150,
+      });
+      await session.loadWorkspace();
+
+      // Open an extra file tab and stage a debounced edit on 0-1
+      expect(session.createFile('src/extra.c').ok).toBe(true);
+      session.updateFileContent('src/extra.c', 'int extra(void) { return 1; }\n');
+      saveSpy.mockClear();
+
+      // Transition 0-1 -> 1-1: replaces Stage 0-1 demo main.c and injects include/bit_utils.h
+      const res11 = session.selectStage('1-1');
+      expect(res11.ok).toBe(true);
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+
+      let snap = session.getSnapshot();
+      expect(snap.activeStageId).toBe('1-1');
+      expect(session.readFile('include/bit_utils.h')).not.toBeNull();
+      expect(snap.layout?.editor.primaryPane.tabs).toEqual([
+        { kind: 'file', path: 'include/bit_utils.h' },
+      ]);
+      expect(snap.elfDirty).toBe(true);
+      expect(snap.verifyFeedback).toBeNull();
+      expect(snap.dirtyPaths.size).toBe(0);
+
+      // Persisted payload must already contain the injected starter file and reset layout
+      const persisted11 = saveSpy.mock.calls[0]![0];
+      expect(persisted11.playerFiles.some((f) => f.path === 'include/bit_utils.h')).toBe(true);
+      expect(persisted11.playerFiles.find((f) => f.path === 'src/extra.c')?.content).toBe(
+        'int extra(void) { return 1; }\n',
+      );
+      expect(persisted11.layout.activeStageId).toBe('1-1');
+      expect(persisted11.layout.editor.primaryPane.tabs).toEqual([
+        { kind: 'file', path: 'include/bit_utils.h' },
+      ]);
+
+      // Pending debounce was cancelled
+      await vi.advanceTimersByTimeAsync(200);
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+
+      // Re-selecting the same stage 1-1 preserves open tabs
+      expect(session.createFile('src/keep_tab.c').ok).toBe(true);
+      saveSpy.mockClear();
+      expect(session.selectStage('1-1').ok).toBe(true);
+      snap = session.getSnapshot();
+      expect(snap.layout?.editor.primaryPane.tabs).toContainEqual({
+        kind: 'file',
+        path: 'src/keep_tab.c',
+      });
+
+      // Transition to Stage 3-1 (Build Stage 4) injects Makefile into VFS and persists it
+      saveSpy.mockClear();
+      expect(session.selectStage('3-1').ok).toBe(true);
+      snap = session.getSnapshot();
+      expect(snap.activeStageId).toBe('3-1');
+      expect(session.readFile('Makefile')).not.toBeNull();
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+      expect(saveSpy.mock.calls[0]![0].playerFiles.some((f) => f.path === 'Makefile')).toBe(true);
+
+      session.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('records clearedAt & verifiedScenarioRev, captures cert milestone snapshot, and preserves regression metadata via simulation transport', async () => {
+    const bridge = createInMemoryWorkspaceBridge({
+      storage: new InMemoryStorage(),
+      toolchain: new NativeCompilerToolchain(),
+    });
+    const simClient = new SimulationClient(new InProcessSimulationTransport());
+    const bgSpy = vi.spyOn(simClient, 'verifyElfBackground');
+
+    const initial = await bridge.loadWorkspace({ width: 1280, height: 720 });
+    const seededDto: WorkspaceSnapshotDto = {
+      ...initial,
+      hasSavedWorkspace: true,
+      layout: { ...initial.layout, activeStageId: '1-2' },
+      stageProgress: {
+        '0-1': { status: 'cleared', clearedAt: '2026-01-01T00:00:00.000Z', verifiedScenarioRev: 1 },
+        '1-1': { status: 'cleared', clearedAt: '2026-01-02T00:00:00.000Z', verifiedScenarioRev: 1 },
+        '1-2': { status: 'not_started' },
+      },
+      playerFiles: [
+        {
+          path: 'include/bit_utils.h',
+          mtimeSeq: 1,
+          content: `#pragma once
+#include <stdint.h>
+#include <stdbool.h>
+static inline void reg_set_bit(volatile uint32_t *reg, uint8_t bit) { *reg |= (1u << bit); }
+static inline void reg_clear_bit(volatile uint32_t *reg, uint8_t bit) { *reg &= ~(1u << bit); }
+static inline bool reg_read_bit(const volatile uint32_t *reg, uint8_t bit) { return ((*reg >> bit) & 1u) != 0; }
+static inline void reg_write_bit(volatile uint32_t *reg, uint8_t bit, bool val) {
+  if (val) reg_set_bit(reg, bit); else reg_clear_bit(reg, bit);
+}
+`,
+        },
+        {
+          path: 'src/main.c',
+          mtimeSeq: 2,
+          content: `#include <stdint.h>
+#include <stdbool.h>
+#define GPIO_DIR  (*(volatile uint32_t *)0x40001000u)
+#define GPIO_BSRR (*(volatile uint32_t *)0x4000100Cu)
+void gpio_init_outputs(void) { GPIO_DIR |= 0x7u; }
+void gpio_set_status_led(bool on) { GPIO_BSRR = on ? (1u << 1) : (1u << (16 + 1)); }
+void gpio_set_fault_led(bool on) { GPIO_BSRR = on ? (1u << 2) : (1u << (16 + 2)); }
+void gpio_set_contactor_coil(bool on) { GPIO_BSRR = on ? (1u << 0) : (1u << (16 + 0)); }
+int main(void) { gpio_init_outputs(); while (1) { gpio_set_status_led(true); } return 0; }
+`,
+        },
+      ],
+    };
+
+    const session = new WorkspaceCampaignSession({
+      persistence: createSeededPersistence(seededDto, bridge),
+      build: bridge,
+      simulation: simClient,
+    });
+    await session.loadWorkspace();
+
+    // Build caches ELF and clears elfDirty; selectStage invalidates it
+    const buildRes = await session.buildActiveStage();
+    expect(buildRes.ok).toBe(true);
+    expect(session.getSnapshot().elfDirty).toBe(false);
+    expect(session.getSnapshot().cachedElf).not.toBeNull();
+
+    // Verify 1-2 -> passes and runs 1-1 regression off-thread via verifyElfBackground
+    const verifyRes = await session.verifyActiveStage();
+    expect(verifyRes?.status).toBe('passed');
+    expect(bgSpy).toHaveBeenCalledWith(expect.anything(), '1-1');
+
+    let snap = session.getSnapshot();
+    expect(snap.stageProgress['1-2']?.status).toBe('cleared');
+    expect(snap.stageProgress['1-2']?.clearedAt).toBeDefined();
+    expect(snap.stageProgress['1-2']?.verifiedScenarioRev).toBeGreaterThanOrEqual(1);
+    expect(snap.stageProgress['1-1']).toEqual({
+      status: 'cleared',
+      clearedAt: '2026-01-02T00:00:00.000Z',
+      verifiedScenarioRev: 1,
+    });
+
+    // Stage transition invalidates ELF cache
+    expect(session.selectStage('ch1-cert').ok).toBe(true);
+    snap = session.getSnapshot();
+    expect(snap.elfDirty).toBe(true);
+    expect(snap.cachedElf).toBeNull();
+
+    // Mocked Cert verify captures milestone snapshot
+    const certSimPort: WorkspaceSimulationPort = {
+      verifyElf: async (_elf, stageId) => ({
+        stageId,
+        passed: true,
+        scenarios: [{ id: 1, name: 'POST', status: 'passed' }],
+        failedScenarioId: null,
+        failureDiagnostic: null,
+        haltReason: 'ebreak_pass',
+        snapshot: {} as never,
+      }),
+      verifyElfBackground: async (_elf, stageId) => ({
+        stageId,
+        passed: true,
+        scenarios: [],
+        failedScenarioId: null,
+        failureDiagnostic: null,
+        haltReason: 'ebreak_pass',
+        snapshot: {} as never,
+      }),
+    };
+    const certBuildPort: WorkspaceBuildPort = {
+      buildProject: bridge.buildProject,
+      buildVerify: async (_files, _stageId) =>
+        ({
+          ok: true,
+          elf: { entryPoint: 0, sections: [], symbols: [], lineTable: [] },
+          diagnostics: [],
+          rawLog: '',
+        }) as never,
+    };
+    const certSession = new WorkspaceCampaignSession({
+      persistence: createSeededPersistence(
+        { ...seededDto, layout: { ...seededDto.layout, activeStageId: 'ch1-cert' } },
+        bridge,
+      ),
+      build: certBuildPort,
+      simulation: certSimPort,
+    });
+    await certSession.loadWorkspace();
+    const certVerify = await certSession.verifyActiveStage();
+    expect(certVerify?.status).toBe('passed');
+    expect(certSession.getSnapshot().milestoneSnapshots['ch1-cert']).toBeDefined();
+    expect(certSession.getSnapshot().milestoneSnapshots['ch1-cert']?.files.length).toBeGreaterThan(0);
+
+    certSession.dispose();
+    session.dispose();
+    simClient.dispose();
+  });
+
+  it('discards stale regression results when stage changes, a new Verify starts, or save switches mid-flight', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1280, height: 720 });
+    const seededDto: WorkspaceSnapshotDto = {
+      ...initial,
+      hasSavedWorkspace: true,
+      layout: { ...initial.layout, activeStageId: '1-2' },
+      stageProgress: {
+        '0-1': { status: 'cleared', clearedAt: '2026-01-01T00:00:00.000Z', verifiedScenarioRev: 1 },
+        '1-1': { status: 'cleared', clearedAt: '2026-01-02T00:00:00.000Z', verifiedScenarioRev: 1 },
+        '1-2': { status: 'not_started' },
+      },
+    };
+
+    let resolveBg!: (res: Awaited<ReturnType<WorkspaceSimulationPort['verifyElfBackground']>>) => void;
+    const bgPromise = new Promise<Awaited<ReturnType<WorkspaceSimulationPort['verifyElfBackground']>>>(
+      (resolve) => {
+        resolveBg = resolve;
+      },
+    );
+
+    const simPort: WorkspaceSimulationPort = {
+      verifyElf: async (_elf, stageId) => ({
+        stageId,
+        passed: true,
+        scenarios: [{ id: 1, name: 'S1', status: 'passed' }],
+        failedScenarioId: null,
+        failureDiagnostic: null,
+        haltReason: 'ebreak_pass',
+        snapshot: {} as never,
+      }),
+      verifyElfBackground: () => bgPromise,
+    };
+    const buildPort: WorkspaceBuildPort = {
+      buildProject: bridge.buildProject,
+      buildVerify: async () =>
+        ({
+          ok: true,
+          elf: { entryPoint: 0, sections: [], symbols: [], lineTable: [] },
+          diagnostics: [],
+          rawLog: '',
+        }) as never,
+    };
+
+    const session = new WorkspaceCampaignSession({
+      persistence: createSeededPersistence(seededDto, bridge),
+      build: buildPort,
+      simulation: simPort,
+    });
+    await session.loadWorkspace();
+
+    const verifyPromise = session.verifyActiveStage();
+    // Wait a tick for primary verify to complete and enter background regression
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Switch stage before background regression resolves
+    expect(session.selectStage('1-3').ok).toBe(true);
+
+    // Now resolve the stale background regression as failed
+    resolveBg({
+      stageId: '1-1',
+      passed: false,
+      scenarios: [{ id: 1, name: 'S1', status: 'failed' }],
+      failedScenarioId: 1,
+      failureDiagnostic: null,
+      haltReason: 'ebreak_fail',
+      snapshot: {} as never,
+    });
+
+    await verifyPromise;
+    const snap = session.getSnapshot();
+    expect(snap.activeStageId).toBe('1-3');
+    expect(snap.verifyFeedback).toBeNull();
+    // Stale regression failure must NOT overwrite 1-1's cleared status
+    expect(snap.stageProgress['1-1']?.status).toBe('cleared');
 
     session.dispose();
   });

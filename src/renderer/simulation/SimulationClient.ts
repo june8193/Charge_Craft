@@ -23,14 +23,18 @@ export interface SimulationTransport {
   send(command: SimulationWorkerCommand): void;
   setFrameHandler(handler: (delta: SimulationFrameDelta) => void): void;
   setVerifyHandler(handler: (result: VerificationResult) => void): void;
+  setBackgroundVerifyHandler(handler: (requestId: string, result: VerificationResult) => void): void;
   setSnapshotCursorHandler(handler: (snapshot: SimulationSnapshot | null) => void): void;
   dispose(): void;
 }
 
-class WorkerSimulationTransport implements SimulationTransport {
+export class WorkerSimulationTransport implements SimulationTransport {
   private readonly worker: Worker;
   private frameHandler: ((delta: SimulationFrameDelta) => void) | null = null;
   private verifyHandler: ((result: VerificationResult) => void) | null = null;
+  private backgroundVerifyHandler:
+    | ((requestId: string, result: VerificationResult) => void)
+    | null = null;
   private snapshotCursorHandler: ((snapshot: SimulationSnapshot | null) => void) | null = null;
 
   constructor(worker: Worker) {
@@ -40,6 +44,11 @@ class WorkerSimulationTransport implements SimulationTransport {
         this.frameHandler(event.data.delta);
       } else if (event.data?.type === 'verify_result' && this.verifyHandler) {
         this.verifyHandler(event.data.result);
+      } else if (
+        event.data?.type === 'verify_background_result' &&
+        this.backgroundVerifyHandler
+      ) {
+        this.backgroundVerifyHandler(event.data.requestId, event.data.result);
       } else if (event.data?.type === 'snapshot_cursor' && this.snapshotCursorHandler) {
         this.snapshotCursorHandler(event.data.snapshot);
       }
@@ -58,6 +67,10 @@ class WorkerSimulationTransport implements SimulationTransport {
     this.verifyHandler = handler;
   }
 
+  setBackgroundVerifyHandler(handler: (requestId: string, result: VerificationResult) => void): void {
+    this.backgroundVerifyHandler = handler;
+  }
+
   setSnapshotCursorHandler(handler: (snapshot: SimulationSnapshot | null) => void): void {
     this.snapshotCursorHandler = handler;
   }
@@ -65,16 +78,21 @@ class WorkerSimulationTransport implements SimulationTransport {
   dispose(): void {
     this.frameHandler = null;
     this.verifyHandler = null;
+    this.backgroundVerifyHandler = null;
     this.snapshotCursorHandler = null;
     this.worker.terminate();
   }
 }
 
-class InProcessSimulationTransport implements SimulationTransport {
+export class InProcessSimulationTransport implements SimulationTransport {
   private readonly scheduler: SimulationFrameScheduler;
   private frameHandler: ((delta: SimulationFrameDelta) => void) | null = null;
   private verifyHandler: ((result: VerificationResult) => void) | null = null;
+  private backgroundVerifyHandler:
+    | ((requestId: string, result: VerificationResult) => void)
+    | null = null;
   private snapshotCursorHandler: ((snapshot: SimulationSnapshot | null) => void) | null = null;
+  private disposed = false;
 
   constructor() {
     this.scheduler = new SimulationFrameScheduler(
@@ -88,10 +106,21 @@ class InProcessSimulationTransport implements SimulationTransport {
       (snapshot) => {
         this.snapshotCursorHandler?.(snapshot);
       },
+      (requestId, result) => {
+        this.backgroundVerifyHandler?.(requestId, result);
+      },
     );
   }
 
   send(command: SimulationWorkerCommand): void {
+    if (command.type === 'verify_background') {
+      queueMicrotask(() => {
+        if (!this.disposed) {
+          this.scheduler.dispatch(command);
+        }
+      });
+      return;
+    }
     this.scheduler.dispatch(command);
   }
 
@@ -103,13 +132,19 @@ class InProcessSimulationTransport implements SimulationTransport {
     this.verifyHandler = handler;
   }
 
+  setBackgroundVerifyHandler(handler: (requestId: string, result: VerificationResult) => void): void {
+    this.backgroundVerifyHandler = handler;
+  }
+
   setSnapshotCursorHandler(handler: (snapshot: SimulationSnapshot | null) => void): void {
     this.snapshotCursorHandler = handler;
   }
 
   dispose(): void {
+    this.disposed = true;
     this.frameHandler = null;
     this.verifyHandler = null;
+    this.backgroundVerifyHandler = null;
     this.snapshotCursorHandler = null;
     this.scheduler.dispose();
   }
@@ -120,6 +155,15 @@ export class SimulationClient {
   private readonly listeners = new Set<SimulationFrameListener>();
   private readonly verifyListeners = new Set<SimulationVerifyListener>();
   private readonly snapshotCursorListeners = new Set<SimulationSnapshotCursorListener>();
+  private readonly pendingPrimaryVerifies: Array<{
+    resolve: (result: VerificationResult) => void;
+    reject: (err: Error) => void;
+  }> = [];
+  private readonly pendingBackgroundVerifies = new Map<
+    string,
+    { resolve: (result: VerificationResult) => void; reject: (err: Error) => void }
+  >();
+  private nextRequestId = 0;
 
   constructor(transport?: SimulationTransport) {
     if (transport) {
@@ -143,6 +187,18 @@ export class SimulationClient {
     this.transport.setVerifyHandler((result) => {
       for (const listener of this.verifyListeners) {
         listener(result);
+      }
+      const pending = this.pendingPrimaryVerifies.shift();
+      if (pending) {
+        pending.resolve(result);
+      }
+    });
+
+    this.transport.setBackgroundVerifyHandler((requestId, result) => {
+      const pending = this.pendingBackgroundVerifies.get(requestId);
+      if (pending) {
+        this.pendingBackgroundVerifies.delete(requestId);
+        pending.resolve(result);
       }
     });
 
@@ -225,8 +281,19 @@ export class SimulationClient {
     this.transport.send({ type: 'step_over' });
   }
 
-  verifyElf(elf: ParsedElf, stageId: string): void {
-    this.transport.send({ type: 'verify_elf', elf, stageId });
+  verifyElf(elf: ParsedElf, stageId: string): Promise<VerificationResult> {
+    return new Promise<VerificationResult>((resolve, reject) => {
+      this.pendingPrimaryVerifies.push({ resolve, reject });
+      this.transport.send({ type: 'verify_elf', elf, stageId });
+    });
+  }
+
+  verifyElfBackground(elf: ParsedElf, stageId: string): Promise<VerificationResult> {
+    const requestId = `bg-${++this.nextRequestId}`;
+    return new Promise<VerificationResult>((resolve, reject) => {
+      this.pendingBackgroundVerifies.set(requestId, { resolve, reject });
+      this.transport.send({ type: 'verify_background', requestId, elf, stageId });
+    });
   }
 
   querySnapshotAtCycle(cycle: number | null): void {
@@ -258,6 +325,13 @@ export class SimulationClient {
     this.listeners.clear();
     this.verifyListeners.clear();
     this.snapshotCursorListeners.clear();
+    for (const pending of this.pendingPrimaryVerifies.splice(0)) {
+      pending.reject(new Error('SimulationClient disposed'));
+    }
+    for (const pending of this.pendingBackgroundVerifies.values()) {
+      pending.reject(new Error('SimulationClient disposed'));
+    }
+    this.pendingBackgroundVerifies.clear();
     this.transport.dispose();
   }
 }

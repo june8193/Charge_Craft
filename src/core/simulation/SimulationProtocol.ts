@@ -98,7 +98,8 @@ export type SimulationWorkerCommand =
   | { type: 'step_into' }
   | { type: 'step_over' }
   | { type: 'query_snapshot'; cycle: number | null }
-  | { type: 'verify_elf'; elf: ParsedElf; stageId: string };
+  | { type: 'verify_elf'; elf: ParsedElf; stageId: string }
+  | { type: 'verify_background'; requestId: string; elf: ParsedElf; stageId: string };
 
 export type SimulationWorkerEvent =
   | {
@@ -111,6 +112,11 @@ export type SimulationWorkerEvent =
     }
   | {
       type: 'verify_result';
+      result: VerificationResult;
+    }
+  | {
+      type: 'verify_background_result';
+      requestId: string;
       result: VerificationResult;
     };
 
