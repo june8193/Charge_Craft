@@ -34,27 +34,23 @@ export function AuxiliaryWindowView({
 
   useEffect(() => {
     let active = true;
-    void bridge.getAppVersion?.().then((ver) => {
+    void bridge.getAppVersion().then((ver) => {
       if (active && ver) {
         setAppVersion(ver);
       }
     });
-    const unsub = bridge.onAuxiliaryStateSync?.((nextState) => {
+    const unsub = bridge.onAuxiliaryStateSync((nextState) => {
       setSyncState(nextState);
     });
-    bridge.requestAuxiliarySync?.(windowId);
+    bridge.requestAuxiliarySync(windowId);
     return () => {
       active = false;
-      unsub?.();
+      unsub();
     };
   }, [bridge, windowId]);
 
   const handleCloseToMain = () => {
-    if (bridge.closeAuxiliaryWindow) {
-      void bridge.closeAuxiliaryWindow(windowId);
-    } else {
-      window.close();
-    }
+    void bridge.closeAuxiliaryWindow(windowId);
   };
 
   const stageId = syncState?.activeStageId ?? DEFAULT_STAGE_ID;
@@ -180,7 +176,7 @@ export function AuxiliaryWindowView({
             executionLine={executionLine}
             readOnly={syncState.isSnapshotCursorActive || isPublicSystemHeader}
             onToggleBreakpoint={(line) =>
-              bridge.sendAuxiliaryCommand?.({
+              bridge.sendAuxiliaryCommand({
                 type: 'toggle-breakpoint',
                 filePath: target.path,
                 line,
@@ -188,7 +184,7 @@ export function AuxiliaryWindowView({
             }
             onChange={(nextCode) => {
               if (!isPublicSystemHeader) {
-                bridge.sendAuxiliaryCommand?.({
+                bridge.sendAuxiliaryCommand({
                   type: 'code-change',
                   filePath: target.path,
                   content: nextCode,
@@ -204,7 +200,7 @@ export function AuxiliaryWindowView({
                   concept={docEntry.concept}
                   relatedSection={docEntry.relatedSection}
                   onOpenRelatedSection={(sec) =>
-                    bridge.sendAuxiliaryCommand?.({
+                    bridge.sendAuxiliaryCommand({
                       type: 'open-manual-section',
                       manualSectionId: sec.id,
                     })
@@ -225,7 +221,7 @@ export function AuxiliaryWindowView({
                     : undefined
                 }
                 onOpenRelatedSection={(sec) =>
-                  bridge.sendAuxiliaryCommand?.({
+                  bridge.sendAuxiliaryCommand({
                     type: 'open-manual-section',
                     manualSectionId: sec.id,
                   })
@@ -242,7 +238,7 @@ export function AuxiliaryWindowView({
             frames={syncState.scopeFrames}
             cursorSnapshot={syncState.cursorSnapshot}
             onSelectSnapshotCycle={(cycle) =>
-              bridge.sendAuxiliaryCommand?.({
+              bridge.sendAuxiliaryCommand({
                 type: 'select-snapshot-cycle',
                 cycle,
               })

@@ -8,25 +8,12 @@ import { exportSaveV4Zip, importSaveV4Zip } from '../../src/core/persistence/Zip
 import { SaveDirectoryStore } from '../../src/core/persistence/SaveDirectoryStore';
 import { CURRENT_SCHEMA_VERSION, type SaveManifestV4 } from '../../src/core/persistence/SaveSchema';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
-import { createWorkspaceService } from '../../src/main/workspaceService';
+import { createInMemoryWorkspaceBridge, createWorkspaceService } from '../../src/main/workspaceService';
 import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 
 function createPersistentBridge(storage: InMemoryStorage): WorkspaceBridgeApi {
-  const service = createWorkspaceService(storage);
-  return {
-    loadWorkspace: (viewport) => service.load(viewport),
-    saveWorkspace: (payload) => service.save(payload),
-    listSaves: () => service.listSaves(),
-    createSave: (payload) => service.createSave(payload),
-    loadSave: (saveId, viewport) => service.loadSave(saveId, viewport),
-    exportSaveZip: (saveId) => service.exportSaveZip(saveId),
-    importSaveZip: (payload) => service.importSaveZip(payload),
-    buildProject: (playerFiles, stageId, buildConfig) =>
-      service.build(playerFiles, stageId, buildConfig),
-    buildVerify: (playerFiles, stageId, buildConfig) =>
-      service.buildVerify(playerFiles, stageId, buildConfig),
-  };
+  return createInMemoryWorkspaceBridge({ storage });
 }
 
 describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
@@ -385,19 +372,13 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
       return service.exportSaveZip(saveId);
     });
 
-    const bridge: WorkspaceBridgeApi = {
-      loadWorkspace: (viewport) => service.load(viewport),
-      saveWorkspace: saveWorkspaceSpy,
-      listSaves: () => service.listSaves(),
-      createSave: (payload) => service.createSave(payload),
-      loadSave: (saveId, viewport) => service.loadSave(saveId, viewport),
-      exportSaveZip: exportSaveZipSpy,
-      importSaveZip: (payload) => service.importSaveZip(payload),
-      buildProject: (playerFiles, stageId, buildConfig) =>
-        service.build(playerFiles, stageId, buildConfig),
-      buildVerify: (playerFiles, stageId, buildConfig) =>
-        service.buildVerify(playerFiles, stageId, buildConfig),
-    };
+    const bridge = createInMemoryWorkspaceBridge({
+      storage,
+      overrides: {
+        saveWorkspace: saveWorkspaceSpy,
+        exportSaveZip: exportSaveZipSpy,
+      },
+    });
 
     const originalCreateObjectUrl = URL.createObjectURL;
     const originalRevokeObjectUrl = URL.revokeObjectURL;
@@ -460,7 +441,7 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
     }
   });
 
-  it('rejects TechTree ZIP export/import without falling back to legacy importDockedWorkspaceZip when bridge V4 ZIP methods are unavailable', async () => {
+  it('surfaces TechTree ZIP export/import errors without falling back to legacy importDockedWorkspaceZip when bridge V4 ZIP methods reject', async () => {
     const storage = new InMemoryStorage();
     const service = createWorkspaceService(storage);
     const layout = createDefaultDockedWorkbenchLayout({ width: 1280, height: 720 });
@@ -475,16 +456,19 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
       milestoneSnapshots: {},
     });
 
-    const bridgeWithoutV4Zip: WorkspaceBridgeApi = {
-      loadWorkspace: (viewport) => service.load(viewport),
-      saveWorkspace: (payload) => service.save(payload),
-      buildProject: (playerFiles, stageId, buildConfig) =>
-        service.build(playerFiles, stageId, buildConfig),
-      buildVerify: (playerFiles, stageId, buildConfig) =>
-        service.buildVerify(playerFiles, stageId, buildConfig),
-    };
+    const bridgeWithFailingV4Zip = createInMemoryWorkspaceBridge({
+      storage,
+      overrides: {
+        exportSaveZip: async () => {
+          throw new Error('ZIP export failed in test');
+        },
+        importSaveZip: async () => {
+          throw new Error('ZIP import failed in test');
+        },
+      },
+    });
 
-    render(<WorkbenchShell bridge={bridgeWithoutV4Zip} />);
+    render(<WorkbenchShell bridge={bridgeWithFailingV4Zip} />);
 
     await waitFor(() => {
       expect(screen.getByTestId('backup-export-zip-btn')).toBeInTheDocument();

@@ -47,9 +47,6 @@ export function useSaveManager({
   }, []);
 
   const refreshSaveList = useCallback(async () => {
-    if (!bridge.listSaves) {
-      return null;
-    }
     const listed = await bridge.listSaves();
     setSaveList(listed.saves);
     setLastActiveSaveId(listed.lastActiveSaveId);
@@ -69,24 +66,17 @@ export function useSaveManager({
   }, [refreshSaveList]);
 
   const loadSaveFromManager = useCallback(
-    async (saveId: string): Promise<WorkspaceSnapshotDto | null> => {
-      if (!bridge.loadSave) {
-        return null;
-      }
+    async (saveId: string): Promise<WorkspaceSnapshotDto> => {
       clearPendingSaveTimer();
-      await bridge.closeAllAuxiliaryWindows?.();
+      await bridge.closeAllAuxiliaryWindows();
       resetTransientSessionState();
-      const loaded = await bridge.loadSave(saveId, getViewportSize());
-      return loaded;
+      return bridge.loadSave(saveId, getViewportSize());
     },
     [bridge, clearPendingSaveTimer, resetTransientSessionState],
   );
 
   const renameSaveFromManager = useCallback(
     async (saveId: string, newName: string) => {
-      if (!bridge.renameSave) {
-        return;
-      }
       const updated = await bridge.renameSave(saveId, newName);
       if (activeSaveId === saveId) {
         setActiveSaveName(updated.name);
@@ -98,9 +88,6 @@ export function useSaveManager({
 
   const duplicateSaveFromManager = useCallback(
     async (saveId: string) => {
-      if (!bridge.duplicateSave) {
-        return;
-      }
       await bridge.duplicateSave(saveId);
       await refreshSaveList();
     },
@@ -109,9 +96,6 @@ export function useSaveManager({
 
   const deleteSaveFromManager = useCallback(
     async (saveId: string) => {
-      if (!bridge.deleteSave) {
-        return;
-      }
       const listed = await bridge.deleteSave(saveId);
       setSaveList(listed.saves);
       setLastActiveSaveId(listed.lastActiveSaveId);
@@ -126,9 +110,6 @@ export function useSaveManager({
 
   const exportSaveZipFromManager = useCallback(
     async (saveId: string) => {
-      if (!bridge.exportSaveZip) {
-        return;
-      }
       const result = await bridge.exportSaveZip(saveId);
       downloadZipBlob(result.zipBytes, result.fileName);
     },
@@ -137,9 +118,6 @@ export function useSaveManager({
 
   const importSaveZipFromManager = useCallback(
     async (zipBytes: Uint8Array) => {
-      if (!bridge.importSaveZip) {
-        return;
-      }
       await bridge.importSaveZip({
         zipBytes,
         mode: 'new',

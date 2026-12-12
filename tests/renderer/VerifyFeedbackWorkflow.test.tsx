@@ -8,20 +8,15 @@ import {
   STAGE_1_1_DEMO_MAIN_C,
 } from '../../src/core/starter/starterFiles';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
-import { createWorkspaceService } from '../../src/main/workspaceService';
+import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 
 function createPersistentRealBridge(storage: InMemoryStorage): WorkspaceBridgeApi {
-  const service = createWorkspaceService(storage, new NativeCompilerToolchain());
-  return {
-    loadWorkspace: (viewport) => service.load(viewport),
-    saveWorkspace: (payload) => service.save(payload),
-    buildProject: (playerFiles, stageId, buildConfig) =>
-      service.build(playerFiles, stageId, buildConfig),
-    buildVerify: (playerFiles, stageId, buildConfig) =>
-      service.buildVerify(playerFiles, stageId, buildConfig),
-  };
+  return createInMemoryWorkspaceBridge({
+    storage,
+    toolchain: new NativeCompilerToolchain(),
+  });
 }
 
 const GOLDEN_0_1_FIRMWARE = `#include <stdint.h>

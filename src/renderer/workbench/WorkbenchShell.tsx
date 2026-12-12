@@ -449,17 +449,17 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   useEffect(() => {
     let active = true;
-    void bridge.getAppVersion?.().then((ver) => {
+    void bridge.getAppVersion().then((ver) => {
       if (active && ver) {
         setAppVersion(ver);
       }
     });
-    void bridge.getUpdateStatus?.().then((status) => {
+    void bridge.getUpdateStatus().then((status) => {
       if (active && status) {
         setUpdateStatus(status);
       }
     });
-    const unsub = bridge.onUpdateStatus?.((nextStatus) => {
+    const unsub = bridge.onUpdateStatus((nextStatus) => {
       setUpdateStatus(nextStatus);
       setIsUpdateBannerDismissed(false);
       if (nextStatus.state !== 'downloaded') {
@@ -468,7 +468,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     });
     return () => {
       active = false;
-      unsub?.();
+      unsub();
     };
   }, [bridge]);
 
@@ -477,7 +477,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     if (updateStatus.state === 'downloaded') {
       return;
     }
-    void bridge.checkForUpdates?.();
+    void bridge.checkForUpdates();
   }, [bridge, updateStatus.state]);
 
   const triggerQuitAndInstall = useCallback(async () => {
@@ -486,7 +486,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     }
     setIsInstallingUpdate(true);
     try {
-      const accepted = await bridge.quitAndInstallUpdate?.();
+      const accepted = await bridge.quitAndInstallUpdate();
       if (!accepted) {
         setIsInstallingUpdate(false);
       }
@@ -1307,16 +1307,16 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   useEffect(() => {
     if (openAuxCount > 0) {
-      bridge.syncAuxiliaryState?.(buildAuxSyncState());
+      bridge.syncAuxiliaryState(buildAuxSyncState());
     }
   }, [bridge, buildAuxSyncState, openAuxCount]);
 
   useEffect(() => {
-    const unsubSyncReq = bridge.onAuxiliarySyncRequested?.(() => {
+    const unsubSyncReq = bridge.onAuxiliarySyncRequested(() => {
       setOpenAuxCount((c) => Math.max(1, c));
-      bridge.syncAuxiliaryState?.(buildAuxSyncStateRef.current());
+      bridge.syncAuxiliaryState(buildAuxSyncStateRef.current());
     });
-    const unsubClosed = bridge.onAuxiliaryClosed?.((ev) => {
+    const unsubClosed = bridge.onAuxiliaryClosed((ev) => {
       setOpenAuxCount((c) => Math.max(0, c - 1));
       if (ev.target.kind === 'scope') {
         setIsScopePoppedOut(false);
@@ -1328,7 +1328,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       const targetPane = popped?.paneId ?? 'primary';
       updateLayout((prev) => openEditorTab(prev, tabToRestore, getViewportSize(), targetPane));
     });
-    const unsubCmd = bridge.onAuxiliaryCommand?.((cmd) => {
+    const unsubCmd = bridge.onAuxiliaryCommand((cmd) => {
       if (cmd.type === 'code-change') {
         updateFileContent(cmd.filePath, cmd.content);
       } else if (cmd.type === 'toggle-breakpoint') {
@@ -1340,22 +1340,19 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       }
     });
     return () => {
-      unsubSyncReq?.();
-      unsubClosed?.();
-      unsubCmd?.();
+      unsubSyncReq();
+      unsubClosed();
+      unsubCmd();
     };
   }, [bridge, handleToggleBreakpoint, openManualSection, updateFileContent, updateLayout]);
 
   const openAndSyncAuxiliaryWindow = useCallback(
-    (target: Parameters<NonNullable<WorkspaceBridgeApi['openAuxiliaryWindow']>>[0]) => {
-      if (!bridge.openAuxiliaryWindow) {
-        return;
-      }
+    (target: Parameters<WorkspaceBridgeApi['openAuxiliaryWindow']>[0]) => {
       void bridge.openAuxiliaryWindow(target).then((res) => {
         if (!res.reused) {
           setOpenAuxCount((c) => c + 1);
         }
-        bridge.syncAuxiliaryState?.(buildAuxSyncStateRef.current());
+        bridge.syncAuxiliaryState(buildAuxSyncStateRef.current());
       });
     },
     [bridge],
@@ -1363,7 +1360,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const handlePopOutTab = useCallback(
     (paneId: EditorPaneId, tabIndex: number) => {
-      if (!layout || !bridge.openAuxiliaryWindow) {
+      if (!layout) {
         return;
       }
       const pane =
@@ -1377,16 +1374,13 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       updateLayout((prev) => closeEditorTab(prev, paneId, tabIndex, getViewportSize()));
       openAndSyncAuxiliaryWindow(tab);
     },
-    [bridge.openAuxiliaryWindow, layout, openAndSyncAuxiliaryWindow, updateLayout],
+    [layout, openAndSyncAuxiliaryWindow, updateLayout],
   );
 
   const handlePopOutScope = useCallback(() => {
-    if (!bridge.openAuxiliaryWindow) {
-      return;
-    }
     setIsScopePoppedOut(true);
     openAndSyncAuxiliaryWindow({ kind: 'scope' });
-  }, [bridge.openAuxiliaryWindow, openAndSyncAuxiliaryWindow]);
+  }, [openAndSyncAuxiliaryWindow]);
 
   const navigationHistoryRef = useRef<NavigationHistoryState>(createNavigationHistory());
   const cursorLocationsRef = useRef<Map<string, { line: number; column: number }>>(new Map());
@@ -1945,7 +1939,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         ? certifiedBadges[certifiedBadges.length - 1]?.certLabel
         : undefined;
 
-    if (bridge.listSaves && saveList.length > 0) {
+    if (saveList.length > 0) {
       if (!recentOkSave) {
         return {
           hasSavedWorkspace: false,
@@ -1987,7 +1981,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     activeSaveName,
     activeStage?.title,
     activeStageId,
-    bridge.listSaves,
     certifiedBadges,
     hasSavedWorkspace,
     recentOkSave,
@@ -1999,9 +1992,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const enterSaveInTechTree = useCallback(
     async (saveId: string) => {
       const loaded = await loadSaveRawFromManager(saveId);
-      if (!loaded) {
-        return false;
-      }
       applyWorkspaceSnapshot({
         ...loaded,
         layout: {
@@ -2017,7 +2007,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   );
 
   const handleContinueFromHome = useCallback(async () => {
-    if (homeSummary.saveId && homeSummary.saveId !== activeSaveId && bridge.loadSave) {
+    if (homeSummary.saveId && homeSummary.saveId !== activeSaveId) {
       await enterSaveInTechTree(homeSummary.saveId);
       return;
     }
@@ -2026,69 +2016,45 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       activeMode: 'tech_tree',
     }));
     setScreen('workbench');
-  }, [activeSaveId, bridge.loadSave, enterSaveInTechTree, homeSummary.saveId, updateLayout]);
+  }, [activeSaveId, enterSaveInTechTree, homeSummary.saveId, updateLayout]);
 
   const handleStartNewGameFromHome = useCallback(
     async (saveName?: string) => {
       clearPendingSaveTimer();
 
       const viewport = getViewportSize();
-      if (bridge.createSave) {
-        const created = await bridge.createSave({
-          ...(saveName ? { name: saveName } : {}),
-          viewport,
-        });
-        const nextLayout: DockedWorkbenchLayout = {
-          ...created.layout,
-          activeStageId: DEFAULT_STAGE_ID,
-          activeMode: 'tech_tree',
-        };
-        applyWorkspaceSnapshot({
-          ...created,
-          layout: nextLayout,
-        });
-        resetTransientSessionState();
-        await bridge.saveWorkspace({
-          activeSaveId: created.activeSaveId,
-          activeSaveName: created.activeSaveName,
-          playerFiles: created.playerFiles,
-          layout: nextLayout,
-          stageProgress: created.stageProgress,
-          milestoneSnapshots: created.milestoneSnapshots ?? {},
-          buildConfig: created.buildConfig,
-        });
-        await refreshSaveList();
-        setScreen('workbench');
-        return;
-      }
-
+      const created = await bridge.createSave({
+        ...(saveName ? { name: saveName } : {}),
+        viewport,
+      });
       const nextLayout: DockedWorkbenchLayout = {
-        ...createDefaultDockedWorkbenchLayout(viewport),
+        ...created.layout,
         activeStageId: DEFAULT_STAGE_ID,
         activeMode: 'tech_tree',
       };
-      const nextFiles = playerFiles.length > 0 ? playerFiles : [];
-      const saved = await bridge.saveWorkspace({
-        playerFiles: nextFiles,
+      applyWorkspaceSnapshot({
+        ...created,
         layout: nextLayout,
-        stageProgress,
-        milestoneSnapshots,
-        buildConfig,
       });
-      applyWorkspaceSnapshot(saved, buildConfig);
       resetTransientSessionState();
+      await bridge.saveWorkspace({
+        activeSaveId: created.activeSaveId,
+        activeSaveName: created.activeSaveName,
+        playerFiles: created.playerFiles,
+        layout: nextLayout,
+        stageProgress: created.stageProgress,
+        milestoneSnapshots: created.milestoneSnapshots ?? {},
+        buildConfig: created.buildConfig,
+      });
+      await refreshSaveList();
       setScreen('workbench');
     },
     [
       applyWorkspaceSnapshot,
       bridge,
-      buildConfig,
       clearPendingSaveTimer,
-      milestoneSnapshots,
-      playerFiles,
       refreshSaveList,
       resetTransientSessionState,
-      stageProgress,
     ],
   );
 
@@ -2107,7 +2073,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     resetSimulationAndFeedbackState();
 
     const pendingPopped = [...poppedOutTabsRef.current.values()];
-    await bridge.closeAllAuxiliaryWindows?.();
+    await bridge.closeAllAuxiliaryWindows();
 
     const viewport = getViewportSize();
     const latest = latestWorkspaceRef.current;
@@ -2169,7 +2135,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         id: 'version',
         label: '버전 정보',
         onSelect: () => {
-          void bridge.showAppVersion?.();
+          void bridge.showAppVersion();
         },
       },
     ];
@@ -2197,7 +2163,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
             id: 'quit',
             label: '종료',
             onSelect: () => {
-              void bridge.quitApp?.();
+              void bridge.quitApp();
             },
           },
         ],
@@ -2241,8 +2207,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
           existingSaveNames={saveList.map((s) => s.name)}
           onContinue={() => void handleContinueFromHome()}
           onNewGame={(saveName) => void handleStartNewGameFromHome(saveName)}
-          onOpenSaveManager={bridge.listSaves ? openSaveManager : undefined}
-          onQuit={() => void bridge.quitApp?.()}
+          onOpenSaveManager={openSaveManager}
+          onQuit={() => void bridge.quitApp()}
         />
         <SaveManagerModal
           isOpen={isSaveManagerOpen}
@@ -2255,8 +2221,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
           onRenameSave={handleRenameSaveFromManager}
           onDuplicateSave={handleDuplicateSaveFromManager}
           onDeleteSave={handleDeleteSaveFromManager}
-          onExportSaveZip={bridge.exportSaveZip ? handleExportSaveZipFromManager : undefined}
-          onImportSaveZip={bridge.importSaveZip ? handleImportSaveZipFromManager : undefined}
+          onExportSaveZip={handleExportSaveZipFromManager}
+          onImportSaveZip={handleImportSaveZipFromManager}
         />
       </div>
     );
@@ -2786,17 +2752,11 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               commitWorkspaceMutation(restored, buildConfig, (prev) => prev);
             }}
             onExportZip={async () => {
-              if (!bridge.exportSaveZip) {
-                throw new Error('ZIP 내보내기를 지원하지 않는 환경입니다.');
-              }
               await flushPendingSave();
               const result = await bridge.exportSaveZip(activeSaveId ?? undefined);
               downloadZipBlob(result.zipBytes, result.fileName);
             }}
             onImportZip={async (zipBytes, mode) => {
-              if (!bridge.importSaveZip) {
-                throw new Error('ZIP 가져오기를 지원하지 않는 환경입니다.');
-              }
               clearPendingSaveTimer();
               const imported = await bridge.importSaveZip({
                 zipBytes,

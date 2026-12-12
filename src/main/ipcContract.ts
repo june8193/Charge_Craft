@@ -145,15 +145,15 @@ export type WorkspaceSavePayload = Omit<WorkspaceSnapshotDto, 'hasSavedWorkspace
 export interface WorkspaceBridgeApi {
   loadWorkspace(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;
   saveWorkspace(payload: WorkspaceSavePayload): Promise<WorkspaceSnapshotDto>;
-  resetWorkspace?(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;
-  listSaves?(): Promise<ListSavesResult>;
-  createSave?(payload?: CreateSavePayload): Promise<WorkspaceSnapshotDto>;
-  loadSave?(saveId: string, viewport?: ViewportSize): Promise<WorkspaceSnapshotDto>;
-  renameSave?(saveId: string, newName: string): Promise<SaveSummary>;
-  duplicateSave?(saveId: string, newName?: string): Promise<SaveSummary>;
-  deleteSave?(saveId: string): Promise<ListSavesResult>;
-  exportSaveZip?(saveId?: string): Promise<ExportSaveZipResult>;
-  importSaveZip?(payload: ImportSaveZipPayload): Promise<WorkspaceSnapshotDto>;
+  resetWorkspace(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;
+  listSaves(): Promise<ListSavesResult>;
+  createSave(payload?: CreateSavePayload): Promise<WorkspaceSnapshotDto>;
+  loadSave(saveId: string, viewport?: ViewportSize): Promise<WorkspaceSnapshotDto>;
+  renameSave(saveId: string, newName: string): Promise<SaveSummary>;
+  duplicateSave(saveId: string, newName?: string): Promise<SaveSummary>;
+  deleteSave(saveId: string): Promise<ListSavesResult>;
+  exportSaveZip(saveId?: string): Promise<ExportSaveZipResult>;
+  importSaveZip(payload: ImportSaveZipPayload): Promise<WorkspaceSnapshotDto>;
   buildProject(
     playerFiles: PlayerFileRecord[],
     stageId?: string,
@@ -164,21 +164,21 @@ export interface WorkspaceBridgeApi {
     stageId: string,
     buildConfig?: BuildConfiguration,
   ): Promise<BuildResult>;
-  openAuxiliaryWindow?(target: AuxiliaryWindowTarget): Promise<AuxiliaryOpenResult>;
-  closeAuxiliaryWindow?(windowId: string): Promise<boolean>;
-  closeAllAuxiliaryWindows?(): Promise<number>;
-  requestAuxiliarySync?(windowId: string): void;
-  syncAuxiliaryState?(state: AuxiliarySyncState): void;
-  sendAuxiliaryCommand?(command: AuxiliaryCommand): void;
-  onAuxiliaryStateSync?(listener: (state: AuxiliarySyncState) => void): () => void;
-  onAuxiliaryCommand?(listener: (command: AuxiliaryCommand) => void): () => void;
-  onAuxiliaryClosed?(listener: (event: AuxiliaryClosedEvent) => void): () => void;
-  onAuxiliarySyncRequested?(listener: (windowId: string) => void): () => void;
-  getAppVersion?(): Promise<string>;
-  quitApp?(): Promise<void>;
-  showAppVersion?(): Promise<void>;
-  getUpdateStatus?(): Promise<AppUpdateStatus>;
-  checkForUpdates?(): Promise<AppUpdateStatus>;
-  quitAndInstallUpdate?(): Promise<boolean>;
-  onUpdateStatus?(listener: (status: AppUpdateStatus) => void): () => void;
+  openAuxiliaryWindow(target: AuxiliaryWindowTarget): Promise<AuxiliaryOpenResult>;
+  closeAuxiliaryWindow(windowId: string): Promise<boolean>;
+  closeAllAuxiliaryWindows(): Promise<number>;
+  requestAuxiliarySync(windowId: string): void;
+  syncAuxiliaryState(state: AuxiliarySyncState): void;
+  sendAuxiliaryCommand(command: AuxiliaryCommand): void;
+  onAuxiliaryStateSync(listener: (state: AuxiliarySyncState) => void): () => void;
+  onAuxiliaryCommand(listener: (command: AuxiliaryCommand) => void): () => void;
+  onAuxiliaryClosed(listener: (event: AuxiliaryClosedEvent) => void): () => void;
+  onAuxiliarySyncRequested(listener: (windowId: string) => void): () => void;
+  getAppVersion(): Promise<string>;
+  quitApp(): Promise<void>;
+  showAppVersion(): Promise<void>;
+  getUpdateStatus(): Promise<AppUpdateStatus>;
+  checkForUpdates(): Promise<AppUpdateStatus>;
+  quitAndInstallUpdate(): Promise<boolean>;
+  onUpdateStatus(listener: (status: AppUpdateStatus) => void): () => void;
 }

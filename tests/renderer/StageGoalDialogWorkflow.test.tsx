@@ -5,21 +5,16 @@ import { InMemoryStorage } from '../../src/core/persistence/StorageBackend';
 import type { StageProgressEntry } from '../../src/core/persistence/SaveSchema';
 import { STAGE_1_1_BIT_UTILS_H } from '../../src/core/starter/starterFiles';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
-import { createInMemoryWorkspaceBridge, createWorkspaceService } from '../../src/main/workspaceService';
+import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import type { WorkspaceBridgeApi, WorkspaceSnapshotDto } from '../../src/main/ipcContract';
 import type { DockedWorkbenchLayout } from '../../src/core/persistence/DockedWorkbenchLayout';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 
 function createPersistentBridge(storage: InMemoryStorage): WorkspaceBridgeApi {
-  const service = createWorkspaceService(storage, new NativeCompilerToolchain());
-  return {
-    loadWorkspace: (viewport) => service.load(viewport),
-    saveWorkspace: (payload) => service.save(payload),
-    buildProject: (playerFiles, stageId, buildConfig) =>
-      service.build(playerFiles, stageId, buildConfig),
-    buildVerify: (playerFiles, stageId, buildConfig) =>
-      service.buildVerify(playerFiles, stageId, buildConfig),
-  };
+  return createInMemoryWorkspaceBridge({
+    storage,
+    toolchain: new NativeCompilerToolchain(),
+  });
 }
 
 async function setupWorkspaceBridge(options: {
