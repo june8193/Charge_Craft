@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createDefaultBuildConfiguration } from '../../src/core/build/BuildConfig';
 import { STAGE_1_1_STARTER_MAIN_C } from '../../src/core/starter/starterFiles';
-import { InMemoryStorage } from '../../src/core/persistence/WorkspacePersistence';
+import { InMemoryStorage } from '../../src/core/persistence/StorageBackend';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 import { createWorkspaceService } from '../../src/main/workspaceService';
 import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';

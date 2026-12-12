@@ -1,10 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import {
-  InMemoryStorage,
-  type StageProgressEntry,
-} from '../../src/core/persistence/WorkspacePersistence';
+import { InMemoryStorage } from '../../src/core/persistence/StorageBackend';
+import type { StageProgressEntry } from '../../src/core/persistence/SaveSchema';
 import { STAGE_1_1_BIT_UTILS_H } from '../../src/core/starter/starterFiles';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 import { createInMemoryWorkspaceBridge, createWorkspaceService } from '../../src/main/workspaceService';

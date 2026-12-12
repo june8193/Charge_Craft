@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { InMemoryStorage } from '../../src/core/persistence/WorkspacePersistence';
+import { InMemoryStorage } from '../../src/core/persistence/StorageBackend';
 import { AutoUpdateService, type AppUpdaterLike } from '../../src/main/AutoUpdateService';
 import { IPC_CHANNELS, type AppUpdateStatus } from '../../src/main/ipcContract';
 import { registerWorkspaceIpcHandlers, type IpcMainLike } from '../../src/main/ipcHandlers';

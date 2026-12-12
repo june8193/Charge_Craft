@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BuildDiagnostic } from '../../src/core/build/DiagnosticsParser';
 import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
-import type { StageProgressEntry } from '../../src/core/persistence/WorkspacePersistence';
+import type { StageProgressEntry } from '../../src/core/persistence/SaveSchema';
 import type { SimulationSnapshot } from '../../src/core/simulation/SimulationSession';
 import type { VerificationResult } from '../../src/core/simulation/VerificationRunner';
 import {

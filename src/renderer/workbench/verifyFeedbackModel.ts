@@ -5,7 +5,7 @@ import {
   type TechTreeNodeState,
 } from '../../core/curriculum/CurriculumRegistry';
 import { normalizeStageId } from '../../core/curriculum/curriculumData';
-import type { StageProgressEntry } from '../../core/persistence/WorkspacePersistence';
+import type { StageProgressEntry } from '../../core/persistence/SaveSchema';
 import type { VerificationResult } from '../../core/simulation/VerificationRunner';
 
 export type VerifyFeedbackOutcome = 'pass' | 'fail' | 'build_error';

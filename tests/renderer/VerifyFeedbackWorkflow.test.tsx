@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { EditorView } from '@codemirror/view';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { InMemoryStorage } from '../../src/core/persistence/WorkspacePersistence';
+import { InMemoryStorage } from '../../src/core/persistence/StorageBackend';
 import {
   STAGE_1_1_BIT_UTILS_H,
   STAGE_1_1_DEMO_MAIN_C,

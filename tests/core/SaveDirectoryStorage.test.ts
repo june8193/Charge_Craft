@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   InMemoryStorage,
   type StorageBackend,
-} from '../../src/core/persistence/WorkspacePersistence';
+} from '../../src/core/persistence/StorageBackend';
 import { LocalFsStorage } from '../../src/main/LocalFsStorage';
 
 function runStorageContractTests(

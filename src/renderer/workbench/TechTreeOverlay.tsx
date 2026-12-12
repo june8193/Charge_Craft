@@ -9,7 +9,7 @@ import {
   CERT_STAGE_IDS,
   diffSnapshotFiles,
 } from '../../core/persistence/MilestoneSnapshots';
-import type { MilestoneSnapshotRecord } from '../../core/persistence/WorkspacePersistence';
+import type { MilestoneSnapshotRecord } from '../../core/persistence/SaveSchema';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
 import { WorkbenchIcon } from './WorkbenchIcons';
 

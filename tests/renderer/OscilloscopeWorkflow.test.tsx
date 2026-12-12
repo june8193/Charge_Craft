@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BuildEngine } from '../../src/core/build/BuildEngine';
-import { createDefaultDockedWorkbenchLayout } from '../../src/core/persistence/WorkspacePersistence';
+import { createDefaultDockedWorkbenchLayout } from '../../src/core/persistence/DockedWorkbenchLayout';
 import { SYSTEM_OVERLAY_FILES } from '../../src/core/starter/systemOverlay';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';

@@ -5,31 +5,22 @@ import {
   type MigratedSaveBundle,
 } from './SaveMigration';
 import {
+  createDefaultDockedWorkbenchLayout,
+  migrateLegacyLayoutToDocked,
+  type ViewportSize,
+} from './DockedWorkbenchLayout';
+import {
   CURRENT_SCHEMA_VERSION,
   SaveQuarantineError,
+  cloneSourceFiles,
+  isBinaryArtifact,
   validateSchemaVersion,
   validateSingleSegmentId,
   type HardwareDomainState,
   type MilestoneSnapshotManifestEntry,
+  type MilestoneSnapshotRecord,
   type SaveManifestV4,
 } from './SaveSchema';
-import {
-  cloneSourceFiles,
-  createDefaultDockedWorkbenchLayout,
-  hydrateLoadedDockedWorkspace,
-  hydrateLoadedWorkspace,
-  isBinaryArtifact,
-  migrateLegacyLayoutToDocked,
-  upcastSaveEnvelope,
-  type DockedWorkbenchLayout,
-  type LoadedDockedWorkspace,
-  type LoadedWorkspace,
-  type MilestoneSnapshotRecord,
-  type SaveEnvelopeV3,
-  type StageProgressEntry,
-  type ViewportSize,
-  type WorkbenchLayout,
-} from './WorkspacePersistence';
 
 const LOCAL_FILE_HEADER_SIG = 0x04034b50;
 const CENTRAL_DIR_HEADER_SIG = 0x02014b50;
@@ -261,74 +252,7 @@ export async function parseZipArchiveAsync(bytes: Uint8Array): Promise<Map<strin
   return entries;
 }
 
-export interface ExportWorkspaceZipInput {
-  playerFiles: readonly PlayerFileRecord[];
-  layout: WorkbenchLayout | DockedWorkbenchLayout;
-  stageProgress: Record<string, StageProgressEntry>;
-  milestoneSnapshots?: Record<string, MilestoneSnapshotRecord>;
-  buildConfig?: BuildConfiguration;
-}
 
-export interface ImportWorkspaceZipOptions {
-  viewport: ViewportSize;
-  overlayFiles?: Record<string, string>;
-  stageScenarioRevs?: Record<string, number>;
-}
-
-/**
- * Exports player source files (preserving include/, src/, Makefile structure) and
- * .chargecraft/save.json (SaveEnvelopeV3) into a portable .zip archive.
- */
-export function exportWorkspaceZip(input: ExportWorkspaceZipInput): Uint8Array {
-  const sourceFiles = cloneSourceFiles(input.playerFiles);
-
-  const envelope = {
-    schemaVersion: 3 as const,
-    playerFiles: sourceFiles,
-    stageProgress: input.stageProgress,
-    milestoneSnapshots: input.milestoneSnapshots ?? {},
-    workbenchLayout: input.layout,
-    ...(input.buildConfig ? { buildConfig: input.buildConfig } : {}),
-  };
-
-  const entries: ZipEntryInput[] = sourceFiles.map((file) => ({
-    path: file.path,
-    data: textEncoder.encode(file.content),
-  }));
-  entries.push({
-    path: SAVE_JSON_PATH,
-    data: textEncoder.encode(JSON.stringify(envelope, null, 2)),
-  });
-
-  return createZipArchive(entries);
-}
-
-async function parseZipImportPayload(
-  zipBytes: Uint8Array,
-  options: ImportWorkspaceZipOptions,
-): Promise<{ envelope: SaveEnvelopeV3 | null; extractedFiles: PlayerFileRecord[] }> {
-  const rawEntries = await parseZipArchiveAsync(zipBytes);
-  const saveBytes = rawEntries.get(SAVE_JSON_PATH);
-  let envelope: SaveEnvelopeV3 | null = null;
-
-  if (saveBytes) {
-    const parsed = JSON.parse(textDecoder.decode(saveBytes)) as unknown;
-    envelope = upcastSaveEnvelope(parsed, options.viewport);
-  }
-
-  const savedSeqMap = new Map(
-    (envelope?.playerFiles ?? []).map((f) => [f.path, f.mtimeSeq]),
-  );
-  let fallbackSeq = 1;
-  const { playerEntries } = partitionZipEntries(rawEntries, false);
-  const extractedFiles: PlayerFileRecord[] = playerEntries.map((entry) => ({
-    path: entry.path,
-    content: entry.content,
-    mtimeSeq: savedSeqMap.get(entry.path) ?? fallbackSeq++,
-  }));
-
-  return { envelope, extractedFiles };
-}
 
 interface PartitionedZipEntries {
   playerEntries: Array<{ path: string; content: string }>;
@@ -667,27 +591,4 @@ export async function importSaveV4Zip(
     snapshotFiles: finalSnapshotFiles,
     ...(Object.keys(circuitFiles).length > 0 ? { circuitFiles } : {}),
   };
-}
-
-/**
- * Imports a portable .zip backup (STORE or DEFLATE), restoring include/, src/, Makefile
- * sources and .chargecraft/save.json metadata (with v1->v2 upcasting & scenarioRev migration).
- */
-export async function importWorkspaceZip(
-  zipBytes: Uint8Array,
-  options: ImportWorkspaceZipOptions,
-): Promise<LoadedWorkspace> {
-  const { envelope, extractedFiles } = await parseZipImportPayload(zipBytes, options);
-  return hydrateLoadedWorkspace(envelope, options, extractedFiles);
-}
-
-/**
- * Imports a portable .zip backup into a DockedWorkbenchLayout workspace.
- */
-export async function importDockedWorkspaceZip(
-  zipBytes: Uint8Array,
-  options: ImportWorkspaceZipOptions,
-): Promise<LoadedDockedWorkspace> {
-  const { envelope, extractedFiles } = await parseZipImportPayload(zipBytes, options);
-  return hydrateLoadedDockedWorkspace(envelope, options, extractedFiles);
 }

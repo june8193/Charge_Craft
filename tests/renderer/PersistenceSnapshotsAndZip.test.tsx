@@ -1,14 +1,10 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import {
-  InMemoryStorage,
-  WorkspacePersistence,
-  createDefaultDockedWorkbenchLayout,
-  createDefaultWorkbenchLayout,
-} from '../../src/core/persistence/WorkspacePersistence';
+import { InMemoryStorage } from '../../src/core/persistence/StorageBackend';
+import { createDefaultDockedWorkbenchLayout } from '../../src/core/persistence/DockedWorkbenchLayout';
 import { createMilestoneSnapshot } from '../../src/core/persistence/MilestoneSnapshots';
-import { exportWorkspaceZip, importSaveV4Zip } from '../../src/core/persistence/ZipArchive';
+import { exportSaveV4Zip, importSaveV4Zip } from '../../src/core/persistence/ZipArchive';
 import { SaveDirectoryStore } from '../../src/core/persistence/SaveDirectoryStore';
 import { CURRENT_SCHEMA_VERSION, type SaveManifestV4 } from '../../src/core/persistence/SaveSchema';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
@@ -36,7 +32,7 @@ function createPersistentBridge(storage: InMemoryStorage): WorkspaceBridgeApi {
 describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
   it('displays captured Chapter Certification snapshot diff and selectively restores a file', async () => {
     const storage = new InMemoryStorage();
-    const persistence = new WorkspacePersistence(storage);
+    const service = createWorkspaceService(storage);
     const vfs = new WorkspaceVfs();
     vfs.write('include/hal.h', '#pragma once\nvoid hal_init(void);\n');
     vfs.write('src/main.c', 'int main(void) {\n  return 0;\n}\n');
@@ -51,11 +47,11 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
     vfs.write('src/main.c', 'int main(void) {\n  int broken = 1;\n  return broken;\n}\n');
     vfs.write('include/hal.h', '#pragma once\nvoid hal_init(int v);\n');
 
-    const layout = createDefaultWorkbenchLayout({ width: 1280, height: 720 });
+    const layout = createDefaultDockedWorkbenchLayout({ width: 1280, height: 720 });
     layout.activeMode = 'tech_tree';
 
-    await persistence.save({
-      vfs,
+    await service.save({
+      playerFiles: vfs.getPlayerFiles(),
       layout,
       stageProgress: {
         '1-1': { status: 'cleared', verifiedScenarioRev: 1 },
@@ -98,17 +94,18 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
 
   it('exports a .zip backup and imports a .zip backup via UI controls', async () => {
     const storage = new InMemoryStorage();
-    const persistence = new WorkspacePersistence(storage);
+    const service = createWorkspaceService(storage);
     const vfs = new WorkspaceVfs();
     vfs.write('src/main.c', 'int main(void) { return 1; }\n');
 
-    const layout = createDefaultWorkbenchLayout({ width: 1280, height: 720 });
+    const layout = createDefaultDockedWorkbenchLayout({ width: 1280, height: 720 });
     layout.activeMode = 'tech_tree';
 
-    await persistence.save({
-      vfs,
+    await service.save({
+      playerFiles: vfs.getPlayerFiles(),
       layout,
       stageProgress: { '1-1': { status: 'cleared', verifiedScenarioRev: 1 } },
+      milestoneSnapshots: {},
     });
 
     const originalCreateObjectUrl = URL.createObjectURL;
@@ -135,13 +132,21 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
     importVfs.write('include/imported.h', '#pragma once\n');
     importVfs.write('src/main.c', 'int main(void) { return 99; }\n');
     importVfs.write('Makefile', 'all:\n');
-    const zipBytes = exportWorkspaceZip({
-      playerFiles: importVfs.getPlayerFiles(),
-      layout,
-      stageProgress: {
-        '1-1': { status: 'cleared', verifiedScenarioRev: 1 },
-        '1-2': { status: 'cleared', verifiedScenarioRev: 1 },
+    const zipBytes = exportSaveV4Zip({
+      manifest: {
+        id: 'imported-1',
+        name: 'Imported 1',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        activeStageId: layout.activeStageId ?? '1-1',
+        stageProgress: {
+          '1-1': { status: 'cleared', verifiedScenarioRev: 1 },
+          '1-2': { status: 'cleared', verifiedScenarioRev: 1 },
+        },
+        workbenchLayout: layout,
+        domains: { firmware: { schemaVersion: 1 } },
       },
+      playerFiles: importVfs.getPlayerFiles(),
     });
     const file = new File([new Uint8Array(zipBytes)], 'backup.zip', { type: 'application/zip' });
     Object.defineProperty(file, 'arrayBuffer', {
@@ -188,14 +193,22 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
     // Import another ZIP as a new save -> creates and activates new save in Tech Tree
     const newSaveVfs = new WorkspaceVfs();
     newSaveVfs.write('src/main.c', 'int main(void) { return 202; }\n');
-    const newSaveZipBytes = exportWorkspaceZip({
-      playerFiles: newSaveVfs.getPlayerFiles(),
-      layout: { ...layout, activeStageId: '2-1' },
-      stageProgress: {
-        '1-1': { status: 'cleared', verifiedScenarioRev: 1 },
-        '1-2': { status: 'cleared', verifiedScenarioRev: 1 },
-        '1-3': { status: 'cleared', verifiedScenarioRev: 1 },
+    const newSaveZipBytes = exportSaveV4Zip({
+      manifest: {
+        id: 'imported-2',
+        name: 'Imported 2',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        activeStageId: '2-1',
+        stageProgress: {
+          '1-1': { status: 'cleared', verifiedScenarioRev: 1 },
+          '1-2': { status: 'cleared', verifiedScenarioRev: 1 },
+          '1-3': { status: 'cleared', verifiedScenarioRev: 1 },
+        },
+        workbenchLayout: { ...layout, activeStageId: '2-1' },
+        domains: { firmware: { schemaVersion: 1 } },
       },
+      playerFiles: newSaveVfs.getPlayerFiles(),
     });
     const newSaveFile = new File([new Uint8Array(newSaveZipBytes)], 'new-save.zip', {
       type: 'application/zip',
@@ -483,13 +496,21 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
       expect(screen.getByTestId('backup-zip-status')).toHaveTextContent(/백업 내보내기 실패/);
     });
 
-    // Import without bridge.importSaveZip does NOT fall back to importDockedWorkspaceZip
+    // Import without bridge.importSaveZip does NOT fall back to legacy ZIP import
     const importVfs = new WorkspaceVfs();
     importVfs.write('src/main.c', 'int main(void) { return 999; }\n');
-    const zipBytes = exportWorkspaceZip({
+    const zipBytes = exportSaveV4Zip({
+      manifest: {
+        id: 'legacy-check',
+        name: 'Legacy Check',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        activeStageId: layout.activeStageId ?? '1-1',
+        stageProgress: { '1-1': { status: 'cleared', verifiedScenarioRev: 1 } },
+        workbenchLayout: layout,
+        domains: { firmware: { schemaVersion: 1 } },
+      },
       playerFiles: importVfs.getPlayerFiles(),
-      layout,
-      stageProgress: { '1-1': { status: 'cleared', verifiedScenarioRev: 1 } },
     });
     const file = new File([new Uint8Array(zipBytes)], 'legacy.zip', { type: 'application/zip' });
     Object.defineProperty(file, 'arrayBuffer', {

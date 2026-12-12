@@ -10,12 +10,28 @@ import {
   InMemoryStorage,
   type StorageBackend,
 } from '../../src/core/persistence/StorageBackend';
-import {
-  createDefaultWorkbenchLayout,
-  type SaveEnvelopeV1,
-  type SaveEnvelopeV2,
-  type SaveEnvelopeV3,
-} from '../../src/core/persistence/WorkspacePersistence';
+function createLegacyFloatingLayoutFixture(
+  overrides: { activeStageId?: string; activeFilePath?: string } = {},
+) {
+  return {
+    windows: {
+      mainEditor: {
+        x: 40,
+        y: 50,
+        width: 640,
+        height: 480,
+        isOpen: true,
+        isMinimized: false,
+        isSnappedLeft: false,
+        zIndex: 10,
+      },
+    },
+    activeMode: 'lab',
+    activeFilePath: overrides.activeFilePath ?? 'src/main.c',
+    activeStageId: overrides.activeStageId ?? '1-1',
+    folderTreeExpanded: true,
+  };
+}
 import {
   CURRENT_SCHEMA_VERSION,
   SaveDirectoryStore,
@@ -162,10 +178,9 @@ describe('SaveDirectoryStore & SaveManifestV4', () => {
 describe('SaveMigrationRegistry (v1 -> v2 -> v3 -> v4)', () => {
   it('migrates v1 sequentially through v2 and v3 into v4 bundle with scenario revision check', () => {
     const registry = createDefaultSaveMigrationRegistry();
-    const layout = createDefaultWorkbenchLayout(VIEWPORT);
-    layout.activeStageId = '1-2';
+    const layout = createLegacyFloatingLayoutFixture({ activeStageId: '1-2' });
 
-    const v1: SaveEnvelopeV1 = {
+    const v1 = {
       schemaVersion: 1,
       playerFiles: [
         { path: 'src/main.c', content: 'int main() { return 1; }', mtimeSeq: 5 },
@@ -207,10 +222,9 @@ describe('SaveMigrationRegistry (v1 -> v2 -> v3 -> v4)', () => {
 
   it('migrates v2 and v3 envelopes into v4 including milestoneSnapshots', () => {
     const registry = createDefaultSaveMigrationRegistry();
-    const layout = createDefaultWorkbenchLayout(VIEWPORT);
-    layout.activeStageId = '1-5';
+    const layout = createLegacyFloatingLayoutFixture({ activeStageId: '1-5' });
 
-    const v2: SaveEnvelopeV2 = {
+    const v2 = {
       schemaVersion: 2,
       playerFiles: [{ path: 'Makefile', content: 'all:', mtimeSeq: 1 }],
       stageProgress: { '1-5': { status: 'cleared', verifiedScenarioRev: 1 } },
@@ -241,7 +255,7 @@ describe('SaveMigrationRegistry (v1 -> v2 -> v3 -> v4)', () => {
       { path: 'src/cert.c', content: '// cert', mtimeSeq: 1 },
     ]);
 
-    const v3: SaveEnvelopeV3 = {
+    const v3 = {
       schemaVersion: 3,
       playerFiles: [{ path: 'src/app.c', content: '// app', mtimeSeq: 2 }],
       stageProgress: { '2-1': { status: 'cleared', verifiedScenarioRev: 1 } },
@@ -264,10 +278,9 @@ describe('Pre-migration backups and legacy workspace.json auto-migration', () =>
 
   it('backs up legacy workspace.json to backups/ before auto-migrating to saves/<saveId>/ and saves/index.json', async () => {
     const storage = await createTempFsStorage('chargecraft-legacy-');
-    const layout = createDefaultWorkbenchLayout(VIEWPORT);
-    layout.activeStageId = '1-2';
+    const layout = createLegacyFloatingLayoutFixture({ activeStageId: '1-2' });
 
-    const legacyV2: SaveEnvelopeV2 = {
+    const legacyV2 = {
       schemaVersion: 2,
       playerFiles: [
         { path: 'src/main.c', content: 'int main() { return 42; }', mtimeSeq: 3 },
@@ -323,10 +336,9 @@ describe('Pre-migration backups and legacy workspace.json auto-migration', () =>
 
   it('backs up an existing v3 save directory to backups/ before migrating it to v4 on load', async () => {
     const storage = await createTempFsStorage('chargecraft-legacy-');
-    const layout = createDefaultWorkbenchLayout(VIEWPORT);
-    layout.activeStageId = '2-2';
+    const layout = createLegacyFloatingLayoutFixture({ activeStageId: '2-2' });
 
-    const v3: SaveEnvelopeV3 = {
+    const v3 = {
       schemaVersion: 3,
       playerFiles: [{ path: 'src/hal.c', content: '// hal v3', mtimeSeq: 2 }],
       stageProgress: { '2-1': { status: 'cleared', verifiedScenarioRev: 1 } },
@@ -453,9 +465,10 @@ describe('Quarantine: future_version protection and corrupt save isolation', () 
 describe('SaveMigrationRegistry & SaveDirectoryStore strict DockedWorkbenchLayout normalization', () => {
   it('converts legacy floating layouts in v1, v2, and v3 saves into DockedWorkbenchLayout during SaveMigrationRegistry.run()', () => {
     const registry = createDefaultSaveMigrationRegistry();
-    const floatingV1 = createDefaultWorkbenchLayout(VIEWPORT);
-    floatingV1.activeStageId = '1-2';
-    floatingV1.activeFilePath = 'src/hal.c';
+    const floatingV1 = createLegacyFloatingLayoutFixture({
+      activeStageId: '1-2',
+      activeFilePath: 'src/hal.c',
+    });
 
     const v1Bundle = registry.run(
       {
@@ -481,9 +494,10 @@ describe('SaveMigrationRegistry & SaveDirectoryStore strict DockedWorkbenchLayou
       { kind: 'file', path: 'src/hal.c' },
     ]);
 
-    const floatingV3 = createDefaultWorkbenchLayout(VIEWPORT);
-    floatingV3.activeStageId = '2-2';
-    floatingV3.activeFilePath = 'src/pwm.c';
+    const floatingV3 = createLegacyFloatingLayoutFixture({
+      activeStageId: '2-2',
+      activeFilePath: 'src/pwm.c',
+    });
 
     const v3Bundle = registry.run(
       {
@@ -513,9 +527,10 @@ describe('SaveMigrationRegistry & SaveDirectoryStore strict DockedWorkbenchLayou
     const storage = new InMemoryStorage();
     const store = new SaveDirectoryStore(storage);
 
-    const legacyFloating = createDefaultWorkbenchLayout(VIEWPORT);
-    legacyFloating.activeStageId = '2-1';
-    legacyFloating.activeFilePath = 'src/app.c';
+    const legacyFloating = createLegacyFloatingLayoutFixture({
+      activeStageId: '2-1',
+      activeFilePath: 'src/app.c',
+    });
 
     await storage.writeTextAtomic('saves/old-v4/files/src/app.c', 'int app(void) { return 0; }\n');
     await storage.writeTextAtomic(

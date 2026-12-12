@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { InMemoryStorage } from '../../src/core/persistence/WorkspacePersistence';
+import { InMemoryStorage } from '../../src/core/persistence/StorageBackend';
 import { IPC_CHANNELS } from '../../src/main/ipcContract';
 import { registerWorkspaceIpcHandlers, type IpcMainLike } from '../../src/main/ipcHandlers';
 

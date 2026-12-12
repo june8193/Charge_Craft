@@ -81,9 +81,11 @@ import {
   type DockedWorkbenchLayout,
   type EditorPaneId,
   type EditorTabKind,
-  type MilestoneSnapshotRecord,
-  type StageProgressEntry,
-} from '../../core/persistence/WorkspacePersistence';
+} from '../../core/persistence/DockedWorkbenchLayout';
+import type {
+  MilestoneSnapshotRecord,
+  StageProgressEntry,
+} from '../../core/persistence/SaveSchema';
 import {
   createMilestoneSnapshot,
   isCertStageId,
