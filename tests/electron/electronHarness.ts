@@ -8,7 +8,9 @@ import {
   ENV_USER_DATA_DIR,
 } from '../../src/main/runtimeOptions';
 
-const REPO_ROOT = resolve(__dirname, '../..');
+const REPO_ROOT = existsSync(resolve(__dirname, '../../package.json'))
+  ? resolve(__dirname, '../..')
+  : process.cwd();
 
 export interface IsolatedElectronSession {
   electronApp: ElectronApplication;

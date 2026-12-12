@@ -537,6 +537,7 @@ export function CodeMirrorEditor({
       parent: container,
     });
     viewRef.current = view;
+    (container as HTMLDivElement & { __cmView?: EditorView }).__cmView = view;
 
     const applyHoverLink = (range: { from: number; to: number } | null) => {
       const prev = activeHoverRangeRef.current;
@@ -662,6 +663,7 @@ export function CodeMirrorEditor({
       window.removeEventListener('blur', handleWindowBlur);
       view.destroy();
       viewRef.current = null;
+      delete (container as HTMLDivElement & { __cmView?: EditorView }).__cmView;
     };
   }, []);
 

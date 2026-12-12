@@ -13,6 +13,7 @@
     "test:e2e": "vitest run --project e2e --maxWorkers=2",
     "test:all": "npm test && npm run test:e2e",
     "test:electron": "playwright test --config=playwright.electron.config.ts",
+    "playtest": "node scripts/playtest.mjs",
     "electron:build": "tsc -p tsconfig.main.json && vite build",
     "electron:start": "npm run electron:build && electron .",
     "electron:dist": "npm run electron:build && electron-builder",
