@@ -11,6 +11,7 @@ import type { WorkspaceSnapshotDto } from '../../src/main/ipcContract';
 import { InProcessSimulationTransport, SimulationClient } from '../../src/renderer/simulation/SimulationClient';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 import { InMemoryStorage } from '../../src/core/persistence/StorageBackend';
+import { createDefaultMakefile } from '../../src/core/build/BuildConfig';
 
 function createSeededPersistence(
   seededDto: WorkspaceSnapshotDto,
@@ -689,6 +690,192 @@ int main(void) { gpio_init_outputs(); while (1) { gpio_set_status_led(true); } r
     expect(snap.verifyFeedback).toBeNull();
     // Stale regression failure must NOT overwrite 1-1's cleared status
     expect(snap.stageProgress['1-1']?.status).toBe('cleared');
+
+    session.dispose();
+  });
+
+  it('triggers incremental rebuild on renamed file via monotonic mtimeSeq while keeping unchanged objects cached', async () => {
+    const bridge = createInMemoryWorkspaceBridge({
+      storage: new InMemoryStorage(),
+      toolchain: new NativeCompilerToolchain(),
+    });
+    const initial = await bridge.loadWorkspace({ width: 1280, height: 720 });
+    const buildMakefile = (compileSources: string[]) =>
+      createDefaultMakefile({
+        compileSources,
+        linkObjects: compileSources.map((s) => `build/${s.replace(/\.c$/, '.o')}`),
+        includeDirs: ['include'],
+        defines: [],
+        wall: false,
+        optLevel: '-O0',
+      });
+    const seededDto: WorkspaceSnapshotDto = {
+      ...initial,
+      hasSavedWorkspace: true,
+      layout: { ...initial.layout, activeStageId: '3-1' },
+      playerFiles: [
+        { path: 'src/main.c', content: 'int main(void) { return 0; }\n', mtimeSeq: 1 },
+        { path: 'src/helper.c', content: 'int helper_val(void) { return 7; }\n', mtimeSeq: 2 },
+        { path: 'Makefile', content: buildMakefile(['src/main.c', 'src/helper.c']), mtimeSeq: 3 },
+      ],
+    };
+    const session = new WorkspaceCampaignSession({
+      persistence: createSeededPersistence(seededDto, bridge),
+      build: bridge,
+    });
+    await session.loadWorkspace();
+
+    const firstBuild = await session.buildActiveStage();
+    expect(firstBuild.ok).toBe(true);
+    if (firstBuild.ok) {
+      expect(firstBuild.targetStatuses?.['build/src/helper.o']).toBe('Rebuilt');
+      expect(firstBuild.targetStatuses?.['build/src/main.o']).toBe('Rebuilt');
+    }
+
+    // Second build with no changes uses cache
+    const cachedBuild = await session.buildActiveStage();
+    expect(cachedBuild.ok).toBe(true);
+    if (cachedBuild.ok) {
+      expect(cachedBuild.targetStatuses?.['build/src/helper.o']).toBe('Cached');
+      expect(cachedBuild.targetStatuses?.['build/src/main.o']).toBe('Cached');
+    }
+
+    // Rename file -> mtimeSeq increments -> renamed object rebuilds while main.o stays cached
+    const seqBeforeRename = session.readFile('src/helper.c')!.mtimeSeq;
+    expect(session.renameFile('src/helper.c', 'src/helper_v2.c').ok).toBe(true);
+    expect(session.readFile('src/helper_v2.c')!.mtimeSeq).toBeGreaterThan(seqBeforeRename);
+    expect(
+      session.updateFileContent('Makefile', buildMakefile(['src/main.c', 'src/helper_v2.c'])).ok,
+    ).toBe(true);
+
+    const afterRenameBuild = await session.buildActiveStage();
+    expect(afterRenameBuild.ok).toBe(true);
+    if (afterRenameBuild.ok) {
+      expect(afterRenameBuild.targetStatuses?.['build/src/helper_v2.o']).toBe('Rebuilt');
+      expect(afterRenameBuild.targetStatuses?.['build/src/main.o']).toBe('Cached');
+    }
+
+    session.dispose();
+  });
+
+  it('marks regressed stage needs_reverify while preserving passing stage verifiedScenarioRev, and discards stale regression on new Verify or save switch', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const initial = await bridge.loadWorkspace({ width: 1280, height: 720 });
+    const seededDto: WorkspaceSnapshotDto = {
+      ...initial,
+      hasSavedWorkspace: true,
+      layout: { ...initial.layout, activeStageId: '1-3' },
+      stageProgress: {
+        '0-1': { status: 'cleared', clearedAt: '2026-01-01T00:00:00.000Z', verifiedScenarioRev: 1 },
+        '1-1': { status: 'cleared', clearedAt: '2026-01-02T00:00:00.000Z', verifiedScenarioRev: 1 },
+        '1-2': { status: 'cleared', clearedAt: '2026-01-03T00:00:00.000Z', verifiedScenarioRev: 1 },
+        '1-3': { status: 'not_started' },
+      },
+    };
+
+    let verifyCall = 0;
+    let resolveGate1!: () => void;
+    const gate1 = new Promise<void>((resolve) => {
+      resolveGate1 = resolve;
+    });
+    let gate1EnteredResolve!: () => void;
+    const gate1Entered = new Promise<void>((resolve) => {
+      gate1EnteredResolve = resolve;
+    });
+    let resolveGate3!: () => void;
+    const gate3 = new Promise<void>((resolve) => {
+      resolveGate3 = resolve;
+    });
+    let gate3EnteredResolve!: () => void;
+    const gate3Entered = new Promise<void>((resolve) => {
+      gate3EnteredResolve = resolve;
+    });
+
+    const makeBgResult = (stageId: string, passed: boolean) => ({
+      stageId,
+      passed,
+      scenarios: [{ id: 1, name: 'S1', status: passed ? ('passed' as const) : ('failed' as const) }],
+      failedScenarioId: passed ? null : 1,
+      failureDiagnostic: null,
+      haltReason: passed ? ('ebreak_pass' as const) : ('ebreak_fail' as const),
+      snapshot: {} as never,
+    });
+    const simPort: WorkspaceSimulationPort = {
+      verifyElf: async (_elf, stageId) => {
+        verifyCall += 1;
+        return {
+          stageId,
+          passed: true,
+          scenarios: [{ id: 1, name: 'S1', status: 'passed' }],
+          failedScenarioId: null,
+          failureDiagnostic: null,
+          haltReason: 'ebreak_pass',
+          snapshot: {} as never,
+        };
+      },
+      verifyElfBackground: async (_elf, stageId) => {
+        const call = verifyCall;
+        if (call === 1) {
+          gate1EnteredResolve();
+          await gate1;
+          return makeBgResult(stageId, false);
+        }
+        if (call === 2) {
+          return makeBgResult(stageId, stageId !== '1-2');
+        }
+        gate3EnteredResolve();
+        await gate3;
+        return makeBgResult(stageId, false);
+      },
+    };
+    const buildPort: WorkspaceBuildPort = {
+      buildProject: bridge.buildProject,
+      buildVerify: async () =>
+        ({
+          ok: true,
+          elf: { entryPoint: 0, sections: [], symbols: [], lineTable: [] },
+          diagnostics: [],
+          rawLog: '',
+        }) as never,
+    };
+
+    const session = new WorkspaceCampaignSession({
+      persistence: createSeededPersistence(seededDto, bridge),
+      build: buildPort,
+      simulation: simPort,
+    });
+    await session.loadWorkspace();
+
+    // 1) Start first Verify; supersede it with a new Verify before background regression resolves
+    const firstVerify = session.verifyActiveStage();
+    await gate1Entered;
+
+    const secondVerify = session.verifyActiveStage();
+    const secondOutcome = await secondVerify;
+    expect(secondOutcome?.status).toBe('passed');
+
+    // Now release the stale first run's background regression (returns failed) -> must be discarded
+    resolveGate1();
+    expect(await firstVerify).toBeNull();
+
+    let snap = session.getSnapshot();
+    expect(snap.stageProgress['1-1']).toEqual({
+      status: 'cleared',
+      clearedAt: '2026-01-02T00:00:00.000Z',
+      verifiedScenarioRev: 1,
+    });
+    expect(snap.stageProgress['1-2']?.status).toBe('needs_reverify');
+    expect(snap.verifyFeedback?.regressedStageIds).toContain('1-2');
+
+    // 2) Switch save mid-flight -> stale regression result is discarded
+    const thirdVerify = session.verifyActiveStage();
+    await gate3Entered;
+    await session.createSave({ name: 'Isolated Save' });
+    resolveGate3();
+    expect(await thirdVerify).toBeNull();
+    snap = session.getSnapshot();
+    expect(snap.activeSaveName).toBe('Isolated Save');
+    expect(snap.verifyFeedback).toBeNull();
 
     session.dispose();
   });
