@@ -544,7 +544,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         selectBottomPanelTab(prev, tab, getViewportSize(), {
           isScopeUnlocked: getStageCapabilities({
             activeStageId: prev.activeStageId ?? DEFAULT_STAGE_ID,
-            stageProgress,
+            stageProgress: latestWorkspaceRef.current.stageProgress,
           }).oscilloscopeUnlocked,
         }),
       );

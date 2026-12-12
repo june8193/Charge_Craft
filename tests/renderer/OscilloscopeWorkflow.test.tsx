@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
 import { BuildEngine } from '../../src/core/build/BuildEngine';
 import { createDefaultDockedWorkbenchLayout } from '../../src/core/persistence/WorkspacePersistence';
 import { SYSTEM_OVERLAY_FILES } from '../../src/core/starter/systemOverlay';
@@ -55,6 +55,10 @@ function createScopeTestBridge(initialCode: string): WorkspaceBridgeApi {
 }
 
 describe('Bottom Panel Oscilloscope, Split Watch & Read-Only Snapshot Cursor (Renderer)', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   it('unlocks Oscilloscope on stage 1-3, splits Oscilloscope + Watch & MMIO with ratio sash, and syncs past snapshot cursor without mutating live head on resume', async () => {
     const code = [
       '#include <stdint.h>',
@@ -167,4 +171,40 @@ describe('Bottom Panel Oscilloscope, Split Watch & Read-Only Snapshot Cursor (Re
       expect(editorHost.getAttribute('data-execution-line')).toBe('11');
     });
   }, 15_000);
+
+  it('keeps Oscilloscope, UART_TX, ADC0 channels, and UART0 monitor unlocked when revisiting stage 0-1 after clearing 1-5', async () => {
+    const base = createInMemoryWorkspaceBridge();
+    const bridge: WorkspaceBridgeApi = {
+      ...base,
+      async loadWorkspace(viewport) {
+        const snap = await base.loadWorkspace(viewport);
+        const layout = createDefaultDockedWorkbenchLayout(viewport);
+        layout.activeStageId = '0-1';
+        return {
+          ...snap,
+          layout,
+          stageProgress: {
+            '0-1': { status: 'cleared' },
+            '1-5': { status: 'cleared' },
+          },
+        };
+      },
+    };
+
+    render(<WorkbenchShell bridge={bridge} />);
+
+    fireEvent.click(await screen.findByTestId('hud-toggle-bottom'));
+
+    const scopeTab = await screen.findByTestId('drawer-tab-scope');
+    const uartTab = await screen.findByTestId('drawer-tab-uart0');
+    expect(scopeTab).not.toBeDisabled();
+    expect(uartTab).not.toBeDisabled();
+
+    fireEvent.click(scopeTab);
+
+    const scopePanel = await screen.findByTestId('oscilloscope-panel');
+    expect(scopePanel).toHaveTextContent('UART_TX');
+    expect(scopePanel).toHaveTextContent('CP_VOLT');
+    expect(scopePanel).toHaveTextContent('PP_VOLT');
+  });
 });
