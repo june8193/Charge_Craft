@@ -12,7 +12,7 @@ import type {
   WorkspaceSavePayload,
 } from './ipcContract';
 import type { BuildConfiguration } from '../core/build/BuildConfig';
-import type { ViewportSize } from '../core/persistence/WorkspacePersistence';
+import type { ViewportSize } from '../core/persistence/DockedWorkbenchLayout';
 import type { PlayerFileRecord } from '../core/vfs/WorkspaceVfs';
 
 // Electron sandbox preload scripts cannot require() local relative modules at runtime.

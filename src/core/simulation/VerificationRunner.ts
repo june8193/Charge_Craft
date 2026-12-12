@@ -6,7 +6,7 @@ import {
   getRegressionGroupStageIds,
   getStagePolicy,
 } from '../curriculum/stagePolicyCatalog';
-import type { StageProgressEntry } from '../persistence/WorkspacePersistence';
+import type { StageProgressEntry } from '../persistence/SaveSchema';
 import {
   getDefaultPhysicalScenarios,
   runPhysicalPinTimeline,

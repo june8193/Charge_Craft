@@ -4,7 +4,10 @@ import {
   SaveQuarantineError,
   type SaveManifestV4,
 } from '../../src/core/persistence/SaveSchema';
-import { createDefaultDockedWorkbenchLayout } from '../../src/core/persistence/WorkbenchLayout';
+import {
+  createDefaultDockedWorkbenchLayout,
+  isDockedWorkbenchLayout,
+} from '../../src/core/persistence/DockedWorkbenchLayout';
 import { createDefaultWorkbenchLayout } from '../../src/core/persistence/WorkspacePersistence';
 import {
   createZipArchive,
@@ -142,6 +145,7 @@ describe('v1~v4 ZIP Portability (SaveManifestV4)', () => {
       stageScenarioRevs: { '1-2': 2 },
     });
     expect(importedV1.manifest.schemaVersion).toBe(4);
+    expect(isDockedWorkbenchLayout(importedV1.manifest.workbenchLayout)).toBe(true);
     expect(importedV1.manifest.stageProgress['1-2']?.status).toBe('needs_reverify');
     expect(importedV1.playerFiles[0]?.content).toBe('int main(void) { return 1; }\n');
 
@@ -223,5 +227,51 @@ describe('v1~v4 ZIP Portability (SaveManifestV4)', () => {
         saveId: 'rejected',
       }),
     ).rejects.toBeInstanceOf(SaveQuarantineError);
+  });
+
+  it('normalizes old schemaVersion 4 ZIP archives containing legacy floating workbenchLayout into DockedWorkbenchLayout', async () => {
+    const enc = new TextEncoder();
+    const legacyFloating = createDefaultWorkbenchLayout(VIEWPORT);
+    legacyFloating.activeStageId = '2-3';
+    legacyFloating.activeFilePath = 'src/driver.c';
+
+    const oldV4Zip = createZipArchive([
+      { path: 'files/src/driver.c', data: enc.encode('void drv(void) {}\n') },
+      {
+        path: '.chargecraft/save.json',
+        data: enc.encode(
+          JSON.stringify({
+            schemaVersion: 4,
+            id: 'old-v4-zip',
+            name: 'Old V4 Zip',
+            createdAt: '2026-11-01T00:00:00.000Z',
+            updatedAt: '2026-11-02T00:00:00.000Z',
+            activeStageId: '2-3',
+            stageProgress: {},
+            milestoneSnapshots: {},
+            workbenchLayout: legacyFloating,
+            domains: {
+              firmware: {
+                schemaVersion: 1,
+                fileMeta: { 'src/driver.c': { mtimeSeq: 1 } },
+              },
+            },
+          }),
+        ),
+      },
+    ]);
+
+    const imported = await importSaveV4Zip(oldV4Zip, {
+      viewport: VIEWPORT,
+      saveId: 'normalized-v4',
+    });
+
+    expect(imported.manifest.schemaVersion).toBe(4);
+    expect(isDockedWorkbenchLayout(imported.manifest.workbenchLayout)).toBe(true);
+    expect(imported.manifest.workbenchLayout.schemaVersion).toBe(2);
+    expect(imported.manifest.workbenchLayout.activeStageId).toBe('2-3');
+    expect(imported.manifest.workbenchLayout.editor.primaryPane.tabs).toEqual([
+      { kind: 'file', path: 'src/driver.c' },
+    ]);
   });
 });

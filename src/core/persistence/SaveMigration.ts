@@ -1,25 +1,29 @@
 import type { PlayerFileRecord } from '../vfs/WorkspaceVfs';
 import {
+  createDefaultDockedWorkbenchLayout,
+  type ViewportSize,
+} from './DockedWorkbenchLayout';
+import {
   CURRENT_SCHEMA_VERSION,
   SaveQuarantineError,
+  applyScenarioRevisionMigration,
+  cloneSourceFiles,
   isValidSaveManifestV4,
+  normalizeManifestDockedLayout,
+  resolveDockedLayoutWithStage,
   validateSchemaVersion,
   validateSingleSegmentId,
   type HardwareDomainState,
   type MilestoneSnapshotManifestEntry,
+  type MilestoneSnapshotRecord,
   type SaveManifestV4,
 } from './SaveSchema';
 import {
-  applyScenarioRevisionMigration,
-  cloneSourceFiles,
-  createDefaultWorkbenchLayout,
   upcastV1ToV2,
   upcastV2ToV3,
-  type MilestoneSnapshotRecord,
   type SaveEnvelopeV1,
   type SaveEnvelopeV2,
   type SaveEnvelopeV3,
-  type ViewportSize,
 } from './WorkspacePersistence';
 
 export interface MigrationContext {
@@ -63,7 +67,7 @@ function normalizeV2Input(
     playerFiles: Array.isArray(raw.playerFiles) ? raw.playerFiles : [],
     stageProgress: raw.stageProgress ?? {},
     milestoneSnapshots: snapshots,
-    workbenchLayout: raw.workbenchLayout ?? createDefaultWorkbenchLayout(defaultViewport),
+    workbenchLayout: (raw.workbenchLayout ?? createDefaultDockedWorkbenchLayout(defaultViewport)) as SaveEnvelopeV2['workbenchLayout'],
     ...(raw.buildConfig ? { buildConfig: raw.buildConfig } : {}),
   };
 }
@@ -97,12 +101,11 @@ function upcastV3ToV4Bundle(
     }
   }
 
-  const workbenchLayout =
-    rawV3.workbenchLayout ?? createDefaultWorkbenchLayout(context.defaultViewport);
-  const activeStageId =
-    typeof workbenchLayout.activeStageId === 'string' && workbenchLayout.activeStageId.length > 0
-      ? workbenchLayout.activeStageId
-      : '1-1';
+  const { activeStageId, workbenchLayout: dockedLayout } = resolveDockedLayoutWithStage(
+    rawV3.workbenchLayout,
+    undefined,
+    context.defaultViewport,
+  );
 
   const manifest: SaveManifestV4 = {
     schemaVersion: 4,
@@ -115,10 +118,7 @@ function upcastV3ToV4Bundle(
       ? rawV3.stageProgress
       : {},
     milestoneSnapshots,
-    workbenchLayout: {
-      ...workbenchLayout,
-      activeStageId,
-    },
+    workbenchLayout: dockedLayout,
     domains: {
       firmware: {
         schemaVersion: 1,
@@ -211,10 +211,13 @@ export class SaveMigrationRegistry {
 
     return {
       ...bundle,
-      manifest: {
-        ...bundle.manifest,
-        stageProgress: migratedProgress,
-      },
+      manifest: normalizeManifestDockedLayout(
+        {
+          ...bundle.manifest,
+          stageProgress: migratedProgress,
+        },
+        context.defaultViewport,
+      ),
     };
   }
 }

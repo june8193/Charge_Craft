@@ -8,20 +8,11 @@ import {
   type PlayerFileRecord,
 } from '../vfs/WorkspaceVfs';
 import {
-  applyScenarioRevisionMigration,
-  cloneSourceFiles,
-  compareStorageKeys,
   createInitialDockedLayout,
-  createSeededWorkspaceVfs,
-  isBinaryArtifact,
-  migrateLegacyLayoutToDocked,
   type DockedWorkbenchLayout,
-  type MilestoneSnapshotRecord,
-  type StageProgressEntry,
-  type StorageBackend,
   type ViewportSize,
-  type WorkbenchLayout,
-} from './WorkspacePersistence';
+} from './DockedWorkbenchLayout';
+import { compareStorageKeys, type StorageBackend } from './StorageBackend';
 import {
   BACKUPS_ROOT_PREFIX,
   CURRENT_SCHEMA_VERSION,
@@ -32,15 +23,22 @@ import {
   SAVES_INDEX_KEY,
   SAVES_ROOT_PREFIX,
   SaveQuarantineError,
+  applyScenarioRevisionMigration,
+  cloneSourceFiles,
+  createSeededWorkspaceVfs,
+  isBinaryArtifact,
   isValidSaveManifestV4,
+  normalizeManifestDockedLayout,
   validateSchemaVersion,
   validateSingleSegmentId,
   type HardwareDomainState,
   type MilestoneSnapshotManifestEntry,
+  type MilestoneSnapshotRecord,
   type SaveIndex,
   type SaveIndexEntry,
   type SaveManifestV4,
   type SaveSummary,
+  type StageProgressEntry,
 } from './SaveSchema';
 import {
   createDefaultSaveMigrationRegistry,
@@ -73,7 +71,7 @@ export interface SaveWorkspaceV4Input {
   updatedAt?: string;
   activeStageId?: string;
   vfs: WorkspaceVfs;
-  layout: WorkbenchLayout | DockedWorkbenchLayout;
+  layout: DockedWorkbenchLayout;
   stageProgress: Record<string, StageProgressEntry>;
   milestoneSnapshots?: Record<string, MilestoneSnapshotRecord>;
   buildConfig?: BuildConfiguration;
@@ -474,7 +472,7 @@ export class SaveDirectoryStore {
         : undefined;
 
     const activeStageId = input.activeStageId ?? input.layout.activeStageId ?? '1-1';
-    const syncedLayout: WorkbenchLayout | DockedWorkbenchLayout = {
+    const syncedLayout: DockedWorkbenchLayout = {
       ...input.layout,
       activeStageId,
     };
@@ -781,9 +779,8 @@ export class SaveDirectoryStore {
       vfs.getPlayerFiles(),
     );
 
-    const layout = migrateLegacyLayoutToDocked(manifest.workbenchLayout, options.viewport);
-    const activeStageId = manifest.activeStageId || layout.activeStageId;
-    layout.activeStageId = activeStageId;
+    manifest = normalizeManifestDockedLayout(manifest, options.viewport);
+    const layout = manifest.workbenchLayout;
 
     const stageProgress = applyScenarioRevisionMigration(
       manifest.stageProgress,

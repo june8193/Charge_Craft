@@ -1,10 +1,100 @@
 import type { BuildConfiguration } from '../build/BuildConfig';
-import { validateVfsPath } from '../vfs/WorkspaceVfs';
-import type {
-  DockedWorkbenchLayout,
-  StageProgressEntry,
-  WorkbenchLayout,
-} from './WorkspacePersistence';
+import {
+  WorkspaceVfs,
+  validateVfsPath,
+  type PlayerFileRecord,
+} from '../vfs/WorkspaceVfs';
+import {
+  migrateLegacyLayoutToDocked,
+  type DockedWorkbenchLayout,
+  type ViewportSize,
+} from './DockedWorkbenchLayout';
+
+export type StageProgressStatus = 'not_started' | 'cleared' | 'needs_reverify';
+
+export interface StageProgressEntry {
+  status: StageProgressStatus;
+  clearedAt?: string;
+  verifiedScenarioRev?: number;
+}
+
+export interface MilestoneSnapshotRecord {
+  certId: string;
+  capturedAt: string;
+  files: PlayerFileRecord[];
+}
+
+const BINARY_ARTIFACT_EXTENSIONS = ['.i', '.o', '.elf'] as const;
+
+/**
+ * Returns true if the file path represents a compiler/linker build artifact (.i, .o, .elf).
+ */
+export function isBinaryArtifact(path: string): boolean {
+  return BINARY_ARTIFACT_EXTENSIONS.some((ext) => path.endsWith(ext));
+}
+
+/**
+ * Filters out binary artifacts (.i, .o, .elf), clones records, and sorts deterministically by path.
+ */
+export function cloneSourceFiles(files: readonly PlayerFileRecord[]): PlayerFileRecord[] {
+  return files
+    .filter((file) => !isBinaryArtifact(file.path))
+    .map((file) => ({
+      path: file.path,
+      content: file.content,
+      mtimeSeq: file.mtimeSeq,
+    }))
+    .sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/**
+ * Transitions cleared stages whose current scenarioRev exceeds verifiedScenarioRev to 'needs_reverify'.
+ */
+export function applyScenarioRevisionMigration(
+  stageProgress: Record<string, StageProgressEntry>,
+  stageScenarioRevs?: Record<string, number>,
+): Record<string, StageProgressEntry> {
+  if (!stageScenarioRevs) {
+    return stageProgress;
+  }
+  const next: Record<string, StageProgressEntry> = {};
+  for (const [stageId, entry] of Object.entries(stageProgress)) {
+    const currentRev = stageScenarioRevs[stageId];
+    if (
+      entry.status === 'cleared' &&
+      currentRev !== undefined &&
+      currentRev > (entry.verifiedScenarioRev ?? 1)
+    ) {
+      next[stageId] = {
+        ...entry,
+        status: 'needs_reverify',
+      };
+    } else {
+      next[stageId] = entry;
+    }
+  }
+  return next;
+}
+
+/**
+ * Creates a WorkspaceVfs hydrated with overlay files, player files, and missing starter files.
+ */
+export function createSeededWorkspaceVfs(
+  overlayFiles?: Record<string, string>,
+  starterFiles?: Record<string, string>,
+  playerFiles?: readonly PlayerFileRecord[],
+): WorkspaceVfs {
+  const vfs = new WorkspaceVfs({
+    overlayFiles,
+    playerFiles,
+  });
+  if (starterFiles) {
+    for (const [path, content] of Object.entries(starterFiles)) {
+      vfs.seedIfAbsent(path, content);
+    }
+  }
+  return vfs;
+}
 
 export const CURRENT_SCHEMA_VERSION = 4 as const;
 export const SAVES_ROOT_PREFIX = 'saves';
@@ -45,7 +135,7 @@ export interface SaveManifestV4 {
   activeStageId: string;
   stageProgress: Record<string, StageProgressEntry>;
   milestoneSnapshots: Record<string, MilestoneSnapshotManifestEntry>;
-  workbenchLayout: WorkbenchLayout | DockedWorkbenchLayout;
+  workbenchLayout: DockedWorkbenchLayout;
   domains: {
     firmware: FirmwareDomainState;
     hardware?: HardwareDomainState;
@@ -132,4 +222,42 @@ export function isValidSaveManifestV4(candidate: unknown): candidate is SaveMani
     !!m.workbenchLayout &&
     typeof m.workbenchLayout === 'object'
   );
+}
+
+/**
+ * Normalizes any raw layout (docked or legacy floating) into a viewport-clamped
+ * DockedWorkbenchLayout and resolves the canonical activeStageId.
+ */
+export function resolveDockedLayoutWithStage(
+  rawLayout: unknown,
+  preferredStageId: string | undefined,
+  viewport: ViewportSize,
+): { activeStageId: string; workbenchLayout: DockedWorkbenchLayout } {
+  const workbenchLayout = migrateLegacyLayoutToDocked(rawLayout, viewport);
+  const activeStageId =
+    typeof preferredStageId === 'string' && preferredStageId.length > 0
+      ? preferredStageId
+      : workbenchLayout.activeStageId || '1-1';
+  workbenchLayout.activeStageId = activeStageId;
+  return { activeStageId, workbenchLayout };
+}
+
+/**
+ * Normalizes a SaveManifestV4's workbenchLayout to DockedWorkbenchLayout and
+ * synchronizes activeStageId across the manifest and layout.
+ */
+export function normalizeManifestDockedLayout(
+  manifest: SaveManifestV4,
+  viewport: ViewportSize,
+): SaveManifestV4 {
+  const { activeStageId, workbenchLayout } = resolveDockedLayoutWithStage(
+    manifest.workbenchLayout,
+    manifest.activeStageId,
+    viewport,
+  );
+  return {
+    ...manifest,
+    activeStageId,
+    workbenchLayout,
+  };
 }

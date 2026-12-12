@@ -17,12 +17,14 @@ import {
 } from '../core/build/BuildConfig';
 import {
   createInitialDockedLayout,
-  createSeededWorkspaceVfs,
-  InMemoryStorage,
   migrateLegacyLayoutToDocked,
-  type StorageBackend,
   type ViewportSize,
-} from '../core/persistence/WorkspacePersistence';
+} from '../core/persistence/DockedWorkbenchLayout';
+import { createSeededWorkspaceVfs } from '../core/persistence/SaveSchema';
+import {
+  InMemoryStorage,
+  type StorageBackend,
+} from '../core/persistence/StorageBackend';
 import { WorkspaceVfs, type PlayerFileRecord } from '../core/vfs/WorkspaceVfs';
 import {
   getSystemOverlayFilesForStage,

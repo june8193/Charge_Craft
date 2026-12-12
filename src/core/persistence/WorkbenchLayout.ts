@@ -52,11 +52,9 @@ export {
   type EditorTabKind,
   type LeftSidebarView,
 } from './DockedWorkbenchLayout';
+import type { ViewportSize, WorkbenchMode } from './DockedWorkbenchLayout';
 
-export interface ViewportSize {
-  width: number;
-  height: number;
-}
+export type { ViewportSize, WorkbenchMode };
 
 export interface WindowBounds {
   x: number;
@@ -80,8 +78,6 @@ export interface FloatingWindowState extends WindowBounds {
   restoreBounds?: WindowBounds;
   zIndex: number;
 }
-
-export type WorkbenchMode = 'lab' | 'build_pipeline' | 'tech_tree';
 
 export interface WorkbenchLayout {
   windows: {

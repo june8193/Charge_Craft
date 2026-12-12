@@ -1,4 +1,4 @@
-import type { StageProgressEntry } from '../persistence/WorkspacePersistence';
+import type { StageProgressEntry } from '../persistence/SaveSchema';
 import {
   CONCEPT_GLOSSARY,
   type ConceptGlossaryEntry,

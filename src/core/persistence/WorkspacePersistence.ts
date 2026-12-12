@@ -4,19 +4,27 @@ import {
 } from '../build/BuildConfig';
 import {
   WorkspaceVfs,
-  validateVfsPath,
   type PlayerFileRecord,
 } from '../vfs/WorkspaceVfs';
 import {
-  clampDockedWorkbenchLayout,
   clampWorkbenchLayout,
-  createDefaultDockedWorkbenchLayout,
   createDefaultWorkbenchLayout,
   migrateLegacyLayoutToDocked,
   type DockedWorkbenchLayout,
   type ViewportSize,
   type WorkbenchLayout,
 } from './WorkbenchLayout';
+import { type StorageBackend } from './StorageBackend';
+import { createInitialDockedLayout } from './DockedWorkbenchLayout';
+import {
+  applyScenarioRevisionMigration,
+  cloneSourceFiles,
+  createSeededWorkspaceVfs,
+  isBinaryArtifact,
+  type MilestoneSnapshotRecord,
+  type StageProgressEntry,
+  type StageProgressStatus,
+} from './SaveSchema';
 
 export {
   BOTTOM_PANEL_DEFAULT_HEIGHT,
@@ -99,89 +107,22 @@ export {
   type WorkbenchWindowId,
 } from './WorkbenchLayout';
 
-export interface StorageBackend {
-  readText(key: string): Promise<string | null>;
-  writeTextAtomic(key: string, content: string): Promise<void>;
-  listKeys(prefix?: string): Promise<string[]>;
-  deleteKey(key: string): Promise<void>;
-  deleteTree(prefix: string): Promise<void>;
-  copyTree(srcPrefix: string, destPrefix: string): Promise<void>;
-}
-
-export function normalizeStoragePrefix(prefix: string): string {
-  const trimmed = prefix.length > 1 && prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
-  return validateVfsPath(trimmed);
-}
-
-export function compareStorageKeys(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
-export class InMemoryStorage implements StorageBackend {
-  private readonly store = new Map<string, string>();
-
-  async readText(key: string): Promise<string | null> {
-    const normalized = validateVfsPath(key);
-    return this.store.get(normalized) ?? null;
-  }
-
-  async writeTextAtomic(key: string, content: string): Promise<void> {
-    const normalized = validateVfsPath(key);
-    this.store.set(normalized, content);
-  }
-
-  async listKeys(prefix?: string): Promise<string[]> {
-    if (prefix === undefined || prefix === '') {
-      return [...this.store.keys()].sort(compareStorageKeys);
-    }
-    const norm = normalizeStoragePrefix(prefix);
-    return [...this.store.keys()]
-      .filter((k) => k === norm || k.startsWith(`${norm}/`))
-      .sort(compareStorageKeys);
-  }
-
-  async deleteKey(key: string): Promise<void> {
-    const normalized = validateVfsPath(key);
-    this.store.delete(normalized);
-  }
-
-  async deleteTree(prefix: string): Promise<void> {
-    const norm = normalizeStoragePrefix(prefix);
-    for (const key of [...this.store.keys()]) {
-      if (key === norm || key.startsWith(`${norm}/`)) {
-        this.store.delete(key);
-      }
-    }
-  }
-
-  async copyTree(srcPrefix: string, destPrefix: string): Promise<void> {
-    const src = normalizeStoragePrefix(srcPrefix);
-    const dest = normalizeStoragePrefix(destPrefix);
-    const keys = await this.listKeys(src);
-    for (const key of keys) {
-      const content = this.store.get(key);
-      if (content === undefined) {
-        continue;
-      }
-      const targetKey = key === src ? dest : `${dest}/${key.slice(src.length + 1)}`;
-      this.store.set(targetKey, content);
-    }
-  }
-}
-
-export type StageProgressStatus = 'not_started' | 'cleared' | 'needs_reverify';
-
-export interface StageProgressEntry {
-  status: StageProgressStatus;
-  clearedAt?: string;
-  verifiedScenarioRev?: number;
-}
-
-export interface MilestoneSnapshotRecord {
-  certId: string;
-  capturedAt: string;
-  files: PlayerFileRecord[];
-}
+export {
+  InMemoryStorage,
+  compareStorageKeys,
+  normalizeStoragePrefix,
+  type StorageBackend,
+} from './StorageBackend';
+export { createInitialDockedLayout } from './DockedWorkbenchLayout';
+export {
+  applyScenarioRevisionMigration,
+  cloneSourceFiles,
+  createSeededWorkspaceVfs,
+  isBinaryArtifact,
+  type MilestoneSnapshotRecord,
+  type StageProgressEntry,
+  type StageProgressStatus,
+} from './SaveSchema';
 
 export interface SaveEnvelopeV1 {
   schemaVersion: 1;
@@ -256,26 +197,7 @@ export interface LoadedDockedWorkspace {
   buildConfig: BuildConfiguration;
 }
 
-const BINARY_ARTIFACT_EXTENSIONS = ['.i', '.o', '.elf'] as const;
 const WORKSPACE_STORAGE_KEY = 'workspace.json';
-
-export function isBinaryArtifact(path: string): boolean {
-  return BINARY_ARTIFACT_EXTENSIONS.some((ext) => path.endsWith(ext));
-}
-
-/**
- * Filters out binary artifacts (.i, .o, .elf), clones records, and sorts deterministically by path.
- */
-export function cloneSourceFiles(files: readonly PlayerFileRecord[]): PlayerFileRecord[] {
-  return files
-    .filter((file) => !isBinaryArtifact(file.path))
-    .map((file) => ({
-      path: file.path,
-      content: file.content,
-      mtimeSeq: file.mtimeSeq,
-    }))
-    .sort((a, b) => a.path.localeCompare(b.path));
-}
 
 function normalizeMilestoneSnapshots(
   raw: unknown,
@@ -406,37 +328,6 @@ export function upcastV2ToV3(v2: SaveEnvelopeV2): SaveEnvelopeV3 {
 }
 
 /**
- * Pure non-blocking patch migration: transitions any cleared stage whose current
- * scenarioRev exceeds the stored verifiedScenarioRev to 'needs_reverify' while
- * preserving unlock/clear history.
- */
-export function applyScenarioRevisionMigration(
-  stageProgress: Record<string, StageProgressEntry>,
-  stageScenarioRevs?: Record<string, number>,
-): Record<string, StageProgressEntry> {
-  if (!stageScenarioRevs) {
-    return stageProgress;
-  }
-  const next: Record<string, StageProgressEntry> = {};
-  for (const [stageId, entry] of Object.entries(stageProgress)) {
-    const currentRev = stageScenarioRevs[stageId];
-    if (
-      entry.status === 'cleared' &&
-      currentRev !== undefined &&
-      currentRev > (entry.verifiedScenarioRev ?? 1)
-    ) {
-      next[stageId] = {
-        ...entry,
-        status: 'needs_reverify',
-      };
-    } else {
-      next[stageId] = entry;
-    }
-  }
-  return next;
-}
-
-/**
  * Pure sequential schema upcaster chain converting any supported SaveEnvelope into v3.
  */
 export function upcastSaveEnvelope(
@@ -543,39 +434,6 @@ export function hydrateLoadedDockedWorkspace(
     ...core,
     layout,
   };
-}
-
-export function createSeededWorkspaceVfs(
-  overlayFiles?: Record<string, string>,
-  starterFiles?: Record<string, string>,
-  playerFiles?: readonly PlayerFileRecord[],
-): WorkspaceVfs {
-  const vfs = new WorkspaceVfs({
-    overlayFiles,
-    playerFiles,
-  });
-  if (starterFiles) {
-    for (const [path, content] of Object.entries(starterFiles)) {
-      vfs.seedIfAbsent(path, content);
-    }
-  }
-  return vfs;
-}
-
-export function createInitialDockedLayout(viewport: ViewportSize): DockedWorkbenchLayout {
-  const defaultLayout = createDefaultDockedWorkbenchLayout(viewport);
-  return clampDockedWorkbenchLayout(
-    {
-      ...defaultLayout,
-      activeMode: 'tech_tree',
-      leftSidebar: {
-        ...defaultLayout.leftSidebar,
-        view: 'briefing',
-        isOpen: true,
-      },
-    },
-    viewport,
-  );
 }
 
 /**

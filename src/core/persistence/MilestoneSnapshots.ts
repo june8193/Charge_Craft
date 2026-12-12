@@ -5,7 +5,7 @@ import {
   cloneSourceFiles,
   isBinaryArtifact,
   type MilestoneSnapshotRecord,
-} from './WorkspacePersistence';
+} from './SaveSchema';
 
 export type CertStageId = `${RegressionGroupId}-cert`;
 

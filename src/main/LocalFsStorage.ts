@@ -4,7 +4,7 @@ import {
   compareStorageKeys,
   normalizeStoragePrefix,
   type StorageBackend,
-} from '../core/persistence/WorkspacePersistence';
+} from '../core/persistence/StorageBackend';
 import { validateVfsPath } from '../core/vfs/WorkspaceVfs';
 
 let atomicTempCounter = 0;

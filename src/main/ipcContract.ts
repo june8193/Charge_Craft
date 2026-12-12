@@ -5,10 +5,12 @@ import type { SaveSummary } from '../core/persistence/SaveSchema';
 import type {
   DockedWorkbenchLayout,
   EditorDocTab,
+  ViewportSize,
+} from '../core/persistence/DockedWorkbenchLayout';
+import type {
   MilestoneSnapshotRecord,
   StageProgressEntry,
-  ViewportSize,
-} from '../core/persistence/WorkspacePersistence';
+} from '../core/persistence/SaveSchema';
 import type {
   SimulationSnapshot,
   SimulationStatus,
