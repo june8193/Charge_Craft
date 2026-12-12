@@ -13,7 +13,6 @@ import {
   removeSourcesFromBuildConfig,
   renameSourceInBuildConfig,
   renameSourcesInBuildConfig,
-  validateEditableSourcePath,
   type BuildConfiguration,
 } from '../../core/build/BuildConfig';
 import type { BuildSuccessResult } from '../../core/build/BuildEngine';
@@ -111,7 +110,11 @@ import {
   isPublicSystemHeaderPath,
   resolveEditorFile,
 } from '../../core/starter/systemOverlay';
-import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
+import {
+  createStarterFileContent,
+  validateEditableSourcePath,
+  type PlayerFileRecord,
+} from '../../core/vfs/WorkspaceVfs';
 import {
   formatAuxiliaryResourceKey,
   type AppUpdateStatus,
@@ -254,6 +257,10 @@ function toDrawerTab(tab: BottomPanelTab, isScopeUnlocked: boolean): DrawerTab {
     return 'diag';
   }
   return tab;
+}
+
+function resolveFallbackEditorFilePath(files: readonly { path: string }[]): string {
+  return files.find((f) => f.path === 'src/main.c')?.path ?? files[0].path;
 }
 
 interface WorkbenchShellProps {
@@ -951,7 +958,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         return check.error;
       }
       const newPath = check.path;
-      const starterContent = newPath.endsWith('.h') ? '#pragma once\n\n' : '\n';
+      const starterContent = createStarterFileContent(newPath);
       const nextSeq = getNextMtimeSeq(playerFiles);
       const nextFiles = [
         ...playerFiles,
@@ -1007,7 +1014,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         return;
       }
       const nextBuildConfig = removeSourceFromBuildConfig(buildConfig, targetPath);
-      const fallbackPath = nextFiles[0].path;
+      const fallbackPath = resolveFallbackEditorFilePath(nextFiles);
 
       commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) =>
         removeFileFromDockedLayout(prev, targetPath, fallbackPath, getViewportSize()),
@@ -1112,7 +1119,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
           return { ok: false, error: '워크스페이스의 마지막 파일은 삭제할 수 없습니다.' };
         }
         const nextBuildConfig = removeSourcesFromBuildConfig(buildConfig, plan.deletedFilePaths);
-        const fallbackPath = nextFiles[0].path;
+        const fallbackPath = resolveFallbackEditorFilePath(nextFiles);
         commitWorkspaceMutation(nextFiles, nextBuildConfig, (prev) =>
           removeFilesFromDockedLayout(prev, plan.deletedFilePaths, fallbackPath, getViewportSize()),
         );

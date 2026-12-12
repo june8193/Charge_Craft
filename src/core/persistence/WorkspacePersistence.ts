@@ -483,16 +483,11 @@ function hydrateWorkspaceCore(
       ? overridePlayerFiles
       : envelope?.playerFiles;
 
-  const vfs = new WorkspaceVfs({
-    overlayFiles: options.overlayFiles,
+  const vfs = createSeededWorkspaceVfs(
+    options.overlayFiles,
+    options.starterFiles,
     playerFiles,
-  });
-
-  if (options.starterFiles) {
-    for (const [path, content] of Object.entries(options.starterFiles)) {
-      vfs.seedIfAbsent(path, content);
-    }
-  }
+  );
 
   const buildConfig = normalizeBuildConfiguration(envelope?.buildConfig, vfs.getPlayerFiles());
 
@@ -555,7 +550,13 @@ export function createSeededWorkspaceVfs(
     playerFiles,
   });
   if (starterFiles) {
+    const hasExistingDocsFiles = vfs
+      .getPlayerFiles()
+      .some((file) => file.path.startsWith('docs/'));
     for (const [path, content] of Object.entries(starterFiles)) {
+      if (path.startsWith('docs/') && hasExistingDocsFiles) {
+        continue;
+      }
       vfs.seedIfAbsent(path, content);
     }
   }

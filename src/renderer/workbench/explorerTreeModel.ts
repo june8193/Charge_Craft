@@ -1,3 +1,5 @@
+import { getEditableWorkspaceDomain } from '../../core/vfs/WorkspaceVfs';
+
 export type ExplorerNodeKind = 'folder' | 'file' | 'locked';
 
 export interface ExplorerTreeNode {
@@ -25,9 +27,9 @@ export interface FlatExplorerRow {
   unlockHint?: string;
 }
 
-const DEFAULT_ROOT_FOLDERS = ['include', 'src'] as const;
+const DEFAULT_ROOT_FOLDERS = ['docs', 'include', 'src'] as const;
 const LOCKED_MAKEFILE_HINT = 'Ch 4 해금';
-const PROTECTED_EXPLORER_PATHS = new Set(['include', 'src', 'src/main.c', 'Makefile']);
+const PROTECTED_EXPLORER_PATHS = new Set(['docs', 'include', 'src', 'src/main.c', 'Makefile']);
 
 interface MutableFolderNode {
   kind: 'folder';
@@ -230,12 +232,7 @@ function collectKnownFolders(
 }
 
 function isEditableWorkspaceSubpath(path: string): boolean {
-  return (
-    path === 'src' ||
-    path === 'include' ||
-    path.startsWith('src/') ||
-    path.startsWith('include/')
-  );
+  return getEditableWorkspaceDomain(path) !== null;
 }
 
 function resolveCandidatePath(
@@ -315,8 +312,8 @@ export function resolveNewFolderPath(
     return candidate;
   }
   const folderPath = candidate.path;
-  if (!folderPath.startsWith('src/') && !folderPath.startsWith('include/')) {
-    return { ok: false, error: '폴더는 src/ 또는 include/ 하위에만 생성할 수 있습니다.' };
+  if (!folderPath.includes('/') || getEditableWorkspaceDomain(folderPath) === null) {
+    return { ok: false, error: '폴더는 docs/, src/ 또는 include/ 하위에만 생성할 수 있습니다.' };
   }
   const knownFolders = collectKnownFolders(filePaths, emptyFolders);
   if (knownFolders.has(folderPath) || filePaths.includes(folderPath)) {
@@ -508,8 +505,15 @@ function getMoveStructureError(
   if (isProtectedExplorerPath(sourcePath)) {
     return `보호된 항목은 이동할 수 없습니다: ${sourcePath}`;
   }
-  if (!isEditableWorkspaceSubpath(targetFolderPath)) {
-    return '루트 레벨로는 이동할 수 없습니다. src/ 또는 include/ 하위 폴더에 드롭하세요.';
+  const targetDomain = getEditableWorkspaceDomain(targetFolderPath);
+  if (!targetDomain) {
+    return '루트 레벨로는 이동할 수 없습니다. docs/, src/ 또는 include/ 하위 폴더에 드롭하세요.';
+  }
+  const sourceDomain = getEditableWorkspaceDomain(sourcePath);
+  if (sourceDomain && sourceDomain !== targetDomain) {
+    return sourceDomain === 'docs'
+      ? 'docs/ 하위 문서나 폴더는 src/ 또는 include/로 이동할 수 없습니다.'
+      : 'src/ 또는 include/의 코드 파일·폴더는 docs/로 이동할 수 없습니다.';
   }
   if (
     sourceKind === 'folder' &&

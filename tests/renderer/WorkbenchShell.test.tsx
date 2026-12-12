@@ -448,11 +448,13 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     const boardDefsRow = boardDefsBtn.closest('[role="treeitem"]');
     expect(boardDefsRow?.querySelectorAll('.cc-tree-indent-guide').length).toBe(2);
 
-    // Ordering: include -> include/hal -> board_defs.h -> src -> src/hal -> led.c -> main.c -> locked Makefile
+    // Ordering: docs -> memo.md -> include -> include/hal -> board_defs.h -> src -> src/hal -> led.c -> main.c -> locked Makefile
     const treeItems = Array.from(container.querySelectorAll('[role="treeitem"]')).map((el) =>
       el.getAttribute('data-explorer-path'),
     );
     expect(treeItems).toEqual([
+      'docs',
+      'docs/memo.md',
       'include',
       'include/hal',
       'include/hal/board_defs.h',
@@ -747,7 +749,16 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     const tree = screen.getByRole('tree', { name: 'CHARGE_CRAFT files' });
     tree.focus();
 
-    // ArrowDown moves selection from first row (include) -> src -> src/drivers
+    // ArrowDown moves selection from first row (docs) -> docs/memo.md -> include -> src -> src/drivers
+    fireEvent.keyDown(tree, { key: 'ArrowDown' });
+    expect(screen.getByTestId('explorer-folder-docs').closest('[role="treeitem"]')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    fireEvent.keyDown(tree, { key: 'ArrowDown' });
+    expect(
+      screen.getByTestId('explorer-file-docs/memo.md').closest('[role="treeitem"]'),
+    ).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(tree, { key: 'ArrowDown' });
     expect(screen.getByTestId('explorer-folder-include').closest('[role="treeitem"]')).toHaveAttribute(
       'aria-selected',

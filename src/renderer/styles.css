@@ -3560,6 +3560,10 @@ body,
   color: #fb923c;
 }
 
+.cc-tab-icon-markdown {
+  color: var(--cc-cyan);
+}
+
 .cc-tab-icon-generic {
   color: var(--cc-muted);
 }
@@ -4615,6 +4619,10 @@ body,
 
 .cc-tree-icon-makefile {
   color: #fb923c;
+}
+
+.cc-tree-icon-markdown {
+  color: var(--cc-cyan);
 }
 
 .cc-tree-icon-generic {

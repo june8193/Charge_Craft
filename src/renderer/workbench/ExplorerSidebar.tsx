@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { WorkbenchIcon } from './WorkbenchIcons';
+import { getEditableWorkspaceDomain } from '../../core/vfs/WorkspaceVfs';
+import { resolveFileIconVariant, WorkbenchIcon } from './WorkbenchIcons';
 import {
   aggregateExplorerDiagnostics,
   buildExplorerTree,
@@ -94,19 +95,13 @@ const FILE_BADGE_BY_VARIANT: Record<string, { x: string; label: string }> = {
 };
 
 function FileTypeSvgIcon({ fileName }: { fileName: string }) {
-  const lower = fileName.toLowerCase();
-  const variant = lower === 'makefile'
-    ? 'makefile'
-    : lower.endsWith('.h')
-      ? 'header'
-      : lower.endsWith('.c')
-        ? 'c-source'
-        : 'generic';
+  const variant = resolveFileIconVariant(fileName);
   const badge = FILE_BADGE_BY_VARIANT[variant];
 
   return (
     <svg
       className={`cc-tree-icon cc-tree-icon-${variant}`}
+      data-file-icon-variant={variant}
       viewBox="0 0 16 16"
       width="15"
       height="15"
@@ -119,6 +114,16 @@ function FileTypeSvgIcon({ fileName }: { fileName: string }) {
         d="M3.5 1.75h5.75L12.5 5v9.25h-9V1.75Z"
       />
       <path fill="none" stroke="currentColor" strokeWidth="1.2" d="M9 1.75V5.25h3.5" />
+      {variant === 'markdown' && (
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M5.1 12V8.4l1.45 1.7 1.45-1.7V12M10.25 8.2V12m-1-1.05 1 1.05 1-1.05"
+        />
+      )}
       {badge && (
         <text x={badge.x} y="12.2" fontSize="6.5" fontWeight="700" fill="currentColor">
           {badge.label}
@@ -703,6 +708,12 @@ export function ExplorerSidebar({
   const renderInlineCreateRow = (depth: number) => {
     if (!creatingMode) return null;
     const isFile = creatingMode === 'file';
+    const defaultSampleName =
+      getEditableWorkspaceDomain(createTargetFolder) === 'docs'
+        ? 'note.md'
+        : createTargetFolder === 'include' || createTargetFolder.startsWith('include/')
+          ? 'foo.h'
+          : 'foo.c';
     return (
       <div
         key={`__inline_create__:${createTargetFolder}`}
@@ -713,7 +724,7 @@ export function ExplorerSidebar({
         {renderIndentGuides(depth)}
         <InlinePathForm
           ariaLabel={isFile ? 'New file path' : 'New folder path'}
-          placeholder={isFile ? `${createTargetFolder}/foo.c` : `${createTargetFolder}/sub`}
+          placeholder={isFile ? `${createTargetFolder}/${defaultSampleName}` : `${createTargetFolder}/sub`}
           submitLabel={isFile ? 'Add' : 'Add Folder'}
           value={newEntryInput}
           onChange={setNewEntryInput}
