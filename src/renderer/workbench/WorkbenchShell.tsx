@@ -16,20 +16,6 @@ import {
 import type { BuildSuccessResult } from '../../core/build/BuildEngine';
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
 import type { MemoryUsageSummary } from '../../core/build/ElfParser';
-import { WorkspaceSymbolIndexer } from '../../core/editor/CSymbolIndexer';
-import {
-  findReferencesAt,
-  findReferencesForSymbol,
-  type FindReferencesResult,
-  type SymbolReference,
-} from '../../core/editor/FindReferences';
-import {
-  resolveDefinitionAt,
-  resolveHoverLinkRange as resolveSymbolHoverLinkRange,
-} from '../../core/editor/GoToDefinition';
-import type { CompletionContext } from '@codemirror/autocomplete';
-import { resolveSymbolHoverInfo } from '../../core/editor/SymbolHover';
-import { resolveCodeMirrorWorkspaceCompletions } from '../../core/editor/WorkspaceAutocomplete';
 import {
   CurriculumRegistry,
   DEFAULT_STAGE_ID,
@@ -97,11 +83,7 @@ import {
   unpackScopeBuffer,
 } from '../../core/simulation/OscilloscopeTrace';
 import { SYSTEM_OVERLAY_FILES } from '../../core/starter/starterFiles';
-import {
-  getPublicSystemHeadersForStage,
-  isPublicSystemHeaderPath,
-  resolveEditorFile,
-} from '../../core/starter/systemOverlay';
+import { isPublicSystemHeaderPath } from '../../core/starter/systemOverlay';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
 import {
   formatAuxiliaryResourceKey,
@@ -114,6 +96,7 @@ import {
 import { SimulationClient } from '../simulation/SimulationClient';
 import { type EditorJumpLocation } from './CodeMirrorEditor';
 import { PaneWorkspace } from './PaneWorkspace';
+import { useCWorkspaceIntelligence } from './useCWorkspaceIntelligence';
 import { DiagnosticsDrawer, type DrawerTab } from './DiagnosticsDrawer';
 import { DebugWatchPanel } from './DebugWatchPanel';
 import { OscilloscopePanel, type ScopeWaveformFrame } from './OscilloscopePanel';
@@ -184,18 +167,7 @@ import {
   startSpotlightSteps,
   type SpotlightWalkthroughState,
 } from './spotlightWalkthroughModel';
-import {
-  buildLineStarts,
-  offsetToLineColumn,
-} from '../../core/editor/CSymbolIndexer';
-import {
-  createNavigationHistory,
-  goBack,
-  goForward,
-  recordNavigationJump,
-  type NavigationHistoryState,
-  type NavigationLocation,
-} from '../../core/editor/NavigationHistory';
+import type { NavigationLocation } from '../../core/editor/NavigationHistory';
 
 export const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
   status: 'idle',
@@ -389,9 +361,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     setBreakpoints([]);
     setDirtyPaths(new Set());
     elfDirtyRef.current = true;
-    navigationHistoryRef.current = createNavigationHistory();
+    resetNavigationStateRef.current();
     cursorLocationsRef.current.clear();
-    setReferencesPeek(null);
     resetSimulationAndFeedbackState();
   }, [resetSimulationAndFeedbackState]);
 
@@ -1382,18 +1353,13 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     openAndSyncAuxiliaryWindow({ kind: 'scope' });
   }, [openAndSyncAuxiliaryWindow]);
 
-  const navigationHistoryRef = useRef<NavigationHistoryState>(createNavigationHistory());
+  const resetNavigationStateRef = useRef<() => void>(() => {});
   const cursorLocationsRef = useRef<Map<string, { line: number; column: number }>>(new Map());
   const handleEditorCursorChange = useCallback(
     (filePath: string, line: number, column: number) => {
       cursorLocationsRef.current.set(filePath, { line, column });
     },
     [],
-  );
-
-  const publicSystemHeaders = useMemo(
-    () => getPublicSystemHeadersForStage(activeStageId),
-    [activeStageId],
   );
 
   const getCurrentActiveLocation = useCallback((): NavigationLocation | null => {
@@ -1416,13 +1382,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     };
   }, [layout]);
 
-  const applyNavigationTarget = useCallback(
-    (target: NavigationLocation): boolean => {
-      const resolved = resolveEditorFile(target.file, playerFiles, publicSystemHeaders);
-      if (resolved.content === null) {
-        return false;
-      }
-      setReferencesPeek(null);
+  const handleNavigateToLocation = useCallback(
+    (target: NavigationLocation) => {
       updateLayout(
         (prev) => openEditorTab(prev, { kind: 'file', path: target.file }, getViewportSize()),
         false,
@@ -1432,39 +1393,25 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         column: target.column,
         seq: (prev?.seq ?? 0) + 1,
       }));
-      return true;
     },
-    [playerFiles, publicSystemHeaders, updateLayout],
+    [updateLayout],
   );
 
-  const navigateWithHistory = useCallback(
-    (target: NavigationLocation, originOverride?: NavigationLocation | null) => {
-      const origin = originOverride !== undefined ? originOverride : getCurrentActiveLocation();
-      if (!applyNavigationTarget(target)) {
-        return;
-      }
-      navigationHistoryRef.current = recordNavigationJump(
-        navigationHistoryRef.current,
-        origin,
-        target,
-      );
-    },
-    [applyNavigationTarget, getCurrentActiveLocation],
-  );
-
-  const stepNavigationHistory = useCallback(
-    (direction: 'back' | 'forward') => {
-      const step =
-        direction === 'back'
-          ? goBack(navigationHistoryRef.current)
-          : goForward(navigationHistoryRef.current);
-      navigationHistoryRef.current = step.state;
-      if (step.location) {
-        applyNavigationTarget(step.location);
-      }
-    },
-    [applyNavigationTarget],
-  );
+  const {
+    intelligence,
+    navigateWithHistory,
+    stepNavigationHistory,
+    resetNavigationState,
+  } = useCWorkspaceIntelligence({
+    playerFiles,
+    stageId: activeStageId,
+    includeDirs: buildConfig.includeDirs,
+    diagnostics,
+    getCurrentActiveLocation,
+    onNavigateToLocation: handleNavigateToLocation,
+    onCursorChange: handleEditorCursorChange,
+  });
+  resetNavigationStateRef.current = resetNavigationState;
 
   useEffect(() => {
     if (screen !== 'workbench' || layout?.activeMode !== 'lab') {
@@ -1476,9 +1423,11 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       }
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
+        e.stopPropagation();
         stepNavigationHistory('back');
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
+        e.stopPropagation();
         stepNavigationHistory('forward');
       }
     };
@@ -1496,11 +1445,11 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         stepNavigationHistory('forward');
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
     window.addEventListener('mousedown', handleMouseDown);
     window.addEventListener('mouseup', handleMouseUp);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('mouseup', handleMouseUp);
     };
@@ -1556,152 +1505,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       }
     },
     [navigateWithHistory, updateLayout],
-  );
-
-  const symbolIndexerRef = useRef<WorkspaceSymbolIndexer | null>(null);
-  const symbolIndexCacheRef = useRef<{
-    playerFiles: readonly PlayerFileRecord[];
-    publicSystemHeaders: Record<string, string>;
-    index: ReturnType<WorkspaceSymbolIndexer['indexWorkspace']>;
-  } | null>(null);
-  const getSymbolIndex = useCallback(() => {
-    const cached = symbolIndexCacheRef.current;
-    if (
-      cached &&
-      cached.playerFiles === playerFiles &&
-      cached.publicSystemHeaders === publicSystemHeaders
-    ) {
-      return cached.index;
-    }
-    if (!symbolIndexerRef.current) {
-      symbolIndexerRef.current = new WorkspaceSymbolIndexer();
-    }
-    const index = symbolIndexerRef.current.indexWorkspace(playerFiles, publicSystemHeaders);
-    symbolIndexCacheRef.current = { playerFiles, publicSystemHeaders, index };
-    return index;
-  }, [playerFiles, publicSystemHeaders]);
-  const goToDefinitionOptions = useMemo(
-    () => ({
-      includeDirs: buildConfig.includeDirs,
-      playerFilePaths: playerFiles.map((f) => f.path),
-      publicSystemHeaders,
-    }),
-    [buildConfig.includeDirs, playerFiles, publicSystemHeaders],
-  );
-
-  const [referencesPeek, setReferencesPeek] = useState<FindReferencesResult | null>(null);
-
-  const handleGoToDefinition = useCallback(
-    (filePath: string, offset: number) => {
-      const resolved = resolveEditorFile(filePath, playerFiles, publicSystemHeaders);
-      if (resolved.content === null) {
-        return;
-      }
-      const index = getSymbolIndex();
-      const result = resolveDefinitionAt(
-        filePath,
-        resolved.content,
-        offset,
-        index,
-        goToDefinitionOptions,
-      );
-      if (result.kind === 'no-toggle-available') {
-        const refs = findReferencesForSymbol(result.symbolName, {
-          index,
-          playerFiles,
-          publicSystemHeaders,
-        });
-        if (refs) {
-          setReferencesPeek(refs);
-        }
-        return;
-      }
-      if (result.kind !== 'jumped') {
-        return;
-      }
-      const lineStarts = buildLineStarts(resolved.content);
-      const originPos = offsetToLineColumn(lineStarts, offset);
-      navigateWithHistory(
-        {
-          file: result.target.file,
-          line: result.target.line,
-          column: result.target.column,
-        },
-        {
-          file: filePath,
-          line: originPos.line,
-          column: originPos.column,
-        },
-      );
-    },
-    [getSymbolIndex, goToDefinitionOptions, navigateWithHistory, playerFiles, publicSystemHeaders],
-  );
-
-  const handleFindReferences = useCallback(
-    (filePath: string, offset: number) => {
-      const resolved = resolveEditorFile(filePath, playerFiles, publicSystemHeaders);
-      if (resolved.content === null) {
-        return;
-      }
-      const refs = findReferencesAt(resolved.content, offset, {
-        index: getSymbolIndex(),
-        playerFiles,
-        publicSystemHeaders,
-      });
-      if (refs) {
-        setReferencesPeek(refs);
-      }
-    },
-    [getSymbolIndex, playerFiles, publicSystemHeaders],
-  );
-
-  const handleSelectReference = useCallback(
-    (ref: SymbolReference) => {
-      navigateWithHistory({
-        file: ref.file,
-        line: ref.line,
-        column: ref.column,
-      });
-    },
-    [navigateWithHistory],
-  );
-
-  const handleGetHoverLinkRange = useCallback(
-    (filePath: string, offset: number) => {
-      const resolved = resolveEditorFile(filePath, playerFiles, publicSystemHeaders);
-      if (resolved.content === null) {
-        return null;
-      }
-      return resolveSymbolHoverLinkRange(
-        filePath,
-        resolved.content,
-        offset,
-        getSymbolIndex(),
-        goToDefinitionOptions,
-      );
-    },
-    [getSymbolIndex, goToDefinitionOptions, playerFiles, publicSystemHeaders],
-  );
-
-  const handleGetSymbolHoverInfo = useCallback(
-    (filePath: string, offset: number) => {
-      const resolved = resolveEditorFile(filePath, playerFiles, publicSystemHeaders);
-      if (resolved.content === null) {
-        return null;
-      }
-      return resolveSymbolHoverInfo(filePath, resolved.content, offset, getSymbolIndex());
-    },
-    [getSymbolIndex, playerFiles, publicSystemHeaders],
-  );
-
-  const handleGetCompletions = useCallback(
-    (filePath: string, context: CompletionContext) => {
-      return resolveCodeMirrorWorkspaceCompletions(filePath, context, {
-        index: getSymbolIndex(),
-        ...goToDefinitionOptions,
-      });
-    },
-    [getSymbolIndex, goToDefinitionOptions],
   );
 
   const handleApplyQuickFix = useCallback(
@@ -2542,18 +2345,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               onDebugStepInstruction={handleDebugStepInstruction}
               onOpenManualSection={handleOpenManualSection}
               onPopOutTab={handlePopOutTab}
-              onGoToDefinition={handleGoToDefinition}
-              onFindReferences={handleFindReferences}
-              getHoverLinkRange={handleGetHoverLinkRange}
-              getSymbolHoverInfo={handleGetSymbolHoverInfo}
-              getCompletions={handleGetCompletions}
               diagnostics={diagnostics}
-              referencesPeek={referencesPeek}
-              onSelectReference={handleSelectReference}
-              onCloseReferencesPeek={() => setReferencesPeek(null)}
-              onCursorChange={handleEditorCursorChange}
-              onNavigateBack={() => stepNavigationHistory('back')}
-              onNavigateForward={() => stepNavigationHistory('forward')}
+              intelligence={intelligence}
             />
 
             {layout.bottomPanel.isOpen && (

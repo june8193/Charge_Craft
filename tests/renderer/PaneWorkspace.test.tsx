@@ -748,4 +748,79 @@ describe('PaneWorkspace (Multi-Tab, 2-Pane Split, Tab DnD & Debugger)', () => {
     expect(screen.queryByTestId('codemirror-editor')).not.toBeInTheDocument();
     expect(screen.getByTestId('editor-empty-primary')).toBeInTheDocument();
   });
+
+  it('wires Go to Definition, Find References Peek, and Reference selection through a cohesive intelligence adapter', () => {
+    const goToDefinition = vi.fn();
+    const findReferences = vi.fn();
+    const selectReference = vi.fn();
+    const closeReferencesPeek = vi.fn();
+    const onCursorChange = vi.fn();
+
+    render(
+      <PaneWorkspace
+        editorLayout={{
+          primaryPane: { tabs: [{ kind: 'file', path: 'src/main.c' }], activeTabIndex: 0 },
+          secondaryPane: null,
+          activePane: 'primary',
+          splitRatio: 0.5,
+        }}
+        playerFiles={[{ path: 'src/main.c', content: 'void foo(void);\nint main(void) { foo(); return 0; }\n', mtimeSeq: 1 }]}
+        dirtyPaths={new Set()}
+        simStatus="idle"
+        displayedSnapshot={INITIAL_SIM_SNAPSHOT}
+        isSnapshotCursorActive={false}
+        breakpoints={[]}
+        jumpToLocation={{ line: 2, column: 18, seq: 1 }}
+        onUpdateLayout={vi.fn()}
+        onCodeChange={vi.fn()}
+        onToggleBreakpoint={vi.fn()}
+        onDebugContinue={vi.fn()}
+        onDebugStepOver={vi.fn()}
+        onDebugStepInto={vi.fn()}
+        onDebugStepInstruction={vi.fn()}
+        onOpenManualSection={vi.fn()}
+        intelligence={{
+          referencesPeek: (() => {
+            const refs = [
+              { file: 'src/main.c', line: 1, column: 6, from: 5, to: 8, role: 'declaration' as const, lineText: 'void foo(void);', matchStart: 5, matchEnd: 8 },
+              { file: 'src/main.c', line: 2, column: 18, from: 33, to: 36, role: 'reference' as const, lineText: 'int main(void) { foo(); return 0; }', matchStart: 17, matchEnd: 20 },
+            ];
+            return {
+              symbolName: 'foo',
+              totalCount: 2,
+              groups: [{ file: 'src/main.c', items: refs }],
+              references: refs,
+            };
+          })(),
+          goToDefinition,
+          findReferences,
+          getHoverLinkRange: () => null,
+          getSymbolHoverInfo: () => null,
+          getCompletions: () => null,
+          selectReference,
+          closeReferencesPeek,
+          onCursorChange,
+        }}
+      />,
+    );
+
+    const cmContent = screen.getByTestId('codemirror-editor').querySelector('.cm-content')!;
+    fireEvent.keyDown(cmContent, { key: 'F12', code: 'F12', bubbles: true, cancelable: true });
+    expect(goToDefinition).toHaveBeenCalledWith('src/main.c', expect.any(Number));
+
+    fireEvent.keyDown(cmContent, { key: 'F12', code: 'F12', shiftKey: true, bubbles: true, cancelable: true });
+    expect(findReferences).toHaveBeenCalledWith('src/main.c', expect.any(Number));
+
+    expect(onCursorChange).toHaveBeenCalledWith('src/main.c', 2, 18);
+
+    const peekItem0 = screen.getByTestId('peek-item-0');
+    expect(screen.getByTestId('peek-item-1')).toBeInTheDocument();
+    fireEvent.click(peekItem0);
+    expect(selectReference).toHaveBeenCalledWith(
+      expect.objectContaining({ file: 'src/main.c', line: 1, column: 6 }),
+    );
+
+    fireEvent.click(screen.getByTestId('peek-close-btn'));
+    expect(closeReferencesPeek).toHaveBeenCalledTimes(1);
+  });
 });

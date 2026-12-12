@@ -262,4 +262,62 @@ describe('Navigation History Back/Forward Integration', () => {
       expect(screen.getByTestId('codemirror-editor')).toHaveAttribute('data-cursor-line', '5');
     });
   });
+
+  it('steps exactly one history entry per Alt+ArrowLeft / Alt+ArrowRight when editor has focus across multiple jumps', async () => {
+    const { bridge, mainCode, helperSource } = await setupMultiFileWorkbench();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(getActivePrimaryTabLabel()).toBe('src/main.c');
+    });
+
+    // Jump 1: src/main.c (line 4) -> src/helper.c (line 3) via F12 on helper_init()
+    const view1 = await getEditorView();
+    view1.dispatch({ selection: { anchor: mainCode.indexOf('helper_init();') + 2 } });
+    fireEvent.keyDown(
+      screen.getByTestId('codemirror-editor').querySelector('.cm-content')!,
+      { key: 'F12', code: 'F12', bubbles: true, cancelable: true },
+    );
+    await waitFor(() => {
+      expect(getActivePrimaryTabLabel()).toBe('src/helper.c');
+    });
+
+    // Jump 2: src/helper.c (line 3) -> include/helper.h (line 2) via F12 on helper_init definition
+    const view2 = await getEditorView();
+    view2.dispatch({ selection: { anchor: helperSource.indexOf('helper_init(void)') + 2 } });
+    fireEvent.keyDown(
+      screen.getByTestId('codemirror-editor').querySelector('.cm-content')!,
+      { key: 'F12', code: 'F12', bubbles: true, cancelable: true },
+    );
+    await waitFor(() => {
+      expect(getActivePrimaryTabLabel()).toBe('include/helper.h');
+    });
+
+    // Alt+ArrowLeft from focused editor -> must land on src/helper.c (1 step back), NOT src/main.c
+    fireEvent.keyDown(
+      screen.getByTestId('codemirror-editor').querySelector('.cm-content')!,
+      { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true },
+    );
+    await waitFor(() => {
+      expect(getActivePrimaryTabLabel()).toBe('src/helper.c');
+    });
+
+    // Second Alt+ArrowLeft -> now lands on src/main.c
+    fireEvent.keyDown(
+      screen.getByTestId('codemirror-editor').querySelector('.cm-content')!,
+      { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true },
+    );
+    await waitFor(() => {
+      expect(getActivePrimaryTabLabel()).toBe('src/main.c');
+    });
+
+    // Alt+ArrowRight from focused editor -> must land on src/helper.c (1 step forward), NOT include/helper.h
+    fireEvent.keyDown(
+      screen.getByTestId('codemirror-editor').querySelector('.cm-content')!,
+      { key: 'ArrowRight', code: 'ArrowRight', altKey: true, bubbles: true, cancelable: true },
+    );
+    await waitFor(() => {
+      expect(getActivePrimaryTabLabel()).toBe('src/helper.c');
+    });
+  });
 });

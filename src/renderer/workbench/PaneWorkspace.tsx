@@ -23,11 +23,9 @@ import {
   resolveEditorFile,
 } from '../../core/starter/systemOverlay';
 import type { SimulationSnapshot, SimulationStatus } from '../../core/simulation/SimulationSession';
-import type { CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
 import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
-import type { SymbolHoverInfo } from '../../core/editor/SymbolHover';
-import type { FindReferencesResult, SymbolReference } from '../../core/editor/FindReferences';
+import type { EditorIntelligenceAdapter } from './useCWorkspaceIntelligence';
 import { ReferencesPeekOverlay } from './ReferencesPeekOverlay';
 import { ConceptDetailView, SectionDetailView } from './FloatingDatasheet';
 import { getViewportSize } from './viewport';
@@ -128,18 +126,8 @@ export interface PaneWorkspaceProps {
   onDebugStepInstruction: () => void;
   onOpenManualSection: (manualSectionId: string) => void;
   onPopOutTab?: (paneId: EditorPaneId, tabIndex: number) => void;
-  onGoToDefinition?: (filePath: string, offset: number) => void;
-  onFindReferences?: (filePath: string, offset: number) => void;
-  getHoverLinkRange?: (filePath: string, offset: number) => { from: number; to: number } | null;
-  getSymbolHoverInfo?: (filePath: string, offset: number) => SymbolHoverInfo | null;
-  getCompletions?: (filePath: string, context: CompletionContext) => CompletionResult | null;
   diagnostics?: readonly BuildDiagnostic[];
-  referencesPeek?: FindReferencesResult | null;
-  onSelectReference?: (ref: SymbolReference) => void;
-  onCloseReferencesPeek?: () => void;
-  onCursorChange?: (filePath: string, line: number, column: number) => void;
-  onNavigateBack?: () => void;
-  onNavigateForward?: () => void;
+  intelligence?: EditorIntelligenceAdapter;
 }
 
 function getTabLabel(
@@ -183,18 +171,8 @@ export function PaneWorkspace({
   onDebugStepInstruction,
   onOpenManualSection,
   onPopOutTab,
-  onGoToDefinition,
-  onFindReferences,
-  getHoverLinkRange,
-  getSymbolHoverInfo,
-  getCompletions,
   diagnostics,
-  referencesPeek,
-  onSelectReference,
-  onCloseReferencesPeek,
-  onCursorChange,
-  onNavigateBack,
-  onNavigateForward,
+  intelligence,
 }: PaneWorkspaceProps) {
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const splitDragRef = useRef<{ pointerId: number } | null>(null);
@@ -704,31 +682,29 @@ export function PaneWorkspace({
               readOnly={isSnapshotCursorActive || isActivePublicHeader}
               onToggleBreakpoint={(line) => onToggleBreakpoint(activeFilePath, line)}
               onGoToDefinition={
-                onGoToDefinition ? (offset) => onGoToDefinition(activeFilePath, offset) : undefined
+                intelligence ? (offset) => intelligence.goToDefinition(activeFilePath, offset) : undefined
               }
               onFindReferences={
-                onFindReferences ? (offset) => onFindReferences(activeFilePath, offset) : undefined
+                intelligence ? (offset) => intelligence.findReferences(activeFilePath, offset) : undefined
               }
               getHoverLinkRange={
-                getHoverLinkRange ? (offset) => getHoverLinkRange(activeFilePath, offset) : undefined
+                intelligence ? (offset) => intelligence.getHoverLinkRange(activeFilePath, offset) : undefined
               }
               getSymbolHoverInfo={
-                getSymbolHoverInfo
-                  ? (offset) => getSymbolHoverInfo(activeFilePath, offset)
+                intelligence
+                  ? (offset) => intelligence.getSymbolHoverInfo(activeFilePath, offset)
                   : undefined
               }
               getCompletions={
-                getCompletions
-                  ? (context) => getCompletions(activeFilePath, context)
+                intelligence
+                  ? (context) => intelligence.getCompletions(activeFilePath, context)
                   : undefined
               }
               onCursorChange={
-                onCursorChange
-                  ? (line, column) => onCursorChange(activeFilePath, line, column)
+                intelligence?.onCursorChange
+                  ? (line, column) => intelligence.onCursorChange!(activeFilePath, line, column)
                   : undefined
               }
-              onNavigateBack={onNavigateBack}
-              onNavigateForward={onNavigateForward}
               onChange={(nextCode) => {
                 if (!isActivePublicHeader) {
                   onCodeChange(activeFilePath, nextCode);
@@ -782,11 +758,11 @@ export function PaneWorkspace({
               열린 에디터 탭이 없습니다. Explorer에서 파일을 선택하세요.
             </div>
           )}
-          {isActivePane && referencesPeek && onSelectReference && onCloseReferencesPeek && (
+          {isActivePane && intelligence?.referencesPeek && (
             <ReferencesPeekOverlay
-              result={referencesPeek}
-              onSelectReference={onSelectReference}
-              onClose={onCloseReferencesPeek}
+              result={intelligence.referencesPeek}
+              onSelectReference={intelligence.selectReference}
+              onClose={intelligence.closeReferencesPeek}
             />
           )}
         </div>
