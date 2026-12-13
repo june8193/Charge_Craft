@@ -9,6 +9,84 @@ export const VEHICLE_CAN_ID_EVCC_BMS_CMD = 0x220;
 
 export const VEHICLE_CAN_PERIOD_20MS_CYCLES = 20 * CYCLES_PER_MS;
 export const VEHICLE_CAN_PERIOD_50MS_CYCLES = 50 * CYCLES_PER_MS;
+export const VEHICLE_CAN_E2E_TIMEOUT_CYCLES = 100 * CYCLES_PER_MS;
+
+export const VEHICLE_CAN_DATA_ID_VCU_STATUS = 0x1101;
+export const VEHICLE_CAN_DATA_ID_BMS_STATUS = 0x1201;
+export const VEHICLE_CAN_DATA_ID_OBC_STATUS = 0x1301;
+export const VEHICLE_CAN_DATA_ID_EVCC_OBC_CMD = 0x2101;
+export const VEHICLE_CAN_DATA_ID_EVCC_BMS_CMD = 0x2201;
+
+const VEHICLE_CAN_DATA_ID_MAP = new Map<number, number>([
+  [VEHICLE_CAN_ID_VCU_STATUS, VEHICLE_CAN_DATA_ID_VCU_STATUS],
+  [VEHICLE_CAN_ID_BMS_STATUS, VEHICLE_CAN_DATA_ID_BMS_STATUS],
+  [VEHICLE_CAN_ID_OBC_STATUS, VEHICLE_CAN_DATA_ID_OBC_STATUS],
+  [VEHICLE_CAN_ID_EVCC_OBC_CMD, VEHICLE_CAN_DATA_ID_EVCC_OBC_CMD],
+  [VEHICLE_CAN_ID_EVCC_BMS_CMD, VEHICLE_CAN_DATA_ID_EVCC_BMS_CMD],
+]);
+
+export function getVehicleCanDataId(canId: number): number | null {
+  return VEHICLE_CAN_DATA_ID_MAP.get(canId & 0x7ff) ?? null;
+}
+
+/**
+ * Computes AUTOSAR E2E Profile 5 CRC-16/CCITT-FALSE (Poly 0x1021, Init 0xFFFF, XorOut 0x0000).
+ * Covers Byte[2..N-1] followed by implicit 16-bit Data ID in Little-Endian (Lo, Hi).
+ */
+export function computeE2eProfile5Crc16(data: Uint8Array, dataId: number): number {
+  let crc = 0xffff;
+  const feedByte = (byte: number) => {
+    crc ^= (byte & 0xff) << 8;
+    for (let bit = 0; bit < 8; bit++) {
+      crc = (crc & 0x8000) !== 0 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+    }
+  };
+  for (let i = 2; i < data.length; i++) {
+    feedByte(data[i] ?? 0);
+  }
+  feedByte(dataId & 0xff);
+  feedByte((dataId >>> 8) & 0xff);
+  return crc & 0xffff;
+}
+
+export function stampE2eProfile5Frame(
+  frame: CanFdFrame,
+  aliveCounter: number,
+  dataId: number,
+): CanFdFrame {
+  const data = new Uint8Array(frame.data);
+  if (data.length >= 3) {
+    data[2] = aliveCounter & 0xff;
+    const crc = computeE2eProfile5Crc16(data, dataId);
+    data[0] = crc & 0xff;
+    data[1] = (crc >>> 8) & 0xff;
+  }
+  return { ...frame, data };
+}
+
+export interface E2eVerificationResult {
+  crcOk: boolean;
+  crcExpected: number;
+  crcActual: number;
+  aliveCounter: number;
+  dataId: number;
+}
+
+export function verifyE2eProfile5Frame(frame: CanFdFrame): E2eVerificationResult | null {
+  const dataId = getVehicleCanDataId(frame.id);
+  if (dataId === null || frame.data.length < 3) {
+    return null;
+  }
+  const crcActual = ((frame.data[0] ?? 0) | ((frame.data[1] ?? 0) << 8)) >>> 0;
+  const crcExpected = computeE2eProfile5Crc16(frame.data, dataId);
+  return {
+    crcOk: crcActual === crcExpected,
+    crcExpected,
+    crcActual,
+    aliveCounter: (frame.data[2] ?? 0) & 0xff,
+    dataId,
+  };
+}
 
 export const BMS_CURRENT_OFFSET_01A = 4000; // -400.0 A
 export const OBC_TEMP_OFFSET_C = 40; // -40 C
@@ -52,12 +130,22 @@ export interface EvccBmsCmdSignals {
   evsePresentV01V: number;
 }
 
+export interface VehicleCanE2eFaultConfig {
+  corruptCrc?: boolean;
+  freezeAc?: boolean;
+  skipAcDelta?: number;
+  dropFrames?: boolean;
+  targetCanId?: number;
+}
+
 export interface VehicleCanBusState {
   vcu: VcuStatusSignals;
   bms: BmsStatusSignals;
   obc: ObcStatusSignals;
   evccObcCmd: EvccObcCmdSignals | null;
   evccBmsCmd: EvccBmsCmdSignals | null;
+  e2eFaults?: VehicleCanE2eFaultConfig;
+  e2eTimedOutIds?: number[];
 }
 
 function clampInt(value: number, min: number, max: number): number {
@@ -190,22 +278,33 @@ export function createDefaultVehicleCanBusState(): VehicleCanBusState {
     },
     evccObcCmd: null,
     evccBmsCmd: null,
+    e2eFaults: {},
+    e2eTimedOutIds: [],
   };
 }
 
 /**
  * Deterministic virtual vehicle CAN-FD bus model for VCU, BMS, and OBC nodes.
- * Emits 0x110/0x120 every 20 ms and 0x130 every 50 ms, and decodes EVCC TX commands.
+ * Emits 0x110/0x120 every 20 ms and 0x130 every 50 ms with AUTOSAR E2E Profile 5 headers,
+ * and decodes EVCC TX commands.
  */
 export class VehicleCanBusModel {
   private state: VehicleCanBusState = createDefaultVehicleCanBusState();
   private next20MsCycle = 0;
   private next50MsCycle = 0;
+  private e2eFaults: VehicleCanE2eFaultConfig = {};
+  private readonly txAliveCounters = new Map<number, number>();
+  private readonly lastTxCycleById = new Map<number, number>();
+  private lastEvaluatedCycle = 0;
 
   reset(): void {
     this.state = createDefaultVehicleCanBusState();
     this.next20MsCycle = 0;
     this.next50MsCycle = 0;
+    this.e2eFaults = {};
+    this.txAliveCounters.clear();
+    this.lastTxCycleById.clear();
+    this.lastEvaluatedCycle = 0;
   }
 
   getState(): VehicleCanBusState {
@@ -215,7 +314,74 @@ export class VehicleCanBusModel {
       obc: { ...this.state.obc },
       evccObcCmd: this.state.evccObcCmd ? { ...this.state.evccObcCmd } : null,
       evccBmsCmd: this.state.evccBmsCmd ? { ...this.state.evccBmsCmd } : null,
+      e2eFaults: { ...this.e2eFaults },
+      e2eTimedOutIds: this.getTimedOutIds(this.lastEvaluatedCycle),
     };
+  }
+
+  setE2eFaults(config: VehicleCanE2eFaultConfig): void {
+    this.e2eFaults = { ...config };
+  }
+
+  patchE2eFaults(patch: Partial<VehicleCanE2eFaultConfig>): void {
+    this.e2eFaults = { ...this.e2eFaults, ...patch };
+  }
+
+  getE2eFaults(): VehicleCanE2eFaultConfig {
+    return { ...this.e2eFaults };
+  }
+
+  getTimedOutIds(currentCycle: number): number[] {
+    const timedOut: number[] = [];
+    for (const canId of [
+      VEHICLE_CAN_ID_VCU_STATUS,
+      VEHICLE_CAN_ID_BMS_STATUS,
+      VEHICLE_CAN_ID_OBC_STATUS,
+    ]) {
+      const last = this.lastTxCycleById.get(canId);
+      if (last !== undefined && currentCycle - last > VEHICLE_CAN_E2E_TIMEOUT_CYCLES) {
+        timedOut.push(canId);
+      }
+    }
+    return timedOut;
+  }
+
+  private faultAppliesTo(canId: number): boolean {
+    return (
+      this.e2eFaults.targetCanId === undefined ||
+      (this.e2eFaults.targetCanId & 0x7ff) === (canId & 0x7ff)
+    );
+  }
+
+  private prepareTxFrame(baseFrame: CanFdFrame, currentCycle: number): CanFdFrame | null {
+    const canId = baseFrame.id & 0x7ff;
+    const applies = this.faultAppliesTo(canId);
+    if (applies && this.e2eFaults.dropFrames) {
+      return null;
+    }
+
+    const prevAc = this.txAliveCounters.get(canId);
+    let nextAc: number;
+    if (prevAc === undefined) {
+      nextAc = 0;
+    } else if (applies && this.e2eFaults.freezeAc) {
+      nextAc = prevAc;
+    } else {
+      const skip = applies && this.e2eFaults.skipAcDelta ? this.e2eFaults.skipAcDelta : 0;
+      nextAc = (prevAc + 1 + skip) & 0xff;
+    }
+    this.txAliveCounters.set(canId, nextAc);
+    this.lastTxCycleById.set(canId, currentCycle);
+
+    const dataId = getVehicleCanDataId(canId);
+    let framed = dataId !== null ? stampE2eProfile5Frame(baseFrame, nextAc, dataId) : baseFrame;
+    if (applies && this.e2eFaults.corruptCrc && framed.data.length > 3) {
+      const corrupted = new Uint8Array(framed.data);
+      // 1-bit payload corruption after CRC computation
+      corrupted[corrupted.length - 1] = (corrupted[corrupted.length - 1] ?? 0) ^ 0x01;
+      framed = { ...framed, data: corrupted };
+    }
+    return framed;
   }
 
   setVcuStatus(patch: Partial<VcuStatusSignals>): void {
@@ -243,10 +409,13 @@ export class VehicleCanBusModel {
   }
 
   collectDueTxFrames(currentCycle: number): CanFdFrame[] {
+    this.lastEvaluatedCycle = currentCycle;
     const frames: CanFdFrame[] = [];
     if (currentCycle >= this.next20MsCycle) {
-      frames.push(encodeVcuStatusFrame(this.state.vcu));
-      frames.push(encodeBmsStatusFrame(this.state.bms));
+      const vcu = this.prepareTxFrame(encodeVcuStatusFrame(this.state.vcu), currentCycle);
+      if (vcu) frames.push(vcu);
+      const bms = this.prepareTxFrame(encodeBmsStatusFrame(this.state.bms), currentCycle);
+      if (bms) frames.push(bms);
       this.next20MsCycle = this.advanceDueSchedule(
         this.next20MsCycle,
         VEHICLE_CAN_PERIOD_20MS_CYCLES,
@@ -254,7 +423,8 @@ export class VehicleCanBusModel {
       );
     }
     if (currentCycle >= this.next50MsCycle) {
-      frames.push(encodeObcStatusFrame(this.state.obc));
+      const obc = this.prepareTxFrame(encodeObcStatusFrame(this.state.obc), currentCycle);
+      if (obc) frames.push(obc);
       this.next50MsCycle = this.advanceDueSchedule(
         this.next50MsCycle,
         VEHICLE_CAN_PERIOD_50MS_CYCLES,

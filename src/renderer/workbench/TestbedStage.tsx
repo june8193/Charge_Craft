@@ -9,7 +9,10 @@ import {
 import { TIM0_CR_DC_LOW, TIM0_CR_PWM_EN } from '../../core/simulation/MemoryMap';
 import { SIMULATION_SPEED_OPTIONS } from '../../core/simulation/SimulationProtocol';
 import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
-import { createDefaultVehicleCanBusState } from '../../core/simulation/VehicleCanBusModel';
+import {
+  createDefaultVehicleCanBusState,
+  type VehicleCanE2eFaultConfig,
+} from '../../core/simulation/VehicleCanBusModel';
 import { TestbedPcbBoard } from './TestbedPcbBoard';
 import { buildTestbedBoardViewModel } from './testbedBoardModel';
 import { VerifyRegressionBanner } from './VerifyRegressionBanner';
@@ -412,6 +415,7 @@ interface TestbedStageProps {
   onSetEvseCpPwmDuty?: (dutyPermille: number | null) => void;
   onSetCurrentMa?: (ma: number) => void;
   onSetTempC?: (tempC: number) => void;
+  onSetVehicleCanE2eFaults?: (faults: Partial<VehicleCanE2eFaultConfig>) => void;
   verifyFeedback?: VerifyFeedbackState | null;
   recommendedNextStage?: NextStageRecommendation | null;
   onNavigateToStage?: (stageId: string) => void;
@@ -445,6 +449,7 @@ export function TestbedStage({
   onSetEvseCpPwmDuty,
   onSetCurrentMa,
   onSetTempC,
+  onSetVehicleCanE2eFaults,
   verifyFeedback = null,
   recommendedNextStage = null,
   onNavigateToStage,
@@ -817,6 +822,41 @@ export function TestbedStage({
                     Temp: {vehicleCan.obc.obcTempC}°C
                   </span>
                 </div>
+              </div>
+              <div className="cc-preset-buttons" data-testid="testbed-e2e-fault-controls">
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${vehicleCan.e2eFaults?.corruptCrc ? 'is-active' : ''}`}
+                  data-testid="testbed-e2e-crc-toggle"
+                  aria-pressed={Boolean(vehicleCan.e2eFaults?.corruptCrc)}
+                  onClick={() =>
+                    onSetVehicleCanE2eFaults?.({ corruptCrc: !vehicleCan.e2eFaults?.corruptCrc })
+                  }
+                >
+                  E2E CRC Corrupt: {vehicleCan.e2eFaults?.corruptCrc ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${vehicleCan.e2eFaults?.freezeAc ? 'is-active' : ''}`}
+                  data-testid="testbed-e2e-ac-freeze-toggle"
+                  aria-pressed={Boolean(vehicleCan.e2eFaults?.freezeAc)}
+                  onClick={() =>
+                    onSetVehicleCanE2eFaults?.({ freezeAc: !vehicleCan.e2eFaults?.freezeAc })
+                  }
+                >
+                  E2E AC Freeze: {vehicleCan.e2eFaults?.freezeAc ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${vehicleCan.e2eFaults?.dropFrames ? 'is-active' : ''}`}
+                  data-testid="testbed-e2e-drop-toggle"
+                  aria-pressed={Boolean(vehicleCan.e2eFaults?.dropFrames)}
+                  onClick={() =>
+                    onSetVehicleCanE2eFaults?.({ dropFrames: !vehicleCan.e2eFaults?.dropFrames })
+                  }
+                >
+                  E2E Frame Drop: {vehicleCan.e2eFaults?.dropFrames ? 'ON' : 'OFF'}
+                </button>
               </div>
             </div>
           </div>

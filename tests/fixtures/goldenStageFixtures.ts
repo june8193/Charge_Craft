@@ -17,6 +17,7 @@ import { createCh3GoldenProject } from './ch3GoldenFirmware';
 import {
   createCh4Can0GoldenProject,
   createCh4DbcGoldenProject,
+  createCh4E2eGoldenProject,
   createCh4GoldenProject,
 } from './ch4GoldenFirmware';
 import { createCh5GoldenProject } from './ch5GoldenFirmware';
@@ -535,7 +536,7 @@ void b4_extract_unaligned(const uint8_t *rx_buf_at_offset1, B4DecodedFrame *out)
     }
     case '4-3':
     case 'ch4-cert':
-      return createCh4GoldenProject();
+      return createCh4E2eGoldenProject();
     case 'b3': {
       const ch4 = createCh4GoldenProject({
         enableExtiRcd: 1,

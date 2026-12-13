@@ -631,6 +631,48 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     example: 'uint16_t v = (uint16_t)b[0] | ((uint16_t)b[1] << 8);',
     relatedManualSectionId: 'c-packed-unaligned-guide',
   },
+  {
+    id: 'concept-e2e-profile-5',
+    title: 'AUTOSAR E2E Profile 5',
+    matchPatterns: ['E2E Profile 5', 'E2E', 'CRC-16', '0x1021'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '4-3',
+    stageIds: ['4-3', 'ch4-cert'],
+    shortSummary: 'CAN-FD 프레임의 Byte[0..1] CRC-16/CCITT-FALSE(0x1021 LE)와 Byte[2] 8-bit Alive Counter로 데이터 무결성과 신선도를 검증하는 자동차 안전 통신 규격입니다.',
+    analogy: '택배 상자의 봉인 씰(CRC-16)과 일련번호(Alive Counter)를 함께 확인해 훼손되거나 예전 상자를 재전송한 경우를 즉시 걸러내는 것과 같습니다.',
+    inGameContext:
+      '0x110/0x120/0x130 수신 시 CRC-16 불일치 프레임은 즉시 폐기하고, 송신(0x210/0x220) 시에도 Profile 5 헤더를 서명해야 합니다.',
+    example: 'uint16_t crc = e2e_p5_crc16(frame, len, 0x1101u);',
+    relatedManualSectionId: 'e2e-profile-5',
+  },
+  {
+    id: 'concept-alive-counter',
+    title: 'Alive Counter & ΔAC',
+    matchPatterns: ['Alive Counter', 'ΔAC', 'AC 동결', '래핑'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '4-3',
+    stageIds: ['4-3', 'ch4-cert'],
+    shortSummary: '매 프레임마다 1씩 증가(0..255 순환)하는 8비트 카운터로, 수신 측이 ΔAC = (Rx - Last) & 0xFF로 프레임 동결(0)과 유실(>MaxDelta)을 판별합니다.',
+    analogy: '매초 1씩 올라가는 시계 초침을 보고 시계가 멈췄는지(동결) 몇 초를 건너뛰었는지(유실) 알아채는 원리입니다.',
+    inGameContext:
+      'uint8_t delta = (uint8_t)(rx_ac - last_ac)로 계산하면 255→0 래핑에서도 ΔAC == 1이 유지됩니다.',
+    example: 'uint8_t delta = (uint8_t)(rx_ac - state->last_ac);',
+    relatedManualSectionId: 'e2e-profile-5',
+  },
+  {
+    id: 'concept-data-id',
+    title: '암묵적 Data ID (Implicit Data ID)',
+    matchPatterns: ['Data ID', '암묵적', '0x1101'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '4-3',
+    stageIds: ['4-3', 'ch4-cert'],
+    shortSummary: '프레임 바이트에는 전송하지 않고 CRC-16 계산 끝부분에 Little-Endian(Lo, Hi)으로만 포함시켜 다른 CAN ID 프레임의 오인 수신을 방지하는 고유 식별자입니다.',
+    analogy: '편지 봉투 밖에는 안 적지만 비밀 암호 계산에는 수신자 고유 번호를 섞어 다른 방에 잘못 배달된 편지를 걸러내는 방식입니다.',
+    inGameContext:
+      '0x110은 0x1101, 0x120은 0x1201, 0x130은 0x1301, 0x210은 0x2101, 0x220은 0x2201을 CRC 계산 마지막에 Lo→Hi 순으로 투입합니다.',
+    example: 'crc = crc16_update(crc, data_id & 0xFFu); crc = crc16_update(crc, data_id >> 8);',
+    relatedManualSectionId: 'e2e-profile-5',
+  },
 
   // === Ch 5 ===
   {

@@ -1692,6 +1692,86 @@ static inline int16_t decode_obc_temp_c(uint8_t raw) {
     ],
   },
   {
+    id: 'e2e-profile-5',
+    tabId: 'iec',
+    title: 'AUTOSAR E2E Profile 5 (CRC-16 · 8-bit AC · Data ID)',
+    unlocked: false,
+    unlockedFromStage: '4-3',
+    keywords: [
+      'E2E',
+      'Profile 5',
+      'CRC-16',
+      'CCITT-FALSE',
+      '0x1021',
+      '0xFFFF',
+      'Alive Counter',
+      'ΔAC',
+      'Data ID',
+      'Timeout',
+      'Failsafe',
+    ],
+    summary:
+      'AUTOSAR SWS E2E Library Profile 5 기반 종단간(End-to-End) 무결성 및 신선도 보호 규격입니다. Byte[0..1] Little-Endian CRC-16/CCITT-FALSE(0x1021, Init 0xFFFF, 암묵적 16-bit Data ID LE 포함), Byte[2] 8-bit Alive Counter(0..255), ΔAC 동결/스킵 판정 및 Rx 타임아웃 Failsafe 기준을 정의합니다.',
+    paragraphs: [
+      '1) 왜 E2E Profile 5가 필요한가?: CAN-FD 물리 계층 CRC는 버스 전송 중 비트 오류만 검출할 뿐, 송신 측 소프트웨어 메모리 오염, 동일 프레임 재전송(AC 동결), 프레임 유실(AC 스킵), 또는 상대 제어기 정지(Rx 타임아웃)는 막지 못합니다.',
+      '2) Profile 5 프레임 레이아웃:\n' +
+        '- Byte[0..1]: CRC-16/CCITT-FALSE (Poly 0x1021, Init 0xFFFF, XorOut 0x0000, Little-Endian: Byte[0]=LSB, Byte[1]=MSB)\n' +
+        '- Byte[2]: 8-bit Alive Counter (0x00 ~ 0xFF 순환, 255 다음은 0)\n' +
+        '- Byte[3..N-1]: 사용자 DBC 시그널 페이로드',
+      '3) 암묵적 Data ID (Implicit 16-bit Data ID, Little-Endian) 포함 순서:\n' +
+        'Data ID는 와이어(프레임 바이트)에 싣지 않지만, CRC-16 계산 시 Byte[2..N-1] 뒤에 DataID_Lo(LSB), DataID_Hi(MSB) 순서로 이어 붙여 계산합니다.\n' +
+        '- 0x110 VCU_Status -> Data ID 0x1101 (Lo=0x01, Hi=0x11)\n' +
+        '- 0x120 BMS_Status -> Data ID 0x1201 (Lo=0x01, Hi=0x12)\n' +
+        '- 0x130 OBC_Status -> Data ID 0x1301 (Lo=0x01, Hi=0x13)\n' +
+        '- 0x210 EVCC_OBC_Cmd -> Data ID 0x2101 (Lo=0x01, Hi=0x21)\n' +
+        '- 0x220 EVCC_BMS_Cmd -> Data ID 0x2201 (Lo=0x01, Hi=0x22)',
+      '4) ΔAC 상태 판정 및 일시 오류 허용 vs Failsafe:\n' +
+        'ΔAC = (RxAC - LastAC) & 0xFF 로 계산합니다.\n' +
+        '- CRC FAIL: 해당 프레임은 즉시 폐기(LastAC 및 차량 상태 갱신 금지). 연속 CRC 오류 또는 타임아웃 시 Failsafe 진입.\n' +
+        '- ΔAC == 1 (첫 프레임 제외): 정상(OK), 연속 오류 카운터 초기화.\n' +
+        '- ΔAC == 0 (동결/중복) 또는 ΔAC > MaxDelta (예: MaxDelta = 2, 시퀀스 유실): 오류 카운터 증가. 일시 오류(1~2회)는 허용하되 연속 오류 >= 3회 시 Failsafe(ObcEnable=0, MaxAcCurrent=0, FAULT_LED ON) 진입.\n' +
+        '- Rx Timeout (> 100 ms 무수신): 두절 판정 후 즉시 Failsafe 진입.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'AUTOSAR E2E Profile 5 수신 상태 전이 (stateDiagram-v2)',
+        code: `stateDiagram-v2
+  [*] --> INIT
+  INIT --> VALID : 첫 프레임 CRC OK
+  VALID --> VALID : CRC OK && ΔAC == 1
+  VALID --> TRANSIENT_ERR : CRC FAIL / ΔAC==0 / ΔAC>MaxDelta (err < 3)
+  TRANSIENT_ERR --> VALID : CRC OK && ΔAC == 1 (err=0)
+  TRANSIENT_ERR --> FAILSAFE : 연속 오류 >= 3
+  VALID --> FAILSAFE : Rx Timeout (> 100 ms)
+  TRANSIENT_ERR --> FAILSAFE : Rx Timeout (> 100 ms)`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'CRC-16/CCITT-FALSE (0x1021, Init 0xFFFF) + 암묵적 Data ID LE 계산 예제',
+        code: `#include <stdint.h>
+
+static uint16_t crc16_update(uint16_t crc, uint8_t byte) {
+  crc ^= (uint16_t)byte << 8;
+  for (uint8_t bit = 0u; bit < 8u; bit++) {
+    crc = (crc & 0x8000u) ? (uint16_t)((crc << 1) ^ 0x1021u) : (uint16_t)(crc << 1);
+  }
+  return crc;
+}
+
+uint16_t e2e_p5_crc16(const uint8_t *bytes, uint8_t len, uint16_t data_id) {
+  uint16_t crc = 0xFFFFu;
+  for (uint8_t i = 2u; i < len; i++) {
+    crc = crc16_update(crc, bytes[i]);
+  }
+  crc = crc16_update(crc, (uint8_t)(data_id & 0xFFu));
+  crc = crc16_update(crc, (uint8_t)((data_id >> 8) & 0xFFu));
+  return crc;
+}`,
+      },
+    ],
+  },
+  {
     id: 'c-packed-unaligned-guide',
     tabId: 'c-guide',
     title: '구조체 패킹(__attribute__((packed)))과 비정렬 접근의 함정',
@@ -3166,126 +3246,126 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
   '4-3': {
     id: '4-3',
     chapterId: 'ch4',
-    title: '4-3. WDT 워치독 & 리셋 안전 복구',
+    title: '4-3. AUTOSAR E2E Profile 5: CRC-16 & 8-bit Alive Counter',
     starterFiles: {},
-    defaultManualSectionId: 'mcu-wdt',
+    defaultManualSectionId: 'e2e-profile-5',
     intro: {
-      headline: 'WDT 워치독과 리셋 안전 복구',
-      oneLiner: '펌웨어 행(Hang) 발생 시 독립 워치독 리셋 후 안전 상태로 복구하도록 구현합니다.',
+      headline: 'AUTOSAR E2E Profile 5 무결성·신선도 검증',
+      oneLiner: 'CRC-16/CCITT-FALSE(0x1021 LE), 암묵적 Data ID, 8-bit Alive Counter(ΔAC) 및 Rx 타임아웃 Failsafe를 구현합니다.',
       bullets: [
-        '부팅 직후 SYS->RST_SR 읽기 및 W1C 클리어로 POR과 WDT 리셋 구분',
-        '정상 POR 부팅 시 WDT 언락(0x5555)·시작(0xCCCC) 및 루프 킥(0xAAAA)',
-        'WDT 리셋으로 재부팅된 경우 충전을 재개하지 않고 State F 안전 상태 유지',
+        'Byte[0..1] CRC-16/CCITT-FALSE(0x1021, Init 0xFFFF, LE) + 암묵적 16-bit Data ID LE 계산',
+        'Byte[2] 8-bit Alive Counter(0→255→0 래핑) 및 ΔAC == 1 / 0 / >MaxDelta 판별',
+        '1비트 오염 프레임 즉시 폐기, 일시 오류 허용 후 연속 동결/타임아웃 시 Failsafe 차단',
       ],
-      goal: '소프트웨어 정지 상황에서도 하드웨어 리셋과 안전 잠금을 보장하세요.',
+      goal: '오염되거나 동결·두절된 CAN-FD 프레임으로부터 EVCC 충전 지령을 보호하세요.',
     },
     functionStub: [
-      '// 4-3: WDT(0x4000_7000) 활성화·주기적 킥 및 SYS->RST_SR 판별 기반 안전 상태 복구를 구현하세요.',
-      '// 1) 부팅 직후 SYS->RST_SR을 읽고 W1C 클리어해 WDT 리셋(bit 1)과 POR(bit 0) 구분',
-      '// 2) WDT 리셋으로 재부팅된 경우 충전을 재개하지 않고 FAULT_LED ON + State F(-12V) 안전 상태 유지',
-      '// 3) 정상 POR 부팅 시 WDT 언락(0x5555) -> PR/RLR 설정 -> 활성화(0xCCCC) 후 메인 루프에서 킥(0xAAAA)',
+      '// 4-3: AUTOSAR E2E Profile 5 (e2e.h/.c) 보호 계층을 구현하세요.',
+      '// 1) 0x110(0x1101), 0x120(0x1201), 0x130(0x1301) 수신 프레임 CRC-16(0x1021, Init 0xFFFF, LE) 검증',
+      '// 2) CRC 불일치 프레임은 즉시 폐기(차량 상태 및 LastAC 갱신 금지)',
+      '// 3) ΔAC = (RxAC - LastAC) & 0xFF 판별(0..255 래핑) 및 연속 AC 동결/유실 또는 >100 ms Rx 타임아웃 시 Failsafe 차단',
+      '// 4) 0x210(0x2101), 0x220(0x2201) 송신 프레임에 Byte[2] AC 및 Byte[0..1] CRC-16 LE 서명 삽입',
     ].join('\n'),
     briefing: {
       context:
-        '펌웨어가 무한 루프나 데드락에 빠지면 SW 기반 보호 로직이 모두 멈춥니다. 독립 워치독(WDT)을 켜고 정상 루프마다 킥(0xAAAA)해 리셋을 방지하되, 행(Hang) 발생 시 WDT 하드웨어 리셋이 모든 GPIO를 0으로 내리고 재부팅 후 SYS->RST_SR을 통해 안전 상태로 잠그도록 구현하세요.',
+        '4-1에서 CAN0 드라이버를, 4-2에서 DBC 엔디안 코덱을 완성했습니다. 이제 안전 필수 차량 통신을 위해 AUTOSAR E2E Profile 5를 도입합니다. 1비트 페이로드 오염, Alive Counter 동결(ΔAC==0), 프레임 유실(ΔAC>MaxDelta), 그리고 버스 두절(>100 ms 타임아웃)을 검출해 안전하게 Failsafe로 전환하세요.',
       summary:
-        '정상 루프 중 WDT 킥을 유지하고, 무한 루프 행 주입 시 워치독 하드웨어 리셋(GPIO 0 자동 개방) 후 SYS->RST_SR WDT 비트를 판별해 안전 상태(State F)로 진입하세요.',
+        '수신 프레임(0x110/0x120/0x130)의 E2E Profile 5 CRC-16과 8-bit Alive Counter(0→255→0)를 검증해 오염 프레임을 폐기하고, 연속 AC 동결 또는 Rx 타임아웃 시 ObcEnable=0 및 FAULT_LED 점등으로 차단하며, 송신 프레임(0x210/0x220)에 E2E 헤더를 서명하세요.',
       constraints: [
-        '부팅 시 가장 먼저 SYS->RST_SR을 읽어 저장한 뒤, 읽은 값을 그대로 써서(W1C) 리셋 원인 비트를 클리어해야 합니다.',
-        'SYS->RST_SR의 WDT_FLAG(bit 1)가 세트되어 있으면 컨택터 코일을 켜지 않고 FAULT_LED ON 및 State F(-12V) 안전 상태를 유지해야 합니다.',
-        'POR 부팅 시에는 WDT를 활성화하고 메인 루프마다 타임아웃 이전에 KR = 0xAAAA로 킥해 정상 충전을 유지해야 합니다.',
+        'CRC-16/CCITT-FALSE(Poly 0x1021, Init 0xFFFF)는 Byte[2..N-1] 뒤에 암묵적 16-bit Data ID(Little-Endian: Lo, Hi)를 이어 붙여 계산하고 Byte[0..1]에 Little-Endian으로 배치합니다.',
+        'CRC 불일치 프레임은 즉시 폐기하여 기존 차량 상태와 LastAC를 덮어쓰지 않아야 합니다.',
+        '일시적인 단일 AC 오류는 허용하되, 연속 AC 동결/스킵(>= 3회) 또는 > 100 ms Rx 타임아웃 발생 시 Failsafe(ObcEnable=0, MaxAcCurrent=0, FAULT_LED ON)로 차단해야 합니다.',
       ],
     },
     checklist: [
-      { id: '4-3-wdt-kick', label: '정상 제어 루프 중 WDT 활성화 및 주기적 킥(0xAAAA) 유지' },
-      { id: '4-3-wdt-reset', label: '행(Hang) 주입 시 WDT 타임아웃 하드웨어 리셋 및 GPIO 0 자동 개방' },
-      { id: '4-3-rst-sr', label: '재부팅 후 SYS->RST_SR WDT_FLAG 판별 및 안전 상태(State F) 진입' },
+      { id: '4-3-crc-dataid', label: 'CRC-16/CCITT-FALSE (0x1021 LE) 및 암묵적 16-bit Data ID 검증·서명' },
+      { id: '4-3-ac-wrap', label: '8-bit Alive Counter 0→255→0 래핑 및 1비트 오염 프레임 즉시 폐기' },
+      { id: '4-3-failsafe', label: '연속 AC 동결(ΔAC==0) 및 >100 ms Rx 타임아웃 시 Failsafe 차단' },
     ],
     hints: [
       {
         tier: 1,
-        title: '1단계: SYS->RST_SR W1C 읽기·클리어 순서',
+        title: '1단계: E2E Profile 5 바이트 순서 및 암묵적 Data ID',
         penalty: 0,
-        manualSectionId: 'mcu-sys',
-        body: 'main() 진입 직후 uint32_t rst = SYS->RST_SR; 로 원인 비트를 읽고 SYS->RST_SR = rst; 로 W1C 클리어한 뒤 (rst & (1u << 1)) 여부를 검사하세요.',
+        manualSectionId: 'e2e-profile-5',
+        body: 'Byte[0..1]은 CRC-16(LE), Byte[2]는 Alive Counter, Byte[3..N-1]은 DBC 페이로드입니다. CRC 계산 시 Byte[2..N-1] 뒤에 DataID_Lo, DataID_Hi를 순서대로 투입하세요.',
       },
       {
         tier: 2,
-        title: '2단계: WDT 키 레지스터(KR) 시퀀스',
+        title: '2단계: ΔAC 래핑 및 오염 프레임 폐기 규칙',
         penalty: 0,
-        manualSectionId: 'mcu-wdt',
-        body: 'WDT->KR에 0x5555를 써서 PR/RLR 쓰기 잠금을 해제하고, 타임아웃(예: PR=9, RLR=50000 → ~50 ms)을 설정한 뒤 0xCCCC로 시작하세요. 루프마다 0xAAAA로 킥합니다.',
+        manualSectionId: 'e2e-profile-5',
+        body: 'uint8_t delta = (uint8_t)(rx_ac - last_ac); 로 계산하면 255 -> 0 래핑 시 delta가 정확히 1이 됩니다. CRC가 틀린 프레임은 last_ac를 갱신하지 말고 즉시 버리세요.',
       },
       {
         tier: 3,
-        title: '3단계: WDT 리셋 후 안전 상태 진입',
+        title: '3단계: Failsafe 카운터 및 SYS->CYCLE_LO 타임아웃 감시',
         penalty: 0,
-        manualSectionId: 'iec-fault-latch',
-        body: 'rst에 WDT 비트가 있으면 GPIO 출력 방향을 켠 뒤 COIL OFF, FAULT_LED ON, TIM0 DC_LOW(-12V)를 유지하는 무한 안전 루프(또는 영구 폴트 상태)로 진입하세요.',
+        manualSectionId: 'e2e-profile-5',
+        body: '연속 ΔAC 오류(delta == 0 또는 delta > 2)가 3회 이상 누적되거나, SYS->CYCLE_LO 기준으로 마지막 정상 0x110/0x120 수신 후 1,000,000 사이클(100 ms)이 경과하면 ObcEnable=0, FAULT_LED ON으로 전환하세요.',
       },
     ],
   },
   'ch4-cert': {
     id: 'ch4-cert',
     chapterId: 'ch4',
-    scenarioRev: 2,
-    title: '4-4. Ch 4 Certification — 안전 보호 완전체 스트레스 테스트',
+    scenarioRev: 3,
+    title: '4-4. Ch 4 Certification — 차량 CAN-FD E2E 안전 버스 인증',
     starterFiles: {},
-    defaultManualSectionId: 'iec-fault-latch',
+    defaultManualSectionId: 'e2e-profile-5',
     intro: {
-      headline: 'Chapter 4 안전 보호 스트레스 인증',
-      oneLiner: 'Ch 3 프로토콜과 Ch 4 전체 안전 보호 메커니즘을 단일 펌웨어로 동시 검증합니다.',
+      headline: 'Chapter 4 차량 CAN-FD E2E 안전 버스 인증',
+      oneLiner: 'CAN0 필터·Bus-Off 복구, VCU/BMS/OBC DBC 매트릭스, AUTOSAR E2E Profile 5를 단일 펌웨어로 동시 검증합니다.',
       bullets: [
-        'Ch 3 누적 CP/PP 프로토콜과 100 ms 차단·릴레이 융착 감지 통합',
-        'EXTI RCD, 과전류·과온도 2단계 Fault Latch 및 일시 오류 구분 동작',
-        'WDT 정상 킥 유지 및 행 리셋 후 SYS->RST_SR 안전 상태 복구 통과',
+        '4-1: CAN0 11-bit 마스크 필터 및 Bus-Off Fault 감지 통합',
+        '4-2: Intel LE / Motorola BE 혼합 DBC 디코딩·클램핑·OBC -40 °C 오프셋 적용',
+        '4-3: AUTOSAR E2E Profile 5 CRC-16/Data ID, AC 래핑, 오염 폐기 및 Failsafe 차단',
       ],
-      goal: '모든 안전 스트레스 시나리오를 통과해 Chapter 4 Certification을 획득하세요.',
+      goal: '모든 차량 CAN-FD DBC 및 E2E 인증 시나리오를 단일 빌드로 통과해 Chapter 4 Certification을 획득하세요.',
     },
     functionStub: [
-      '// Ch 4 Certification: 단일 정식 ELF로 Ch 3 프로토콜 + Ch 4 안전 보호 전체 시나리오를 동시 통과하세요.',
-      '// 1) Ch 3 누적: 13A~63A PP 제한, A->B->C, 200us 글리치 디바운싱, D1 단락 및 State E/F/+3V 차단',
-      '// 2) 4-1: ~20 ms 지연 포함 100 ms 차단 및 릴레이 융착 영구 State F 래치',
-      '// 3) 4-2: EXTI RCD 즉시 차단 + 과전류(>35 A)/과온도(>85 °C) 영구 State F 래치',
-      '// 4) 4-3: WDT 주기적 킥 및 행(Hang) 리셋 후 SYS->RST_SR 판별 안전 상태 진입',
+      '// Ch 4 Certification: 단일 정식 ELF로 Ch 4 차량 CAN-FD + DBC + E2E 전체 시나리오를 동시 통과하세요.',
+      '// 1) CAN0 필터링(비매칭 ID 차단) 및 Bus-Off 시 FAULT_LED 점등',
+      '// 2) 0x110/0x120/0x130 DBC LE/BE 디코딩, 32.0 A 클램핑, -40 °C 오프셋 및 과온도(>85 °C) 차단',
+      '// 3) E2E Profile 5 (CRC-16 0x1021 LE + Data ID + AC 0..255 래핑 + 연속 동결/타임아웃 Failsafe)',
     ].join('\n'),
     briefing: {
       context:
-        '4-1(100ms 차단 & 릴레이 융착), 4-2(EXTI RCD & 과전류/과온도), 4-3(WDT 워치독)을 모두 통과해 Ch 4 Certification 관문에 도달했습니다! 단일 Makefile SSOT 코드베이스로 Ch 3 누적 프로토콜과 Ch 4 전체 안전 스트레스 시나리오를 동시 통과해 Ch 5(5-1)를 해금하세요.',
+        '4-1(CAN0 개통), 4-2(VCU/BMS/OBC DBC 매트릭스), 4-3(AUTOSAR E2E Profile 5)을 모두 통과해 Ch 4 Certification 관문에 도달했습니다! 단일 Makefile SSOT 코드베이스로 차량 CAN-FD DBC·E2E 인증 시나리오를 동시 통과해 Ch 5(5-1)를 해금하세요.',
       summary:
-        '단일 정식 ELF로 Ch 3 누적 CP/PP 프로토콜 시나리오와 Ch 4 전체 안전 스트레스 시나리오(100ms 차단, 릴레이 융착, RCD 트립, 과전류, 과온도, WDT 행 리셋)를 동시 통과하세요.',
+        '단일 정식 ELF로 CAN0 필터/Bus-Off, VCU/BMS/OBC DBC 엔디안·스케일링, 그리고 AUTOSAR E2E Profile 5 무결성·신선도·타임아웃 Failsafe 시나리오를 동시 통과하세요.',
       constraints: [
-        '1단계 일시 오류(D1 단락, 비규격 PP, +3V)는 State A 복귀 시 해제되지만, 2단계 치명적 결함(릴레이 융착, RCD 트립, 과전류, 과온도)은 전원 리셋 전까지 State F(-12V)로 영구 래치되어야 합니다.',
-        'WDT는 정상 루프 중 킥을 유지하다가 행 발생 시 하드웨어 리셋 후 SYS->RST_SR WDT_FLAG를 판별해 안전 상태(State F)로 진입해야 합니다.',
-        'Ch 3 누적 시나리오(13A~63A, A→B→C, 200 µs 글리치 디바운싱)와 Ch 4 안전 시나리오가 단일 빌드에서 충돌 없이 동작해야 합니다.',
+        'can.c, dbc_matrix.c, e2e.c 모듈이 Makefile에 모두 링크되어 단일 ELF로 동작해야 합니다.',
+        '모든 0x210 EVCC_OBC_Cmd 및 0x220 EVCC_BMS_Cmd 송신 프레임에는 유효한 E2E Profile 5 CRC-16 LE와 증가하는 Alive Counter가 포함되어야 합니다.',
+        'Bus-Off, DBC 과온도(>85 °C), 연속 AC 동결 또는 >100 ms Rx 타임아웃 시 ObcEnable=0 및 FAULT_LED ON으로 즉시 차단해야 합니다.',
       ],
     },
     checklist: [
-      { id: 'ch4-cert-ch3', label: 'Ch 3 누적 CP/PP 프로토콜(13A~63A, 글리치, D1 단락) 동시 통과' },
-      { id: 'ch4-cert-latch', label: '100 ms 차단, 릴레이 융착, RCD, 과전류/과온도 2단계 Fault Latch 통과' },
-      { id: 'ch4-cert-wdt', label: 'WDT 킥 유지 및 행 리셋 후 SYS->RST_SR 안전 상태 복구 통과' },
+      { id: 'ch4-cert-can0', label: 'CAN0 마스크 필터링 및 Bus-Off Fault 안전 차단 통과' },
+      { id: 'ch4-cert-dbc', label: 'VCU/BMS/OBC DBC LE/BE 디코딩, 32A 클램핑 및 -40 °C 오프셋 통과' },
+      { id: 'ch4-cert-e2e', label: 'AUTOSAR E2E Profile 5 CRC-16, AC 래핑, 오염 폐기 및 Failsafe 통과' },
     ],
     hints: [
       {
         tier: 1,
-        title: '1단계: 모듈 분리 및 Makefile 통합',
+        title: '1단계: Makefile 모듈 링크 점검',
         penalty: 0,
         manualSectionId: 'c-make-ssot',
-        body: 'Makefile에 Ch 3 파일럿 모듈과 Ch 4 안전(EXTI/WDT/센서/융착) 모듈이 모두 링크되어 있는지 확인하세요.',
+        body: 'Makefile OBJS에 src/can.o, src/dbc_matrix.o, src/e2e.o, src/main.o가 모두 포함되었는지 확인하세요.',
       },
       {
         tier: 2,
-        title: '2단계: 1단계 vs 2단계 Fault Latch 구분',
+        title: '2단계: DBC + E2E 계층 분리',
         penalty: 0,
-        manualSectionId: 'iec-fault-latch',
-        body: '일시 오류(CP 비규격/D1 단락/PP Open)는 State A 복귀 시 재충전을 허용하되, 치명적 결함(융착/RCD/과전류/과온도)은 영구 래치 플래그로 잠그세요.',
+        manualSectionId: 'e2e-profile-5',
+        body: '수신 시 e2e_p5_check()가 통과한 프레임만 dbc_decode_*()로 전달하고, 송신 시 dbc_encode_*() 후 e2e_p5_protect()로 CRC-16과 AC를 서명하세요.',
       },
       {
         tier: 3,
-        title: '3단계: WDT 타임아웃과 글리치/전환 시간 조화',
+        title: '3단계: Bus-Off 및 타임아웃 폴트 통합',
         penalty: 0,
-        manualSectionId: 'mcu-wdt',
-        body: 'WDT 타임아웃(예: 50 ms)이 한 제어 루프 주기보다 충분히 길고, 매 루프마다 킥이 호출되도록 배치하세요.',
+        manualSectionId: 'mcu-can0',
+        body: 'CAN0->SR의 BUS_OFF 비트(bit 2) 또는 E2E Failsafe 상태가 활성화되면 STATUS_LED OFF, FAULT_LED ON과 함께 ObcEnable=0 프레임을 송신하세요.',
       },
     ],
   },
@@ -3464,13 +3544,13 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
   },
   {
     id: 'ch4',
-    title: 'Chapter 4. 안전 보호 · 폴트 래치',
-    subtitle: '100ms 차단, 릴레이 융착, EXTI RCD · 과전류/과온도 & WDT 안전 보호',
+    title: 'Chapter 4. 차량 CAN-FD · AUTOSAR E2E Profile 5',
+    subtitle: 'CAN0 개통, VCU·BMS·OBC DBC 매트릭스 및 AUTOSAR E2E Profile 5 무결성 검증',
     nodes: [
       { id: '4-1', title: '4-1. 🔒 CAN0 개통 & ID 필터/FIFO', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
       { id: '4-2', title: '4-2. 🔒 VCU·BMS·OBC DBC 매트릭스', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
       { id: 'b4', title: '⭐ B4. 🔒 packed 구조체와 비정렬 접근의 함정', chapterId: 'ch4', unlockMilestone: '4-2 클리어 시 해금 (선택 보너스)', requires: ['4-2'] },
-      { id: '4-3', title: '4-3. 🔒 WDT 워치독 & 리셋 복구', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
+      { id: '4-3', title: '4-3. 🔒 AUTOSAR E2E Profile 5 (CRC-16 & AC)', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
       { id: 'b3', title: '⭐ B3. 🔒 단정밀도 FPU와 double 승격의 함정', chapterId: 'ch4', unlockMilestone: '4-2 클리어 시 해금 (선택 보너스)', requires: ['4-2'] },
       { id: 'ch4-cert', title: 'Ch 4 Cert 🔒', chapterId: 'ch4', isCert: true, unlockMilestone: '4-1, 4-2, 4-3 모두 클리어 시 해금', requires: ['4-1', '4-2', '4-3'] },
     ],

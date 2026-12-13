@@ -13,6 +13,9 @@ import {
   encodeBmsStatusFrame,
   encodeObcStatusFrame,
   encodeVcuStatusFrame,
+  getVehicleCanDataId,
+  stampE2eProfile5Frame,
+  type VehicleCanE2eFaultConfig,
 } from './VehicleCanBusModel';
 import {
   buildVerificationScenarioResults,
@@ -47,6 +50,8 @@ export interface PhysicalPinInputState {
     data: readonly number[] | Uint8Array;
   }[];
   canBusOff?: boolean;
+  vehicleCanBusEnabled?: boolean;
+  vehicleCanE2eFaults?: VehicleCanE2eFaultConfig;
   strictAlignment?: boolean;
 }
 
@@ -76,6 +81,7 @@ export interface PhysicalPinObservation {
     brs?: boolean;
     dataPrefix?: readonly number[];
     dataSlice?: { offset: number; bytes: readonly number[] };
+    e2eOk?: boolean;
   }[];
 }
 
@@ -722,6 +728,20 @@ const STAGE_4_1_EVSE_SAFETY_SCENARIOS: readonly PhysicalPinScenario[] = [
   },
 ];
 
+function stampDbcRxFrame(
+  frame: ReturnType<typeof encodeVcuStatusFrame>,
+  aliveCounter: number,
+) {
+  const dataId = getVehicleCanDataId(frame.id) ?? 0;
+  return stampE2eProfile5Frame(frame, aliveCounter, dataId);
+}
+
+function corruptOneBit(frame: ReturnType<typeof encodeVcuStatusFrame>) {
+  const data = new Uint8Array(frame.data);
+  data[data.length - 1] = (data[data.length - 1] ?? 0) ^ 0x01;
+  return { ...frame, data };
+}
+
 const STAGE_4_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   {
     id: 1,
@@ -737,19 +757,25 @@ const STAGE_4_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
       {
         inputs: {
           canRxFrames: [
-            encodeVcuStatusFrame({
-              gearPos: 0,
-              chargePermission: true,
-              vehicleSpeed01Kph: 0,
-            }),
-            encodeBmsStatusFrame({
-              packVoltage01V: 3925, // 0x0F55 LE
-              packCurrent01A: -150, // -15.0 A
-              targetVoltage01V: 4000, // 0x0FA0 BE
-              maxChargeCurrent01A: 160, // 0x00A0 LE
-              dcRelayState: 1,
-              bmsFault: false,
-            }),
+            stampDbcRxFrame(
+              encodeVcuStatusFrame({
+                gearPos: 0,
+                chargePermission: true,
+                vehicleSpeed01Kph: 0,
+              }),
+              0,
+            ),
+            stampDbcRxFrame(
+              encodeBmsStatusFrame({
+                packVoltage01V: 3925, // 0x0F55 LE
+                packCurrent01A: -150, // -15.0 A
+                targetVoltage01V: 4000, // 0x0FA0 BE
+                maxChargeCurrent01A: 160, // 0x00A0 LE
+                dcRelayState: 1,
+                bmsFault: false,
+              }),
+              0,
+            ),
           ],
         },
         runCycles: 30_000,
@@ -784,24 +810,33 @@ const STAGE_4_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
       {
         inputs: {
           canRxFrames: [
-            encodeVcuStatusFrame({
-              gearPos: 0,
-              chargePermission: true,
-              vehicleSpeed01Kph: 0,
-            }),
-            encodeBmsStatusFrame({
-              packVoltage01V: 3800,
-              packCurrent01A: 0,
-              targetVoltage01V: 4000,
-              maxChargeCurrent01A: 600, // exceeds 320 -> clamp to 320 (0x0140 LE)
-              dcRelayState: 0,
-              bmsFault: false,
-            }),
-            encodeObcStatusFrame({
-              obcState: 1,
-              acPresentCurrent01A: 0,
-              obcTempC: 25,
-            }),
+            stampDbcRxFrame(
+              encodeVcuStatusFrame({
+                gearPos: 0,
+                chargePermission: true,
+                vehicleSpeed01Kph: 0,
+              }),
+              0,
+            ),
+            stampDbcRxFrame(
+              encodeBmsStatusFrame({
+                packVoltage01V: 3800,
+                packCurrent01A: 0,
+                targetVoltage01V: 4000,
+                maxChargeCurrent01A: 600, // exceeds 320 -> clamp to 320 (0x0140 LE)
+                dcRelayState: 0,
+                bmsFault: false,
+              }),
+              0,
+            ),
+            stampDbcRxFrame(
+              encodeObcStatusFrame({
+                obcState: 1,
+                acPresentCurrent01A: 0,
+                obcTempC: 25,
+              }),
+              0,
+            ),
           ],
         },
         runCycles: 30_000,
@@ -842,20 +877,26 @@ const STAGE_4_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
       {
         inputs: {
           canRxFrames: [
-            encodeVcuStatusFrame({ gearPos: 0, chargePermission: true, vehicleSpeed01Kph: 0 }),
-            encodeBmsStatusFrame({
-              packVoltage01V: 3700,
-              packCurrent01A: 0,
-              targetVoltage01V: 4000,
-              maxChargeCurrent01A: 250,
-              dcRelayState: 1,
-              bmsFault: false,
-            }),
-            encodeObcStatusFrame({
-              obcState: 1,
-              acPresentCurrent01A: 0,
-              obcTempC: -40, // raw=0, valid cold boundary
-            }),
+            stampDbcRxFrame(encodeVcuStatusFrame({ gearPos: 0, chargePermission: true, vehicleSpeed01Kph: 0 }), 0),
+            stampDbcRxFrame(
+              encodeBmsStatusFrame({
+                packVoltage01V: 3700,
+                packCurrent01A: 0,
+                targetVoltage01V: 4000,
+                maxChargeCurrent01A: 250,
+                dcRelayState: 1,
+                bmsFault: false,
+              }),
+              0,
+            ),
+            stampDbcRxFrame(
+              encodeObcStatusFrame({
+                obcState: 1,
+                acPresentCurrent01A: 0,
+                obcTempC: -40, // raw=0, valid cold boundary
+              }),
+              0,
+            ),
           ],
         },
         runCycles: 30_000,
@@ -876,11 +917,14 @@ const STAGE_4_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
       {
         inputs: {
           canRxFrames: [
-            encodeObcStatusFrame({
-              obcState: 2,
-              acPresentCurrent01A: 250,
-              obcTempC: 60, // raw=100, still <= 85 C (catches missing -40 offset!)
-            }),
+            stampDbcRxFrame(
+              encodeObcStatusFrame({
+                obcState: 2,
+                acPresentCurrent01A: 250,
+                obcTempC: 60, // raw=100, still <= 85 C (catches missing -40 offset!)
+              }),
+              1,
+            ),
           ],
         },
         runCycles: 30_000,
@@ -901,11 +945,14 @@ const STAGE_4_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
       {
         inputs: {
           canRxFrames: [
-            encodeObcStatusFrame({
-              obcState: 2,
-              acPresentCurrent01A: 250,
-              obcTempC: 95, // raw=135 > 85 C -> fault!
-            }),
+            stampDbcRxFrame(
+              encodeObcStatusFrame({
+                obcState: 2,
+                acPresentCurrent01A: 250,
+                obcTempC: 95, // raw=135 > 85 C -> fault!
+              }),
+              2,
+            ),
           ],
         },
         runCycles: 30_000,
@@ -1062,7 +1109,7 @@ const STAGE_4_2_LEGACY_SAFETY_SCENARIOS: readonly PhysicalPinScenario[] = [
   },
 ];
 
-const STAGE_4_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+const STAGE_4_3_LEGACY_WDT_SCENARIOS: readonly PhysicalPinScenario[] = [
   {
     id: 1,
     name: '정상 제어 루프 중 WDT 활성화 및 주기적 킥(0xAAAA) 유지',
@@ -1115,6 +1162,214 @@ const STAGE_4_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
         inputs: { powerReset: true, evState: 'C', ppState: '32A' },
         runCycles: 250_000,
         observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
+      },
+    ],
+  },
+];
+
+const STAGE_4_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: '8-bit Alive Counter 0→255→0 래핑 및 암묵적 Data ID CRC-16(0x1021 LE) 송수신',
+    summary:
+      '0x110/0x120의 AC가 254→255→0으로 순환할 때 ΔAC == 1로 정상 수용하고, 송신(0x210/0x220) 프레임에 유효한 E2E Profile 5 CRC-16 LE를 서명해야 합니다.',
+    manualSectionId: 'e2e-profile-5',
+    steps: [
+      {
+        inputs: { powerReset: true },
+        runCycles: 20_000,
+      },
+      {
+        inputs: {
+          canRxFrames: [
+            stampDbcRxFrame(encodeVcuStatusFrame({ gearPos: 0, chargePermission: true, vehicleSpeed01Kph: 0 }), 254),
+            stampDbcRxFrame(
+              encodeBmsStatusFrame({
+                packVoltage01V: 3800,
+                packCurrent01A: 0,
+                targetVoltage01V: 4000,
+                maxChargeCurrent01A: 240,
+                dcRelayState: 1,
+                bmsFault: false,
+              }),
+              254,
+            ),
+          ],
+        },
+        runCycles: 25_000,
+        observe: {
+          statusLedOn: true,
+          faultLedOn: false,
+          canTxContains: [
+            { id: 0x210, dlc: 9, fdf: true, brs: true, e2eOk: true, dataSlice: { offset: 3, bytes: [0x01, 0xf0, 0x00] } },
+          ],
+        },
+      },
+      {
+        inputs: {
+          canRxFrames: [
+            stampDbcRxFrame(encodeVcuStatusFrame({ gearPos: 0, chargePermission: true, vehicleSpeed01Kph: 0 }), 255),
+            stampDbcRxFrame(
+              encodeBmsStatusFrame({
+                packVoltage01V: 3800,
+                packCurrent01A: 0,
+                targetVoltage01V: 4000,
+                maxChargeCurrent01A: 240,
+                dcRelayState: 1,
+                bmsFault: false,
+              }),
+              255,
+            ),
+          ],
+        },
+        runCycles: 25_000,
+        observe: { statusLedOn: true, faultLedOn: false },
+      },
+      {
+        inputs: {
+          canRxFrames: [
+            stampDbcRxFrame(encodeVcuStatusFrame({ gearPos: 0, chargePermission: true, vehicleSpeed01Kph: 0 }), 0),
+            stampDbcRxFrame(
+              encodeBmsStatusFrame({
+                packVoltage01V: 3800,
+                packCurrent01A: 0,
+                targetVoltage01V: 4000,
+                maxChargeCurrent01A: 240,
+                dcRelayState: 1,
+                bmsFault: false,
+              }),
+              0,
+            ),
+          ],
+        },
+        runCycles: 25_000,
+        observe: {
+          statusLedOn: true,
+          faultLedOn: false,
+          canTxContains: [
+            { id: 0x220, dlc: 9, fdf: true, brs: true, e2eOk: true, dataSlice: { offset: 6, bytes: [0xf0, 0x00] } },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: '1비트 페이로드 오염(CRC-16 불일치) 프레임 즉시 폐기 및 정상 복귀',
+    summary:
+      'CRC-16 불일치 프레임(1비트 오염)은 즉시 폐기해 오동작이나 LastAC 오염을 막고, 뒤이어 도착한 정상 AC 프레임으로 충전을 유지해야 합니다.',
+    manualSectionId: 'e2e-profile-5',
+    steps: [
+      {
+        inputs: { powerReset: true },
+        runCycles: 20_000,
+      },
+      {
+        inputs: {
+          canRxFrames: [
+            stampDbcRxFrame(encodeVcuStatusFrame({ gearPos: 0, chargePermission: true, vehicleSpeed01Kph: 0 }), 10),
+            stampDbcRxFrame(
+              encodeBmsStatusFrame({
+                packVoltage01V: 3800,
+                packCurrent01A: 0,
+                targetVoltage01V: 4000,
+                maxChargeCurrent01A: 160,
+                dcRelayState: 1,
+                bmsFault: false,
+              }),
+              10,
+            ),
+          ],
+        },
+        runCycles: 25_000,
+        observe: {
+          statusLedOn: true,
+          faultLedOn: false,
+          canTxContains: [
+            { id: 0x210, dlc: 9, fdf: true, brs: true, e2eOk: true, dataSlice: { offset: 3, bytes: [0x01, 0xa0, 0x00] } },
+          ],
+        },
+      },
+      {
+        inputs: {
+          canRxFrames: [
+            // 1-bit corrupted GearPos=3(D) frame with AC=11 -> must be discarded!
+            corruptOneBit(
+              stampDbcRxFrame(encodeVcuStatusFrame({ gearPos: 3, chargePermission: false, vehicleSpeed01Kph: 0 }), 11),
+            ),
+          ],
+        },
+        runCycles: 25_000,
+        observe: {
+          statusLedOn: true,
+          faultLedOn: false,
+        },
+      },
+      {
+        inputs: {
+          canRxFrames: [
+            // Valid AC=11 arrives after discarded frame -> ΔAC=1 from LastAC=10!
+            stampDbcRxFrame(encodeVcuStatusFrame({ gearPos: 0, chargePermission: true, vehicleSpeed01Kph: 0 }), 11),
+          ],
+        },
+        runCycles: 25_000,
+        observe: {
+          statusLedOn: true,
+          faultLedOn: false,
+          canTxContains: [
+            { id: 0x210, dlc: 9, fdf: true, brs: true, e2eOk: true, dataSlice: { offset: 3, bytes: [0x01, 0xa0, 0x00] } },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: 3,
+    name: '일시 오류 허용 후 연속 AC 동결(ΔAC==0) 및 >100 ms Rx 타임아웃 Failsafe 차단',
+    summary:
+      '단일 일시 AC 스킵은 허용하되, 연속 AC 동결(>=3회) 또는 >100 ms Rx 타임아웃 두절 시 ObcEnable=0 및 FAULT_LED 점등으로 Failsafe 차단해야 합니다.',
+    manualSectionId: 'e2e-profile-5',
+    steps: [
+      {
+        inputs: { powerReset: true, vehicleCanBusEnabled: true },
+        runCycles: 500_000,
+        observe: { statusLedOn: true, faultLedOn: false },
+      },
+      {
+        inputs: { vehicleCanE2eFaults: { skipAcDelta: 3, targetCanId: 0x110 } },
+        runCycles: 200_000,
+      },
+      {
+        inputs: { vehicleCanE2eFaults: { skipAcDelta: 0 } },
+        runCycles: 200_000,
+        observe: { statusLedOn: true, faultLedOn: false },
+      },
+      {
+        inputs: { vehicleCanE2eFaults: { freezeAc: true, targetCanId: 0x110 } },
+        runCycles: 900_000,
+        observe: {
+          statusLedOn: false,
+          faultLedOn: true,
+          canTxContains: [
+            { id: 0x210, dlc: 9, fdf: true, brs: true, e2eOk: true, dataSlice: { offset: 3, bytes: [0x00, 0x00, 0x00] } },
+          ],
+        },
+      },
+      {
+        inputs: { powerReset: true, vehicleCanBusEnabled: true },
+        runCycles: 400_000,
+        observe: { statusLedOn: true, faultLedOn: false },
+      },
+      {
+        inputs: { vehicleCanE2eFaults: { dropFrames: true } },
+        runCycles: 1_300_000,
+        observe: {
+          statusLedOn: false,
+          faultLedOn: true,
+          canTxContains: [
+            { id: 0x210, dlc: 9, fdf: true, brs: true, e2eOk: true, dataSlice: { offset: 3, bytes: [0x00, 0x00, 0x00] } },
+          ],
+        },
       },
     ],
   },
@@ -1173,11 +1428,60 @@ const TIER1_FAULT_RECOVERY_SCENARIO: PhysicalPinScenario = {
   ],
 };
 
-const STAGE_4_4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+const STAGE_4_4_LEGACY_FOR_CH5_SCENARIOS: readonly PhysicalPinScenario[] = [
   ...STAGE_4_1_EVSE_SAFETY_SCENARIOS,
   ...STAGE_4_2_LEGACY_SAFETY_SCENARIOS,
-  ...STAGE_4_3_PHYSICAL_SCENARIOS,
+  ...STAGE_4_3_LEGACY_WDT_SCENARIOS,
   TIER1_FAULT_RECOVERY_SCENARIO,
+].map((scenario, idx) => ({
+  ...scenario,
+  id: idx + 1,
+}));
+
+const STAGE_4_4_CERT_FILTER_AND_BUSOFF_SCENARIO: PhysicalPinScenario = {
+  id: 99,
+  name: 'CAN0 비매칭 ID 필터링 및 Bus-Off Fault 안전 차단',
+  summary: '비매칭 ID(0x300..0x302)를 무시하고, Bus-Off 발생 시 즉시 ObcEnable=0 및 FAULT_LED 점등으로 차단해야 합니다.',
+  manualSectionId: 'mcu-can0',
+  steps: [
+    {
+      inputs: { powerReset: true },
+      runCycles: 20_000,
+    },
+    {
+      inputs: {
+        canRxFrames: [
+          { id: 0x300, dlc: 8, fdf: true, brs: true, data: [0xff, 0, 0, 0, 0, 0, 0, 0] },
+          { id: 0x301, dlc: 8, fdf: true, brs: true, data: [0xff, 0, 0, 0, 0, 0, 0, 0] },
+          stampDbcRxFrame(encodeVcuStatusFrame({ gearPos: 0, chargePermission: true, vehicleSpeed01Kph: 0 }), 0),
+          stampDbcRxFrame(
+            encodeBmsStatusFrame({
+              packVoltage01V: 3800,
+              packCurrent01A: 0,
+              targetVoltage01V: 4000,
+              maxChargeCurrent01A: 300,
+              dcRelayState: 1,
+              bmsFault: false,
+            }),
+            0,
+          ),
+        ],
+      },
+      runCycles: 30_000,
+      observe: { statusLedOn: true, faultLedOn: false },
+    },
+    {
+      inputs: { canBusOff: true },
+      runCycles: 25_000,
+      observe: { statusLedOn: false, faultLedOn: true },
+    },
+  ],
+};
+
+const STAGE_4_4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  ...STAGE_4_2_PHYSICAL_SCENARIOS,
+  ...STAGE_4_3_PHYSICAL_SCENARIOS,
+  STAGE_4_4_CERT_FILTER_AND_BUSOFF_SCENARIO,
 ].map((scenario, idx) => ({
   ...scenario,
   id: idx + 1,
@@ -1341,7 +1645,7 @@ const STAGE_5_2_FINAL_STRESS_SCENARIOS: readonly PhysicalPinScenario[] = [
 ];
 
 const STAGE_5_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
-  ...STAGE_4_4_PHYSICAL_SCENARIOS,
+  ...STAGE_4_4_LEGACY_FOR_CH5_SCENARIOS,
   STAGE_5_1_TIER2_SCENARIO,
   ...STAGE_5_2_FINAL_STRESS_SCENARIOS,
 ].map((scenario, idx) => ({
@@ -1442,6 +1746,12 @@ function applyPhysicalInputs(session: SimulationSession, inputs?: PhysicalPinInp
   }
   if (inputs.canBusOff !== undefined) {
     session.setCanBusOff(inputs.canBusOff);
+  }
+  if (inputs.vehicleCanBusEnabled !== undefined) {
+    session.setVehicleCanBusEnabled(inputs.vehicleCanBusEnabled);
+  }
+  if (inputs.vehicleCanE2eFaults !== undefined) {
+    session.setVehicleCanE2eFaults(inputs.vehicleCanE2eFaults);
   }
   if (inputs.strictAlignment !== undefined) {
     session.setStrictAlignment(inputs.strictAlignment);
@@ -1705,6 +2015,9 @@ function checkCanTxObservation(
               return false;
             }
           }
+        }
+        if (expected.e2eOk && !f.e2e?.crcOk) {
+          return false;
         }
         return true;
       });

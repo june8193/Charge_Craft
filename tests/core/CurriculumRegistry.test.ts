@@ -498,7 +498,7 @@ describe('CurriculumRegistry', () => {
       }
     }
     expect(registry.getStage('4-2')?.defaultManualSectionId).toBe('can-dbc-matrix');
-    expect(registry.getStage('4-3')?.defaultManualSectionId).toBe('mcu-wdt');
+    expect(registry.getStage('4-3')?.defaultManualSectionId).toBe('e2e-profile-5');
   });
 
   it('provides Ch 1~Ch 5 concept glossary with Stage 1-2 core terms unlocked, sequential unlock, stage filter, and 5-section fields', () => {
@@ -1021,6 +1021,6 @@ describe('CurriculumRegistry', () => {
 
     const tree = registry.getTechTree({});
     const ch4 = tree.chapters.find((c) => c.id === 'ch4');
-    expect(ch4?.title).toBe('Chapter 4. 안전 보호 · 폴트 래치');
+    expect(ch4?.title).toBe('Chapter 4. 차량 CAN-FD · AUTOSAR E2E Profile 5');
   });
 });

@@ -1910,6 +1910,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                     onClearUartLog={() => setUartLog('')}
                     canMonitorUnlocked={stageCapabilities.canMonitorUnlocked}
                     canFrames={canFrames}
+                    vehicleCanState={displayedSnapshot.vehicleCanState}
                     onClearCanFrames={() => setCanFrames([])}
                     onSelectTab={(tab) => openBottomTab(tab)}
                     onToggleSplitWatch={() =>
@@ -1979,6 +1980,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                   onSetEvseCpPwmDuty={(duty) => simClientRef.current?.setEvseCpPwmDutyPermille(duty)}
                   onSetCurrentMa={(ma) => simClientRef.current?.setCurrentMa(ma)}
                   onSetTempC={(tempC) => simClientRef.current?.setTempC(tempC)}
+                  onSetVehicleCanE2eFaults={(faults) =>
+                    simClientRef.current?.setVehicleCanE2eFaults(faults)
+                  }
                   verifyFeedback={verifyFeedback}
                   recommendedNextStage={recommendedNextStage}
                   onNavigateToStage={handleSelectStage}

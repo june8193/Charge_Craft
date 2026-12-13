@@ -43,14 +43,17 @@ import {
   type PpCableState,
 } from './EvseTestbedModel';
 import { canDlcToBytes, PeripheralBus, type CanFdFrame } from './Peripherals';
-import { Rv32imCore, type HardFaultKind } from './Rv32imCore';
 import {
+  VEHICLE_CAN_E2E_TIMEOUT_CYCLES,
   VehicleCanBusModel,
+  verifyE2eProfile5Frame,
   type BmsStatusSignals,
   type ObcStatusSignals,
-  type VcuStatusSignals,
   type VehicleCanBusState,
+  type VehicleCanE2eFaultConfig,
+  type VcuStatusSignals,
 } from './VehicleCanBusModel';
+import { Rv32imCore, type HardFaultKind } from './Rv32imCore';
 
 export type SimulationStatus = 'idle' | 'running' | 'paused' | 'halted' | 'fault';
 
@@ -81,6 +84,15 @@ export interface WatchVariableEntry {
   isScalar: boolean;
 }
 
+export interface CanFrameE2eInfo {
+  crcOk: boolean;
+  crcExpected: number;
+  crcActual: number;
+  aliveCounter: number;
+  deltaAc: number | null;
+  timedOut?: boolean;
+}
+
 export interface CanFrameLogEntry {
   seq: number;
   cycle: number;
@@ -93,6 +105,7 @@ export interface CanFrameLogEntry {
   brs: boolean;
   payloadHex: string;
   dataBytes: number[];
+  e2e?: CanFrameE2eInfo;
 }
 
 function formatIeee754Value(val: number, precisionDigits?: number): string {
@@ -297,6 +310,7 @@ export class SimulationSession {
   private canFrameLog: CanFrameLogEntry[] = [];
   private canFramePendingCursor = 0;
   private canFrameSeq = 1;
+  private readonly lastCanE2eState = new Map<string, { ac: number; cycle: number }>();
   private readonly vehicleCanBus = new VehicleCanBusModel();
   private vehicleCanBusEnabled = false;
   private readonly ringRecordInput: SnapshotRecordInput = {
@@ -363,18 +377,40 @@ export class SimulationSession {
     const byteLength = canDlcToBytes(frame.dlc, frame.fdf);
     const bytes = Array.from(frame.data.subarray(0, byteLength));
     const payloadHex = bytes.map((b) => (b & 0xff).toString(16).padStart(2, '0').toUpperCase()).join(' ');
+    const canId = frame.id & 0x7ff;
+    const verified = verifyE2eProfile5Frame({
+      ...frame,
+      data: frame.data.subarray(0, byteLength),
+    });
+    let e2e: CanFrameE2eInfo | undefined;
+    if (verified) {
+      const key = `${direction}:${canId}`;
+      const prev = this.lastCanE2eState.get(key);
+      const deltaAc = prev ? (verified.aliveCounter - prev.ac) & 0xff : null;
+      const timedOut = prev ? cycle - prev.cycle > VEHICLE_CAN_E2E_TIMEOUT_CYCLES : false;
+      this.lastCanE2eState.set(key, { ac: verified.aliveCounter, cycle });
+      e2e = {
+        crcOk: verified.crcOk,
+        crcExpected: verified.crcExpected,
+        crcActual: verified.crcActual,
+        aliveCounter: verified.aliveCounter,
+        deltaAc,
+        timedOut,
+      };
+    }
     this.canFrameLog.push({
       seq: this.canFrameSeq++,
       cycle,
       timestampMs: cycle / CYCLES_PER_MS,
       direction,
-      id: frame.id & 0x7ff,
+      id: canId,
       dlc: frame.dlc & 0x0f,
       byteLength,
       fdf: frame.fdf,
       brs: frame.brs,
       payloadHex,
       dataBytes: bytes,
+      e2e,
     });
     if (this.canFrameLog.length > 512) {
       this.canFrameLog.shift();
@@ -432,6 +468,7 @@ export class SimulationSession {
     this.canFrameLog = [];
     this.canFramePendingCursor = 0;
     this.canFrameSeq = 1;
+    this.lastCanE2eState.clear();
     this.vehicleCanBus.reset();
     if (!this.loadedElf) {
       this.core.reset(FLASH_BASE);
@@ -533,6 +570,14 @@ export class SimulationSession {
     this.vehicleCanBus.setObcStatus(patch);
   }
 
+  setVehicleCanE2eFaults(patch: Partial<VehicleCanE2eFaultConfig>): void {
+    this.vehicleCanBus.patchE2eFaults(patch);
+  }
+
+  getVehicleCanE2eFaults(): VehicleCanE2eFaultConfig {
+    return this.vehicleCanBus.getE2eFaults();
+  }
+
   getVehicleCanState(): VehicleCanBusState {
     return this.vehicleCanBus.getState();
   }
@@ -544,6 +589,7 @@ export class SimulationSession {
   clearCanFrameLog(): void {
     this.canFrameLog = [];
     this.canFramePendingCursor = 0;
+    this.lastCanE2eState.clear();
   }
 
   drainCanFrameLog(): CanFrameLogEntry[] {

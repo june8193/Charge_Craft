@@ -11,10 +11,15 @@ import {
   encodeBmsStatusFrame,
   encodeObcStatusFrame,
   encodeVcuStatusFrame,
+  computeE2eProfile5Crc16,
+  getVehicleCanDataId,
+  stampE2eProfile5Frame,
+  verifyE2eProfile5Frame,
 } from '../../src/core/simulation/VehicleCanBusModel';
 import { CYCLES_PER_MS, FLASH_BASE, SRAM_BASE } from '../../src/core/simulation/MemoryMap';
 import { PeripheralBus } from '../../src/core/simulation/Peripherals';
 import { Rv32imCore } from '../../src/core/simulation/Rv32imCore';
+import { SimulationSession } from '../../src/core/simulation/SimulationSession';
 
 describe('VehicleCanBusModel (VCU/BMS/OBC DBC Matrix)', () => {
   it('encodes 0x110 VCU_Status with GearPos, ChargePermission, and Motorola BE VehicleSpeed_01kph', () => {
@@ -186,5 +191,146 @@ describe('VehicleCanBusModel (VCU/BMS/OBC DBC Matrix)', () => {
     const fault = core.getFaultState();
     expect(fault?.kind).toBe('unaligned_access');
     expect(fault?.faultAddress).toBe(SRAM_BASE + 1);
+  });
+
+  it('computes AUTOSAR E2E Profile 5 CRC-16/CCITT-FALSE (0x1021 LE) with implicit 16-bit Data ID LE', () => {
+    expect(getVehicleCanDataId(VEHICLE_CAN_ID_VCU_STATUS)).toBe(0x1101);
+    expect(getVehicleCanDataId(VEHICLE_CAN_ID_BMS_STATUS)).toBe(0x1201);
+    expect(getVehicleCanDataId(VEHICLE_CAN_ID_OBC_STATUS)).toBe(0x1301);
+    expect(getVehicleCanDataId(VEHICLE_CAN_ID_EVCC_OBC_CMD)).toBe(0x2101);
+    expect(getVehicleCanDataId(VEHICLE_CAN_ID_EVCC_BMS_CMD)).toBe(0x2201);
+
+    const frame = encodeVcuStatusFrame({
+      gearPos: 0,
+      chargePermission: true,
+      vehicleSpeed01Kph: 0,
+    });
+    const stamped = stampE2eProfile5Frame(frame, 0xfe, 0x1101);
+    expect(stamped.data[2]).toBe(0xfe);
+
+    // Independent CRC-16/CCITT-FALSE check over Byte[2..11] + DataID_Lo(0x01) + DataID_Hi(0x11)
+    const expectedCrc = computeE2eProfile5Crc16(stamped.data, 0x1101);
+    expect(stamped.data[0]).toBe(expectedCrc & 0xff);
+    expect(stamped.data[1]).toBe((expectedCrc >>> 8) & 0xff);
+
+    const verified = verifyE2eProfile5Frame(stamped);
+    expect(verified?.crcOk).toBe(true);
+    expect(verified?.aliveCounter).toBe(0xfe);
+
+    // 1-bit payload corruption must fail CRC
+    const corrupted = { ...stamped, data: new Uint8Array(stamped.data) };
+    corrupted.data[5] ^= 0x01;
+    expect(verifyE2eProfile5Frame(corrupted)?.crcOk).toBe(false);
+  });
+
+  it('wraps Alive Counter 255 -> 0 and injects deterministic CRC, AC freeze, AC skip, and frame drop faults', () => {
+    const bus = new VehicleCanBusModel();
+    // Advance 255 emissions of 0x110 (every 20ms) to verify 254 -> 255 -> 0 wrapping
+    let lastVcuAc = -1;
+    for (let i = 0; i < 257; i++) {
+      const frames = bus.collectDueTxFrames(i * 20 * CYCLES_PER_MS);
+      const vcu = frames.find((f) => f.id === VEHICLE_CAN_ID_VCU_STATUS);
+      expect(vcu).toBeDefined();
+      expect(verifyE2eProfile5Frame(vcu!)?.crcOk).toBe(true);
+      if (i === 255) {
+        expect(vcu!.data[2]).toBe(255);
+      }
+      if (i === 256) {
+        expect(vcu!.data[2]).toBe(0);
+      }
+      lastVcuAc = vcu!.data[2]!;
+    }
+    expect(lastVcuAc).toBe(0);
+
+    // Inject CRC corruption
+    bus.setE2eFaults({ corruptCrc: true, targetCanId: VEHICLE_CAN_ID_VCU_STATUS });
+    const badCrcFrames = bus.collectDueTxFrames(257 * 20 * CYCLES_PER_MS);
+    const badVcu = badCrcFrames.find((f) => f.id === VEHICLE_CAN_ID_VCU_STATUS)!;
+    expect(verifyE2eProfile5Frame(badVcu)?.crcOk).toBe(false);
+
+    // Inject AC freeze (ΔAC == 0)
+    bus.setE2eFaults({ freezeAc: true, targetCanId: VEHICLE_CAN_ID_VCU_STATUS });
+    const frozen1 = bus.collectDueTxFrames(258 * 20 * CYCLES_PER_MS).find((f) => f.id === VEHICLE_CAN_ID_VCU_STATUS)!;
+    const frozen2 = bus.collectDueTxFrames(259 * 20 * CYCLES_PER_MS).find((f) => f.id === VEHICLE_CAN_ID_VCU_STATUS)!;
+    expect(frozen2.data[2]).toBe(frozen1.data[2]);
+    expect(verifyE2eProfile5Frame(frozen2)?.crcOk).toBe(true);
+
+    // Inject AC skip (ΔAC > 1)
+    bus.setE2eFaults({ skipAcDelta: 4, targetCanId: VEHICLE_CAN_ID_VCU_STATUS });
+    const skipped = bus.collectDueTxFrames(260 * 20 * CYCLES_PER_MS).find((f) => f.id === VEHICLE_CAN_ID_VCU_STATUS)!;
+    expect(((skipped.data[2]! - frozen2.data[2]!) & 0xff)).toBe(5);
+
+    // Inject frame drop (timeout)
+    bus.setE2eFaults({ dropFrames: true, targetCanId: VEHICLE_CAN_ID_VCU_STATUS });
+    const dropped = bus.collectDueTxFrames(261 * 20 * CYCLES_PER_MS);
+    expect(dropped.find((f) => f.id === VEHICLE_CAN_ID_VCU_STATUS)).toBeUndefined();
+    expect(dropped.find((f) => f.id === VEHICLE_CAN_ID_BMS_STATUS)).toBeDefined();
+  });
+
+  it('populates CanFrameLogEntry.e2e (crcOk, aliveCounter, deltaAc) and supports SimulationSession E2E fault injection', () => {
+    const session = new SimulationSession();
+    // Minimal RV32IM ELF that sets CAN0->FILT0_MASK = CAN0_FILT_EN (0x80000000) and CAN0->CR = EN | FDF (3)
+    const code = new Uint32Array([
+      0x400082b7, // lui t0, 0x40008
+      0x80000337, // lui t1, 0x80000
+      0x0062ac23, // sw t1, 0x18(t0) -> FILT0_MASK
+      0x00300313, // addi t1, x0, 3
+      0x0062a023, // sw t1, 0(t0) -> CR
+      0x00100073, // ebreak
+    ]);
+    session.loadElf({
+      entryPoint: FLASH_BASE,
+      segments: [
+        {
+          vaddr: FLASH_BASE,
+          paddr: FLASH_BASE,
+          filesz: code.byteLength,
+          memsz: code.byteLength,
+          flags: 5,
+          data: new Uint8Array(code.buffer),
+        },
+      ],
+      sections: [],
+      symbols: [],
+      lineTable: [],
+      memoryUsage: {
+        flashUsedBytes: 0,
+        flashTotalBytes: 262144,
+        sramUsedBytes: 0,
+        sramTotalBytes: 65536,
+      },
+    });
+    for (let i = 0; i < 5; i++) {
+      session.stepInstruction();
+    }
+    session.setVehicleCanBusEnabled(true);
+    session.injectCanRxFrame(
+      stampE2eProfile5Frame(
+        encodeVcuStatusFrame({ gearPos: 0, chargePermission: true, vehicleSpeed01Kph: 0 }),
+        10,
+        0x1101,
+      ),
+    );
+    session.injectCanRxFrame(
+      stampE2eProfile5Frame(
+        encodeVcuStatusFrame({ gearPos: 0, chargePermission: true, vehicleSpeed01Kph: 0 }),
+        11,
+        0x1101,
+      ),
+    );
+    const log = session.getCanFrameLog();
+    expect(log).toHaveLength(2);
+    expect(log[0]?.e2e?.crcOk).toBe(true);
+    expect(log[0]?.e2e?.aliveCounter).toBe(10);
+    expect(log[0]?.e2e?.deltaAc).toBeNull();
+    expect(log[1]?.e2e?.crcOk).toBe(true);
+    expect(log[1]?.e2e?.aliveCounter).toBe(11);
+    expect(log[1]?.e2e?.deltaAc).toBe(1);
+
+    session.setVehicleCanE2eFaults({ corruptCrc: true, freezeAc: true });
+    expect(session.getVehicleCanState().e2eFaults).toEqual({
+      corruptCrc: true,
+      freezeAc: true,
+    });
   });
 });

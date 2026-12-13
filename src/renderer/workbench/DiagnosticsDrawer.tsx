@@ -2,6 +2,7 @@ import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from '
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
 import type { BottomPanelTab } from '../../core/persistence/DockedWorkbenchLayout';
 import type { CanFrameLogEntry } from '../../core/simulation/SimulationSession';
+import type { VehicleCanBusState } from '../../core/simulation/VehicleCanBusModel';
 import { InlineConceptText } from './InlineConceptText';
 import { ResizeSash } from './ResizeSash';
 import { WorkbenchIcon } from './WorkbenchIcons';
@@ -28,6 +29,7 @@ interface DiagnosticsDrawerProps {
   onClearUartLog?: () => void;
   canMonitorUnlocked?: boolean;
   canFrames?: readonly CanFrameLogEntry[];
+  vehicleCanState?: VehicleCanBusState;
   onClearCanFrames?: () => void;
   onSelectTab: (tab: DrawerTab) => void;
   onToggleSplitWatch?: () => void;
@@ -59,6 +61,7 @@ export function DiagnosticsDrawer({
   onClearUartLog,
   canMonitorUnlocked = false,
   canFrames = [],
+  vehicleCanState,
   onClearCanFrames,
   onSelectTab,
   onToggleSplitWatch,
@@ -396,6 +399,15 @@ export function DiagnosticsDrawer({
           <div className="cc-canfd-monitor" data-testid="canfd-monitor">
             <div className="cc-canfd-toolbar">
               <span>CAN-FD / E2E Monitor (500 kbps / 2 Mbps BRS)</span>
+              {vehicleCanState?.e2eTimedOutIds && vehicleCanState.e2eTimedOutIds.length > 0 && (
+                <span className="cc-can-flag is-e2e-fail" data-testid="canfd-timeout-banner">
+                  TIMEOUT (
+                  {vehicleCanState.e2eTimedOutIds.map(
+                    (id) => `0x${id.toString(16).toUpperCase().padStart(3, '0')}`,
+                  ).join(', ')}
+                  )
+                </span>
+              )}
               {onClearCanFrames && (
                 <button
                   type="button"
@@ -419,6 +431,7 @@ export function DiagnosticsDrawer({
                       <th>CAN ID</th>
                       <th>DLC</th>
                       <th>Flags</th>
+                      <th>E2E (CRC / AC)</th>
                       <th>Raw Hex Payload</th>
                     </tr>
                   </thead>
@@ -441,6 +454,27 @@ export function DiagnosticsDrawer({
                             </>
                           ) : (
                             <span className="cc-can-flag">CAN 2.0</span>
+                          )}
+                        </td>
+                        <td>
+                          {frame.e2e ? (
+                            <>
+                              <span className={`cc-can-flag ${frame.e2e.crcOk ? 'is-e2e-ok' : 'is-e2e-fail'}`}>
+                                {frame.e2e.crcOk ? 'CRC OK' : 'CRC FAIL'}
+                              </span>
+                              <span
+                                className={`cc-can-flag ${
+                                  frame.e2e.deltaAc !== null && frame.e2e.deltaAc !== 1 ? 'is-e2e-warn' : ''
+                                }`}
+                              >
+                                {`AC ${frame.e2e.aliveCounter} (Δ=${frame.e2e.deltaAc === null ? '—' : frame.e2e.deltaAc})`}
+                              </span>
+                              {frame.e2e.timedOut && (
+                                <span className="cc-can-flag is-e2e-fail">TIMEOUT</span>
+                              )}
+                            </>
+                          ) : (
+                            '—'
                           )}
                         </td>
                         <td className="cc-can-hex">{frame.payloadHex || '—'}</td>

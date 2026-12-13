@@ -265,6 +265,10 @@ export class SimulationClient {
     this.transport.send({ type: 'set_vehicle_can_bus_enabled', enabled });
   }
 
+  setVehicleCanE2eFaults(faults: Partial<import('../../core/simulation/VehicleCanBusModel').VehicleCanE2eFaultConfig>): void {
+    this.transport.send({ type: 'set_vehicle_can_e2e_faults', faults });
+  }
+
   setEvseCpPwmDutyPermille(dutyPermille: number | null, periodCycles?: number): void {
     this.transport.send({ type: 'set_evse_cp_pwm_duty', dutyPermille, periodCycles });
   }

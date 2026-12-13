@@ -722,3 +722,285 @@ export function createCh4DbcGoldenProject(): {
     buildConfig,
   };
 }
+
+const GOLDEN_E2E_H = `#ifndef E2E_H
+#define E2E_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define E2E_DATA_ID_VCU_STATUS 0x1101u
+#define E2E_DATA_ID_BMS_STATUS 0x1201u
+#define E2E_DATA_ID_OBC_STATUS 0x1301u
+#define E2E_DATA_ID_EVCC_OBC_CMD 0x2101u
+#define E2E_DATA_ID_EVCC_BMS_CMD 0x2201u
+#define E2E_MAX_DELTA 2u
+#define E2E_MAX_ERROR_COUNT 3u
+#define E2E_RX_TIMEOUT_CYCLES 1000000u
+
+typedef struct {
+  bool initialized;
+  uint8_t last_ac;
+  uint8_t err_count;
+  uint32_t last_ok_cycle;
+  bool failsafe;
+} E2eRxState;
+
+void e2e_rx_init(E2eRxState *state);
+uint16_t e2e_p5_crc16(const uint8_t *bytes, uint8_t len, uint16_t data_id);
+void e2e_p5_protect(uint8_t *bytes, uint8_t len, uint16_t data_id, uint8_t *tx_ac);
+bool e2e_p5_check(
+  const uint8_t *bytes,
+  uint8_t len,
+  uint16_t data_id,
+  uint32_t now_cycle,
+  E2eRxState *state
+);
+
+#endif
+`;
+
+const GOLDEN_E2E_C = `#include "e2e.h"
+
+static uint16_t crc16_update(uint16_t crc, uint8_t byte) {
+  crc ^= (uint16_t)byte << 8;
+  for (uint8_t bit = 0u; bit < 8u; bit++) {
+    if ((crc & 0x8000u) != 0u) {
+      crc = (uint16_t)((crc << 1) ^ 0x1021u);
+    } else {
+      crc = (uint16_t)(crc << 1);
+    }
+  }
+  return crc;
+}
+
+void e2e_rx_init(E2eRxState *state) {
+  state->initialized = false;
+  state->last_ac = 0u;
+  state->err_count = 0u;
+  state->last_ok_cycle = 0u;
+  state->failsafe = false;
+}
+
+uint16_t e2e_p5_crc16(const uint8_t *bytes, uint8_t len, uint16_t data_id) {
+  uint16_t crc = 0xFFFFu;
+  for (uint8_t i = 2u; i < len; i++) {
+    crc = crc16_update(crc, bytes[i]);
+  }
+  crc = crc16_update(crc, (uint8_t)(data_id & 0xFFu));
+  crc = crc16_update(crc, (uint8_t)((data_id >> 8) & 0xFFu));
+  return crc;
+}
+
+void e2e_p5_protect(uint8_t *bytes, uint8_t len, uint16_t data_id, uint8_t *tx_ac) {
+  bytes[2] = *tx_ac;
+  *tx_ac = (uint8_t)(*tx_ac + 1u);
+  uint16_t crc = e2e_p5_crc16(bytes, len, data_id);
+  bytes[0] = (uint8_t)(crc & 0xFFu);
+  bytes[1] = (uint8_t)((crc >> 8) & 0xFFu);
+}
+
+bool e2e_p5_check(
+  const uint8_t *bytes,
+  uint8_t len,
+  uint16_t data_id,
+  uint32_t now_cycle,
+  E2eRxState *state
+) {
+  uint16_t expected = e2e_p5_crc16(bytes, len, data_id);
+  uint16_t actual = (uint16_t)bytes[0] | ((uint16_t)bytes[1] << 8);
+  if (actual != expected) {
+    state->err_count++;
+    if (state->err_count >= E2E_MAX_ERROR_COUNT) {
+      state->failsafe = true;
+    }
+    return false;
+  }
+
+  uint8_t rx_ac = bytes[2];
+  if (!state->initialized) {
+    state->initialized = true;
+    state->last_ac = rx_ac;
+    state->err_count = 0u;
+    state->last_ok_cycle = now_cycle;
+    return true;
+  }
+
+  uint8_t delta = (uint8_t)(rx_ac - state->last_ac);
+  state->last_ac = rx_ac;
+  if (delta == 1u) {
+    state->err_count = 0u;
+    state->last_ok_cycle = now_cycle;
+    return true;
+  }
+
+  state->err_count++;
+  if (state->err_count >= E2E_MAX_ERROR_COUNT) {
+    state->failsafe = true;
+  }
+  return false;
+}
+`;
+
+const GOLDEN_4_3_MAIN_C = `#include "can.h"
+#include "dbc_matrix.h"
+#include "e2e.h"
+#include <mcu.h>
+
+static void words_to_bytes(const uint32_t *words, uint8_t *bytes, uint8_t byte_len) {
+  for (uint8_t i = 0u; i < byte_len; i++) {
+    bytes[i] = (uint8_t)((words[i / 4u] >> ((i % 4u) * 8u)) & 0xFFu);
+  }
+}
+
+static void bytes_to_words(const uint8_t *bytes, uint32_t *words, uint8_t word_count) {
+  for (uint8_t w = 0u; w < word_count; w++) {
+    uint8_t b = (uint8_t)(w * 4u);
+    words[w] = (uint32_t)bytes[b] |
+               ((uint32_t)bytes[b + 1u] << 8) |
+               ((uint32_t)bytes[b + 2u] << 16) |
+               ((uint32_t)bytes[b + 3u] << 24);
+  }
+}
+
+static uint8_t dlc_to_bytes(uint8_t dlc) {
+  if (dlc <= 8u) return dlc;
+  if (dlc == 9u) return 12u;
+  if (dlc == 10u) return 16u;
+  return 12u;
+}
+
+int main(void) {
+  GPIO->DIR = (1u << 1) | (1u << 2);
+  GPIO->OUT = 0u;
+  can0_init_heartbeat_filter(0x100u, 0x700u);
+
+  VcuStatus vcu = {0u, true, 0u};
+  BmsStatus bms = {3800u, 0, 4000u, 320u, 1u, false};
+  ObcStatus obc = {1u, 0u, 25};
+  bool has_vcu = false;
+  bool has_bms = false;
+
+  E2eRxState e2e_vcu;
+  E2eRxState e2e_bms;
+  E2eRxState e2e_obc;
+  e2e_rx_init(&e2e_vcu);
+  e2e_rx_init(&e2e_bms);
+  e2e_rx_init(&e2e_obc);
+
+  uint8_t tx_ac_obc = 0u;
+  uint8_t tx_ac_bms = 0u;
+  bool failsafe_sent = false;
+
+  CanFdMessage msg;
+  uint8_t rx_bytes[64];
+  uint8_t tx_bytes[12];
+  uint32_t tx_words[3];
+
+  while (1) {
+    uint32_t now = SYS->CYCLE_LO;
+    bool bus_off = (CAN0->SR & (1u << 2)) != 0u;
+    bool timeout_vcu = e2e_vcu.initialized && ((uint32_t)(now - e2e_vcu.last_ok_cycle) > E2E_RX_TIMEOUT_CYCLES);
+    bool timeout_bms = e2e_bms.initialized && ((uint32_t)(now - e2e_bms.last_ok_cycle) > E2E_RX_TIMEOUT_CYCLES);
+    bool e2e_failsafe = e2e_vcu.failsafe || e2e_bms.failsafe || e2e_obc.failsafe || timeout_vcu || timeout_bms;
+
+    if (bus_off) {
+      GPIO->BSRR = (1u << 17) | (1u << 2);
+    }
+
+    if (e2e_failsafe && !failsafe_sent) {
+      failsafe_sent = true;
+      GPIO->BSRR = (1u << 17) | (1u << 2);
+      dbc_encode_evcc_obc_cmd(tx_bytes, false, 0u);
+      e2e_p5_protect(tx_bytes, 12u, E2E_DATA_ID_EVCC_OBC_CMD, &tx_ac_obc);
+      bytes_to_words(tx_bytes, tx_words, 3u);
+      can0_send_fd(0x210u, 9u, true, true, tx_words);
+
+      dbc_encode_evcc_bms_cmd(tx_bytes, 0u, false, bms.target_voltage_01v, 0u, bms.pack_voltage_01v);
+      e2e_p5_protect(tx_bytes, 12u, E2E_DATA_ID_EVCC_BMS_CMD, &tx_ac_bms);
+      bytes_to_words(tx_bytes, tx_words, 3u);
+      can0_send_fd(0x220u, 9u, true, true, tx_words);
+      continue;
+    }
+
+    if (!can0_pop_rx(&msg)) {
+      continue;
+    }
+
+    uint8_t byte_len = dlc_to_bytes(msg.dlc);
+    words_to_bytes(msg.words, rx_bytes, byte_len);
+    bool should_send = false;
+    if (msg.id == 0x110u) {
+      if (e2e_p5_check(rx_bytes, byte_len, E2E_DATA_ID_VCU_STATUS, now, &e2e_vcu)) {
+        dbc_decode_vcu_status(rx_bytes, &vcu);
+        has_vcu = true;
+        should_send = has_bms;
+      }
+    } else if (msg.id == 0x120u) {
+      if (e2e_p5_check(rx_bytes, byte_len, E2E_DATA_ID_BMS_STATUS, now, &e2e_bms)) {
+        dbc_decode_bms_status(rx_bytes, &bms);
+        has_bms = true;
+        should_send = has_vcu;
+      }
+    } else if (msg.id == 0x130u) {
+      if (e2e_p5_check(rx_bytes, byte_len, E2E_DATA_ID_OBC_STATUS, now, &e2e_obc)) {
+        dbc_decode_obc_status(rx_bytes, &obc);
+        should_send = true;
+      }
+    }
+
+    if (should_send && !e2e_failsafe) {
+      bool fault = (vcu.gear_pos != 0u) || !vcu.charge_permission || bms.bms_fault || (obc.obc_temp_c > 85) || bus_off;
+      uint16_t clamped_current = bms.max_charge_current_01a;
+      if (clamped_current > 320u) {
+        clamped_current = 320u;
+      }
+      if (fault) {
+        clamped_current = 0u;
+        GPIO->BSRR = (1u << 17) | (1u << 2);
+      } else {
+        GPIO->BSRR = (1u << 1) | (1u << 18);
+      }
+
+      dbc_encode_evcc_obc_cmd(tx_bytes, !fault, clamped_current);
+      e2e_p5_protect(tx_bytes, 12u, E2E_DATA_ID_EVCC_OBC_CMD, &tx_ac_obc);
+      bytes_to_words(tx_bytes, tx_words, 3u);
+      can0_send_fd(0x210u, 9u, true, true, tx_words);
+
+      dbc_encode_evcc_bms_cmd(
+        tx_bytes,
+        fault ? 0u : 1u,
+        !fault,
+        bms.target_voltage_01v,
+        clamped_current,
+        bms.pack_voltage_01v
+      );
+      e2e_p5_protect(tx_bytes, 12u, E2E_DATA_ID_EVCC_BMS_CMD, &tx_ac_bms);
+      bytes_to_words(tx_bytes, tx_words, 3u);
+      can0_send_fd(0x220u, 9u, true, true, tx_words);
+    }
+  }
+  return 0;
+}
+`;
+
+export function createCh4E2eGoldenProject(): {
+  playerFiles: PlayerFileRecord[];
+  buildConfig: BuildConfiguration;
+} {
+  const baseFiles: PlayerFileRecord[] = [
+    { path: 'include/can.h', content: GOLDEN_CAN_H, mtimeSeq: 1 },
+    { path: 'src/can.c', content: GOLDEN_CAN_C, mtimeSeq: 2 },
+    { path: 'include/dbc_matrix.h', content: GOLDEN_DBC_MATRIX_H, mtimeSeq: 3 },
+    { path: 'src/dbc_matrix.c', content: GOLDEN_DBC_MATRIX_C, mtimeSeq: 4 },
+    { path: 'include/e2e.h', content: GOLDEN_E2E_H, mtimeSeq: 5 },
+    { path: 'src/e2e.c', content: GOLDEN_E2E_C, mtimeSeq: 6 },
+    { path: 'src/main.c', content: GOLDEN_4_3_MAIN_C, mtimeSeq: 7 },
+  ];
+  const buildConfig = createDefaultBuildConfiguration(baseFiles);
+  const makefile = createDefaultMakefile(buildConfig);
+  return {
+    playerFiles: [...baseFiles, { path: 'Makefile', content: makefile, mtimeSeq: 8 }],
+    buildConfig,
+  };
+}
