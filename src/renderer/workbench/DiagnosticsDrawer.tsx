@@ -393,8 +393,8 @@ export function DiagnosticsDrawer({
         )}
 
         {activeTab === 'canfd' && canMonitorUnlocked && (
-          <div className="cc-uart-monitor" data-testid="canfd-monitor">
-            <div className="cc-uart-toolbar">
+          <div className="cc-canfd-monitor" data-testid="canfd-monitor">
+            <div className="cc-canfd-toolbar">
               <span>CAN-FD / E2E Monitor (500 kbps / 2 Mbps BRS)</span>
               {onClearCanFrames && (
                 <button

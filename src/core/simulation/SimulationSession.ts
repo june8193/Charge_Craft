@@ -363,6 +363,7 @@ export class SimulationSession {
     });
     if (this.canFrameLog.length > 512) {
       this.canFrameLog.shift();
+      this.canFramePendingCursor = Math.max(0, this.canFramePendingCursor - 1);
     }
   }
 
