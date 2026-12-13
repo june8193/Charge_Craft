@@ -595,22 +595,8 @@ export class SeccV2gModel {
         if (exi.length < 17) return null;
         const reqSid = exi.subarray(2, 10);
         const evTargetV = getU16Be(exi, 13);
-        const allowedPhase = this.phase === 'CABLE_CHECK_FINISHED' || this.phase === 'PRE_CHARGE';
-        let rc: number;
-        if (this.faults.injectFailedResponseAt === 'PreCharge') {
-          rc = V2G_RC_FAILED;
-          this.phase = 'FAILED';
-          this.lastErrorCode = rc;
-        } else if (!allowedPhase) {
-          rc = V2G_RC_FAILED_SEQUENCE_ERROR;
-          this.phase = 'FAILED';
-          this.lastErrorCode = rc;
-        } else if (!bytesEqual(reqSid, this.sessionId)) {
-          rc = V2G_RC_FAILED_UNKNOWN_SESSION;
-          this.phase = 'FAILED';
-          this.lastErrorCode = rc;
-        } else {
-          rc = V2G_RC_OK;
+        const rc = this.checkStep('PreCharge', ['CABLE_CHECK_FINISHED', 'PRE_CHARGE'], reqSid);
+        if (rc === V2G_RC_OK) {
           if (this.phase === 'CABLE_CHECK_FINISHED') {
             this.dcBusVoltageV = 0;
             this.dcBusCurrentA = 0;
@@ -625,13 +611,7 @@ export class SeccV2gModel {
           this.dcBusCurrentA = 0;
           this.isolationStatus = 'VALID';
         }
-        const out = new Uint8Array(15);
-        out[0] = V2G_EXI_HEADER_BYTE;
-        out[1] = V2G_MSG_PRE_CHARGE_RES;
-        out.set(this.sessionId, 2);
-        out[10] = rc;
-        out[11] = this.isolationStatus === 'VALID' ? V2G_ISOLATION_VALID : V2G_ISOLATION_INVALID;
-        out[12] = rc === V2G_RC_OK ? V2G_EVSE_STATUS_READY : V2G_EVSE_STATUS_MALFUNCTION;
+        const out = this.buildDcPowerResponseHeader(V2G_MSG_PRE_CHARGE_RES, 15, rc);
         putU16Be(out, 13, this.dcBusVoltageV);
         return out;
       }
@@ -639,44 +619,23 @@ export class SeccV2gModel {
       case V2G_MSG_POWER_DELIVERY_REQ: {
         if (exi.length < 14) return null;
         const reqSid = exi.subarray(2, 10);
-        const chargeProgress = exi[10]!;
-        const isStart = chargeProgress === 0;
-        const allowedPhase = isStart
-          ? this.phase === 'PRE_CHARGE' || this.phase === 'POWER_DELIVERY_STARTED'
-          : this.phase === 'POWER_DELIVERY_STARTED' || this.phase === 'CURRENT_DEMAND' || this.phase === 'PRE_CHARGE';
-        let rc: number;
-        if (this.faults.injectFailedResponseAt === 'PowerDelivery') {
+        const isStart = exi[10]! === 0;
+        const allowedPhases: readonly SeccV2gPhase[] = isStart
+          ? ['PRE_CHARGE', 'POWER_DELIVERY_STARTED']
+          : ['POWER_DELIVERY_STARTED', 'CURRENT_DEMAND', 'PRE_CHARGE'];
+        let rc = this.checkStep('PowerDelivery', allowedPhases, reqSid);
+        if (rc === V2G_RC_OK && isStart && Math.abs(this.dcBusVoltageV - this.lastPreChargeTargetV) > 20) {
           rc = V2G_RC_FAILED;
           this.phase = 'FAILED';
           this.lastErrorCode = rc;
-        } else if (!allowedPhase) {
-          rc = V2G_RC_FAILED_SEQUENCE_ERROR;
-          this.phase = 'FAILED';
-          this.lastErrorCode = rc;
-        } else if (!bytesEqual(reqSid, this.sessionId)) {
-          rc = V2G_RC_FAILED_UNKNOWN_SESSION;
-          this.phase = 'FAILED';
-          this.lastErrorCode = rc;
-        } else if (isStart && Math.abs(this.dcBusVoltageV - this.lastPreChargeTargetV) > 20) {
-          rc = V2G_RC_FAILED;
-          this.phase = 'FAILED';
-          this.lastErrorCode = rc;
-        } else {
-          rc = V2G_RC_OK;
+        } else if (rc === V2G_RC_OK) {
           if (isStart) {
             this.phase = 'POWER_DELIVERY_STARTED';
           } else {
             this.dcBusCurrentA = 0;
           }
         }
-        const out = new Uint8Array(13);
-        out[0] = V2G_EXI_HEADER_BYTE;
-        out[1] = V2G_MSG_POWER_DELIVERY_RES;
-        out.set(this.sessionId, 2);
-        out[10] = rc;
-        out[11] = this.isolationStatus === 'VALID' ? V2G_ISOLATION_VALID : V2G_ISOLATION_INVALID;
-        out[12] = rc === V2G_RC_OK ? V2G_EVSE_STATUS_READY : V2G_EVSE_STATUS_MALFUNCTION;
-        return out;
+        return this.buildDcPowerResponseHeader(V2G_MSG_POWER_DELIVERY_RES, 13, rc);
       }
 
       case V2G_MSG_CURRENT_DEMAND_REQ: {
@@ -684,33 +643,13 @@ export class SeccV2gModel {
         const reqSid = exi.subarray(2, 10);
         const evTargetV = getU16Be(exi, 13);
         const evTargetA = getU16Be(exi, 15);
-        const allowedPhase = this.phase === 'POWER_DELIVERY_STARTED' || this.phase === 'CURRENT_DEMAND';
-        let rc: number;
-        if (this.faults.injectFailedResponseAt === 'CurrentDemand') {
-          rc = V2G_RC_FAILED;
-          this.phase = 'FAILED';
-          this.lastErrorCode = rc;
-        } else if (!allowedPhase) {
-          rc = V2G_RC_FAILED_SEQUENCE_ERROR;
-          this.phase = 'FAILED';
-          this.lastErrorCode = rc;
-        } else if (!bytesEqual(reqSid, this.sessionId)) {
-          rc = V2G_RC_FAILED_UNKNOWN_SESSION;
-          this.phase = 'FAILED';
-          this.lastErrorCode = rc;
-        } else {
-          rc = V2G_RC_OK;
+        const rc = this.checkStep('CurrentDemand', ['POWER_DELIVERY_STARTED', 'CURRENT_DEMAND'], reqSid);
+        if (rc === V2G_RC_OK) {
           this.phase = 'CURRENT_DEMAND';
           this.dcBusVoltageV = Math.min(500, Math.max(0, evTargetV));
           this.dcBusCurrentA = Math.min(125, Math.max(0, evTargetA));
         }
-        const out = new Uint8Array(20);
-        out[0] = V2G_EXI_HEADER_BYTE;
-        out[1] = V2G_MSG_CURRENT_DEMAND_RES;
-        out.set(this.sessionId, 2);
-        out[10] = rc;
-        out[11] = this.isolationStatus === 'VALID' ? V2G_ISOLATION_VALID : V2G_ISOLATION_INVALID;
-        out[12] = rc === V2G_RC_OK ? V2G_EVSE_STATUS_READY : V2G_EVSE_STATUS_MALFUNCTION;
+        const out = this.buildDcPowerResponseHeader(V2G_MSG_CURRENT_DEMAND_RES, 20, rc);
         putU16Be(out, 13, this.dcBusVoltageV);
         putU16Be(out, 15, this.dcBusCurrentA);
         out[17] = evTargetA >= 125 ? 1 : 0;
@@ -724,13 +663,31 @@ export class SeccV2gModel {
     }
   }
 
-  private checkStep(step: SeccV2gStepName, requiredPhase: SeccV2gPhase, reqSessionId: Uint8Array): number {
+  private buildDcPowerResponseHeader(msgType: number, totalLen: number, rc: number): Uint8Array {
+    const out = new Uint8Array(totalLen);
+    out[0] = V2G_EXI_HEADER_BYTE;
+    out[1] = msgType;
+    out.set(this.sessionId, 2);
+    out[10] = rc;
+    out[11] = this.isolationStatus === 'VALID' ? V2G_ISOLATION_VALID : V2G_ISOLATION_INVALID;
+    out[12] = rc === V2G_RC_OK ? V2G_EVSE_STATUS_READY : V2G_EVSE_STATUS_MALFUNCTION;
+    return out;
+  }
+
+  private checkStep(
+    step: SeccV2gStepName,
+    requiredPhase: SeccV2gPhase | readonly SeccV2gPhase[],
+    reqSessionId: Uint8Array,
+  ): number {
     if (this.faults.injectFailedResponseAt === step) {
       this.phase = 'FAILED';
       this.lastErrorCode = V2G_RC_FAILED;
       return V2G_RC_FAILED;
     }
-    if (this.phase !== requiredPhase) {
+    const phaseOk = Array.isArray(requiredPhase)
+      ? requiredPhase.includes(this.phase)
+      : this.phase === requiredPhase;
+    if (!phaseOk) {
       this.phase = 'FAILED';
       this.lastErrorCode = V2G_RC_FAILED_SEQUENCE_ERROR;
       return V2G_RC_FAILED_SEQUENCE_ERROR;
