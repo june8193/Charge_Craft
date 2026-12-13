@@ -44,6 +44,13 @@ import {
 } from './EvseTestbedModel';
 import { canDlcToBytes, PeripheralBus, type CanFdFrame } from './Peripherals';
 import { Rv32imCore, type HardFaultKind } from './Rv32imCore';
+import {
+  VehicleCanBusModel,
+  type BmsStatusSignals,
+  type ObcStatusSignals,
+  type VcuStatusSignals,
+  type VehicleCanBusState,
+} from './VehicleCanBusModel';
 
 export type SimulationStatus = 'idle' | 'running' | 'paused' | 'halted' | 'fault';
 
@@ -223,6 +230,7 @@ export interface SimulationSnapshot {
   inletLockCmdOn?: boolean;
   inletLocked?: boolean;
   inletLockStalled?: boolean;
+  vehicleCanState?: VehicleCanBusState;
   hardFault: HardFaultInfo | null;
   watchVariables: WatchVariableEntry[];
 }
@@ -246,6 +254,8 @@ function formatFaultReason(kind: HardFaultKind, faultAddress: number): string {
   switch (kind) {
     case 'unmapped_access':
       return `HardFault: 미매핑 또는 NULL 영역(${hexAddr}) 접근`;
+    case 'unaligned_access':
+      return `HardFault: 정렬되지 않은 SRAM/Flash 메모리(${hexAddr}) 접근`;
     case 'flash_write':
       return `HardFault: 읽기 전용 Flash 영역(${hexAddr}) 쓰기 금지 위반`;
     case 'sram_exec':
@@ -287,6 +297,8 @@ export class SimulationSession {
   private canFrameLog: CanFrameLogEntry[] = [];
   private canFramePendingCursor = 0;
   private canFrameSeq = 1;
+  private readonly vehicleCanBus = new VehicleCanBusModel();
+  private vehicleCanBusEnabled = false;
   private readonly ringRecordInput: SnapshotRecordInput = {
     cycleCount: 0,
     pc: 0,
@@ -338,6 +350,9 @@ export class SimulationSession {
     });
     this.peripherals.setOnCanTxFrame((frame, cycle) => {
       this.recordCanFrame('TX', frame, cycle);
+      if (this.vehicleCanBusEnabled) {
+        this.vehicleCanBus.handleEvccTxFrame(frame);
+      }
     });
     this.peripherals.setOnCanRxFrame((frame, cycle) => {
       this.recordCanFrame('RX', frame, cycle);
@@ -417,6 +432,7 @@ export class SimulationSession {
     this.canFrameLog = [];
     this.canFramePendingCursor = 0;
     this.canFrameSeq = 1;
+    this.vehicleCanBus.reset();
     if (!this.loadedElf) {
       this.core.reset(FLASH_BASE);
       this.status = 'idle';
@@ -488,6 +504,37 @@ export class SimulationSession {
 
   setCanBusOff(busOff: boolean, errCnt?: number): void {
     this.peripherals.setCanBusOff(busOff, errCnt);
+  }
+
+  setStrictAlignment(enabled: boolean): void {
+    this.core.setStrictAlignment(enabled);
+  }
+
+  setVehicleCanBusEnabled(enabled: boolean): void {
+    this.vehicleCanBusEnabled = enabled;
+    if (enabled) {
+      this.vehicleCanBus.reset();
+    }
+  }
+
+  isVehicleCanBusEnabled(): boolean {
+    return this.vehicleCanBusEnabled;
+  }
+
+  setVehicleVcuStatus(patch: Partial<VcuStatusSignals>): void {
+    this.vehicleCanBus.setVcuStatus(patch);
+  }
+
+  setVehicleBmsStatus(patch: Partial<BmsStatusSignals>): void {
+    this.vehicleCanBus.setBmsStatus(patch);
+  }
+
+  setVehicleObcStatus(patch: Partial<ObcStatusSignals>): void {
+    this.vehicleCanBus.setObcStatus(patch);
+  }
+
+  getVehicleCanState(): VehicleCanBusState {
+    return this.vehicleCanBus.getState();
   }
 
   getCanFrameLog(): readonly CanFrameLogEntry[] {
@@ -906,10 +953,33 @@ export class SimulationSession {
     }
 
     if (this.breakpointAddresses.size === 0) {
-      const outcome = this.core.step(maxCycles);
-      const stopReason: StopReason =
-        outcome.status === 'halted' || outcome.status === 'fault' ? outcome.status : 'none';
-      return this.finishStep(outcome.status, outcome.cyclesExecuted, stopReason);
+      if (!this.vehicleCanBusEnabled) {
+        const outcome = this.core.step(maxCycles);
+        const stopReason: StopReason =
+          outcome.status === 'halted' || outcome.status === 'fault' ? outcome.status : 'none';
+        return this.finishStep(outcome.status, outcome.cyclesExecuted, stopReason);
+      }
+      let totalExecuted = 0;
+      let remaining = maxCycles;
+      while (remaining > 0) {
+        const dueFrames = this.vehicleCanBus.collectDueTxFrames(this.core.cycleCount);
+        for (const frame of dueFrames) {
+          this.peripherals.injectCanRxFrame(frame);
+        }
+        const nextDue = this.vehicleCanBus.getNextDueCycle();
+        const untilNextDue = Math.max(1, nextDue - this.core.cycleCount);
+        const chunk = Math.min(remaining, untilNextDue);
+        const outcome = this.core.step(chunk);
+        totalExecuted += outcome.cyclesExecuted;
+        remaining -= outcome.cyclesExecuted;
+        if (outcome.status === 'halted' || outcome.status === 'fault') {
+          return this.finishStep(outcome.status, totalExecuted, outcome.status);
+        }
+        if (outcome.cyclesExecuted === 0) {
+          break;
+        }
+      }
+      return this.finishStep('running', totalExecuted, 'none');
     }
 
     let cyclesExecuted = 0;
@@ -1113,6 +1183,7 @@ export class SimulationSession {
       inletLockCmdOn: pins.inletLockCmdOn,
       inletLocked: pins.inletLocked,
       inletLockStalled: pins.inletLockStalled,
+      vehicleCanState: this.vehicleCanBusEnabled ? this.vehicleCanBus.getState() : undefined,
       hardFault: this.buildHardFaultInfo(),
       watchVariables,
     };

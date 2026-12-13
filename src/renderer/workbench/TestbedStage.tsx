@@ -9,6 +9,7 @@ import {
 import { TIM0_CR_DC_LOW, TIM0_CR_PWM_EN } from '../../core/simulation/MemoryMap';
 import { SIMULATION_SPEED_OPTIONS } from '../../core/simulation/SimulationProtocol';
 import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
+import { createDefaultVehicleCanBusState } from '../../core/simulation/VehicleCanBusModel';
 import { TestbedPcbBoard } from './TestbedPcbBoard';
 import { buildTestbedBoardViewModel } from './testbedBoardModel';
 import { VerifyRegressionBanner } from './VerifyRegressionBanner';
@@ -22,6 +23,14 @@ import {
   type VerifyFeedbackOutcome,
   type VerifyFeedbackState,
 } from './verifyFeedbackModel';
+
+const VCU_GEAR_LABELS = ['P', 'R', 'N', 'D'] as const;
+const BMS_RELAY_LABELS = ['OPEN', 'CLOSED', 'WELDED'] as const;
+const OBC_STATE_LABELS = ['OFF', 'READY', 'CHARGING', 'FAULT'] as const;
+
+function formatSignedDeci(value: number, unit: string): string {
+  return `${(value / 10).toFixed(1)}${unit}`;
+}
 
 interface VoltagePreset {
   readonly label: string;
@@ -448,6 +457,8 @@ export function TestbedStage({
   const capabilities = getStageCapabilities({ activeStageId: stageId, stageProgress });
   const showAnalogPresets = capabilities.analogPresetsUnlocked;
   const showEvseFaultControls = capabilities.evseFaultControlsUnlocked;
+  const showVehicleCanCards = capabilities.canMonitorUnlocked;
+  const vehicleCan = snapshot.vehicleCanState ?? createDefaultVehicleCanBusState();
   const currentMa = snapshot.currentMa ?? 0;
   const tempC = snapshot.tempC ?? 25;
   const isOvercurrent = currentMa > 32000;
@@ -760,6 +771,52 @@ export function TestbedStage({
                 >
                   Over-Temp: {isOvertemp ? `${tempC}°C` : '25°C'}
                 </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showVehicleCanCards && (
+          <div className="cc-analog-presets" data-testid="testbed-vehicle-can-cards">
+            <div className="cc-preset-group">
+              <div className="cc-preset-header">
+                <span>VEHICLE CAN-FD (VCU / BMS / OBC)</span>
+              </div>
+              <div className="cc-testbed-leds">
+                <div className="cc-led-card" data-testid="testbed-vcu-card">
+                  <span>VCU (0x110)</span>
+                  <span className="cc-mono" data-testid="testbed-vcu-gear">
+                    Gear: {VCU_GEAR_LABELS[vehicleCan.vcu.gearPos] ?? 'P'}
+                  </span>
+                  <span className="cc-mono" data-testid="testbed-vcu-permit">
+                    Permit: {vehicleCan.vcu.chargePermission ? 'YES' : 'NO'}
+                  </span>
+                </div>
+                <div className="cc-led-card" data-testid="testbed-bms-card">
+                  <span>BMS (0x120)</span>
+                  <span className="cc-mono" data-testid="testbed-bms-pack">
+                    {formatSignedDeci(vehicleCan.bms.packVoltage01V, 'V')} ·{' '}
+                    {formatSignedDeci(vehicleCan.bms.packCurrent01A, 'A')}
+                  </span>
+                  <span className="cc-mono" data-testid="testbed-bms-limit">
+                    Max: {formatSignedDeci(vehicleCan.bms.maxChargeCurrent01A, 'A')}
+                  </span>
+                  <span className="cc-mono" data-testid="testbed-bms-relay">
+                    Relay: {BMS_RELAY_LABELS[vehicleCan.bms.dcRelayState] ?? 'OPEN'}
+                  </span>
+                </div>
+                <div className="cc-led-card" data-testid="testbed-obc-card">
+                  <span>OBC (0x130)</span>
+                  <span className="cc-mono" data-testid="testbed-obc-state">
+                    State: {OBC_STATE_LABELS[vehicleCan.obc.obcState] ?? 'OFF'}
+                  </span>
+                  <span className="cc-mono" data-testid="testbed-obc-current">
+                    AC: {formatSignedDeci(vehicleCan.obc.acPresentCurrent01A, 'A')}
+                  </span>
+                  <span className="cc-mono" data-testid="testbed-obc-temp">
+                    Temp: {vehicleCan.obc.obcTempC}°C
+                  </span>
+                </div>
               </div>
             </div>
           </div>

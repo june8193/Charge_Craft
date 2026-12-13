@@ -504,3 +504,221 @@ export function createCh4Can0GoldenProject(): {
     buildConfig,
   };
 }
+
+const GOLDEN_DBC_MATRIX_H = `#ifndef DBC_MATRIX_H
+#define DBC_MATRIX_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct {
+  uint8_t gear_pos;
+  bool charge_permission;
+  uint16_t vehicle_speed_01kph;
+} VcuStatus;
+
+typedef struct {
+  uint16_t pack_voltage_01v;
+  int16_t pack_current_01a;
+  uint16_t target_voltage_01v;
+  uint16_t max_charge_current_01a;
+  uint8_t dc_relay_state;
+  bool bms_fault;
+} BmsStatus;
+
+typedef struct {
+  uint8_t obc_state;
+  uint16_t ac_present_current_01a;
+  int16_t obc_temp_c;
+} ObcStatus;
+
+void dbc_decode_vcu_status(const uint8_t *bytes, VcuStatus *out);
+void dbc_decode_bms_status(const uint8_t *bytes, BmsStatus *out);
+void dbc_decode_obc_status(const uint8_t *bytes, ObcStatus *out);
+void dbc_encode_evcc_obc_cmd(uint8_t *bytes, bool obc_enable, uint16_t max_ac_current_01a);
+void dbc_encode_evcc_bms_cmd(
+  uint8_t *bytes,
+  uint8_t charge_mode,
+  bool dc_relay_req,
+  uint16_t evse_max_voltage_01v,
+  uint16_t evse_max_current_01a,
+  uint16_t evse_present_v_01v
+);
+
+#endif
+`;
+
+const GOLDEN_DBC_MATRIX_C = `#include "dbc_matrix.h"
+
+static uint16_t read_u16_le(const uint8_t *b) {
+  return (uint16_t)b[0] | ((uint16_t)b[1] << 8);
+}
+
+static uint16_t read_u16_be(const uint8_t *b) {
+  return ((uint16_t)b[0] << 8) | (uint16_t)b[1];
+}
+
+static void write_u16_le(uint8_t *b, uint16_t v) {
+  b[0] = (uint8_t)(v & 0xFFu);
+  b[1] = (uint8_t)((v >> 8) & 0xFFu);
+}
+
+static void write_u16_be(uint8_t *b, uint16_t v) {
+  b[0] = (uint8_t)((v >> 8) & 0xFFu);
+  b[1] = (uint8_t)(v & 0xFFu);
+}
+
+void dbc_decode_vcu_status(const uint8_t *bytes, VcuStatus *out) {
+  out->gear_pos = bytes[3] & 0x03u;
+  out->charge_permission = (bytes[3] & 0x04u) != 0u;
+  out->vehicle_speed_01kph = read_u16_be(&bytes[4]);
+}
+
+void dbc_decode_bms_status(const uint8_t *bytes, BmsStatus *out) {
+  out->pack_voltage_01v = read_u16_le(&bytes[3]);
+  uint16_t raw_current = read_u16_le(&bytes[5]);
+  out->pack_current_01a = (int16_t)((int32_t)raw_current - 4000);
+  out->target_voltage_01v = read_u16_be(&bytes[7]);
+  out->max_charge_current_01a = read_u16_le(&bytes[9]);
+  out->dc_relay_state = bytes[11] & 0x03u;
+  out->bms_fault = (bytes[11] & 0x04u) != 0u;
+}
+
+void dbc_decode_obc_status(const uint8_t *bytes, ObcStatus *out) {
+  out->obc_state = bytes[3] & 0x03u;
+  out->ac_present_current_01a = read_u16_le(&bytes[4]);
+  out->obc_temp_c = (int16_t)bytes[6] - 40;
+}
+
+void dbc_encode_evcc_obc_cmd(uint8_t *bytes, bool obc_enable, uint16_t max_ac_current_01a) {
+  for (uint8_t i = 0u; i < 12u; i++) {
+    bytes[i] = 0u;
+  }
+  bytes[3] = obc_enable ? 1u : 0u;
+  write_u16_le(&bytes[4], max_ac_current_01a);
+}
+
+void dbc_encode_evcc_bms_cmd(
+  uint8_t *bytes,
+  uint8_t charge_mode,
+  bool dc_relay_req,
+  uint16_t evse_max_voltage_01v,
+  uint16_t evse_max_current_01a,
+  uint16_t evse_present_v_01v
+) {
+  for (uint8_t i = 0u; i < 12u; i++) {
+    bytes[i] = 0u;
+  }
+  bytes[3] = (uint8_t)((charge_mode & 0x03u) | (dc_relay_req ? 0x04u : 0u));
+  write_u16_be(&bytes[4], evse_max_voltage_01v);
+  write_u16_le(&bytes[6], evse_max_current_01a);
+  write_u16_le(&bytes[8], evse_present_v_01v);
+}
+`;
+
+const GOLDEN_4_2_MAIN_C = `#include "can.h"
+#include "dbc_matrix.h"
+#include <mcu.h>
+
+static void words_to_bytes(const uint32_t *words, uint8_t *bytes, uint8_t byte_len) {
+  for (uint8_t i = 0u; i < byte_len; i++) {
+    bytes[i] = (uint8_t)((words[i / 4u] >> ((i % 4u) * 8u)) & 0xFFu);
+  }
+}
+
+static void bytes_to_words(const uint8_t *bytes, uint32_t *words, uint8_t word_count) {
+  for (uint8_t w = 0u; w < word_count; w++) {
+    uint8_t b = (uint8_t)(w * 4u);
+    words[w] = (uint32_t)bytes[b] |
+               ((uint32_t)bytes[b + 1u] << 8) |
+               ((uint32_t)bytes[b + 2u] << 16) |
+               ((uint32_t)bytes[b + 3u] << 24);
+  }
+}
+
+int main(void) {
+  GPIO->DIR = (1u << 1) | (1u << 2);
+  GPIO->OUT = 0u;
+  can0_init_heartbeat_filter(0x100u, 0x700u);
+
+  VcuStatus vcu = {0u, true, 0u};
+  BmsStatus bms = {3800u, 0, 4000u, 320u, 1u, false};
+  ObcStatus obc = {1u, 0u, 25};
+  bool has_vcu = false;
+  bool has_bms = false;
+
+  CanFdMessage msg;
+  uint8_t rx_bytes[64];
+  uint8_t tx_bytes[12];
+  uint32_t tx_words[3];
+
+  while (1) {
+    if (!can0_pop_rx(&msg)) {
+      continue;
+    }
+    words_to_bytes(msg.words, rx_bytes, 16u);
+    bool should_send = false;
+    if (msg.id == 0x110u) {
+      dbc_decode_vcu_status(rx_bytes, &vcu);
+      has_vcu = true;
+      should_send = has_bms;
+    } else if (msg.id == 0x120u) {
+      dbc_decode_bms_status(rx_bytes, &bms);
+      has_bms = true;
+      should_send = has_vcu;
+    } else if (msg.id == 0x130u) {
+      dbc_decode_obc_status(rx_bytes, &obc);
+      should_send = true;
+    }
+
+    if (should_send) {
+      bool fault = (vcu.gear_pos != 0u) || !vcu.charge_permission || bms.bms_fault || (obc.obc_temp_c > 85);
+      uint16_t clamped_current = bms.max_charge_current_01a;
+      if (clamped_current > 320u) {
+        clamped_current = 320u;
+      }
+      if (fault) {
+        clamped_current = 0u;
+        GPIO->BSRR = (1u << 17) | (1u << 2); /* STATUS_LED OFF, FAULT_LED ON */
+      } else {
+        GPIO->BSRR = (1u << 1) | (1u << 18); /* STATUS_LED ON, FAULT_LED OFF */
+      }
+
+      dbc_encode_evcc_obc_cmd(tx_bytes, !fault, clamped_current);
+      bytes_to_words(tx_bytes, tx_words, 3u);
+      can0_send_fd(0x210u, 9u, true, true, tx_words);
+
+      dbc_encode_evcc_bms_cmd(
+        tx_bytes,
+        fault ? 0u : 1u,
+        !fault,
+        bms.target_voltage_01v,
+        clamped_current,
+        bms.pack_voltage_01v
+      );
+      bytes_to_words(tx_bytes, tx_words, 3u);
+      can0_send_fd(0x220u, 9u, true, true, tx_words);
+    }
+  }
+  return 0;
+}
+`;
+
+export function createCh4DbcGoldenProject(): {
+  playerFiles: PlayerFileRecord[];
+  buildConfig: BuildConfiguration;
+} {
+  const baseFiles: PlayerFileRecord[] = [
+    { path: 'include/can.h', content: GOLDEN_CAN_H, mtimeSeq: 1 },
+    { path: 'src/can.c', content: GOLDEN_CAN_C, mtimeSeq: 2 },
+    { path: 'include/dbc_matrix.h', content: GOLDEN_DBC_MATRIX_H, mtimeSeq: 3 },
+    { path: 'src/dbc_matrix.c', content: GOLDEN_DBC_MATRIX_C, mtimeSeq: 4 },
+    { path: 'src/main.c', content: GOLDEN_4_2_MAIN_C, mtimeSeq: 5 },
+  ];
+  const buildConfig = createDefaultBuildConfiguration(baseFiles);
+  const makefile = createDefaultMakefile(buildConfig);
+  return {
+    playerFiles: [...baseFiles, { path: 'Makefile', content: makefile, mtimeSeq: 6 }],
+    buildConfig,
+  };
+}

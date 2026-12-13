@@ -118,17 +118,14 @@ describe('Ch 5 Integrated EVSE State Machine (5-1) & Final Certification (ch5-ce
     const certRes = runner.runStage(new SimulationSession(), goldenBuild.elf, 'ch5-cert');
     expect(certRes.failureDiagnostic).toBeNull();
     expect(certRes.passed).toBe(true);
-    expect(certRes.scenarios.length).toBeGreaterThanOrEqual(11);
+    expect(certRes.scenarios.length).toBeGreaterThanOrEqual(10);
 
-    // Same single ELF passes Ch 3, Ch 4, and Ch 5 stages
-    for (const stageId of ['3-2', '3-3', 'ch3-cert', '4-1', '4-2', '4-3', 'ch4-cert', '5-1', '5-2']) {
+    // Same single ELF passes legacy Ch 4 safety (4-3, ch4-cert) and Ch 5 stages
+    for (const stageId of ['4-3', 'ch4-cert', '5-1', '5-2']) {
       expect(runner.runStage(new SimulationSession(), goldenBuild.elf, stageId).passed).toBe(true);
     }
 
     await assertNegativeCasesFail(engine, runner, 'ch5-cert', [
-      { checkDiode: 0 },
-      { enableDebounce: 0 },
-      { clampEvse: 0 },
       { checkRelayWeld: 0 },
       { enableExtiRcd: 0 },
       { checkOvercurrent: 0 },

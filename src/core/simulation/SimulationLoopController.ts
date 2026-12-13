@@ -76,6 +76,9 @@ export class SimulationLoopController {
       case 'set_evcc_inlet_mode':
         this.session.setEvccInletMode(command.enabled);
         break;
+      case 'set_vehicle_can_bus_enabled':
+        this.session.setVehicleCanBusEnabled(command.enabled);
+        break;
       case 'set_evse_cp_pwm_duty':
         this.session.setEvseCpPwmDutyPermille(command.dutyPermille, command.periodCycles);
         break;

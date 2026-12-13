@@ -566,7 +566,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
       { stageId: '1-4', expectedLabel: 'UART0 데이터시트 바로가기', expectedSectionId: 'mcu-uart0' },
       { stageId: '1-5', expectedLabel: 'ADC0 데이터시트 바로가기', expectedSectionId: 'mcu-adc0' },
       { stageId: '2-3', expectedLabel: 'TIM0 데이터시트 바로가기', expectedSectionId: 'mcu-tim0' },
-      { stageId: '4-2', expectedLabel: 'EXTI 데이터시트 바로가기', expectedSectionId: 'mcu-exti' },
+      { stageId: '4-2', expectedLabel: 'CAN-FD DBC 규격서 바로가기', expectedSectionId: 'can-dbc-matrix' },
     ] as const;
 
     for (const testCase of cases) {

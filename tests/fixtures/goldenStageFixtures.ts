@@ -14,7 +14,11 @@ import {
   GOLDEN_TIM0_H,
 } from './ch2GoldenHal';
 import { createCh3GoldenProject } from './ch3GoldenFirmware';
-import { createCh4Can0GoldenProject, createCh4GoldenProject } from './ch4GoldenFirmware';
+import {
+  createCh4Can0GoldenProject,
+  createCh4DbcGoldenProject,
+  createCh4GoldenProject,
+} from './ch4GoldenFirmware';
 import { createCh5GoldenProject } from './ch5GoldenFirmware';
 
 export interface GoldenStageFixture {
@@ -479,7 +483,61 @@ export function buildGoldenFixtureForStage(
     case '4-1':
       return createCh4Can0GoldenProject();
     case '4-2':
-      return createCh4GoldenProject({
+      return createCh4DbcGoldenProject();
+    case 'b4': {
+      const ch4Dbc = createCh4DbcGoldenProject();
+      const b4Stage = registry.getStage('b4')!;
+      const injected = applyStageStarterFiles(
+        ch4Dbc.playerFiles,
+        ch4Dbc.buildConfig,
+        b4Stage.starterFiles,
+      );
+      const goldenB4C = `#include "b4_packed_lab.h"
+
+void b4_extract_unaligned(const uint8_t *rx_buf_at_offset1, B4DecodedFrame *out) {
+  out->charge_mode = rx_buf_at_offset1[8] & 0x03u;
+  out->evse_max_v_01v = (uint16_t)(((uint16_t)rx_buf_at_offset1[4] << 8) | (uint16_t)rx_buf_at_offset1[5]);
+  out->evse_max_i_01a = (uint16_t)((uint16_t)rx_buf_at_offset1[6] | ((uint16_t)rx_buf_at_offset1[7] << 8));
+}
+`;
+      const updated = injected.playerFiles.map((f) => {
+        if (f.path === 'src/b4_packed_lab.c') {
+          return { ...f, content: goldenB4C, mtimeSeq: f.mtimeSeq + 1 };
+        }
+        if (f.path === 'src/main.c') {
+          return {
+            ...f,
+            content: `#include "b4_packed_lab.h"\n${f.content.replace(
+              'dbc_decode_bms_status(rx_bytes, &bms);',
+              `dbc_decode_bms_status(rx_bytes, &bms);
+      {
+        B4DecodedFrame b4_check;
+        b4_extract_unaligned(&rx_bytes[3], &b4_check);
+        bms.target_voltage_01v = b4_check.evse_max_v_01v;
+        bms.max_charge_current_01a = b4_check.evse_max_i_01a;
+      }`,
+            )}`,
+            mtimeSeq: f.mtimeSeq + 1,
+          };
+        }
+        if (f.path === 'Makefile') {
+          return {
+            ...f,
+            content: f.content.replace(/^(OBJS\s*:=.*)$/m, '$1 build/src/b4_packed_lab.o'),
+            mtimeSeq: f.mtimeSeq + 1,
+          };
+        }
+        return f;
+      });
+      return {
+        ...ensureStage4Makefile(updated, 'b4', injected.buildConfig),
+      };
+    }
+    case '4-3':
+    case 'ch4-cert':
+      return createCh4GoldenProject();
+    case 'b3': {
+      const ch4 = createCh4GoldenProject({
         enableExtiRcd: 1,
         checkRelayWeld: 1,
         checkOvercurrent: 1,
@@ -488,11 +546,6 @@ export function buildGoldenFixtureForStage(
         checkWdtReset: 0,
         latchPermanentFault: 1,
       });
-    case '4-3':
-    case 'ch4-cert':
-      return createCh4GoldenProject();
-    case 'b3': {
-      const ch4 = buildGoldenFixtureForStage('4-2', registry);
       const b3Stage = registry.getStage('b3')!;
       const injected = applyStageStarterFiles(ch4.playerFiles, ch4.buildConfig!, b3Stage.starterFiles);
       const goldenB3C = [

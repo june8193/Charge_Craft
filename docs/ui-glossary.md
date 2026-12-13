@@ -73,6 +73,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **하드웨어 LED · 입출력 카드** | `STATUS LED (Pin 1)`, `FAULT LED (Pin 2)`, `S2 SWITCH (Pin 0)`, `INLET LOCK FB (Pin 8)` | `TestbedStage.tsx` (`.cc-testbed-leds`) | `B1` `2×2` 컴팩트 타일 그리드 기반 GPIO 출력 상태 시각화 카드 및 `INLET LOCK FB` 수동 `ON/OFF` 토글 버튼 |
 | **아날로그 전압 프리셋 패널** | `CP VOLTAGE (CH0)`, `PP VOLTAGE (CH1)` | `TestbedStage.tsx` (`VoltagePresetGroup`, `.cc-analog-presets`) | `340px` 사이드바 1열(`100%` 전체 폭) 카드에 배치된 ADC0 채널별 전압 프리셋 버튼 및 현재 mV 수치 표시 (스테이지 `1-5` 이후 표시) |
 | **EVSE · EVCC 인렛 상태 배지 · 결함 주입 패널** | `EVSE CP / PP STATE`, `INLET: LOCKED/LOCKING/UNLOCKED/STALL`, `S2: CLOSED (C)/OPEN (B)`, `DC (No PWM)`, `5% HLC`, `16% (10A)`, `25% (15A)`, `53.3% (32A)`, `Inlet Lock Stall`, `D1 Diode Short`, `Inject CP Glitch`, `RCD Trip`, `Relay Weld`, `Overcurrent`, `Over-Temp` | `TestbedStage.tsx` (`testbed-evse-controls`, `.cc-analog-presets`) | `340px` 사이드바 1열(`100%` 전체 폭) 카드에 배치된 IEC 61851-1 CP/PP 상태·PWM 듀티·차량 인렛 잠금·S2 스위치 상태 배지, 외부 EVSE CP PWM 듀티 프리셋 및 하드웨어 결함(인렛 잠금 구속 포함) 주입 토글/버튼 (Ch 3 이후 표시) |
+| **차량 CAN-FD (VCU · BMS · OBC) 상태 카드** | `VEHICLE CAN-FD (VCU / BMS / OBC)`, `VCU (0x110)` (`Gear`, `Permit`), `BMS (0x120)` (`V · A`, `Max`, `Relay`), `OBC (0x130)` (`State`, `AC`, `Temp`) | `TestbedStage.tsx` (`testbed-vehicle-can-cards`, `testbed-vcu-card`, `testbed-bms-card`, `testbed-obc-card`) | `340px` 사이드바에 배치된 가상 차량 CAN-FD 버스(`0x110 VCU_Status`, `0x120 BMS_Status`, `0x130 OBC_Status`) 실시간 텔레메트리 카드 (Stage `4-1` 이후 표시) |
 
 ### 에디터 · 파일 탐색기 · 하단 패널 (`ExplorerSidebar`, `CodeMirrorEditor`, `DiagnosticsDrawer`)
 

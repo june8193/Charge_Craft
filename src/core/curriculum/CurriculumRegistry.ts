@@ -126,6 +126,7 @@ const ACTIVE_PLAYABLE_STAGES = new Set<StageId>([
   'ch3-cert',
   '4-1',
   '4-2',
+  'b4',
   '4-3',
   'b3',
   'ch4-cert',

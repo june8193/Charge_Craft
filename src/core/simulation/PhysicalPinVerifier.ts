@@ -10,6 +10,11 @@ import {
 } from './MemoryMap';
 import { SimulationSession, type SimulationSnapshot } from './SimulationSession';
 import {
+  encodeBmsStatusFrame,
+  encodeObcStatusFrame,
+  encodeVcuStatusFrame,
+} from './VehicleCanBusModel';
+import {
   buildVerificationScenarioResults,
   type VerificationResult,
 } from './VerificationRunner';
@@ -39,9 +44,10 @@ export interface PhysicalPinInputState {
     dlc: number;
     fdf?: boolean;
     brs?: boolean;
-    data: readonly number[];
+    data: readonly number[] | Uint8Array;
   }[];
   canBusOff?: boolean;
+  strictAlignment?: boolean;
 }
 
 export interface PhysicalPinTim0Expectation {
@@ -69,6 +75,7 @@ export interface PhysicalPinObservation {
     fdf?: boolean;
     brs?: boolean;
     dataPrefix?: readonly number[];
+    dataSlice?: { offset: number; bytes: readonly number[] };
   }[];
 }
 
@@ -718,6 +725,230 @@ const STAGE_4_1_EVSE_SAFETY_SCENARIOS: readonly PhysicalPinScenario[] = [
 const STAGE_4_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   {
     id: 1,
+    name: '0x110/0x120 Intel LE & Motorola BE 혼합 디코딩 → 0x220 EVCC_BMS_Cmd 송신',
+    summary:
+      '0x110(VCU_Status)과 0x120(BMS_Status) 수신 후 TargetVoltage(BE 0x0FA0), MaxChargeCurrent(LE 0x00A0), PackVoltage(LE 0x0F55)를 Byte[3..] 오프셋으로 패킹해 0x220을 송신해야 합니다.',
+    manualSectionId: 'can-dbc-matrix',
+    steps: [
+      {
+        inputs: { powerReset: true },
+        runCycles: 20_000,
+      },
+      {
+        inputs: {
+          canRxFrames: [
+            encodeVcuStatusFrame({
+              gearPos: 0,
+              chargePermission: true,
+              vehicleSpeed01Kph: 0,
+            }),
+            encodeBmsStatusFrame({
+              packVoltage01V: 3925, // 0x0F55 LE
+              packCurrent01A: -150, // -15.0 A
+              targetVoltage01V: 4000, // 0x0FA0 BE
+              maxChargeCurrent01A: 160, // 0x00A0 LE
+              dcRelayState: 1,
+              bmsFault: false,
+            }),
+          ],
+        },
+        runCycles: 30_000,
+        observe: {
+          statusLedOn: true,
+          faultLedOn: false,
+          canTxContains: [
+            {
+              id: 0x220,
+              dlc: 9,
+              fdf: true,
+              brs: true,
+              // Byte[3]=0x05 (ChargeMode=1|DcRelayReq=1), Byte[4..5]=0x0F,0xA0 (BE), Byte[6..7]=0xA0,0x00 (LE), Byte[8..9]=0x55,0x0F (LE)
+              dataSlice: { offset: 3, bytes: [0x05, 0x0f, 0xa0, 0xa0, 0x00, 0x55, 0x0f] },
+            },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: 'Factor/Offset 스케일링 및 EVCC 32.0 A(320) 상한 클램핑',
+    summary:
+      'BMS MaxChargeCurrent_01A가 EVCC 정격(32.0 A = 320)을 초과(60.0 A = 600)하면 320(0x0140 LE)으로 클램핑해 0x210 EVCC_OBC_Cmd 및 0x220 EVCC_BMS_Cmd를 송신해야 합니다.',
+    manualSectionId: 'can-dbc-matrix',
+    steps: [
+      {
+        inputs: { powerReset: true },
+        runCycles: 20_000,
+      },
+      {
+        inputs: {
+          canRxFrames: [
+            encodeVcuStatusFrame({
+              gearPos: 0,
+              chargePermission: true,
+              vehicleSpeed01Kph: 0,
+            }),
+            encodeBmsStatusFrame({
+              packVoltage01V: 3800,
+              packCurrent01A: 0,
+              targetVoltage01V: 4000,
+              maxChargeCurrent01A: 600, // exceeds 320 -> clamp to 320 (0x0140 LE)
+              dcRelayState: 0,
+              bmsFault: false,
+            }),
+            encodeObcStatusFrame({
+              obcState: 1,
+              acPresentCurrent01A: 0,
+              obcTempC: 25,
+            }),
+          ],
+        },
+        runCycles: 30_000,
+        observe: {
+          statusLedOn: true,
+          faultLedOn: false,
+          canTxContains: [
+            {
+              id: 0x210,
+              dlc: 9,
+              fdf: true,
+              brs: true,
+              dataSlice: { offset: 3, bytes: [0x01, 0x40, 0x01] },
+            },
+            {
+              id: 0x220,
+              dlc: 9,
+              fdf: true,
+              brs: true,
+              dataSlice: { offset: 6, bytes: [0x40, 0x01] },
+            },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: 3,
+    name: '0x130 OBC_Status 음수 오프셋(-40 °C) 경계 및 >85 °C 과온도 차단',
+    summary:
+      'raw=0(-40 °C)은 정상 저온으로 ObcEnable=1을 유지하고, raw=135(+95 °C)은 과온도(>85 °C)로 판정해 ObcEnable=0 및 FAULT_LED 점등으로 차단해야 합니다.',
+    manualSectionId: 'can-dbc-matrix',
+    steps: [
+      {
+        inputs: { powerReset: true },
+        runCycles: 20_000,
+      },
+      {
+        inputs: {
+          canRxFrames: [
+            encodeVcuStatusFrame({ gearPos: 0, chargePermission: true, vehicleSpeed01Kph: 0 }),
+            encodeBmsStatusFrame({
+              packVoltage01V: 3700,
+              packCurrent01A: 0,
+              targetVoltage01V: 4000,
+              maxChargeCurrent01A: 250,
+              dcRelayState: 1,
+              bmsFault: false,
+            }),
+            encodeObcStatusFrame({
+              obcState: 1,
+              acPresentCurrent01A: 0,
+              obcTempC: -40, // raw=0, valid cold boundary
+            }),
+          ],
+        },
+        runCycles: 30_000,
+        observe: {
+          statusLedOn: true,
+          faultLedOn: false,
+          canTxContains: [
+            {
+              id: 0x210,
+              dlc: 9,
+              fdf: true,
+              brs: true,
+              dataSlice: { offset: 3, bytes: [0x01, 0xfa, 0x00] },
+            },
+          ],
+        },
+      },
+      {
+        inputs: {
+          canRxFrames: [
+            encodeObcStatusFrame({
+              obcState: 2,
+              acPresentCurrent01A: 250,
+              obcTempC: 60, // raw=100, still <= 85 C (catches missing -40 offset!)
+            }),
+          ],
+        },
+        runCycles: 30_000,
+        observe: {
+          statusLedOn: true,
+          faultLedOn: false,
+          canTxContains: [
+            {
+              id: 0x210,
+              dlc: 9,
+              fdf: true,
+              brs: true,
+              dataSlice: { offset: 3, bytes: [0x01, 0xfa, 0x00] },
+            },
+          ],
+        },
+      },
+      {
+        inputs: {
+          canRxFrames: [
+            encodeObcStatusFrame({
+              obcState: 2,
+              acPresentCurrent01A: 250,
+              obcTempC: 95, // raw=135 > 85 C -> fault!
+            }),
+          ],
+        },
+        runCycles: 30_000,
+        observe: {
+          statusLedOn: false,
+          faultLedOn: true,
+          canTxContains: [
+            {
+              id: 0x210,
+              dlc: 9,
+              fdf: true,
+              brs: true,
+              dataSlice: { offset: 3, bytes: [0x00, 0x00, 0x00] },
+            },
+          ],
+        },
+      },
+    ],
+  },
+];
+
+const STAGE_B4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = STAGE_4_2_PHYSICAL_SCENARIOS.map(
+  (scenario, idx) => ({
+    ...scenario,
+    id: idx + 1,
+    manualSectionId: 'c-packed-unaligned-guide',
+    steps: scenario.steps.map((step, sIdx) =>
+      sIdx === 0
+        ? {
+            ...step,
+            inputs: {
+              ...step.inputs,
+              strictAlignment: true,
+            },
+          }
+        : step,
+    ),
+  }),
+);
+
+const STAGE_4_2_LEGACY_SAFETY_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
     name: 'RCD 누전 트립 시 ISR_EXTI 즉시 차단 및 영구 State F 래치',
     summary: 'RCD 트립 발생 시 ISR_EXTI가 즉시 선점해 코일을 차단하고 영구 State F(-12V)를 래치해야 합니다.',
     manualSectionId: 'mcu-exti',
@@ -944,7 +1175,7 @@ const TIER1_FAULT_RECOVERY_SCENARIO: PhysicalPinScenario = {
 
 const STAGE_4_4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   ...STAGE_4_1_EVSE_SAFETY_SCENARIOS,
-  ...STAGE_4_2_PHYSICAL_SCENARIOS,
+  ...STAGE_4_2_LEGACY_SAFETY_SCENARIOS,
   ...STAGE_4_3_PHYSICAL_SCENARIOS,
   TIER1_FAULT_RECOVERY_SCENARIO,
 ].map((scenario, idx) => ({
@@ -1141,6 +1372,9 @@ export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalP
   if (normalized === '4-2') {
     return STAGE_4_2_PHYSICAL_SCENARIOS;
   }
+  if (normalized === 'b4') {
+    return STAGE_B4_PHYSICAL_SCENARIOS;
+  }
   if (normalized === '4-3') {
     return STAGE_4_3_PHYSICAL_SCENARIOS;
   }
@@ -1208,6 +1442,9 @@ function applyPhysicalInputs(session: SimulationSession, inputs?: PhysicalPinInp
   }
   if (inputs.canBusOff !== undefined) {
     session.setCanBusOff(inputs.canBusOff);
+  }
+  if (inputs.strictAlignment !== undefined) {
+    session.setStrictAlignment(inputs.strictAlignment);
   }
   if (inputs.canRxFrames !== undefined) {
     for (const f of inputs.canRxFrames) {
@@ -1458,6 +1695,13 @@ function checkCanTxObservation(
         if (expected.dataPrefix) {
           for (let i = 0; i < expected.dataPrefix.length; i++) {
             if (f.dataBytes[i] !== expected.dataPrefix[i]) {
+              return false;
+            }
+          }
+        }
+        if (expected.dataSlice) {
+          for (let i = 0; i < expected.dataSlice.bytes.length; i++) {
+            if (f.dataBytes[expected.dataSlice.offset + i] !== expected.dataSlice.bytes[i]) {
               return false;
             }
           }

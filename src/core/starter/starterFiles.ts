@@ -430,6 +430,40 @@ void b3_filter_step(B3FilterState *state, uint16_t raw_current_adc, uint16_t raw
 `,
 };
 
+export const STAGE_B4_STARTER_FILES: Record<string, string> = {
+  'include/b4_packed_lab.h': `#ifndef B4_PACKED_LAB_H
+#define B4_PACKED_LAB_H
+
+#include <stdint.h>
+
+typedef struct {
+  uint8_t charge_mode;
+  uint16_t evse_max_v_01v;
+  uint16_t evse_max_i_01a;
+} B4DecodedFrame;
+
+void b4_extract_unaligned(const uint8_t *rx_buf_at_offset1, B4DecodedFrame *out);
+
+#endif
+`,
+  'src/b4_packed_lab.c': `#include "b4_packed_lab.h"
+
+// TODO:
+// 1) Makefile OBJS에 build/src/b4_packed_lab.o를 포함하세요.
+// 2) rx_buf_at_offset1은 비정렬(홀수) 주소일 수 있습니다.
+//    아래처럼 uint16_t* 포인터 캐스팅으로 역참조하면 RV32IM에서 unaligned_access HardFault가 발생합니다.
+//    바이트 단위 시프트/OR 또는 memcpy로 비정렬 주소에서도 안전하게 추출하도록 수정하세요.
+void b4_extract_unaligned(const uint8_t *rx_buf_at_offset1, B4DecodedFrame *out) {
+  out->charge_mode = rx_buf_at_offset1[8] & 0x03u;
+  const uint16_t *p_v = (const uint16_t *)&rx_buf_at_offset1[4];
+  const uint16_t *p_i = (const uint16_t *)&rx_buf_at_offset1[6];
+  uint16_t raw_v = *p_v; /* HardFault 위험! (Byte[7] 홀수 주소) */
+  out->evse_max_v_01v = (uint16_t)((raw_v >> 8) | (raw_v << 8));
+  out->evse_max_i_01a = *p_i; /* HardFault 위험! (Byte[9] 홀수 주소) */
+}
+`,
+};
+
 export {
   getSystemOverlayFilesForStage,
   isBuildStage2,

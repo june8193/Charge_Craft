@@ -666,7 +666,10 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         const activeStageId = session.getSnapshot().activeStageId;
         const isEvccInletStage =
           getStagePolicy(activeStageId).rank >= getStagePolicy('3-2').rank;
+        const isVehicleCanStage =
+          getStageCapabilities({ activeStageId, stageProgress: session.getSnapshot().stageProgress }).canMonitorUnlocked;
         simClientRef.current?.setEvccInletMode(isEvccInletStage);
+        simClientRef.current?.setVehicleCanBusEnabled(isVehicleCanStage);
         if (isEvccInletStage) {
           simClientRef.current?.setCpVoltageMv(9000);
           simClientRef.current?.setEvseCpPwmDutyPermille(533);

@@ -31,6 +31,7 @@ const EXPECTED_NON_TUTORIAL_STAGE_IDS = [
   'ch3-cert',
   '4-1',
   '4-2',
+  'b4',
   'b3',
   '4-3',
   'ch4-cert',
@@ -39,9 +40,9 @@ const EXPECTED_NON_TUTORIAL_STAGE_IDS = [
 ] as const;
 
 describe('StageDefinition intro contract', () => {
-  it('covers all 24 non-0-1 playable stages with non-empty headline, oneLiner, 3 bullets, and goal distinct from briefing summary', () => {
+  it('covers all 25 non-0-1 playable stages with non-empty headline, oneLiner, 3 bullets, and goal distinct from briefing summary', () => {
     const nonTutorialStageIds = Object.keys(STAGE_DEFINITIONS).filter((id) => id !== DEFAULT_STAGE_ID);
-    expect(nonTutorialStageIds).toHaveLength(24);
+    expect(nonTutorialStageIds).toHaveLength(25);
     expect(new Set(nonTutorialStageIds)).toEqual(new Set(EXPECTED_NON_TUTORIAL_STAGE_IDS));
     expect(STAGE_DEFINITIONS[DEFAULT_STAGE_ID].intro).toBeUndefined();
 
@@ -121,7 +122,7 @@ describe('buildStageGoalDialogViewModel', () => {
   });
 
   it('classifies all catalog bonus, cert, and normal stages without regex guessing on unknown IDs', () => {
-    for (const bonusId of ['b1', 'b2', 'b3'] as const) {
+    for (const bonusId of ['b1', 'b2', 'b3', 'b4'] as const) {
       const vm = buildStageGoalDialogViewModel(STAGE_DEFINITIONS[bonusId], false);
       expect(vm.category).toBe('bonus');
       expect(vm.categoryBadge).toBe(`Stage ${bonusId} · BONUS`);

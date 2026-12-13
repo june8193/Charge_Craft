@@ -261,6 +261,10 @@ export class SimulationClient {
     this.transport.send({ type: 'set_evcc_inlet_mode', enabled });
   }
 
+  setVehicleCanBusEnabled(enabled: boolean): void {
+    this.transport.send({ type: 'set_vehicle_can_bus_enabled', enabled });
+  }
+
   setEvseCpPwmDutyPermille(dutyPermille: number | null, periodCycles?: number): void {
     this.transport.send({ type: 'set_evse_cp_pwm_duty', dutyPermille, periodCycles });
   }

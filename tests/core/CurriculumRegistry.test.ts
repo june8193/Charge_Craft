@@ -455,6 +455,7 @@ describe('CurriculumRegistry', () => {
       b1: { status: 'cleared' },
       b2: { status: 'cleared' },
       b3: { status: 'cleared' },
+      b4: { status: 'cleared' },
     } as const;
     for (const tab of registry.getManualTabs().filter((t) => t.id !== 'concepts')) {
       const sections = registry.getManualSectionsByTab(tab.id, 'ch5-cert', allBonusCleared);
@@ -496,7 +497,7 @@ describe('CurriculumRegistry', () => {
         }
       }
     }
-    expect(registry.getStage('4-2')?.defaultManualSectionId).toBe('mcu-exti');
+    expect(registry.getStage('4-2')?.defaultManualSectionId).toBe('can-dbc-matrix');
     expect(registry.getStage('4-3')?.defaultManualSectionId).toBe('mcu-wdt');
   });
 
@@ -542,6 +543,7 @@ describe('CurriculumRegistry', () => {
       b1: { status: 'cleared' },
       b2: { status: 'cleared' },
       b3: { status: 'cleared' },
+      b4: { status: 'cleared' },
     });
     expect(allAtCh5.every((c) => c.unlocked && !c.displayTitle.includes('🔒'))).toBe(true);
 

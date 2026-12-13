@@ -11,6 +11,7 @@ import {
   STAGE_B1_STARTER_FILES,
   STAGE_B2_STARTER_FILES,
   STAGE_B3_STARTER_FILES,
+  STAGE_B4_STARTER_FILES,
 } from '../starter/starterFiles';
 
 export type ManualTabId = 'mcu' | 'iec' | 'c-guide' | 'concepts';
@@ -1628,6 +1629,99 @@ int is_overcurrent_safe(float current_a) {
       },
     ],
   },
+  {
+    id: 'can-dbc-matrix',
+    tabId: 'iec',
+    title: '차량 CAN-FD DBC 매트릭스 (VCU · BMS · OBC)',
+    unlocked: false,
+    unlockedFromStage: '4-2',
+    keywords: ['DBC', 'VCU', 'BMS', 'OBC', '0x110', '0x120', '0x130', '0x210', '0x220', 'Little-Endian', 'Big-Endian', 'Motorola', 'Intel', 'Offset', 'Factor'],
+    summary:
+      '차량 내부 CAN-FD 버스(0x110 VCU_Status, 0x120 BMS_Status, 0x130 OBC_Status, 0x210 EVCC_OBC_Cmd, 0x220 EVCC_BMS_Cmd)의 바이트 오프셋, Intel Little-Endian / Motorola Big-Endian 배치, Factor/Offset 스케일링 규격서입니다.',
+    paragraphs: [
+      '1) E2E 헤더 예약 영역(Byte[0..2]): 모든 차량 CAN-FD 프레임의 Byte[0..1]은 AUTOSAR E2E Profile 5 CRC-16, Byte[2]는 8-bit Alive Counter를 위해 예약되어 있습니다. 따라서 DBC 사용자 시그널 페이로드는 항상 Byte[3]부터 시작합니다.',
+      '2) Intel Little-Endian(LE) vs Motorola Big-Endian(BE): 16비트 시그널을 바이트 배열에 패킹/언패킹할 때 Intel LE는 낮은 주소에 하위 바이트(LSB)를, Motorola BE는 낮은 주소에 상위 바이트(MSB)를 배치합니다. 예: 4000(0x0FA0) -> LE [0xA0, 0x0F], BE [0x0F, 0xA0].',
+      '3) Factor / Offset 스케일링 및 음수 오프셋 경계: 물리값 = raw * Factor + Offset, 역변환은 raw = (물리값 - Offset) / Factor입니다. 0x120 PackCurrent_01A는 Factor 0.1 A/bit, Offset -400.0 A(raw = current_01A + 4000)이며, 0x130 ObcTemp_C는 Factor 1 °C/bit, Offset -40 °C(raw = tempC + 40, raw=0이면 -40 °C)입니다.',
+      '4) 상한 클램핑 및 열 보호: EVCC는 BMS 허용 전류(MaxChargeCurrent_01A)와 EVCC/EVSE 정격(32.0 A = 320) 중 최솟값으로 상한을 클램핑해 0x210 MaxAcCurrent_01A 및 0x220 EvseMaxCurrent_01A를 송신하며, OBC 온도 > 85 °C(raw > 125) 또는 BMS 결함 시 ObcEnable=0 및 FAULT_LED 점등으로 차단합니다.',
+      '5) 차량 DBC 프레임 맵 요약:\n' +
+        '- 0x110 VCU_Status (DLC 9 / 12B, 20 ms): Byte[3][1:0] GearPos(P=0,R=1,N=2,D=3), Byte[3][2] ChargePermission, Byte[4..5] VehicleSpeed_01kph (BE)\n' +
+        '- 0x120 BMS_Status (DLC 10 / 16B, 20 ms): Byte[3..4] PackVoltage_01V (LE), Byte[5..6] PackCurrent_01A (LE, Offset -400.0A), Byte[7..8] TargetVoltage_01V (BE), Byte[9..10] MaxChargeCurrent_01A (LE), Byte[11][1:0] DcRelayState(0=OPEN,1=CLOSED,2=WELDED), Byte[11][2] BmsFault\n' +
+        '- 0x130 OBC_Status (DLC 9 / 12B, 50 ms): Byte[3][1:0] ObcState(0=OFF,1=READY,2=CHARGING,3=FAULT), Byte[4..5] AcPresentCurrent_01A (LE), Byte[6] ObcTemp_C (uint8, Offset -40 °C)\n' +
+        '- 0x210 EVCC_OBC_Cmd (DLC 9 / 12B, 50 ms): Byte[3][0] ObcEnable, Byte[4..5] MaxAcCurrent_01A (LE)\n' +
+        '- 0x220 EVCC_BMS_Cmd (DLC 9 / 12B, 20 ms): Byte[3][1:0] ChargeMode(0=NONE,1=AC,2=DC), Byte[3][2] DcRelayReq, Byte[4..5] EvseMaxVoltage_01V (BE), Byte[6..7] EvseMaxCurrent_01A (LE), Byte[8..9] EvsePresentV_01V (LE)',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'EVCC ↔ VCU / BMS / OBC CAN-FD 데이터 흐름',
+        code: `flowchart LR
+  VCU["0x110 VCU_Status (20ms)"] -->|GearPos, Permit, Speed BE| EVCC["EVCC DBC Codec"]
+  BMS["0x120 BMS_Status (20ms)"] -->|PackV/I LE, TargetV BE, MaxI LE| EVCC
+  OBC["0x130 OBC_Status (50ms)"] -->|State, AcI LE, Temp -40C| EVCC
+  EVCC -->|0x210 EVCC_OBC_Cmd| OBC
+  EVCC -->|0x220 EVCC_BMS_Cmd| BMS`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'Intel LE / Motorola BE 코덱 및 -40 °C 오프셋 변환 예제',
+        code: `#include <stdint.h>
+
+static inline uint16_t read_u16_le(const uint8_t *b) {
+  return (uint16_t)b[0] | ((uint16_t)b[1] << 8);
+}
+
+static inline uint16_t read_u16_be(const uint8_t *b) {
+  return ((uint16_t)b[0] << 8) | (uint16_t)b[1];
+}
+
+static inline void write_u16_le(uint8_t *b, uint16_t v) {
+  b[0] = (uint8_t)(v & 0xFFu);
+  b[1] = (uint8_t)((v >> 8) & 0xFFu);
+}
+
+static inline void write_u16_be(uint8_t *b, uint16_t v) {
+  b[0] = (uint8_t)((v >> 8) & 0xFFu);
+  b[1] = (uint8_t)(v & 0xFFu);
+}
+
+/* 0x130 Byte[6]: raw = temp_c + 40 (raw=0 => -40 C) */
+static inline int16_t decode_obc_temp_c(uint8_t raw) {
+  return (int16_t)raw - 40;
+}`,
+      },
+    ],
+  },
+  {
+    id: 'c-packed-unaligned-guide',
+    tabId: 'c-guide',
+    title: '구조체 패킹(__attribute__((packed)))과 비정렬 접근의 함정',
+    unlocked: false,
+    unlockedFromStage: 'b4',
+    keywords: ['packed', 'unaligned', 'HardFault', 'alignment', 'memcpy', 'RV32IM'],
+    summary:
+      'RISC-V RV32IM에서 비정렬(Unaligned) 16/32비트 포인터 역참조가 unaligned_access HardFault를 일으키는 원인과 바이트 단위 시프트/OR 또는 memcpy 기반 안전 추출 기법을 다룹니다.',
+    paragraphs: [
+      '1) 구조체 패딩(Padding)과 __attribute__((packed)): 일반 C struct는 멤버 정렬을 위해 컴파일러가 중간에 빈 패딩 바이트를 삽입합니다. 통신 프레임(Byte[3..N])을 그대로 매핑하려고 __attribute__((packed))를 붙이면 패딩은 사라지지만, 멤버의 메모리 주소가 2바이트(halfword) 또는 4바이트(word) 정렬을 어기게 됩니다.',
+      '2) 포인터 캐스팅 & 멤버 주소 추출(&packed->field)의 위험: RV32IM 아키텍처는 16비트 로드(lh/lhu)는 2바이트 정렬, 32비트 로드(lw)는 4바이트 정렬을 요구합니다. uint8_t *buf의 홀수 오프셋을 (const uint16_t *)&buf[1]로 캐스팅하거나 packed 구조체 멤버의 주소를 uint16_t*로 넘겨 역참조하면 즉시 unaligned_access HardFault가 발생합니다.',
+      '3) 안전한 해결책: 통신 버퍼 파싱에서는 항상 바이트 단위 시프트/OR((uint16_t)b[0] | ((uint16_t)b[1] << 8)) 또는 memcpy(&val, &buf[offset], sizeof(val))를 사용하세요. 컴파일러는 정렬 여부를 알 수 없는 바이트 접근을 안전한 lbu 명령어로 변환합니다.',
+    ],
+    codeExamples: [
+      {
+        label: '비정렬 포인터 역참조(HardFault) vs 바이트 시프트 안전 추출',
+        code: `#include <stdint.h>
+
+/* BAD: buf가 홀수 주소일 때 RV32IM HardFault 유발 */
+uint16_t read_u16_unsafe(const uint8_t *buf) {
+  return *(const uint16_t *)buf;
+}
+
+/* GOOD: 어떤 주소 정렬에서도 HardFault 없이 동작 */
+uint16_t read_u16_le_safe(const uint8_t *buf) {
+  return (uint16_t)buf[0] | ((uint16_t)buf[1] << 8);
+}`,
+      },
+    ],
+  },
 ];
 
 export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
@@ -2884,62 +2978,126 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
   '4-2': {
     id: '4-2',
     chapterId: 'ch4',
-    title: '4-2. EXTI RCD & 과전류/과온도 차단',
+    title: '4-2. VCU·BMS·OBC DBC 매트릭스 & 엔디안 코덱',
+    scenarioRev: 2,
     starterFiles: {},
-    defaultManualSectionId: 'mcu-exti',
+    defaultManualSectionId: 'can-dbc-matrix',
     intro: {
-      headline: 'EXTI 누전 차단 및 과전류·과온도 보호',
-      oneLiner: '고우선순위 EXTI 인터럽트와 ADC0 감시로 감전·과열 위험을 즉각 차단합니다.',
+      headline: '차량 CAN-FD DBC 매트릭스 직렬화 · 역직렬화',
+      oneLiner: 'Intel Little-Endian과 Motorola Big-Endian이 혼재된 VCU·BMS·OBC CAN-FD 프레임을 정확히 인코딩/디코딩합니다.',
       bullets: [
-        'IRQ_CTRL 최고 우선순위(0) ISR_EXTI로 RCD 누전 트립 즉시 선점 차단',
-        'ADC0 CH2(>35 A 과전류) 및 CH3(>85 °C NTC 과온도) 임계 초과 감지',
-        '결함 발생 시 즉시 코일 차단 후 영구 State F(-12V) Fault Latch 진입',
+        '0x110 VCU_Status / 0x120 BMS_Status / 0x130 OBC_Status 수신 및 시그널 추출',
+        'Intel LE / Motorola BE 16-bit 바이트 오더 및 Factor(0.1)·Offset(-400.0A, -40°C) 변환',
+        'EVCC 최대 전류(32.0 A) 클램핑 후 0x210 EVCC_OBC_Cmd / 0x220 EVCC_BMS_Cmd 송신',
       ],
-      goal: '전기·열적 위험을 밀리초 지연 없이 차단하는 다중 안전 인터록을 구축하세요.',
+      goal: '엔디안·스케일링 오류 없이 차량 내부 제어기와 안전하게 충전 지령을 주고받는 DBC 코덱을 완성하세요.',
     },
     functionStub: [
-      '// 4-2: EXTI(0x4000_6000) RCD 고우선순위 즉시 차단 및 ADC0 과전류(CH2)/과온도(CH3) 보호를 구현하세요.',
-      '// 1) EXTI CR(EN|RISING), IER=1, IRQ_CTRL PRIO0에서 EXTI(IRQ2) 최고 우선순위(0) 설정 및 ISR_EXTI 구현',
-      '// 2) RCD 트립 시 ISR_EXTI에서 즉시 코일 OFF + State F(-12V) 영구 래치',
-      '// 3) ADC0 CH2(20 mA/LSB) 과전류(>35 A) 및 CH3(20 mV/°C + 500 mV) 과온도(>85 °C) 차단 및 영구 래치',
+      '// 4-2: VCU(0x110), BMS(0x120), OBC(0x130) 수신 및 EVCC_OBC_Cmd(0x210), EVCC_BMS_Cmd(0x220) 송신 코덱을 구현하세요.',
+      '// 1) Byte[0..2]는 E2E 헤더 예약 영역이므로 모든 시그널은 Byte[3]부터 배치됩니다.',
+      '// 2) Motorola BE(TargetVoltage_01V, EvseMaxVoltage_01V)와 Intel LE(MaxChargeCurrent_01A, MaxAcCurrent_01A)를 구분해 처리하세요.',
+      '// 3) OBC 온도(Offset -40 C) > 85 C 또는 BMS 결함/비-P 기어 시 ObcEnable=0 및 FAULT_LED 점등으로 차단하세요.',
     ].join('\n'),
     briefing: {
       context:
-        '누전(RCD 트립)은 메인 루프 폴링을 기다릴 여유가 없는 즉각적인 감전 위험입니다. 고우선순위 EXTI 인터럽트(ISR_EXTI)로 즉시 코일을 차단하고, ADC0 채널 2(전류)와 채널 3(NTC 온도)을 감시해 과전류·과온도 시 영구 State F로 래치하세요.',
+        '실제 자동차 CAN-FD 네트워크에서는 제어기 제조사·레거시 호환에 따라 한 프레임 안에도 Intel Little-Endian과 Motorola Big-Endian 시그널이 공존하며, 음수 물리값을 부호 없는 바이트에 담기 위해 Offset(-400.0 A, -40 °C)을 사용합니다.',
       summary:
-        'RCD 트립 발생 시 최고 우선순위 ISR_EXTI가 즉시 컨택터를 차단하고 영구 State F를 래치하며, ADC0 과전류(>35 A) 및 과온도(>85 °C) 감지 시에도 동일하게 차단·래치하세요.',
+        '0x110(VCU)·0x120(BMS)·0x130(OBC) 프레임을 수신해 기어/충전 허가, 팩 전압/전류, 목표 전압(BE), 허용 전류(LE), OBC 온도(Offset -40 °C)를 디코딩하고, 상한(32.0 A) 클램핑 및 안전 조건을 반영해 0x210(EVCC_OBC_Cmd)과 0x220(EVCC_BMS_Cmd)으로 응답하세요.',
       constraints: [
-        'EXTI->CR에 EN|RISING을 설정하고 EXTI->IER 및 IRQ_CTRL(IRQ2, 우선순위 0)을 활성화해 ISR_EXTI가 즉시 선점해야 합니다.',
-        'ISR_EXTI 진입 시 즉시 CONTACTOR_COIL OFF, FAULT_LED ON, TIM0 DC_LOW(-12V) 및 영구 Fault Latch를 설정하고 EXTI->SR / IRQ_CTRL->IPR을 W1C 클리어해야 합니다.',
-        'ADC0 CH2(전류, raw * 20 mA) > 35,000 mA 또는 CH3(온도, raw > 2200 mV ≈ 85 °C) 감지 시 즉시 차단 및 영구 Fault Latch에 진입해야 합니다.',
+        'Byte[0..2]는 추후 E2E Profile 5 헤더를 위해 예약되어 있으므로 모든 DBC 시그널은 Byte[3] 오프셋부터 인코딩/디코딩해야 합니다.',
+        '0x220 EvseMaxVoltage_01V(Byte[4..5])는 Motorola Big-Endian, EvseMaxCurrent_01A(Byte[6..7])와 0x210 MaxAcCurrent_01A(Byte[4..5])는 Intel Little-Endian으로 기록해야 합니다.',
+        '허용 전류는 BMS MaxChargeCurrent_01A와 EVCC 정격 상한(320 = 32.0 A) 중 최솟값으로 클램핑해야 하며, Gear!=P, ChargePermission==0, BmsFault==1, 또는 ObcTemp_C > 85 °C(raw > 125) 시 ObcEnable=0, MaxAcCurrent=0, FAULT_LED ON으로 전환해야 합니다.',
       ],
     },
     checklist: [
-      { id: '4-2-exti-rcd', label: 'RCD 트립 시 ISR_EXTI 고우선순위 선점 및 즉시 코일 차단' },
-      { id: '4-2-overcurrent', label: 'ADC0 CH2 과전류(>35 A) 감지 및 차단' },
-      { id: '4-2-overtemp', label: 'ADC0 CH3 NTC 과온도(>85 °C) 감지 및 영구 State F 래치' },
+      { id: '4-2-le-be', label: '0x110/0x120 수신 후 Intel LE·Motorola BE 혼합 패킹으로 0x220 EVCC_BMS_Cmd 송신' },
+      { id: '4-2-clamp', label: 'BMS MaxChargeCurrent_01A 상한(32.0 A = 320) 클램핑 및 0x210 MaxAcCurrent_01A 반영' },
+      { id: '4-2-temp-offset', label: '0x130 ObcTemp_C(-40 °C 오프셋) 디코딩 및 >85 °C 과온도 차단' },
     ],
     hints: [
       {
         tier: 1,
-        title: '1단계: EXTI 및 IRQ_CTRL 설정',
+        title: '1단계: Byte[3] 시작 오프셋 & LE/BE 구분',
         penalty: 0,
-        manualSectionId: 'mcu-exti',
-        body: 'EXTI->CR에 EN(bit 0)과 RISING(bit 1)을 설정하고 EXTI->IER = 1, IRQ_CTRL->PRIO0에서 IRQ2 우선순위를 0으로 설정한 뒤 IRQ_CTRL->IER bit 2와 __enable_irq()를 활성화하세요.',
+        manualSectionId: 'can-dbc-matrix',
+        body: 'CAN0_RX_DATA[0..15] 워드 배열을 uint8_t 바이트 배열로 옮겨 Byte[3]부터 시그널을 읽으세요. Motorola BE는 상위 바이트가 먼저(b[0]<<8 | b[1]), Intel LE는 하위 바이트가 먼저(b[0] | b[1]<<8) 옵니다.',
       },
       {
         tier: 2,
-        title: '2단계: ADC0 전류·온도 선형 스케일',
+        title: '2단계: 상한 클램핑 및 Offset 변환',
         penalty: 0,
-        manualSectionId: 'mcu-adc0',
-        body: 'ADC0 CH2는 20 mA/LSB이므로 raw > 1750이면 35 A 초과입니다. CH3는 temp_c * 20 + 500 mV이므로 raw > 2200이면 85 °C 초과입니다.',
+        manualSectionId: 'can-dbc-matrix',
+        body: '목표 전류는 (bms_max_01a > 320u) ? 320u : bms_max_01a로 클램핑하고, OBC 온도는 int16_t temp_c = (int16_t)rx_bytes[6] - 40으로 복원하세요. raw=0은 -40 °C(정상), raw=135는 +95 °C(과온도)입니다.',
       },
       {
         tier: 3,
-        title: '3단계: ISR_EXTI W1C 클리어 및 영구 래치 공유',
+        title: '3단계: 안전 판정 및 0x210/0x220 송신 구조',
         penalty: 0,
-        manualSectionId: 'iec-fault-latch',
-        body: 'ISR_EXTI 안에서 영구 폴트 플래그를 세트하고 EXTI->SR = 1과 IRQ_CTRL->IPR = (1 << 2)를 W1C로 지우세요. 과전류·과온도도 동일한 영구 래치 헬퍼를 호출하면 됩니다.',
+        manualSectionId: 'can-dbc-matrix',
+        body: 'CAN0->FILT0_MASK = 0x700u, FILT0_ID = 0x100u로 0x110/0x120/0x130을 모두 수신한 뒤, 수신 시마다 최신 VCU/BMS/OBC 상태를 갱신하고 0x210(DLC 9) 및 0x220(DLC 9)을 FDF|BRS로 송신하세요.',
+      },
+    ],
+  },
+  b4: {
+    id: 'b4',
+    chapterId: 'ch4',
+    title: '⭐ B4. packed 구조체와 비정렬 접근의 함정',
+    initialEditorFile: 'include/b4_packed_lab.h',
+    starterFiles: STAGE_B4_STARTER_FILES,
+    defaultManualSectionId: 'c-packed-unaligned-guide',
+    intro: {
+      headline: 'packed 구조체와 비정렬 메모리 접근(HardFault)',
+      oneLiner: '홀수 바이트 오프셋 버퍼에서 포인터 캐스팅이 유발하는 HardFault를 해결하고 안전하게 필드를 추출합니다.',
+      bullets: [
+        'RV32IM 엄격 정렬(Strict Alignment) 환경에서 비정렬 uint16_t* 역참조의 HardFault 관찰',
+        '바이트 단위 시프트/OR 또는 memcpy로 비정렬 버퍼(&rx_bytes[3]) 안전 디코딩',
+        'Ch 4 인증 및 누적 회귀에서 제외되는 선택 심화 보너스 미션',
+      ],
+      goal: '비정렬 주소에서도 HardFault 없이 정확한 DBC 시그널을 추출하세요.',
+    },
+    functionStub: [
+      '#include "b4_packed_lab.h"',
+      '',
+      '// 1) Makefile OBJS에 build/src/b4_packed_lab.o를 포함하세요.',
+      '// 2) b4_extract_unaligned()의 비정렬 uint16_t* 역참조를 바이트 시프트/OR로 교체하세요.',
+    ].join('\n'),
+    briefing: {
+      context:
+        'CAN-FD 페이로드에서 Byte[3]부터 시작하는 DBC 시그널을 다룰 때, 흔히 버퍼 포인터를 uint16_t*나 __attribute__((packed)) 구조체 포인터로 캐스팅해 읽으려 합니다. 하지만 RV32IM 같은 엄격 정렬 MCU에서는 홀수 주소에 16/32비트 로드 명령을 실행하는 순간 HardFault가 발생합니다. B4는 Ch 4 인증(ch4-cert)과 누적 회귀에서 제외되는 선택 보너스입니다.',
+      summary:
+        'src/b4_packed_lab.c를 Makefile OBJS에 링크하고, 비정렬 주소(rx_buf_at_offset1)에서도 HardFault 없이 정확한 필드를 추출한 뒤 0x210/0x220 DBC 응답을 Verify하세요.',
+      constraints: [
+        'Makefile OBJS에 build/src/b4_packed_lab.o가 반드시 포함되어야 합니다.',
+        '엄격 정렬(Strict Alignment) 검증 환경에서 unaligned_access HardFault가 발생하지 않아야 합니다.',
+        '0x110/0x120/0x130 수신 시 정확한 0x210 EVCC_OBC_Cmd 및 0x220 EVCC_BMS_Cmd를 송신해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'b4-makefile', label: 'Makefile OBJS에 build/src/b4_packed_lab.o 추가' },
+      { id: 'b4-no-fault', label: '비정렬 버퍼(&rx_bytes[3]) 접근 시 unaligned_access HardFault 0건 달성' },
+      { id: 'b4-verify', label: '0x210/0x220 CAN-FD DBC 응답 정확도 Verify 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 왜 HardFault가 나는가?',
+        penalty: 0,
+        manualSectionId: 'c-packed-unaligned-guide',
+        body: 'CAN-FD DBC 페이로드는 Byte[3]부터 시작하므로 &rx_bytes[3]은 홀수 주소입니다. 여기에 *(const uint16_t *) 캐스팅을 쓰면 RV32IM 2바이트 정렬 규칙을 위반해 HardFault가 발생합니다.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 바이트 단위 시프트/OR로 교체',
+        penalty: 0,
+        manualSectionId: 'c-packed-unaligned-guide',
+        body: 'Motorola BE 16-bit는 ((uint16_t)b[1] << 8) | (uint16_t)b[2], Intel LE 16-bit는 (uint16_t)b[3] | ((uint16_t)b[4] << 8) 형태로 1바이트씩 읽어 조합하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: Makefile 링크 및 검증',
+        penalty: 0,
+        manualSectionId: 'c-packed-unaligned-guide',
+        body: 'Makefile의 OBJS 줄에 build/src/b4_packed_lab.o를 추가하고 src/main.c에서 b4_extract_unaligned()를 호출하면 Verify가 엄격 정렬 모드로 검증합니다.',
       },
     ],
   },
@@ -3310,7 +3468,8 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
     subtitle: '100ms 차단, 릴레이 융착, EXTI RCD · 과전류/과온도 & WDT 안전 보호',
     nodes: [
       { id: '4-1', title: '4-1. 🔒 CAN0 개통 & ID 필터/FIFO', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
-      { id: '4-2', title: '4-2. 🔒 EXTI RCD & 과전류/과온도', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
+      { id: '4-2', title: '4-2. 🔒 VCU·BMS·OBC DBC 매트릭스', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
+      { id: 'b4', title: '⭐ B4. 🔒 packed 구조체와 비정렬 접근의 함정', chapterId: 'ch4', unlockMilestone: '4-2 클리어 시 해금 (선택 보너스)', requires: ['4-2'] },
       { id: '4-3', title: '4-3. 🔒 WDT 워치독 & 리셋 복구', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
       { id: 'b3', title: '⭐ B3. 🔒 단정밀도 FPU와 double 승격의 함정', chapterId: 'ch4', unlockMilestone: '4-2 클리어 시 해금 (선택 보너스)', requires: ['4-2'] },
       { id: 'ch4-cert', title: 'Ch 4 Cert 🔒', chapterId: 'ch4', isCert: true, unlockMilestone: '4-1, 4-2, 4-3 모두 클리어 시 해금', requires: ['4-1', '4-2', '4-3'] },

@@ -236,9 +236,19 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
     verifyKind: 'makefile',
   }),
   definePolicy({
-    id: 'b3',
+    id: 'b4',
     chapterId: 'ch4',
     rank: 20,
+    category: 'bonus',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+    requiredLinkSource: 'src/b4_packed_lab.c',
+  }),
+  definePolicy({
+    id: 'b3',
+    chapterId: 'ch4',
+    rank: 21,
     category: 'bonus',
     overlayTier: 'ch2_contract',
     buildMode: 'makefile_ssot',
@@ -248,7 +258,7 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
   definePolicy({
     id: '4-3',
     chapterId: 'ch4',
-    rank: 21,
+    rank: 22,
     regressionGroup: 'ch4',
     overlayTier: 'ch2_contract',
     buildMode: 'makefile_ssot',
@@ -257,7 +267,7 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
   definePolicy({
     id: 'ch4-cert',
     chapterId: 'ch4',
-    rank: 22,
+    rank: 23,
     category: 'cert',
     certLabel: 'Ch 4 Certified',
     overlayTier: 'ch2_contract',
@@ -267,7 +277,7 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
   definePolicy({
     id: '5-1',
     chapterId: 'ch5',
-    rank: 23,
+    rank: 24,
     regressionGroup: 'ch5',
     overlayTier: 'ch2_contract',
     buildMode: 'makefile_ssot',
@@ -276,7 +286,7 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
   definePolicy({
     id: 'ch5-cert',
     chapterId: 'ch5',
-    rank: 24,
+    rank: 25,
     category: 'cert',
     certLabel: 'Final EVSE Certified',
     overlayTier: 'ch2_contract',

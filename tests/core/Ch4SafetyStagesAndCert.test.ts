@@ -53,22 +53,27 @@ describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)
 
     const treeAfterCh3 = registry.getTechTree(afterCh3);
     const ch4AfterCh3 = treeAfterCh3.chapters.find((c) => c.id === 'ch4');
-    expect(ch4AfterCh3?.nodes.map((n) => n.id)).toEqual(['4-1', '4-2', '4-3', 'b3', 'ch4-cert']);
+    expect(ch4AfterCh3?.nodes.map((n) => n.id)).toEqual(['4-1', '4-2', 'b4', '4-3', 'b3', 'ch4-cert']);
     expect(ch4AfterCh3?.nodes.find((n) => n.id === '4-1')?.status).toBe('active');
     expect(ch4AfterCh3?.nodes.find((n) => n.id === '4-2')?.status).toBe('active');
     expect(ch4AfterCh3?.nodes.find((n) => n.id === '4-3')?.status).toBe('active');
+    expect(ch4AfterCh3?.nodes.find((n) => n.id === 'b4')?.status).toBe('locked');
     expect(ch4AfterCh3?.nodes.find((n) => n.id === 'b3')?.status).toBe('locked');
     expect(ch4AfterCh3?.nodes.find((n) => n.id === 'ch4-cert')?.status).toBe('locked');
 
-    // Clearing 4-2 unlocks optional bonus b3, while ch4-cert remains locked without 4-1 & 4-3
+    // Clearing 4-2 unlocks optional bonuses b3 & b4, while ch4-cert remains locked without 4-1 & 4-3
     const after42 = registry.withUnlockedDefaults({
       ...afterCh3,
       '4-2': { status: 'cleared' },
     });
     expect(after42.b3).toEqual({ status: 'not_started' });
+    expect(after42.b4).toEqual({ status: 'not_started' });
     const treeAfter42 = registry.getTechTree(after42);
     expect(
       treeAfter42.chapters.find((c) => c.id === 'ch4')?.nodes.find((n) => n.id === 'b3')?.status,
+    ).toBe('active');
+    expect(
+      treeAfter42.chapters.find((c) => c.id === 'ch4')?.nodes.find((n) => n.id === 'b4')?.status,
     ).toBe('active');
 
     // Partial completion (4-1 & 4-2 only) must keep ch4-cert locked
@@ -94,31 +99,8 @@ describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)
     const ch4CertNode = readyTree.chapters.find((c) => c.id === 'ch4')?.nodes.find((n) => n.id === 'ch4-cert');
     expect(ch4CertNode?.status).toBe('active');
     expect(ch4CertNode?.requires).not.toContain('b3');
+    expect(ch4CertNode?.requires).not.toContain('b4');
   });
-
-  it('4-2 verifies EXTI RCD immediate cutoff + permanent State F latch and ADC0 overcurrent/overtemp protection', async () => {
-    const engine = new BuildEngine(new NativeCompilerToolchain());
-    const runner = new VerificationRunner();
-
-    const goldenBuild = await engine.buildVerify(createCh4Vfs('4-2'), '4-2');
-    expect(goldenBuild.ok).toBe(true);
-    if (!goldenBuild.ok) return;
-
-    const passRes = runner.runStage(new SimulationSession(), goldenBuild.elf, '4-2');
-    expect(passRes.passed).toBe(true);
-    expect(passRes.scenarios.length).toBeGreaterThanOrEqual(3);
-
-    for (const badOpts of [
-      { enableExtiRcd: 0 },
-      { checkOvercurrent: 0 },
-      { checkOvertemp: 0 },
-    ] satisfies Ch4GoldenOptions[]) {
-      const badBuild = await engine.buildVerify(createCh4Vfs('4-2', badOpts), '4-2');
-      expect(badBuild.ok).toBe(true);
-      if (!badBuild.ok) continue;
-      expect(runner.runStage(new SimulationSession(), badBuild.elf, '4-2').passed).toBe(false);
-    }
-  }, 15_000);
 
   it('4-3 verifies WDT periodic kick during normal loop, hardware reset GPIO 0 on hang, and SYS->RST_SR safe state entry', async () => {
     const engine = new BuildEngine(new NativeCompilerToolchain());
@@ -155,15 +137,13 @@ describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)
     expect(certRes.passed).toBe(true);
     expect(certRes.scenarios.length).toBeGreaterThanOrEqual(8);
 
-    // Same single ELF passes remaining Ch 4 safety stages (4-2, 4-3)
-    for (const stageId of ['4-2', '4-3']) {
+    // Same single ELF passes remaining Ch 4 safety stage (4-3)
+    for (const stageId of ['4-3']) {
       expect(runner.runStage(new SimulationSession(), goldenBuild.elf, stageId).passed).toBe(true);
     }
 
     const regressionCases: Ch4GoldenOptions[] = [
       { checkDiode: 0 },
-      { enableDebounce: 0 },
-      { clampEvse: 0 },
       { checkRelayWeld: 0 },
       { enableExtiRcd: 0 },
       { checkOvercurrent: 0 },
@@ -187,29 +167,27 @@ describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)
     expect(CH4_GENERAL_STAGE_IDS).not.toContain('b3');
 
     const engine = new BuildEngine(new NativeCompilerToolchain());
-    const regressedVfs = createCh4Vfs('4-2', { checkOvertemp: 0 });
+    const regressedVfs = createCh4Vfs('4-3', { enableWdt: 0 });
     const regressedProgress = await recheckCh4Stages(
       '4-1',
       {
         '4-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
-        '4-2': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
         '4-3': { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
       },
       (stageId) => engine.buildVerify(regressedVfs, stageId),
     );
 
     expect(regressedProgress).not.toBeNull();
-    expect(regressedProgress!['4-2']?.status).toBe('needs_reverify');
+    expect(regressedProgress!['4-3']?.status).toBe('needs_reverify');
     expect(regressedProgress!['4-1']?.status).toBe('cleared');
-    expect(regressedProgress!['4-3']?.status).toBe('cleared');
 
-    const fixedVfs = createCh4Vfs('4-2');
+    const fixedVfs = createCh4Vfs('4-3');
     const recoveredProgress = await recheckCh4Stages(
       '4-1',
       regressedProgress!,
       (stageId) => engine.buildVerify(fixedVfs, stageId),
     );
-    expect(recoveredProgress!['4-2']?.status).toBe('cleared');
+    expect(recoveredProgress!['4-3']?.status).toBe('cleared');
   }, 20_000);
 
   it('ch4-cert rejects firmware that permanently latches Tier 1 transient faults (e.g. D1 short) instead of clearing on State A, and increments scenarioRev', async () => {

@@ -589,6 +589,48 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     example: 'if (!isfinite(val) || val > LIMIT_F) { trip_fault(); }',
     relatedManualSectionId: 'c-fpu-guide',
   },
+  {
+    id: 'concept-dbc-endianness',
+    title: 'Intel LE vs Motorola BE (CAN DBC 엔디안)',
+    matchPatterns: ['Motorola BE', 'Intel LE', '엔디안', 'DBC'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '4-2',
+    stageIds: ['4-2', 'ch4-cert'],
+    shortSummary: 'CAN-FD 프레임 내에서 멀티바이트 시그널을 하위 바이트 우선(Intel LE) 또는 상위 바이트 우선(Motorola BE)으로 배치하는 규칙입니다.',
+    analogy: '날짜를 일/월/년(LE)으로 적는 나라와 년/월/일(BE)로 적는 나라가 같은 우편함에 편지를 넣는 것과 같습니다.',
+    inGameContext:
+      '0x120 BMS_Status의 PackVoltage(LE)와 TargetVoltage(BE)가 한 프레임에 공존하므로 시그널별로 바이트 순서를 정확히 구분해 디코딩해야 합니다.',
+    example: 'uint16_t target_v = ((uint16_t)b[7] << 8) | b[8]; // Motorola BE',
+    relatedManualSectionId: 'can-dbc-matrix',
+  },
+  {
+    id: 'concept-dbc-factor-offset',
+    title: 'DBC Factor & Offset 스케일링',
+    matchPatterns: ['Factor', 'Offset', '-40 °C', '클램핑'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '4-2',
+    stageIds: ['4-2', 'ch4-cert'],
+    shortSummary: '정수 CAN 원시값(raw)에 배율(Factor)과 기준점(Offset)을 적용해 음수 온도(-40 °C)나 소수점 전류(0.1 A)를 표현하는 기법입니다.',
+    analogy: '섭씨 영하 40도를 눈금 0으로 삼는 온도계와 같습니다. 눈금 0을 읽으면 -40 °C가 됩니다.',
+    inGameContext:
+      '0x130 OBC_Status의 ObcTemp_C는 Offset -40 °C이므로 (int16_t)raw - 40으로 복원해야 0x00(-40 °C)과 0x87(+95 °C)을 정확히 판정할 수 있습니다.',
+    example: 'int16_t temp_c = (int16_t)rx_bytes[6] - 40;',
+    relatedManualSectionId: 'can-dbc-matrix',
+  },
+  {
+    id: 'concept-packed-unaligned',
+    title: '비정렬 접근 (Unaligned Access) & packed 구조체',
+    matchPatterns: ['Unaligned', '비정렬', 'packed'],
+    category: 'C & 빌드',
+    unlockedFromStage: 'b4',
+    stageIds: ['b4'],
+    shortSummary: '2/4바이트 배수 주소가 아닌 곳에서 16/32비트 포인터를 역참조할 때 하드웨어 정렬 예외(HardFault)가 발생하는 현상입니다.',
+    analogy: '짝수 칸에만 주차할 수 있는 트럭을 홀수 칸 경계에 걸쳐 세우려다 차단이 걸리는 것과 같습니다.',
+    inGameContext:
+      'CAN-FD DBC 페이로드는 Byte[3](홀수 오프셋)부터 시작하므로 uint16_t* 캐스팅 대신 바이트 단위 시프트/OR 또는 memcpy로 읽어야 안전합니다.',
+    example: 'uint16_t v = (uint16_t)b[0] | ((uint16_t)b[1] << 8);',
+    relatedManualSectionId: 'c-packed-unaligned-guide',
+  },
 
   // === Ch 5 ===
   {
