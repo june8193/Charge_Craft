@@ -44,7 +44,8 @@ import {
 } from './EvseTestbedModel';
 import { canDlcToBytes, PeripheralBus, type CanFdFrame } from './Peripherals';
 import {
-  VEHICLE_CAN_E2E_TIMEOUT_CYCLES,
+  computeE2eDeltaAc,
+  isE2eTimedOut,
   VehicleCanBusModel,
   verifyE2eProfile5Frame,
   type BmsStatusSignals,
@@ -310,7 +311,7 @@ export class SimulationSession {
   private canFrameLog: CanFrameLogEntry[] = [];
   private canFramePendingCursor = 0;
   private canFrameSeq = 1;
-  private readonly lastCanE2eState = new Map<string, { ac: number; cycle: number }>();
+  private readonly lastCanE2eState = new Map<number, { ac: number; cycle: number }>();
   private readonly vehicleCanBus = new VehicleCanBusModel();
   private vehicleCanBusEnabled = false;
   private readonly ringRecordInput: SnapshotRecordInput = {
@@ -384,10 +385,10 @@ export class SimulationSession {
     });
     let e2e: CanFrameE2eInfo | undefined;
     if (verified) {
-      const key = `${direction}:${canId}`;
+      const key = (canId & 0x7ff) | (direction === 'TX' ? 0x800 : 0);
       const prev = this.lastCanE2eState.get(key);
-      const deltaAc = prev ? (verified.aliveCounter - prev.ac) & 0xff : null;
-      const timedOut = prev ? cycle - prev.cycle > VEHICLE_CAN_E2E_TIMEOUT_CYCLES : false;
+      const deltaAc = prev ? computeE2eDeltaAc(verified.aliveCounter, prev.ac) : null;
+      const timedOut = prev ? isE2eTimedOut(cycle, prev.cycle) : false;
       this.lastCanE2eState.set(key, { ac: verified.aliveCounter, cycle });
       e2e = {
         crcOk: verified.crcOk,
@@ -589,7 +590,6 @@ export class SimulationSession {
   clearCanFrameLog(): void {
     this.canFrameLog = [];
     this.canFramePendingCursor = 0;
-    this.lastCanE2eState.clear();
   }
 
   drainCanFrameLog(): CanFrameLogEntry[] {

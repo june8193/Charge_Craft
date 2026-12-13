@@ -9,6 +9,10 @@ import { WorkbenchIcon } from './WorkbenchIcons';
 
 export type DrawerTab = BottomPanelTab;
 
+function formatCanIdHex(id: number): string {
+  return `0x${id.toString(16).toUpperCase().padStart(3, '0')}`;
+}
+
 interface DiagnosticsDrawerProps {
   isOpen: boolean;
   isMaximized?: boolean;
@@ -402,9 +406,7 @@ export function DiagnosticsDrawer({
               {vehicleCanState?.e2eTimedOutIds && vehicleCanState.e2eTimedOutIds.length > 0 && (
                 <span className="cc-can-flag is-e2e-fail" data-testid="canfd-timeout-banner">
                   TIMEOUT (
-                  {vehicleCanState.e2eTimedOutIds.map(
-                    (id) => `0x${id.toString(16).toUpperCase().padStart(3, '0')}`,
-                  ).join(', ')}
+                  {vehicleCanState.e2eTimedOutIds.map(formatCanIdHex).join(', ')}
                   )
                 </span>
               )}
@@ -444,7 +446,7 @@ export function DiagnosticsDrawer({
                             {frame.direction}
                           </span>
                         </td>
-                        <td>{`0x${frame.id.toString(16).toUpperCase().padStart(3, '0')}`}</td>
+                        <td>{formatCanIdHex(frame.id)}</td>
                         <td>{`${frame.dlc} (${frame.byteLength}B)`}</td>
                         <td>
                           {frame.fdf ? (

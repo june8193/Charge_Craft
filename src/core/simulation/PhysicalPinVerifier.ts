@@ -2009,7 +2009,7 @@ function checkCanTxObservation(
             }
           }
         }
-        if (expected.e2eOk && !f.e2e?.crcOk) {
+        if (expected.e2eOk && (!f.e2e?.crcOk || (f.e2e.deltaAc !== null && f.e2e.deltaAc !== 1))) {
           return false;
         }
         return true;

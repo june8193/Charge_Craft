@@ -81,6 +81,14 @@ export function corruptOneBitE2eFrame(frame: CanFdFrame): CanFdFrame {
   return { ...frame, data: corrupted };
 }
 
+export function computeE2eDeltaAc(rxAc: number, prevAc: number): number {
+  return (rxAc - prevAc) & 0xff;
+}
+
+export function isE2eTimedOut(nowCycle: number, lastCycle: number): boolean {
+  return nowCycle - lastCycle > VEHICLE_CAN_E2E_TIMEOUT_CYCLES;
+}
+
 export function verifyE2eProfile5Frame(frame: CanFdFrame): E2eVerificationResult | null {
   const dataId = getVehicleCanDataId(frame.id);
   if (dataId === null || frame.data.length < 3) {
@@ -303,10 +311,8 @@ export class VehicleCanBusModel {
   private next50MsCycle = 0;
   private e2eFaults: VehicleCanE2eFaultConfig = {};
   private readonly txAliveCounters = new Map<number, number>();
-  private readonly rxAliveCounters = new Map<number, number>();
   private readonly lastTxCycleById = new Map<number, number>();
   private lastEvaluatedCycle = 0;
-  private enforceEvccRxE2e = false;
 
   reset(): void {
     this.state = createDefaultVehicleCanBusState();
@@ -314,14 +320,8 @@ export class VehicleCanBusModel {
     this.next50MsCycle = 0;
     this.e2eFaults = {};
     this.txAliveCounters.clear();
-    this.rxAliveCounters.clear();
     this.lastTxCycleById.clear();
     this.lastEvaluatedCycle = 0;
-    this.enforceEvccRxE2e = false;
-  }
-
-  setEnforceEvccRxE2e(enabled: boolean): void {
-    this.enforceEvccRxE2e = enabled;
   }
 
   getState(): VehicleCanBusState {
@@ -356,7 +356,7 @@ export class VehicleCanBusModel {
       VEHICLE_CAN_ID_OBC_STATUS,
     ]) {
       const last = this.lastTxCycleById.get(canId);
-      if (last !== undefined && currentCycle - last > VEHICLE_CAN_E2E_TIMEOUT_CYCLES) {
+      if (last !== undefined && isE2eTimedOut(currentCycle, last)) {
         timedOut.push(canId);
       }
     }
@@ -450,17 +450,6 @@ export class VehicleCanBusModel {
 
   handleEvccTxFrame(frame: CanFdFrame): void {
     const id = frame.id & 0x7ff;
-    if (this.enforceEvccRxE2e) {
-      const verified = verifyE2eProfile5Frame(frame);
-      if (!verified || !verified.crcOk) {
-        return;
-      }
-      const prevAc = this.rxAliveCounters.get(id);
-      if (prevAc !== undefined && ((verified.aliveCounter - prevAc) & 0xff) !== 1) {
-        return;
-      }
-      this.rxAliveCounters.set(id, verified.aliveCounter);
-    }
     if (id === VEHICLE_CAN_ID_EVCC_OBC_CMD) {
       this.state.evccObcCmd = decodeEvccObcCmdFrame(frame);
     } else if (id === VEHICLE_CAN_ID_EVCC_BMS_CMD) {
