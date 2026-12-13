@@ -82,6 +82,12 @@ export class SimulationLoopController {
       case 'set_vehicle_can_e2e_faults':
         this.session.setVehicleCanE2eFaults(command.faults);
         break;
+      case 'set_secc_slac_enabled':
+        this.session.setSeccSlacEnabled(command.enabled);
+        break;
+      case 'set_secc_slac_faults':
+        this.session.setSeccSlacFaults(command.faults);
+        break;
       case 'set_evse_cp_pwm_duty':
         this.session.setEvseCpPwmDutyPermille(command.dutyPermille, command.periodCycles);
         break;

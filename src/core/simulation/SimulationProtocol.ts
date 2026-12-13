@@ -10,6 +10,7 @@ import type {
 } from './SimulationSession';
 import type { VerificationResult } from './VerificationRunner';
 import type { VehicleCanBusState, VehicleCanE2eFaultConfig } from './VehicleCanBusModel';
+import type { SeccSlacFaultConfig, SeccSlacState } from './SeccSlacModel';
 
 export const SIMULATION_SPEED_OPTIONS = [0.1, 0.5, 1, 2, 5] as const;
 
@@ -92,6 +93,7 @@ export interface SimulationFrameDelta {
   canFrames?: CanFrameLogEntry[];
   plcFrames?: PlcFrameLogEntry[];
   vehicleCanState?: VehicleCanBusState;
+  seccSlacState?: SeccSlacState;
   hardFault: HardFaultInfo | null;
   watchVariables: WatchVariableEntry[];
   /**
@@ -130,6 +132,8 @@ export type SimulationWorkerCommand =
   | { type: 'set_evcc_inlet_mode'; enabled: boolean }
   | { type: 'set_vehicle_can_bus_enabled'; enabled: boolean }
   | { type: 'set_vehicle_can_e2e_faults'; faults: Partial<VehicleCanE2eFaultConfig> }
+  | { type: 'set_secc_slac_enabled'; enabled: boolean }
+  | { type: 'set_secc_slac_faults'; faults: Partial<SeccSlacFaultConfig> }
   | { type: 'set_evse_cp_pwm_duty'; dutyPermille: number | null; periodCycles?: number }
   | { type: 'set_inlet_lock_stall'; stalled: boolean }
   | { type: 'set_current_ma'; ma: number }
@@ -262,6 +266,7 @@ export function packSimulationFrameDelta(
     canFrames,
     plcFrames,
     vehicleCanState: snapshot.vehicleCanState,
+    seccSlacState: snapshot.seccSlacState,
     hardFault: snapshot.hardFault,
     watchVariables: effectiveStatus === 'running' ? [] : snapshot.watchVariables,
     telemetryBuffer,
@@ -353,6 +358,7 @@ export function unpackSimulationFrameDelta(delta: SimulationFrameDelta): Simulat
     inletLocked: (flags & FLAG_INLET_LOCKED) !== 0,
     inletLockStalled: (flags & FLAG_INLET_LOCK_STALLED) !== 0,
     vehicleCanState: delta.vehicleCanState,
+    seccSlacState: delta.seccSlacState,
     hardFault: delta.hardFault,
     watchVariables: delta.watchVariables,
   };

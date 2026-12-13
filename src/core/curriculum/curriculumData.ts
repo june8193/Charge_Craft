@@ -2067,6 +2067,81 @@ static inline void write_u16_le(uint8_t *p, uint16_t v) {
       },
     ],
   },
+  {
+    id: 'plc-slac-protocol',
+    tabId: 'iec',
+    title: 'ISO 15118-3 SLAC Initiator 프로토콜 & 크로스톡 방어',
+    unlocked: false,
+    unlockedFromStage: '6-3',
+    unlockMilestone: 'Stage 6-3 진입 시 해금',
+    summary:
+      'EVCC가 전력선 물리 채널에서 이웃 충전기의 크로스톡을 배제하고 물리적으로 연결된 단일 SECC와 페어링(NID/NMK 획득 → PLC0->SR.LINK_UP)하기 위한 ISO 15118-3 SLAC 핸드셰이크 규격입니다.',
+    keywords: [
+      'slac',
+      'iso 15118-3',
+      'cm_slac_parm',
+      'cm_start_atten_char',
+      'cm_mnbc_sound',
+      'cm_atten_char',
+      'cm_slac_match',
+      'runid',
+      'c_ev_match_mnbc',
+      'crosstalk',
+      'link_up',
+      '6-3',
+      'ch6-cert',
+    ],
+    paragraphs: [
+      '왜 SLAC(Signal Level Attenuation Characterization)가 필요한가? 전력선 통신(PLC) 신호는 인접한 충전기 케이블이나 공용 배선을 타고 옆 충전기(크로스톡)까지 누설될 수 있습니다. EVCC는 브로드캐스트 사운딩 펄스(CM_MNBC_SOUND.IND × 10)의 신호 감쇠량(dB)을 비교해 가장 감쇠가 적은(물리적으로 직결된) SECC만 선택하고 RunID로 세션을 격리해야 합니다.',
+      'SLAC MMTYPE 상수표 (Little-Endian, 1차 출처: ISO 15118-3 Annex A, EVerest/libslac, open-plc-utils): CM_SLAC_PARM.REQ = 0x6064 | CM_SLAC_PARM.CNF = 0x6065 | CM_START_ATTEN_CHAR.IND = 0x606A | CM_ATTEN_CHAR.IND = 0x606E | CM_ATTEN_CHAR.RSP = 0x606F | CM_MNBC_SOUND.IND = 0x6076 | CM_SLAC_MATCH.REQ = 0x607C | CM_SLAC_MATCH.CNF = 0x607D.',
+      '카운터 및 타이머 상수 (1차 출처: ISO 15118-3 Table A.1): C_EV_match_MNBC = 10회(사운딩 프레임 송신 횟수) | TP_EV_batch_msg_interval = 20..50 ms | TT_EV_atten_results = 1200 ms | TT_match_response = 200 ms(응답 대기 타임아웃 후 재시도) | TT_match_sequence = 400 ms.',
+      'MME 페이로드 오프셋(Byte[19] = payload[0] 기준): CM_SLAC_PARM.REQ: payload[0]=AppType(0), payload[1]=SecType(0), payload[2..9]=RunID(8B). CM_SLAC_PARM.CNF: payload[0..5]=M-SOUND Target(FF:FF:FF:FF:FF:FF), payload[6]=NUM_SOUNDS(10), payload[7]=TIME_OUT(100ms 단위), payload[9..14]=EVCC MAC, payload[17..24]=RunID(8B).',
+      'CM_START_ATTEN_CHAR.IND: payload[0..1]=0, payload[2]=10, payload[3]=12, payload[4]=0x01, payload[5..10]=EVCC MAC, payload[11..18]=RunID(8B). CM_MNBC_SOUND.IND(10회): payload[19]=CNT(9..0), payload[20..27]=RunID(8B), payload[28..35]=RND(8B).',
+      'CM_ATTEN_CHAR.IND: payload[2..7]=EVCC MAC, payload[8..15]=RunID(8B), payload[50]=NUM_SOUNDS, payload[51]=NumGroups(58), payload[52..109]=AAG[dB](낮을수록 강한 신호). CM_ATTEN_CHAR.RSP: payload[2..7]=EVCC MAC, payload[8..15]=RunID(8B), payload[50]=0x00(OK).',
+      'CM_SLAC_MATCH.REQ / .CNF: payload[2..3]=MVFLength(0x003E LE / 0x0056 LE), payload[21..26]=PEV_MAC, payload[44..49]=선택된 SECC_MAC, payload[50..57]=RunID(8B). .CNF 수신 시 payload[66..72]=NID(7B), payload[74..89]=NMK(16B)를 PLC0->NID/NMK에 기록하고 SECC가 PLC0->SR.LINK_UP을 1로 전환합니다.',
+      '크로스톡 방어 및 플러그 분리 복구: (1) 현재 세션의 RunID(8B)와 일치하지 않는 .CNF/.IND는 즉시 폐기하세요. (2) 동일 RunID의 CM_ATTEN_CHAR.IND가 여러 충전기에서 도착하면 AAG 감쇠(dB)가 가장 낮은 SECC MAC을 선택해 CM_SLAC_MATCH.REQ를 전송하세요. (3) 도중 CP State A(+12V, 플러그 분리) 감지 시 LINK_UP이 해제되므로, 재연결(State B + CP 5%) 시 반드시 새로운 RunID로 SLAC을 처음부터 다시 시작해야 합니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'ISO 15118-3 SLAC Initiator 시퀀스 (크로스톡 배제 & LINK_UP)',
+        code: `sequenceDiagram
+  participant EVCC as EVCC (PLC0)
+  participant SECC as Primary SECC (12 dB)
+  participant XTALK as Neighbor SECC (48 dB)
+  EVCC->>SECC: CM_SLAC_PARM.REQ (0x6064, RunID)
+  SECC-->>EVCC: CM_SLAC_PARM.CNF (0x6065, RunID, NUM_SOUNDS=10)
+  XTALK-->>EVCC: CM_SLAC_PARM.CNF (타 RunID -> 폐기)
+  EVCC->>SECC: CM_START_ATTEN_CHAR.IND (0x606A)
+  EVCC->>SECC: 10x CM_MNBC_SOUND.IND (0x6076, C_EV_match_MNBC=10)
+  XTALK-->>EVCC: CM_ATTEN_CHAR.IND (0x606E, 48 dB -> 후순위)
+  SECC-->>EVCC: CM_ATTEN_CHAR.IND (0x606E, 12 dB -> 최저 감쇠 선택)
+  EVCC->>SECC: CM_ATTEN_CHAR.RSP (0x606F)
+  EVCC->>SECC: CM_SLAC_MATCH.REQ (0x607C, Primary MAC, RunID)
+  SECC-->>EVCC: CM_SLAC_MATCH.CNF (0x607D, NID/NMK -> PLC0->SR.LINK_UP=1)`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'SLAC RunID 비교 및 최소 감쇠(dB) SECC 선택 패턴',
+        code: `#define SLAC_MM_PARM_REQ        0x6064u
+#define SLAC_MM_PARM_CNF        0x6065u
+#define SLAC_MM_START_ATTEN_IND 0x606Au
+#define SLAC_MM_ATTEN_IND       0x606Eu
+#define SLAC_MM_ATTEN_RSP       0x606Fu
+#define SLAC_MM_MNBC_SOUND_IND  0x6076u
+#define SLAC_MM_MATCH_REQ       0x607Cu
+#define SLAC_MM_MATCH_CNF       0x607Du
+#define C_EV_MATCH_MNBC         10u
+
+static int run_id_eq(const uint8_t *a, const uint8_t *b) {
+  for (uint32_t i = 0; i < 8u; i++) {
+    if (a[i] != b[i]) return 0;
+  }
+  return 1;
+}`,
+      },
+    ],
+  },
 ];
 
 export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
@@ -4010,6 +4085,132 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  '6-3': {
+    id: '6-3',
+    chapterId: 'ch6',
+    scenarioRev: 1,
+    title: '6-3. ISO 15118-3 SLAC Initiator',
+    starterFiles: {},
+    defaultManualSectionId: 'plc-slac-protocol',
+    intro: {
+      headline: 'ISO 15118-3 SLAC Initiator (PLC 링크 페어링)',
+      oneLiner: 'CM_SLAC_PARM → CM_START_ATTEN_CHAR → 10x CM_MNBC_SOUND → CM_ATTEN_CHAR → CM_SLAC_MATCH 시퀀스로 PLC0->SR.LINK_UP을 확립합니다.',
+      bullets: [
+        'CP 5% HLC 감지 시 고유 8바이트 RunID를 생성해 CM_SLAC_PARM.REQ(0x6064) 송신 및 .CNF(0x6065) 수신',
+        'CM_START_ATTEN_CHAR.IND(0x606A) 및 C_EV_match_MNBC=10회 CM_MNBC_SOUND.IND(0x6076) 송신',
+        'CM_ATTEN_CHAR.IND(0x606E) 수신 후 .RSP(0x606F) · CM_SLAC_MATCH.REQ(0x607C) 송신 → .CNF(0x607D)로 LINK_UP 달성 및 타임아웃 재시도',
+      ],
+      goal: 'SLAC Initiator 상태 머신을 구현해 SECC와 PLC0->SR.LINK_UP을 확립하세요.',
+    },
+    functionStub: [
+      '// 권장 모듈 분리: include/slac.h + src/slac.c (Makefile SRCS 등록)',
+      'void slac_init(void);',
+      'void slac_tick(uint32_t now_ms, int hlc_active);',
+      'void slac_on_rx_frame(const uint8_t *rx, uint32_t rx_len);',
+    ].join('\n'),
+    briefing: {
+      context:
+        '6-2에서 0x88E1 MME 코덱을 완성했습니다. 이제 실제 충전 시작 전, EVCC가 물리적으로 연결된 SECC를 찾아 전력선 논리 네트워크(NID/NMK)를 맞추는 ISO 15118-3 SLAC Initiator 시퀀스를 구현할 차례입니다.',
+      summary:
+        'CP 5% HLC 진입 시 SLAC 상태 머신(PARM → START_ATTEN → 10x MNBC_SOUND → ATTEN_CHAR → SLAC_MATCH)을 구동해 CM_SLAC_MATCH.CNF 수신 및 PLC0->SR.LINK_UP=1을 달성하고, TT_match_response(200ms) 타임아웃 시 재시도하며 CP 10~96% AC 완속 비회귀를 유지하세요.',
+      constraints: [
+        'C_EV_match_MNBC = 10회 CM_MNBC_SOUND.IND(0x6076)를 송신해야 SECC가 CM_ATTEN_CHAR.IND(0x606E)를 회신합니다.',
+        '모든 SLAC 프레임은 8바이트 RunID를 포함하고 일치 여부를 검사해야 합니다.',
+        'TT_match_response(200 ms = 2,000,000 cycles @ 10MHz) 내 응답이 없으면 재시도하세요.',
+        'CP 10~96% AC 완속 충전 모드에서는 SLAC을 시작하지 않고 기존 AC 완속이 정상 동작해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: '6-3-slac-handshake', label: 'SLAC 전체 핸드셰이크(0x6064→0x6065→10x 0x6076→0x606E→0x607C→0x607D) 및 LINK_UP=1' },
+      { id: '6-3-timeout-retry', label: 'CM_SLAC_PARM.CNF 드롭 시 TT_match_response(200ms) 타임아웃 재시도 복구' },
+      { id: '6-3-ac-nonreg', label: 'CP 25% 전환 시 AC 완속 충전 비회귀' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: SLAC 상태 머신 전이 순서',
+        penalty: 0,
+        manualSectionId: 'plc-slac-protocol',
+        body: 'IDLE → (PARM.REQ 송신) → WAIT_PARM_CNF → (START_ATTEN.IND + 10x MNBC_SOUND.IND 송신) → WAIT_ATTEN_IND → (ATTEN.RSP + MATCH.REQ 송신) → WAIT_MATCH_CNF → LINK_UP 순서로 상태를 전이하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: RunID 및 타임아웃 재시도',
+        penalty: 0,
+        manualSectionId: 'plc-slac-protocol',
+        body: 'SYS->CYCLE_LO로 현재 시간(ms = cycles / 10000)을 계산해, WAIT_PARM_CNF 또는 WAIT_ATTEN_IND에서 200ms(TT_match_response) 이상 응답이 없으면 PARM_REQ 상태로 되돌려 재전송하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: CM_SLAC_MATCH.CNF 처리 의사코드',
+        penalty: 0,
+        manualSectionId: 'plc-slac-protocol',
+        body: 'mmtype == 0x607D이고 payload[50..57]의 RunID가 일치하면 payload[66..72]의 NID와 payload[74..89]의 NMK를 PLC0->NID[0..1], PLC0->NMK[0..3]에 기록하고 상태를 MATCHED로 전환하세요.',
+      },
+    ],
+  },
+  'ch6-cert': {
+    id: 'ch6-cert',
+    chapterId: 'ch6',
+    scenarioRev: 1,
+    title: 'Ch 6 인증: 다중 충전소 크로스톡 SLAC 인증',
+    starterFiles: {},
+    defaultManualSectionId: 'plc-slac-protocol',
+    intro: {
+      headline: 'Chapter 6 Certification — 다중 충전소 크로스톡 & 재연결 SLAC 인증',
+      oneLiner: '이웃 충전기 크로스톡(타 RunID / 고감쇠 48 dB), 응답 유실 타임아웃, 도중 플러그 분리 후 새 RunID 재매칭을 모두 통과합니다.',
+      bullets: [
+        '타 RunID .CNF/.IND 무시 및 동일 RunID 다중 응답 중 최저 감쇠(12 dB vs 48 dB) SECC 선택',
+        'CM_SLAC_PARM.CNF 또는 CM_ATTEN_CHAR.IND 유실 시 타임아웃 재시도 복구',
+        'SLAC 진행/완료 도중 State A(+12V) 플러그 분리 시 즉시 리셋하고 재연결 시 새 RunID로 재매칭',
+      ],
+      goal: '모든 크로스톡·타임아웃·플러그 재연결 시나리오를 통과해 Ch 6 인증을 획득하세요.',
+    },
+    functionStub: [
+      '// 단일 코드베이스(src/main.c, plc.c, mme.c, slac.c)로 ch6-cert 전체 시나리오 통과',
+      'void slac_on_unplug(void);',
+    ].join('\n'),
+    briefing: {
+      context:
+        '실제 급속충전소에는 여러 충전기가 나란히 설치되어 있어 전력선 크로스톡과 일시적 패킷 손실, 사용자의 도중 플러그 재삽입이 빈번히 발생합니다. Ch 6 인증에서는 단일 코드베이스로 이 모든 환경 결함을 방어해야 합니다.',
+      summary:
+        '이웃 충전기의 크로스톡(잘못된 RunID 및 48 dB 고감쇠 응답)을 배제해 물리적으로 직결된 12 dB SECC와만 페어링하고, 타임아웃 재시도와 도중 플러그 분리(State A) 후 새로운 RunID 재매칭, 그리고 AC 완속 비회귀를 모두 완결하세요.',
+      constraints: [
+        '크로스톡 SECC(02:5E:CC:00:00:99)가 보내는 타 RunID 응답과 48 dB 고감쇠 CM_ATTEN_CHAR.IND에 현혹되지 마세요.',
+        '최소 감쇠(AAG[0])를 기록한 SECC MAC을 저장했다가 CM_SLAC_MATCH.REQ의 Dst MAC 및 EVSE_MAC으로 사용하세요.',
+        '플러그 분리(State A / CP != 5%) 감지 시 SLAC 상태를 즉시 IDLE로 초기화하고, 재연결 시 이전과 다른 새 RunID를 생성하세요.',
+      ],
+    },
+    checklist: [
+      { id: 'ch6-cert-crosstalk', label: '타 RunID 및 고감쇠(48 dB) 이웃 충전기 크로스톡 배제 → 12 dB 주 SECC 매칭' },
+      { id: 'ch6-cert-timeout', label: '응답 프레임 유실 시 타임아웃 재시도 복구' },
+      { id: 'ch6-cert-replug', label: '도중 플러그 분리(State A) 후 재연결 시 새 RunID로 재매칭' },
+      { id: 'ch6-cert-ac', label: 'CP 25% AC 완속 충전 비회귀' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 감쇠 비교 및 수집 윈도우',
+        penalty: 0,
+        manualSectionId: 'plc-slac-protocol',
+        body: 'CM_ATTEN_CHAR.IND(0x606E) 수신 시 첫 응답에 바로 MATCH.REQ를 보내지 말고, 수신된 동일 RunID 응답들 중 payload[52](AAG[0])가 최소인 SECC MAC을 기록한 뒤 매칭을 진행하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 플러그 분리 감지 및 새 RunID 생성',
+        penalty: 0,
+        manualSectionId: 'plc-slac-protocol',
+        body: 'CP 상태가 State A(+12V)이거나 5% HLC가 아니면 SLAC 상태를 IDLE로 리셋하고, 다음 HLC 진입 시 session_seq를 증가시켜 RunID[0..7]에 반영해 이전 세션과 다른 RunID를 만드세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 크로스톡 방어 의사코드',
+        penalty: 0,
+        manualSectionId: 'plc-slac-protocol',
+        body: 'if (!run_id_eq(&rx[19+8], our_run_id)) return; uint8_t atten = rx[19+52]; if (!has_best || atten < best_atten) { best_atten = atten; memcpy(best_secc_mac, &rx[6], 6); }',
+      },
+    ],
+  },
 };
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
@@ -4090,6 +4291,8 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
     nodes: [
       { id: '6-1', title: '6-1. 🔒 CP 5% HLC 분기 & PLC0 L2 FIFO', chapterId: 'ch6', unlockMilestone: 'Ch 5 AC 인증 시 해금', requires: ['ch5-cert'] },
       { id: '6-2', title: '6-2. 🔒 Ethernet II & HomePlug MME(0x88E1)', chapterId: 'ch6', unlockMilestone: '6-1 클리어 시 해금', requires: ['6-1'] },
+      { id: '6-3', title: '6-3. 🔒 ISO 15118-3 SLAC Initiator', chapterId: 'ch6', unlockMilestone: '6-2 클리어 시 해금', requires: ['6-2'] },
+      { id: 'ch6-cert', title: 'Ch 6 SLAC Cert 🔒', chapterId: 'ch6', isCert: true, unlockMilestone: '6-3 클리어 시 해금', requires: ['6-3'] },
     ],
   },
 ];

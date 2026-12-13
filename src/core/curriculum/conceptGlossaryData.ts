@@ -787,4 +787,32 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     example: 'uint16_t mmtype = (uint16_t)rx[15] | ((uint16_t)rx[16] << 8);',
     relatedManualSectionId: 'plc-mme-0x88e1',
   },
+  {
+    id: 'concept-slac-protocol',
+    title: 'SLAC (Signal Level Attenuation Characterization)',
+    matchPatterns: ['SLAC', 'CM_SLAC_PARM', 'CM_MNBC_SOUND', 'CM_ATTEN_CHAR', 'CM_SLAC_MATCH'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '6-3',
+    stageIds: ['6-3', 'ch6-cert'],
+    shortSummary: '전력선 통신(PLC)에서 차량(EVCC)이 브로드캐스트 사운딩 펄스(10회)의 감쇠량(dB)을 측정해 물리적으로 직결된 충전기(SECC)와만 논리 네트워크(NID/NMK)를 페어링하는 ISO 15118-3 프로토콜입니다.',
+    analogy: '여러 스피커가 있는 주차장에서 "아!" 하고 10번 소리쳐 가장 크게(감쇠가 적게) 들리는 바로 앞 충전기 부스를 찾아 짝을 맺는 과정과 같습니다.',
+    inGameContext:
+      '6-3 및 ch6-cert에서 CM_SLAC_PARM → CM_START_ATTEN_CHAR → 10x CM_MNBC_SOUND → CM_ATTEN_CHAR → CM_SLAC_MATCH를 완료하면 PLC0->SR.LINK_UP이 1로 전환됩니다.',
+    example: '// C_EV_match_MNBC = 10, TT_match_response = 200 ms',
+    relatedManualSectionId: 'plc-slac-protocol',
+  },
+  {
+    id: 'concept-slac-runid-crosstalk',
+    title: 'SLAC RunID & 크로스톡(Crosstalk) 배제',
+    matchPatterns: ['RunID', '크로스톡', 'Crosstalk', 'AAG'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '6-3',
+    stageIds: ['6-3', 'ch6-cert'],
+    shortSummary: 'EVCC가 SLAC 세션마다 생성하는 8바이트 고유 식별자(RunID)로 다른 차량/충전기의 응답을 걸러내고, 동일 RunID 응답 중 최저 감쇠(dB) SECC만 선택해 이웃 충전기 간 혼선(크로스톡)을 방어합니다.',
+    analogy: '무전기 채널에 여러 팀이 섞여 있을 때, 우리 팀 암호(RunID)가 맞는 교신 중 가장 가까운(신호가 센) 상대만 고르는 것과 같습니다.',
+    inGameContext:
+      'ch6-cert에서는 타 RunID 및 48 dB 고감쇠 이웃 충전기 크로스톡이 주입되므로 RunID 일치 검사 + 최소 감쇠 SECC 선택이 필수입니다.',
+    example: 'if (memcmp(rx_run_id, active_run_id, 8) != 0) return;',
+    relatedManualSectionId: 'plc-slac-protocol',
+  },
 ];

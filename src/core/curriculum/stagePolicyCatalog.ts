@@ -4,6 +4,7 @@ export function normalizeStageId(stageId: string): string {
   if (normalized === '3-4') return 'ch3-cert';
   if (normalized === '4-4') return 'ch4-cert';
   if (normalized === '5-4') return 'ch5-cert';
+  if (normalized === '6-4') return 'ch6-cert';
   return normalized;
 }
 
@@ -329,6 +330,26 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
     buildMode: 'makefile_ssot',
     verifyKind: 'makefile',
   }),
+  definePolicy({
+    id: '6-3',
+    chapterId: 'ch6',
+    rank: 30,
+    regressionGroup: 'ch6',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: 'ch6-cert',
+    chapterId: 'ch6',
+    rank: 31,
+    category: 'cert',
+    certLabel: 'Ch 6 Cert',
+    regressionGroup: 'ch6',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
 ];
 
 const STAGE_POLICY_MAP = new Map<string, StagePolicyDescriptor>(
@@ -443,6 +464,7 @@ export interface StageCapabilities {
   evseFaultControlsUnlocked: boolean;
   canMonitorUnlocked: boolean;
   plcV2gAnalyzerUnlocked: boolean;
+  seccSlacControlsUnlocked: boolean;
 }
 
 function isProgressUnlockedStatus(status?: string): boolean {
@@ -522,5 +544,6 @@ export function getStageCapabilities(input: StageCapabilitiesInput = {}): StageC
     evseFaultControlsUnlocked: hasReachedStage('3-1', activePolicy, progress),
     canMonitorUnlocked: hasReachedStage('4-1', activePolicy, progress),
     plcV2gAnalyzerUnlocked: hasReachedStage('6-1', activePolicy, progress),
+    seccSlacControlsUnlocked: hasReachedStage('6-3', activePolicy, progress),
   };
 }

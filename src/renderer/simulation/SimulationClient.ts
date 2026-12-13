@@ -269,6 +269,14 @@ export class SimulationClient {
     this.transport.send({ type: 'set_vehicle_can_e2e_faults', faults });
   }
 
+  setSeccSlacEnabled(enabled: boolean): void {
+    this.transport.send({ type: 'set_secc_slac_enabled', enabled });
+  }
+
+  setSeccSlacFaults(faults: Partial<import('../../core/simulation/SeccSlacModel').SeccSlacFaultConfig>): void {
+    this.transport.send({ type: 'set_secc_slac_faults', faults });
+  }
+
   setEvseCpPwmDutyPermille(dutyPermille: number | null, periodCycles?: number): void {
     this.transport.send({ type: 'set_evse_cp_pwm_duty', dutyPermille, periodCycles });
   }

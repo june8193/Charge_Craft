@@ -13,6 +13,10 @@ import {
   createDefaultVehicleCanBusState,
   type VehicleCanE2eFaultConfig,
 } from '../../core/simulation/VehicleCanBusModel';
+import {
+  createDefaultSeccSlacState,
+  type SeccSlacFaultConfig,
+} from '../../core/simulation/SeccSlacModel';
 import { TestbedPcbBoard } from './TestbedPcbBoard';
 import { buildTestbedBoardViewModel } from './testbedBoardModel';
 import { VerifyRegressionBanner } from './VerifyRegressionBanner';
@@ -38,6 +42,15 @@ const E2E_FAULT_CONTROLS: readonly {
   { key: 'corruptCrc', label: 'E2E CRC Corrupt', testId: 'testbed-e2e-crc-toggle' },
   { key: 'freezeAc', label: 'E2E AC Freeze', testId: 'testbed-e2e-ac-freeze-toggle' },
   { key: 'dropFrames', label: 'E2E Frame Drop', testId: 'testbed-e2e-drop-toggle' },
+];
+const SLAC_FAULT_CONTROLS: readonly {
+  key: keyof SeccSlacFaultConfig;
+  label: string;
+  testId: string;
+}[] = [
+  { key: 'crosstalkEnabled', label: 'Crosstalk (48 dB Neighbor)', testId: 'testbed-slac-fault-crosstalk' },
+  { key: 'dropParmCnfOnce', label: 'Drop PARM.CNF Once', testId: 'testbed-slac-fault-drop-parm' },
+  { key: 'dropAttenIndOnce', label: 'Drop ATTEN.IND Once', testId: 'testbed-slac-fault-drop-atten' },
 ];
 
 function formatSignedDeci(value: number, unit: string): string {
@@ -425,6 +438,7 @@ interface TestbedStageProps {
   onSetCurrentMa?: (ma: number) => void;
   onSetTempC?: (tempC: number) => void;
   onSetVehicleCanE2eFaults?: (faults: Partial<VehicleCanE2eFaultConfig>) => void;
+  onSetSeccSlacFaults?: (faults: Partial<SeccSlacFaultConfig>) => void;
   verifyFeedback?: VerifyFeedbackState | null;
   recommendedNextStage?: NextStageRecommendation | null;
   onNavigateToStage?: (stageId: string) => void;
@@ -459,6 +473,7 @@ export function TestbedStage({
   onSetCurrentMa,
   onSetTempC,
   onSetVehicleCanE2eFaults,
+  onSetSeccSlacFaults,
   verifyFeedback = null,
   recommendedNextStage = null,
   onNavigateToStage,
@@ -472,7 +487,9 @@ export function TestbedStage({
   const showAnalogPresets = capabilities.analogPresetsUnlocked;
   const showEvseFaultControls = capabilities.evseFaultControlsUnlocked;
   const showVehicleCanCards = capabilities.canMonitorUnlocked;
+  const showSeccSlacControls = capabilities.seccSlacControlsUnlocked;
   const vehicleCan = snapshot.vehicleCanState ?? createDefaultVehicleCanBusState();
+  const seccSlac = snapshot.seccSlacState ?? createDefaultSeccSlacState();
   const currentMa = snapshot.currentMa ?? 0;
   const tempC = snapshot.tempC ?? 25;
   const isOvercurrent = currentMa > 32000;
@@ -843,6 +860,48 @@ export function TestbedStage({
                       data-testid={ctrl.testId}
                       aria-pressed={active}
                       onClick={() => onSetVehicleCanE2eFaults?.({ [ctrl.key]: !active })}
+                    >
+                      {ctrl.label}: {active ? 'ON' : 'OFF'}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showSeccSlacControls && (
+          <div className="cc-analog-presets" data-testid="testbed-secc-slac-panel">
+            <div className="cc-preset-group">
+              <div className="cc-preset-header">
+                <span>SECC SLAC (ISO 15118-3)</span>
+                <span className="cc-mono" data-testid="testbed-slac-phase">
+                  {seccSlac.phase} · Sounds: {seccSlac.soundsReceived}/10
+                </span>
+              </div>
+              <div className="cc-testbed-leds">
+                <div className="cc-led-card" data-testid="testbed-slac-link">
+                  <span>PLC0 LINK</span>
+                  <span className="cc-mono">{seccSlac.linkUp ? 'LINK_UP' : 'LINK_DOWN'}</span>
+                </div>
+                <div className="cc-led-card" data-testid="testbed-slac-matches">
+                  <span>SLAC MATCHES</span>
+                  <span className="cc-mono">
+                    {seccSlac.matchCount} (RunIDs: {seccSlac.uniqueRunIdCount})
+                  </span>
+                </div>
+              </div>
+              <div className="cc-preset-buttons" data-testid="testbed-slac-fault-controls">
+                {SLAC_FAULT_CONTROLS.map((ctrl) => {
+                  const active = Boolean(seccSlac.faults[ctrl.key]);
+                  return (
+                    <button
+                      key={ctrl.key}
+                      type="button"
+                      className={`cc-preset-btn ${active ? 'is-active' : ''}`}
+                      data-testid={ctrl.testId}
+                      aria-pressed={active}
+                      onClick={() => onSetSeccSlacFaults?.({ [ctrl.key]: !active })}
                     >
                       {ctrl.label}: {active ? 'ON' : 'OFF'}
                     </button>

@@ -3,12 +3,14 @@ import type { BuildDiagnostic } from '../build/DiagnosticsParser';
 import type { EvCpState, PpCableState } from './EvseTestbedModel';
 import {
   CPU_CLOCK_HZ,
+  PLC0_SR_LINK_UP,
   TIM0_CR_DC_LOW,
   TIM0_CR_EN,
   TIM0_CR_PWM_EN,
   WDT_SR_EN,
 } from './MemoryMap';
 import { type CanFdFrame } from './Peripherals';
+import type { SeccSlacFaultConfig } from './SeccSlacModel';
 import { SimulationSession, type SimulationSnapshot } from './SimulationSession';
 import {
   corruptOneBitE2eFrame,
@@ -57,6 +59,8 @@ export interface PhysicalPinInputState {
   canBusOff?: boolean;
   vehicleCanBusEnabled?: boolean;
   vehicleCanE2eFaults?: VehicleCanE2eFaultConfig;
+  seccSlacEnabled?: boolean;
+  seccSlacFaults?: Partial<SeccSlacFaultConfig>;
   strictAlignment?: boolean;
 }
 
@@ -97,6 +101,9 @@ export interface PhysicalPinObservation {
     dataSlice?: { offset: number; bytes: readonly number[] };
     dataSlices?: readonly { offset: number; bytes: readonly number[] }[];
   }[];
+  plcLinkUp?: boolean;
+  seccSlacMinMatchCount?: number;
+  seccSlacMinUniqueRunIdCount?: number;
 }
 
 export interface PhysicalPinStep {
@@ -2057,6 +2064,228 @@ const STAGE_6_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   },
 ];
 
+function makeCh6AcNonRegressionScenario(id: number, manualSectionId: string): PhysicalPinScenario {
+  return {
+    id,
+    name: 'CP 25% 전환 시 AC 완속 충전 비회귀',
+    summary:
+      'SLAC Initiator 추가 이후에도 CP 25% AC 완속 충전 시퀀스(S2 ON, 인렛 잠금, OBC 0x210)가 정상 동작해야 합니다.',
+    manualSectionId,
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          seccSlacEnabled: true,
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 250,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 350_000,
+        observe: {
+          s2SwitchOn: true,
+          inletLocked: true,
+          faultLedOn: false,
+          plcLinkUp: false,
+          canTxContains: [{ id: 0x210, dlc: 9 }],
+        },
+      },
+    ],
+  };
+}
+
+const STAGE_6_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: '정상 SLAC Initiator 핸드셰이크 및 PLC0->SR.LINK_UP 확립',
+    summary:
+      'CP 5% HLC 진입 시 CM_SLAC_PARM → CM_START_ATTEN_CHAR → 10x CM_MNBC_SOUND → CM_ATTEN_CHAR → CM_SLAC_MATCH 시퀀스를 완료해 PLC0->SR.LINK_UP=1을 확립해야 합니다.',
+    manualSectionId: 'plc-slac-protocol',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          seccSlacEnabled: true,
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 50,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 1_500_000,
+        observe: {
+          s2SwitchOn: false,
+          faultLedOn: false,
+          plcLinkUp: true,
+          seccSlacMinMatchCount: 1,
+        },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: 'CM_SLAC_PARM.CNF 유실 시 TT_match_response(200ms) 타임아웃 재시도',
+    summary:
+      '초기 CM_SLAC_PARM.CNF 응답이 유실되더라도 TT_match_response(200 ms) 타임아웃 후 재시도해 SLAC 매칭(LINK_UP=1)을 완료해야 합니다.',
+    manualSectionId: 'plc-slac-protocol',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          seccSlacEnabled: true,
+          seccSlacFaults: { dropParmCnfOnce: true },
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 50,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 3_500_000,
+        observe: {
+          s2SwitchOn: false,
+          faultLedOn: false,
+          plcLinkUp: true,
+          seccSlacMinMatchCount: 1,
+        },
+      },
+    ],
+  },
+  makeCh6AcNonRegressionScenario(3, 'plc-slac-protocol'),
+];
+
+const STAGE_CH6_CERT_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: '다중 충전소 크로스톡(타 RunID · 48 dB 이웃) 배제 및 12 dB 주 SECC 매칭',
+    summary:
+      '이웃 충전기(02:5E:CC:00:00:99)가 타 RunID .CNF와 48 dB 고감쇠 CM_ATTEN_CHAR.IND를 송신하더라도 RunID 필터링과 최저 감쇠(12 dB) 선택으로 주 SECC와 매칭해야 합니다.',
+    manualSectionId: 'plc-slac-protocol',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          seccSlacEnabled: true,
+          seccSlacFaults: { crosstalkEnabled: true },
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 50,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 1_500_000,
+        observe: {
+          s2SwitchOn: false,
+          faultLedOn: false,
+          plcLinkUp: true,
+          seccSlacMinMatchCount: 1,
+        },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: '크로스톡 + 응답 유실(PARM.CNF · ATTEN.IND) 동시 타임아웃 재시도',
+    summary:
+      '크로스톡 환경에서 CM_SLAC_PARM.CNF 및 CM_ATTEN_CHAR.IND가 각각 1회 유실되어도 타임아웃 재시도로 LINK_UP=1을 달성해야 합니다.',
+    manualSectionId: 'plc-slac-protocol',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          seccSlacEnabled: true,
+          seccSlacFaults: {
+            crosstalkEnabled: true,
+            dropParmCnfOnce: true,
+            dropAttenIndOnce: true,
+          },
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 50,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 6_000_000,
+        observe: {
+          s2SwitchOn: false,
+          faultLedOn: false,
+          plcLinkUp: true,
+          seccSlacMinMatchCount: 1,
+        },
+      },
+    ],
+  },
+  {
+    id: 3,
+    name: '도중 플러그 분리(State A) 후 재연결 시 새 RunID 재매칭',
+    summary:
+      'SLAC 매칭 완료 후 State A(+12V) 플러그 분리 시 LINK_UP이 해제되고, 다시 State B + CP 5% 재연결 시 이전과 다른 새 RunID로 재매칭해야 합니다.',
+    manualSectionId: 'plc-slac-protocol',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          seccSlacEnabled: true,
+          seccSlacFaults: { crosstalkEnabled: true },
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 50,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 1_500_000,
+        observe: {
+          plcLinkUp: true,
+          seccSlacMinMatchCount: 1,
+        },
+      },
+      {
+        inputs: {
+          evState: 'A',
+          evseCpDutyPermille: null,
+        },
+        runCycles: 200_000,
+        observe: {
+          plcLinkUp: false,
+        },
+      },
+      {
+        inputs: {
+          evState: 'B',
+          evseCpDutyPermille: 50,
+        },
+        runCycles: 1_500_000,
+        observe: {
+          s2SwitchOn: false,
+          faultLedOn: false,
+          plcLinkUp: true,
+          seccSlacMinMatchCount: 2,
+          seccSlacMinUniqueRunIdCount: 2,
+        },
+      },
+    ],
+  },
+  makeCh6AcNonRegressionScenario(4, 'plc-slac-protocol'),
+];
+
 export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalPinScenario[] {
   const normalized = normalizeStageId(stageId);
   if (normalized === '3-1') {
@@ -2106,6 +2335,12 @@ export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalP
   }
   if (normalized === '6-2') {
     return STAGE_6_2_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === '6-3') {
+    return STAGE_6_3_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === 'ch6-cert') {
+    return STAGE_CH6_CERT_PHYSICAL_SCENARIOS;
   }
   return DEFAULT_CH3_PHYSICAL_SCENARIOS;
 }
@@ -2168,6 +2403,12 @@ function applyPhysicalInputs(session: SimulationSession, inputs?: PhysicalPinInp
   }
   if (inputs.vehicleCanE2eFaults !== undefined) {
     session.setVehicleCanE2eFaults(inputs.vehicleCanE2eFaults);
+  }
+  if (inputs.seccSlacEnabled !== undefined) {
+    session.setSeccSlacEnabled(inputs.seccSlacEnabled);
+  }
+  if (inputs.seccSlacFaults !== undefined) {
+    session.setSeccSlacFaults(inputs.seccSlacFaults);
   }
   if (inputs.strictAlignment !== undefined) {
     session.setStrictAlignment(inputs.strictAlignment);
@@ -2284,6 +2525,33 @@ function checkObservation(
           };
         }
       }
+    }
+  }
+  if (observe.plcLinkUp !== undefined) {
+    const actualLinkUp = ((snap.plc0Sr ?? 0) & PLC0_SR_LINK_UP) !== 0;
+    if (actualLinkUp !== observe.plcLinkUp) {
+      return {
+        ok: false,
+        mismatch: `PLC0->SR.LINK_UP 기대값=${observe.plcLinkUp ? '1' : '0'}, 실제값=${actualLinkUp ? '1' : '0'}`,
+      };
+    }
+  }
+  if (observe.seccSlacMinMatchCount !== undefined) {
+    const actualMatches = snap.seccSlacState?.matchCount ?? 0;
+    if (actualMatches < observe.seccSlacMinMatchCount) {
+      return {
+        ok: false,
+        mismatch: `SLAC 매칭 횟수 기대값>=${observe.seccSlacMinMatchCount}, 실제값=${actualMatches}`,
+      };
+    }
+  }
+  if (observe.seccSlacMinUniqueRunIdCount !== undefined) {
+    const actualRunIds = snap.seccSlacState?.uniqueRunIdCount ?? 0;
+    if (actualRunIds < observe.seccSlacMinUniqueRunIdCount) {
+      return {
+        ok: false,
+        mismatch: `SLAC 고유 RunID 매칭 수 기대값>=${observe.seccSlacMinUniqueRunIdCount}, 실제값=${actualRunIds}`,
+      };
     }
   }
   return { ok: true };

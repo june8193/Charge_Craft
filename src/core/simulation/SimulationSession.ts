@@ -59,6 +59,11 @@ import {
   type VehicleCanE2eFaultConfig,
   type VcuStatusSignals,
 } from './VehicleCanBusModel';
+import {
+  SeccSlacModel,
+  type SeccSlacFaultConfig,
+  type SeccSlacState,
+} from './SeccSlacModel';
 import { Rv32imCore, type HardFaultKind } from './Rv32imCore';
 
 export type SimulationStatus = 'idle' | 'running' | 'paused' | 'halted' | 'fault';
@@ -271,6 +276,7 @@ export interface SimulationSnapshot {
   inletLocked?: boolean;
   inletLockStalled?: boolean;
   vehicleCanState?: VehicleCanBusState;
+  seccSlacState?: SeccSlacState;
   hardFault: HardFaultInfo | null;
   watchVariables: WatchVariableEntry[];
 }
@@ -343,6 +349,8 @@ export class SimulationSession {
   private readonly lastCanE2eState = new Map<number, { ac: number; cycle: number }>();
   private readonly vehicleCanBus = new VehicleCanBusModel();
   private vehicleCanBusEnabled = false;
+  private readonly seccSlac = new SeccSlacModel();
+  private seccSlacEnabled = false;
   private readonly ringRecordInput: SnapshotRecordInput = {
     cycleCount: 0,
     pc: 0,
@@ -403,6 +411,13 @@ export class SimulationSession {
     });
     this.peripherals.setOnPlcTxFrame((frame, cycle) => {
       this.recordPlcFrame('TX', frame, cycle);
+      if (this.seccSlacEnabled) {
+        const out = this.seccSlac.handleEvccTxFrame(frame, cycle);
+        for (const rx of out.rxFrames) {
+          this.peripherals.injectPlcRxFrame(rx);
+        }
+        this.peripherals.setPlcLinkUp(out.linkUp);
+      }
     });
     this.peripherals.setOnPlcRxFrame((frame, cycle) => {
       this.recordPlcFrame('RX', frame, cycle);
@@ -531,6 +546,10 @@ export class SimulationSession {
     this.plcFrameSeq = 1;
     this.lastCanE2eState.clear();
     this.vehicleCanBus.reset();
+    this.seccSlac.reset();
+    if (this.seccSlacEnabled) {
+      this.peripherals.setPlcLinkUp(false);
+    }
     if (!this.loadedElf) {
       this.core.reset(FLASH_BASE);
       this.status = 'idle';
@@ -557,6 +576,10 @@ export class SimulationSession {
 
   setCpVoltageMv(mv: number): void {
     this.peripherals.setCpVoltageMv(mv);
+    if (this.seccSlacEnabled && mv >= 10_500) {
+      this.seccSlac.handleUnplug();
+      this.peripherals.setPlcLinkUp(false);
+    }
     this.recordAnalogPresetChange();
   }
 
@@ -665,6 +688,24 @@ export class SimulationSession {
     this.peripherals.setPlcLinkUp(up);
   }
 
+  setSeccSlacEnabled(enabled: boolean): void {
+    this.seccSlacEnabled = enabled;
+    this.seccSlac.reset();
+    this.peripherals.setPlcLinkUp(!enabled);
+  }
+
+  isSeccSlacEnabled(): boolean {
+    return this.seccSlacEnabled;
+  }
+
+  setSeccSlacFaults(patch: Partial<SeccSlacFaultConfig>): void {
+    this.seccSlac.patchFaults(patch);
+  }
+
+  getSeccSlacState(): SeccSlacState {
+    return this.seccSlac.getState();
+  }
+
   getPlcFrameLog(): readonly PlcFrameLogEntry[] {
     return this.plcFrameLog;
   }
@@ -715,6 +756,10 @@ export class SimulationSession {
 
   setEvseCpPwmDutyPermille(dutyPermille: number | null, periodCycles = 10_000): void {
     this.peripherals.setEvseCpPwmDutyPermille(dutyPermille, periodCycles);
+    if (this.seccSlacEnabled && dutyPermille !== 50) {
+      this.seccSlac.handleUnplug();
+      this.peripherals.setPlcLinkUp(false);
+    }
     this.recordAnalogPresetChange();
   }
 
@@ -885,6 +930,17 @@ export class SimulationSession {
     cyclesExecuted: number,
     stopReason: StopReason,
   ): StepResult {
+    if (this.seccSlacEnabled && this.seccSlac.getState().phase === 'MATCH_CNF_SENT') {
+      const plc0 = this.peripherals.getPlc0Registers();
+      if (
+        this.seccSlac.confirmMatchCnfApplied(
+          [plc0.nid0, plc0.nid1],
+          [plc0.nmk0, plc0.nmk1, plc0.nmk2, plc0.nmk3],
+        )
+      ) {
+        this.peripherals.setPlcLinkUp(true);
+      }
+    }
     this.status = nextStatus;
     if (nextStatus === 'paused' || nextStatus === 'halted' || nextStatus === 'fault') {
       const reasonCode =
@@ -1323,6 +1379,7 @@ export class SimulationSession {
       inletLocked: pins.inletLocked,
       inletLockStalled: pins.inletLockStalled,
       vehicleCanState: this.vehicleCanBusEnabled ? this.vehicleCanBus.getState() : undefined,
+      seccSlacState: this.seccSlacEnabled ? this.seccSlac.getState() : undefined,
       hardFault: this.buildHardFaultInfo(),
       watchVariables,
     };

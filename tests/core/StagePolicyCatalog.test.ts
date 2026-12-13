@@ -122,6 +122,7 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       'ch3-cert',
       'ch4-cert',
       'ch5-cert',
+      'ch6-cert',
     ]);
     expect(getCertStageLabel('ch1-cert')).toBe('Ch 1 Certified');
     expect(getCertStageLabel('ch5-cert')).toBe('Final EVCC AC Certified');
@@ -149,6 +150,7 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       evseFaultControlsUnlocked: false,
       canMonitorUnlocked: false,
       plcV2gAnalyzerUnlocked: false,
+      seccSlacControlsUnlocked: false,
     });
 
     // Stage 1-3: Oscilloscope unlocks
@@ -217,6 +219,7 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       evseFaultControlsUnlocked: true,
       canMonitorUnlocked: false,
       plcV2gAnalyzerUnlocked: false,
+      seccSlacControlsUnlocked: false,
     });
   });
 
@@ -234,6 +237,7 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       evseFaultControlsUnlocked: false,
       canMonitorUnlocked: false,
       plcV2gAnalyzerUnlocked: false,
+      seccSlacControlsUnlocked: false,
     });
   });
 
