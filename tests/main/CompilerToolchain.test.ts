@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   buildToolchainExecEnv,
+  buildToolchainExecOptions,
   getDefaultSidecarDirs,
   NativeCompilerToolchain,
   resolveToolchainPaths,
@@ -158,6 +159,23 @@ describe('CompilerToolchain resolution', () => {
     });
 
     expect(resolved.builtinsRuntimePath).toBe(builtinsPath);
+  });
+
+  it('sets windowsHide: true and shell: false in buildToolchainExecOptions', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cc-exec-opts-'));
+    tempDirs.push(root);
+    const binDir = join(root, 'bin');
+    mkdirSync(binDir, { recursive: true });
+    const clangPath = join(binDir, process.platform === 'win32' ? 'clang.exe' : 'clang');
+    writeFileSync(clangPath, '');
+
+    const opts = buildToolchainExecOptions(clangPath, root);
+    expect(opts.cwd).toBe(root);
+    expect(opts.shell).toBe(false);
+    expect(opts.windowsHide).toBe(true);
+    expect(opts.encoding).toBe('utf8');
+    expect(opts.maxBuffer).toBe(16 * 1024 * 1024);
+    expect(opts.env).toBeDefined();
   });
 
   it('ships a pure 32-bit RV32IM (no RV32C) soft-float builtins archive in the sidecar', () => {

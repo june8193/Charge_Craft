@@ -85,7 +85,7 @@ describe('extract-release-notes CLI', () => {
     execFileSync(
       process.execPath,
       [scriptPath, 'v2.0.0', '--changelog', changelogPath, '--output', outputPath],
-      { encoding: 'utf8' },
+      { encoding: 'utf8', windowsHide: true },
     );
     expect(readFileSync(outputPath, 'utf8')).toBe(`### Added
 - Feature A
@@ -97,7 +97,7 @@ describe('extract-release-notes CLI', () => {
     execFileSync(
       process.execPath,
       [scriptPath, '9.9.9', '--changelog', changelogPath, '--output', outputPath],
-      { encoding: 'utf8' },
+      { encoding: 'utf8', windowsHide: true },
     );
     expect(readFileSync(outputPath, 'utf8')).toBe('');
   });
@@ -109,7 +109,7 @@ describe('extract-release-notes CLI', () => {
     const stdout = execFileSync(
       process.execPath,
       [scriptPath, '2.0.0', '--changelog', changelogPath],
-      { encoding: 'utf8' },
+      { encoding: 'utf8', windowsHide: true },
     );
     expect(stdout.trim()).toBe(`### Added
 - Feature A
@@ -119,7 +119,7 @@ describe('extract-release-notes CLI', () => {
 - Change C`);
 
     expect(() =>
-      execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', stdio: 'pipe' }),
+      execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', stdio: 'pipe', windowsHide: true }),
     ).toThrow();
   });
 });

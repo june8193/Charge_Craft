@@ -117,7 +117,7 @@ test.describe('Playtest daemon & CLI E2E', () => {
       const startOut = execFileSync(
         process.execPath,
         [cliPath, 'start', '--seed-stage', '0-1', '--session', sessionName],
-        { cwd: REPO_ROOT, encoding: 'utf8' },
+        { cwd: REPO_ROOT, encoding: 'utf8', windowsHide: true },
       );
       const startJson = JSON.parse(startOut) as { ok: boolean; pid: number; port: number };
       expect(startJson.ok).toBe(true);
@@ -128,7 +128,7 @@ test.describe('Playtest daemon & CLI E2E', () => {
       const obsOut = execFileSync(
         process.execPath,
         [cliPath, 'observe', '--session', sessionName],
-        { cwd: REPO_ROOT, encoding: 'utf8' },
+        { cwd: REPO_ROOT, encoding: 'utf8', windowsHide: true },
       );
       const obsJson = JSON.parse(obsOut) as { ok: boolean; observation: UiObservation };
       expect(obsJson.ok).toBe(true);
@@ -137,7 +137,7 @@ test.describe('Playtest daemon & CLI E2E', () => {
       const stopOut = execFileSync(
         process.execPath,
         [cliPath, 'stop', '--session', sessionName],
-        { cwd: REPO_ROOT, encoding: 'utf8' },
+        { cwd: REPO_ROOT, encoding: 'utf8', windowsHide: true },
       );
       const stopJson = JSON.parse(stopOut) as { ok: boolean; stopped: boolean };
       expect(stopJson.ok).toBe(true);

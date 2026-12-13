@@ -180,6 +180,7 @@ async function handleStart(flags, booleans) {
     cwd: REPO_ROOT,
     detached: true,
     stdio: 'ignore',
+    windowsHide: true,
   });
   child.unref();
 

@@ -156,6 +156,17 @@ export function buildToolchainExecEnv(
   };
 }
 
+export function buildToolchainExecOptions(executable: string, cwd: string) {
+  return {
+    cwd,
+    shell: false as const,
+    windowsHide: true as const,
+    encoding: 'utf8' as const,
+    maxBuffer: 16 * 1024 * 1024,
+    env: buildToolchainExecEnv(executable),
+  };
+}
+
 function execFileNoShell(
   executable: string,
   args: readonly string[],
@@ -165,13 +176,7 @@ function execFileNoShell(
     execFile(
       executable,
       [...args],
-      {
-        cwd,
-        shell: false,
-        encoding: 'utf8',
-        maxBuffer: 16 * 1024 * 1024,
-        env: buildToolchainExecEnv(executable),
-      },
+      buildToolchainExecOptions(executable, cwd),
       (error, stdout, stderr) => {
         if (!error) {
           resolvePromise({ exitCode: 0, stdout, stderr });
