@@ -6,8 +6,8 @@
 
 **Blocked by:** `05-plc0-tcp-socket-v2g-exi-stage-7-2-and-ch7-cert`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `npm run typecheck` 및 `npm run test:all`이 `0-1 ~ ch7-cert`(+ `B1~B5`) 전체 골든 회귀를 포함해 0 failures로 통과한다
-- [ ] `docs/ui-glossary.md`에 **PLC / V2G 패킷 분석기 탭** 및 크로스톡/지연 결함 주입 UI를 최신화한다
-- [ ] `npm run playtest -- start --seed-stage <id>` 진입 및 `playtest-charge-craft` 6축 평가·인게임 자족성 검증을 완료한다
+- [x] `npm run typecheck` 및 `npm run test:all`이 `0-1 ~ ch7-cert`(+ `B1~B5`) 전체 골든 회귀를 포함해 0 failures로 통과한다
+- [x] `docs/ui-glossary.md`에 **PLC / V2G 패킷 분석기 탭** 및 크로스톡/지연 결함 주입 UI를 최신화한다
+- [x] `npm run playtest -- start --seed-stage <id>` 진입 및 `playtest-charge-craft` 6축 평가·인게임 자족성 검증을 완료한다
