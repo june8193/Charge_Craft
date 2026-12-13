@@ -196,10 +196,7 @@ export interface Ch5GoldenOptions extends Ch4GoldenOptions {
   dynamicCurrentLimit?: number;
 }
 
-export function createCh5GoldenProject(options: Ch5GoldenOptions = {}): {
-  playerFiles: PlayerFileRecord[];
-  buildConfig: BuildConfiguration;
-} {
+export function createCh5MainC(options: Ch5GoldenOptions = {}): string {
   const enableDebounce = options.enableDebounce ?? 1;
   const checkDiode = options.checkDiode ?? 1;
   const clampEvse = options.clampEvse ?? 1;
@@ -213,7 +210,7 @@ export function createCh5GoldenProject(options: Ch5GoldenOptions = {}): {
   const recoverTier1OnStateA = options.recoverTier1OnStateA ?? 1;
   const dynamicCurrentLimit = options.dynamicCurrentLimit ?? 1;
 
-  const mainC = `#include "evse_pilot.h"
+  return `#include "evse_pilot.h"
 #include "evse_safety.h"
 
 int main(void) {
@@ -227,6 +224,13 @@ int main(void) {
   return 0;
 }
 `;
+}
+
+export function createCh5GoldenProject(options: Ch5GoldenOptions = {}): {
+  playerFiles: PlayerFileRecord[];
+  buildConfig: BuildConfiguration;
+} {
+  const mainC = createCh5MainC(options);
 
   const baseFiles: PlayerFileRecord[] = [
     { path: 'include/evse_pilot.h', content: GOLDEN_CH5_PILOT_H, mtimeSeq: 1 },

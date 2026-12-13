@@ -315,10 +315,7 @@ export interface Ch4GoldenOptions {
   latchPermanentFault?: number;
 }
 
-export function createCh4GoldenProject(options: Ch4GoldenOptions = {}): {
-  playerFiles: PlayerFileRecord[];
-  buildConfig: BuildConfiguration;
-} {
+export function createCh4MainC(options: Ch4GoldenOptions = {}): string {
   const enableDebounce = options.enableDebounce ?? 1;
   const checkDiode = options.checkDiode ?? 1;
   const clampEvse = options.clampEvse ?? 1;
@@ -330,7 +327,7 @@ export function createCh4GoldenProject(options: Ch4GoldenOptions = {}): {
   const checkWdtReset = options.checkWdtReset ?? 1;
   const latchPermanentFault = options.latchPermanentFault ?? 1;
 
-  const mainC = `#include "evse_pilot.h"
+  return `#include "evse_pilot.h"
 #include "evse_safety.h"
 
 int main(void) {
@@ -344,6 +341,13 @@ int main(void) {
   return 0;
 }
 `;
+}
+
+export function createCh4GoldenProject(options: Ch4GoldenOptions = {}): {
+  playerFiles: PlayerFileRecord[];
+  buildConfig: BuildConfiguration;
+} {
+  const mainC = createCh4MainC(options);
 
   const baseFiles: PlayerFileRecord[] = [
     { path: 'include/evse_pilot.h', content: GOLDEN_CH4_PILOT_H, mtimeSeq: 1 },

@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { BuildEngine } from '../../src/core/build/BuildEngine';
+import type { IncrementalBuildCache } from '../../src/core/build/MakeSubsetRunner';
 import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
 import { SimulationSession } from '../../src/core/simulation/SimulationSession';
 import { VerificationRunner } from '../../src/core/simulation/VerificationRunner';
 import { getStageRank, getSystemOverlayFilesForStage } from '../../src/core/starter/systemOverlay';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
-import { createCh5GoldenProject, type Ch5GoldenOptions } from '../fixtures/ch5GoldenFirmware';
+import {
+  createCh5GoldenProject,
+  createCh5MainC,
+  type Ch5GoldenOptions,
+} from '../fixtures/ch5GoldenFirmware';
 
 function createCh5Vfs(stageId: string, options?: Ch5GoldenOptions): WorkspaceVfs {
   const { playerFiles } = createCh5GoldenProject(options);
@@ -19,13 +24,19 @@ function createCh5Vfs(stageId: string, options?: Ch5GoldenOptions): WorkspaceVfs
 async function assertNegativeCasesFail(
   engine: BuildEngine,
   runner: VerificationRunner,
+  vfs: WorkspaceVfs,
+  cache: IncrementalBuildCache,
   stageId: string,
   cases: readonly Ch5GoldenOptions[],
 ): Promise<void> {
   for (const badOpts of cases) {
-    const badBuild = await engine.buildVerify(createCh5Vfs(stageId, badOpts), stageId);
+    vfs.write('src/main.c', createCh5MainC(badOpts));
+    const badBuild = await engine.buildVerify(vfs, stageId, undefined, { cache });
     expect(badBuild.ok).toBe(true);
     if (!badBuild.ok) continue;
+    expect(badBuild.targetStatuses?.['build/src/evse_pilot.o']).toBe('Cached');
+    expect(badBuild.targetStatuses?.['build/src/evse_safety.o']).toBe('Cached');
+    expect(badBuild.targetStatuses?.['build/src/main.o']).toBe('Rebuilt');
     const failRes = runner.runStage(new SimulationSession(), badBuild.elf, stageId);
     expect(failRes.passed).toBe(false);
     expect(failRes.failureDiagnostic?.manualSectionId).toBeTruthy();
@@ -87,8 +98,10 @@ describe('Ch 5 Integrated EVSE State Machine (5-1) & Final Certification (ch5-ce
   it('5-1 verifies integrated State A<->B<->C<->E<->F state machine and two-tier Fault Latch, rejecting Tier 1 non-recovery or Tier 2 unlock on unplug', async () => {
     const engine = new BuildEngine(new NativeCompilerToolchain());
     const runner = new VerificationRunner();
+    const vfs = createCh5Vfs('5-1');
+    const cache: IncrementalBuildCache = { targets: {} };
 
-    const goldenBuild = await engine.buildVerify(createCh5Vfs('5-1'), '5-1');
+    const goldenBuild = await engine.buildVerify(vfs, '5-1', undefined, { cache });
     expect(goldenBuild.ok).toBe(true);
     if (!goldenBuild.ok) return;
 
@@ -97,7 +110,7 @@ describe('Ch 5 Integrated EVSE State Machine (5-1) & Final Certification (ch5-ce
     expect(passRes.passed).toBe(true);
     expect(passRes.scenarios.length).toBeGreaterThanOrEqual(2);
 
-    await assertNegativeCasesFail(engine, runner, '5-1', [
+    await assertNegativeCasesFail(engine, runner, vfs, cache, '5-1', [
       { recoverTier1OnStateA: 0 },
       { latchPermanentFault: 0 },
       { checkDiode: 0 },
@@ -105,13 +118,15 @@ describe('Ch 5 Integrated EVSE State Machine (5-1) & Final Certification (ch5-ce
       { checkRelayWeld: 0 },
       { checkOvercurrent: 0 },
     ]);
-  }, 30_000);
+  });
 
   it('ch5-cert (5-2) passes full Ch 3~5 cumulative & dynamic stress suite with a single ELF and rejects any Ch 3/4/5 regression', async () => {
     const engine = new BuildEngine(new NativeCompilerToolchain());
     const runner = new VerificationRunner();
+    const vfs = createCh5Vfs('ch5-cert');
+    const cache: IncrementalBuildCache = { targets: {} };
 
-    const goldenBuild = await engine.buildVerify(createCh5Vfs('ch5-cert'), 'ch5-cert');
+    const goldenBuild = await engine.buildVerify(vfs, 'ch5-cert', undefined, { cache });
     expect(goldenBuild.ok).toBe(true);
     if (!goldenBuild.ok) return;
 
@@ -125,7 +140,7 @@ describe('Ch 5 Integrated EVSE State Machine (5-1) & Final Certification (ch5-ce
       expect(runner.runStage(new SimulationSession(), goldenBuild.elf, stageId).passed).toBe(true);
     }
 
-    await assertNegativeCasesFail(engine, runner, 'ch5-cert', [
+    await assertNegativeCasesFail(engine, runner, vfs, cache, 'ch5-cert', [
       { checkDiode: 0 },
       { enableDebounce: 0 },
       { clampEvse: 0 },
