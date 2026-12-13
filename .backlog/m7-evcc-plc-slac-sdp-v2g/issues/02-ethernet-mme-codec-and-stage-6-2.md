@@ -6,7 +6,7 @@
 
 **Blocked by:** `01-plc0-l2-fifo-cp5-and-stage-6-1`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 가상 PLC 버스에서 14B Ethernet II 헤더(`0x88E1` BE) 및 HomePlug MME 헤더(`MMV=0x01`, `MMTYPE` LE, `FMI`) 송수신 검증기를 구현한다
-- [ ] `6-2` 커리큘럼·`Reference Manual`(L2/MME 바이트 오프셋 및 혼합 엔디안 표)·`Concepts & Help`·3단계 힌트·검증 시나리오(유니캐스트 응답 조립, 타 EtherType/손상 길이 무시)·골든 시드를 완결한다
+- [x] 가상 PLC 버스에서 14B Ethernet II 헤더(`0x88E1` BE) 및 HomePlug MME 헤더(`MMV=0x01`, `MMTYPE` LE, `FMI`) 송수신 검증기를 구현한다
+- [x] `6-2` 커리큘럼·`Reference Manual`(L2/MME 바이트 오프셋 및 혼합 엔디안 표)·`Concepts & Help`·3단계 힌트·검증 시나리오(유니캐스트 응답 조립, 타 EtherType/손상 길이 무시)·골든 시드를 완결한다
