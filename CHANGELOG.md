@@ -5,6 +5,11 @@
 
 ---
 
+## [2.8.1] - 2026-12-13
+
+### Fixed
+- **플레이테스트 데몬 CI 포인터 차단 판정 보강**: 느린 Windows CI 환경에서 모달(`StageGoalDialog`)에 가려진 에디터 액션이 히트 테스트 전 actionability 대기 타임아웃으로 실패할 때도 `elementFromPoint`로 차단 요소를 감지해 HTTP `409`(`intercepted: true`)를 일관되게 반환하도록 수정하고 관련 타임아웃·단위 테스트를 보강
+
 ## [2.8.0] - 2026-12-13
 
 ### Added
