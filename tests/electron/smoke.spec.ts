@@ -61,38 +61,28 @@ async function withSeededUserDataDir(
   }
 }
 
-async function withSeededElectronSession(
-  stageId: string,
-  run: (session: IsolatedElectronSession) => Promise<void>,
-): Promise<void> {
-  await withSeededUserDataDir(stageId, async (userDataDir) => {
-    const session = await launchIsolatedElectron({ userDataDir });
-    try {
-      await run(session);
-    } finally {
-      await session.close();
-    }
-  });
-}
-
-async function continueIntoSeededWorkbench(page: Page, stageId: string): Promise<void> {
-  await expect(page.getByTestId('home-continue-btn')).toBeEnabled();
-  await page.getByTestId('home-continue-btn').click();
-
+async function enterStageFromTechTree(page: Page, stageId: string): Promise<void> {
   await expect(page.getByTestId('tech-tree-overlay')).toBeVisible();
   await page.getByTestId(`tech-node-${stageId}`).click();
   await page.getByTestId('tech-inspector-go-btn').click();
 
-  if (stageId === '0-1') {
-    const hideBtn = page.getByTestId('spotlight-hide-btn');
-    await expect(hideBtn).toBeVisible();
-    await hideBtn.click();
-  } else {
+  if (stageId !== '0-1') {
     const goalCta = page.getByTestId('stage-goal-dialog-cta-btn');
     await expect(goalCta).toBeVisible();
     await goalCta.click();
   }
   await expect(page.getByTestId('docked-workbench-shell')).toBeVisible();
+}
+
+async function continueIntoSeededWorkbench(page: Page, stageId: string): Promise<void> {
+  await expect(page.getByTestId('home-continue-btn')).toBeEnabled();
+  await page.getByTestId('home-continue-btn').click();
+  await enterStageFromTechTree(page, stageId);
+}
+
+async function switchWorkbenchStage(page: Page, stageId: string): Promise<void> {
+  await page.getByRole('button', { name: /Tech Tree/i }).click();
+  await enterStageFromTechTree(page, stageId);
 }
 
 async function replaceActiveEditorContent(page: Page, content: string): Promise<void> {
@@ -103,7 +93,7 @@ async function replaceActiveEditorContent(page: Page, content: string): Promise<
   await page.keyboard.insertText(content);
 }
 
-test.describe('Electron boot & Stage 0-1 smoke', () => {
+test.describe('Electron boot & persistence smoke (isolated sessions)', () => {
   test('boots isolated Electron app, exposes preload version, renders Stage 0-1 spotlight rects, and captures PNG', async () => {
     const session = await launchIsolatedElectron();
 
@@ -158,56 +148,6 @@ test.describe('Electron boot & Stage 0-1 smoke', () => {
     }
   });
 
-  test('edits firmware in CodeMirror, runs Simulation Worker in Sandbox Run, and passes VerifyClearModal', async () => {
-    await withSeededElectronSession('0-1', async ({ page }) => {
-      await continueIntoSeededWorkbench(page, '0-1');
-
-      await replaceActiveEditorContent(page, STAGE_0_1_SOLUTION_C);
-
-      await page.getByTestId('sandbox-run-btn').click();
-      await expect(page.getByTestId('testbed-led-status')).toHaveAttribute('data-on', 'true', {
-        timeout: 15_000,
-      });
-      await expect(page.getByTestId('testbed-clock')).not.toHaveText(/\(0 cyc\)/);
-
-      await page.getByTestId('verify-btn').click();
-      const clearModal = page.getByTestId('verify-clear-modal');
-      await expect(clearModal).toBeVisible({ timeout: 20_000 });
-      await expect(clearModal).toContainText('PASS');
-    });
-  });
-
-  test('pops out Oscilloscope into auxiliary BrowserWindow via query routing and restores dock on close', async () => {
-    await withSeededElectronSession('1-3', async ({ electronApp, page }) => {
-      await continueIntoSeededWorkbench(page, '1-3');
-
-      const bottomPanel = page.getByTestId('bottom-panel');
-      if (!(await bottomPanel.isVisible())) {
-        await page.getByTestId('hud-toggle-bottom').click();
-        await expect(bottomPanel).toBeVisible();
-      }
-
-      await page.getByTestId('drawer-tab-scope').click();
-      const popoutBtn = page.getByTestId('popout-scope-btn');
-      await expect(popoutBtn).toBeVisible();
-
-      const auxWindowPromise = electronApp.waitForEvent('window');
-      await popoutBtn.click();
-      const auxPage = await auxWindowPromise;
-      await auxPage.waitForLoadState('load');
-
-      expect(auxPage.url()).toContain('auxTarget=');
-      await expect(auxPage.getByTestId('auxiliary-window-view')).toBeVisible();
-      await expect(auxPage.getByTestId('aux-editor-title')).toContainText('Oscilloscope');
-
-      await expect(page.getByTestId('scope-popped-out-placeholder')).toBeVisible();
-
-      await auxPage.close();
-      await expect(page.getByTestId('scope-popped-out-placeholder')).toHaveCount(0);
-      await expect(page.getByTestId('popout-scope-btn')).toBeVisible();
-    });
-  });
-
   test('persists edited source code to LocalFsStorage across full Electron restart', async () => {
     const marker = '// ELECTRON_PERSISTENCE_SMOKE_MARKER';
 
@@ -235,32 +175,105 @@ test.describe('Electron boot & Stage 0-1 smoke', () => {
       }
     });
   });
+});
+
+test.describe.serial('Electron workbench smoke (shared seeded session)', () => {
+  let userDataDir: string;
+  let session: IsolatedElectronSession | null = null;
+
+  test.beforeAll(async () => {
+    userDataDir = mkdtempSync(join(tmpdir(), 'charge-craft-electron-smoke-'));
+    await seedStageEntrySave({ userDataDir, stageId: '1-3' });
+    session = await launchIsolatedElectron({ userDataDir });
+    await continueIntoSeededWorkbench(session.page, '1-3');
+  });
+
+  test.afterAll(async () => {
+    try {
+      await session?.close();
+    } finally {
+      if (userDataDir) {
+        cleanupUserDataDir(userDataDir);
+      }
+    }
+  });
+
+  test('pops out Oscilloscope into auxiliary BrowserWindow via query routing and restores dock on close', async () => {
+    const { electronApp, page } = session!;
+
+    const bottomPanel = page.getByTestId('bottom-panel');
+    if (!(await bottomPanel.isVisible())) {
+      await page.getByTestId('hud-toggle-bottom').click();
+      await expect(bottomPanel).toBeVisible();
+    }
+
+    await page.getByTestId('drawer-tab-scope').click();
+    const popoutBtn = page.getByTestId('popout-scope-btn');
+    await expect(popoutBtn).toBeVisible();
+
+    const auxWindowPromise = electronApp.waitForEvent('window');
+    await popoutBtn.click();
+    const auxPage = await auxWindowPromise;
+    await auxPage.waitForLoadState('load');
+
+    expect(auxPage.url()).toContain('auxTarget=');
+    await expect(auxPage.getByTestId('auxiliary-window-view')).toBeVisible();
+    await expect(auxPage.getByTestId('aux-editor-title')).toContainText('Oscilloscope');
+
+    await expect(page.getByTestId('scope-popped-out-placeholder')).toBeVisible();
+
+    await auxPage.close();
+    await expect(page.getByTestId('scope-popped-out-placeholder')).toHaveCount(0);
+    await expect(page.getByTestId('popout-scope-btn')).toBeVisible();
+  });
 
   test('resizes docked left sidebar when dragging ResizeSash with real pointer coordinates', async () => {
-    await withSeededElectronSession('1-1', async ({ page }) => {
-      await continueIntoSeededWorkbench(page, '1-1');
+    const { page } = session!;
 
-      const leftSidebar = page.getByTestId('left-sidebar');
-      const leftSash = page.getByTestId('left-sidebar-sash');
-      await expect(leftSidebar).toBeVisible();
-      await expect(leftSash).toBeVisible();
+    const leftSidebar = page.getByTestId('left-sidebar');
+    const leftSash = page.getByTestId('left-sidebar-sash');
+    await expect(leftSidebar).toBeVisible();
+    await expect(leftSash).toBeVisible();
 
-      const beforeSidebarBox = await leftSidebar.boundingBox();
-      const sashBox = await leftSash.boundingBox();
-      expect(beforeSidebarBox).not.toBeNull();
-      expect(sashBox).not.toBeNull();
+    const beforeSidebarBox = await leftSidebar.boundingBox();
+    const sashBox = await leftSash.boundingBox();
+    expect(beforeSidebarBox).not.toBeNull();
+    expect(sashBox).not.toBeNull();
 
-      const startX = sashBox!.x + sashBox!.width / 2;
-      const startY = sashBox!.y + sashBox!.height / 2;
+    const startX = sashBox!.x + sashBox!.width / 2;
+    const startY = sashBox!.y + sashBox!.height / 2;
 
-      await page.mouse.move(startX, startY);
-      await page.mouse.down();
-      await page.mouse.move(startX + 80, startY, { steps: 6 });
-      await page.mouse.up();
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX + 80, startY, { steps: 6 });
+    await page.mouse.up();
 
-      const afterSidebarBox = await leftSidebar.boundingBox();
-      expect(afterSidebarBox).not.toBeNull();
-      expect(afterSidebarBox!.width).toBeGreaterThan(beforeSidebarBox!.width + 40);
+    const afterSidebarBox = await leftSidebar.boundingBox();
+    expect(afterSidebarBox).not.toBeNull();
+    expect(afterSidebarBox!.width).toBeGreaterThan(beforeSidebarBox!.width + 40);
+  });
+
+  test('edits firmware in CodeMirror, runs Simulation Worker in Sandbox Run, and passes VerifyClearModal', async () => {
+    const { page } = session!;
+
+    await switchWorkbenchStage(page, '0-1');
+
+    const mainTab = page.locator('.cc-editor-tab-label', { hasText: 'main.c' }).first();
+    if (await mainTab.isVisible()) {
+      await mainTab.click();
+    }
+
+    await replaceActiveEditorContent(page, STAGE_0_1_SOLUTION_C);
+
+    await page.getByTestId('sandbox-run-btn').click();
+    await expect(page.getByTestId('testbed-led-status')).toHaveAttribute('data-on', 'true', {
+      timeout: 15_000,
     });
+    await expect(page.getByTestId('testbed-clock')).not.toHaveText(/\(0 cyc\)/);
+
+    await page.getByTestId('verify-btn').click();
+    const clearModal = page.getByTestId('verify-clear-modal');
+    await expect(clearModal).toBeVisible({ timeout: 20_000 });
+    await expect(clearModal).toContainText('PASS');
   });
 });
