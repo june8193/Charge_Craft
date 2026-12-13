@@ -52,6 +52,7 @@ export const V2G_EVSE_STATUS_ISOLATION_MONITORING = 4;
 export const V2G_EVSE_STATUS_MALFUNCTION = 6;
 
 export const V2G_EVCC_MSG_TIMEOUT_MS = 2000;
+export const V2G_PRECHARGE_VOLTAGE_TOLERANCE_V = 20;
 const CYCLES_PER_MS = 10_000;
 
 export type SeccV2gPhase =
@@ -308,8 +309,11 @@ export class SeccV2gModel {
     this.faults = { ...this.faults, ...patch };
   }
 
-  markPrematureDcRelayClose(): void {
-    this.prematureDcRelayClose = true;
+  evaluateDcRelayClose(packVoltageV: number): void {
+    const diffV = Math.abs(this.dcBusVoltageV - packVoltageV);
+    if (this.phase !== 'PRE_CHARGE' || diffV > V2G_PRECHARGE_VOLTAGE_TOLERANCE_V) {
+      this.prematureDcRelayClose = true;
+    }
   }
 
   getState(): SeccV2gState {
@@ -624,7 +628,11 @@ export class SeccV2gModel {
           ? ['PRE_CHARGE', 'POWER_DELIVERY_STARTED']
           : ['POWER_DELIVERY_STARTED', 'CURRENT_DEMAND', 'PRE_CHARGE'];
         let rc = this.checkStep('PowerDelivery', allowedPhases, reqSid);
-        if (rc === V2G_RC_OK && isStart && Math.abs(this.dcBusVoltageV - this.lastPreChargeTargetV) > 20) {
+        if (
+          rc === V2G_RC_OK &&
+          isStart &&
+          Math.abs(this.dcBusVoltageV - this.lastPreChargeTargetV) > V2G_PRECHARGE_VOLTAGE_TOLERANCE_V
+        ) {
           rc = V2G_RC_FAILED;
           this.phase = 'FAILED';
           this.lastErrorCode = rc;

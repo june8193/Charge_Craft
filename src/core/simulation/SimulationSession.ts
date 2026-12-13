@@ -432,12 +432,7 @@ export class SimulationSession {
         if (this.seccV2gEnabled && (frame.id & 0x7ff) === VEHICLE_CAN_ID_EVCC_BMS_CMD) {
           const canState = this.vehicleCanBus.getState();
           if (wasRelayOpen && canState.evccBmsCmd?.dcRelayReq) {
-            const v2gState = this.seccV2g.getState();
-            const packVoltV = canState.bms.packVoltage01V / 10;
-            const diffV = Math.abs(v2gState.dcBusVoltageV - packVoltV);
-            if (v2gState.phase !== 'PRE_CHARGE' || diffV > 20) {
-              this.seccV2g.markPrematureDcRelayClose();
-            }
+            this.seccV2g.evaluateDcRelayClose(canState.bms.packVoltage01V / 10);
           }
         }
       }
