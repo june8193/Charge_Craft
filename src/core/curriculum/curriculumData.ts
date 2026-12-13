@@ -2214,6 +2214,161 @@ static int run_id_eq(const uint8_t *a, const uint8_t *b) {
     ],
   },
   {
+    id: 'plc-tcp-v2gtp',
+    tabId: 'mcu',
+    title: 'PLC0 TCP 소켓 & V2GTP (0x8001) 규격',
+    unlocked: false,
+    unlockedFromStage: '7-2',
+    unlockMilestone: 'Stage 7-2 진입 시 해금',
+    summary:
+      'PLC0 경량 단일 TCP 소켓 레지스터(TCP_CMD, TCP_PEER_IP/PORT, TCP_TX/RX_FIFO)와 8바이트 Big-Endian V2GTP(0x8001) 프레이밍 및 V2G_EVCC_Msg_Timeout(2000 ms) 규격입니다.',
+    keywords: ['plc0', 'tcp', 'tcp_cmd', 'tcp_tx_fifo', 'tcp_rx_fifo', 'v2gtp', '0x8001', 'timeout', '7-2'],
+    paragraphs: [
+      '왜 경량 TCP 소켓 오프로드인가? SDP(7-1)로 SECC의 IPv6 주소와 TCP 포트를 찾았다면 이제 신뢰성 있는 TCP 스트림 위에서 ISO 15118-2 세션을 협상해야 합니다. 슬라이딩 윈도우·재전송·혼잡 제어는 PLC0 가상 하드웨어가 처리하며, 펌웨어는 TCP_PEER_IP/PORT 설정 후 TCP_CMD = CONNECT(1) → SEND(2) → CLOSE(3)으로 제어합니다.',
+      'V2GTP (Vehicle to Grid Transfer Protocol, 8B Big-Endian): TCP 스트림에서 각 EXI 메시지의 경계를 구분하기 위해 8바이트 헤더를 붙입니다. Byte[0]=0x01, Byte[1]=0xFE, Byte[2..3]=0x8001 (ISO 15118-2 EXI), Byte[4..7]=PayloadLength(Big-Endian).',
+      'V2G_EVCC_Msg_Timeout (2000 ms): ISO 15118-2 규격상 EVCC는 요청 송신 후 2000 ms(SYS->CYCLE_LO 기준 20,000,000 cycles) 이내에 응답을 받지 못하면 무한 대기하지 않고 즉시 PLC0->TCP_CMD = PLC0_TCP_CMD_CLOSE(3)으로 소켓을 닫고 안전 종료해야 합니다.',
+    ],
+    registers: [
+      {
+        name: 'PLC0->TCP_CMD',
+        baseAddress: '0x4000_9000',
+        offset: '+0x40',
+        address: '0x4000_9040',
+        resetValue: '0x0000_0000',
+        access: 'RW',
+        summary: '경량 TCP 소켓 제어 명령 (1=CONNECT, 2=SEND, 3=CLOSE)',
+        bitfields: [
+          {
+            bits: '31:0',
+            name: 'CMD',
+            access: 'RW',
+            resetValue: '0x0',
+            description: '1: 연결 요청, 2: TX FIFO 페이로드 송신, 3: 소켓 닫기',
+          },
+        ],
+      },
+      {
+        name: 'PLC0->TCP_TX_LEN / TCP_TX_FIFO',
+        baseAddress: '0x4000_9000',
+        offset: '+0x58 / +0x5C',
+        address: '0x4000_9058',
+        resetValue: '0x0000_0000',
+        access: 'RW',
+        summary: 'TCP 송신 길이(1..1460B) 설정 및 32-bit LE 워드 단위 페이로드 적재 후 TCP_CMD=2로 전송',
+        bitfields: [
+          {
+            bits: '31:0',
+            name: 'LEN / DATA',
+            access: 'RW',
+            resetValue: '0x0',
+            description: 'TCP_TX_LEN에 바이트 길이를 쓴 뒤 TCP_TX_FIFO에 32-bit LE 워드를 순서대로 기록',
+          },
+        ],
+      },
+      {
+        name: 'PLC0->TCP_RX_LEN / TCP_RX_FIFO',
+        baseAddress: '0x4000_9000',
+        offset: '+0x60 / +0x64',
+        address: '0x4000_9060',
+        resetValue: '0x0000_0000',
+        access: 'R',
+        summary: '수신 대기 TCP 페이로드 길이(B) 조회 및 32-bit LE 워드 단위 읽기 (SR.TCP_RXNE=1일 때 유효)',
+        bitfields: [
+          {
+            bits: '31:0',
+            name: 'LEN / DATA',
+            access: 'R',
+            resetValue: '0x0',
+            description: 'TCP_RX_LEN으로 길이를 읽은 뒤 TCP_RX_FIFO에서 32-bit LE 워드를 순차 읽기',
+          },
+        ],
+      },
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'PLC0 TCP 소켓 연결 · V2GTP 송수신 · 타임아웃 종료 흐름',
+        code: `sequenceDiagram
+  participant EVCC as EVCC (v2g.c)
+  participant PLC0 as PLC0 TCP Socket
+  participant SECC as SECC (Port 15119)
+  EVCC->>PLC0: TCP_CMD = CONNECT (1)
+  PLC0-->>EVCC: SR.TCP_CONN = 1
+  EVCC->>PLC0: TCP_TX_LEN + TCP_TX_FIFO + TCP_CMD = SEND (2)
+  PLC0->>SECC: V2GTP(0x01,0xFE,0x8001,Len) + EXI
+  alt 2000 ms 이내 응답
+    SECC-->>PLC0: V2GTP(0x8001) + EXI Res
+    PLC0-->>EVCC: SR.TCP_RXNE = 1
+  else V2G_EVCC_Msg_Timeout (>2000 ms) or FAILED
+    EVCC->>PLC0: TCP_CMD = CLOSE (3)
+  end`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'PLC0 TCP 송수신 헬퍼 (32-bit LE 워드 패킹)',
+        code: `void plc_tcp_send(const uint8_t *buf, uint32_t len) {
+  PLC0->TCP_TX_LEN = len;
+  for (uint32_t i = 0; i < len; i += 4u) {
+    uint32_t w = (uint32_t)buf[i]
+      | ((i + 1u < len ? (uint32_t)buf[i + 1u] : 0u) << 8)
+      | ((i + 2u < len ? (uint32_t)buf[i + 2u] : 0u) << 16)
+      | ((i + 3u < len ? (uint32_t)buf[i + 3u] : 0u) << 24);
+    PLC0->TCP_TX_FIFO = w;
+  }
+  PLC0->TCP_CMD = PLC0_TCP_CMD_SEND;
+}`,
+      },
+    ],
+  },
+  {
+    id: 'v2g-iso15118-eim',
+    tabId: 'iec',
+    title: 'ISO 15118-2 EIM 세션 & <v2g_exi.h> API',
+    unlocked: false,
+    unlockedFromStage: '7-2',
+    unlockMilestone: 'Stage 7-2 진입 시 해금',
+    summary:
+      'ISO 15118-2 EIM(External Identification Means) 6단계 핸드셰이크(SupportedAppProtocol → ChargeParameterDiscovery)와 읽기 전용 <v2g_exi.h> EXI 코덱 사용법입니다.',
+    keywords: ['iso 15118-2', 'v2g', 'exi', 'v2g_exi.h', 'eim', 'supportedappprotocol', 'sessionsetup', 'chargeparameterdiscovery', '7-2'],
+    paragraphs: [
+      '왜 <v2g_exi.h>는 읽기 전용 시스템 헤더인가? 실무 ISO 15118-2 펌웨어에서도 W3C EXI(Efficient XML Interchange) 비트 테이블은 XSD 스키마로부터 코드 생성기(예: libcbv2g)로 자동 생성합니다. 반면 V2GTP(8B) 프레이밍과 6단계 세션 상태 머신·타임아웃 방어는 플레이어가 직접 v2g.h/.c에 구현합니다.',
+      '6단계 EIM 시퀀스: (1) SupportedAppProtocolReq/Res (schema_id=1, version=2.0) → (2) SessionSetupReq/Res (SECC로부터 8바이트 SessionID 수신·보관) → (3) ServiceDiscoveryReq/Res (EIM 지원 확인) → (4) PaymentServiceSelectionReq/Res (V2G_PAYMENT_EIM, service_id=1 선택) → (5) AuthorizationReq/Res (인증 완료 확인) → (6) ChargeParameterDiscoveryReq/Res (EV/EVSE 전압·전류 한계 교환).',
+      '오류 방어: 각 응답에서 response_code가 정상(SupportedAppProtocol은 0 또는 1, 나머지는 V2G_RC_OK/OK_NEW_SESSION_ESTABLISHED/OK_OLD_SESSION_JOINED <= 2)이 아니면 즉시 세션을 중단하고 PLC0->TCP_CMD = PLC0_TCP_CMD_CLOSE로 소켓을 닫아야 합니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'ISO 15118-2 EIM 셋업 및 충전 파라미터 협상 상태 머신',
+        code: `stateDiagram-v2
+  [*] --> TCP_CONNECT : SDP 완료
+  TCP_CONNECT --> APP_PROTOCOL : TCP_CONN=1
+  APP_PROTOCOL --> SESSION_SETUP : SupportedAppProtocolRes(OK)
+  SESSION_SETUP --> SERVICE_DISC : SessionSetupRes(SessionID[8])
+  SERVICE_DISC --> PAYMENT_SEL : ServiceDiscoveryRes(EIM)
+  PAYMENT_SEL --> AUTHORIZATION : PaymentServiceSelectionRes(OK)
+  AUTHORIZATION --> CHARGE_PARAMS : AuthorizationRes(OK)
+  CHARGE_PARAMS --> READY : ChargeParameterDiscoveryRes(OK)
+  APP_PROTOCOL --> CLOSED : FAILED or Timeout(>2000ms)
+  AUTHORIZATION --> CLOSED : FAILED or Timeout(>2000ms)`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: '<v2g_exi.h> + V2GTP(0x8001) 송신 예시',
+        code: `#include <v2g_exi.h>
+
+uint8_t frame[128];
+v2g_supported_app_protocol_req_t req = {1u, 2u, 0u, 1u, 1u};
+int exi_len = v2g_exi_encode_supported_app_protocol_req(&req, &frame[8], sizeof(frame) - 8u);
+frame[0] = 0x01u; frame[1] = 0xFEu;
+frame[2] = 0x80u; frame[3] = 0x01u;
+frame[4] = 0u; frame[5] = 0u;
+frame[6] = (uint8_t)((exi_len >> 8) & 0xFFu);
+frame[7] = (uint8_t)(exi_len & 0xFFu);
+plc_tcp_send(frame, (uint32_t)(8 + exi_len));`,
+      },
+    ],
+  },
+  {
     id: 'c-ringbuf-isr-guide',
     tabId: 'c-guide',
     title: '⭐ B5. 패킷 링버퍼 & 인터럽트 경쟁 조건(Race Condition)',
@@ -4434,6 +4589,120 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  '7-2': {
+    id: '7-2',
+    chapterId: 'ch7',
+    title: '7-2. PLC0 TCP · <v2g_exi.h> ISO 15118-2 EIM',
+    starterFiles: {},
+    functionStub: '',
+    defaultManualSectionId: 'v2g-iso15118-eim',
+    intro: {
+      headline: 'PLC0 TCP 소켓과 ISO 15118-2 EIM 협상',
+      oneLiner: 'SDP로 찾은 SECC에 TCP로 연결해 V2GTP(0x8001) + <v2g_exi.h>로 6단계 ISO 15118-2 EIM 협상을 완료합니다.',
+      bullets: [
+        'PLC0->TCP_CMD (CONNECT=1, SEND=2, CLOSE=3) 및 TCP_TX/RX_FIFO 제어',
+        '8바이트 V2GTP(0x01, 0xFE, 0x8001, Length) 프레이밍 및 <v2g_exi.h> 코덱 연동',
+        'SupportedAppProtocol → ChargeParameterDiscovery 완주 및 FAILED·2000 ms 타임아웃 안전 종료',
+      ],
+      goal: '정상 EIM 협상 완료, FAILED 응답 중단, V2G_EVCC_Msg_Timeout(2000 ms) 안전 종료를 모두 통과하세요.',
+    },
+    briefing: {
+      context:
+        'SDP(7-1)로 SECC의 IPv6 주소와 TCP 포트를 획득했습니다. 이제 PLC0의 경량 단일 TCP 소켓을 열고 V2GTP(0x8001) 헤더와 읽기 전용 <v2g_exi.h> 코덱을 사용해 ISO 15118-2 EIM 세션을 협상합니다.',
+      summary:
+        'include/v2g.h, src/v2g.c를 작성하고 Makefile에 등록한 뒤, SupportedAppProtocol → SessionSetup(8B SessionID 저장) → ServiceDiscovery → PaymentServiceSelection(EIM) → Authorization → ChargeParameterDiscovery 시퀀스를 구현하세요.',
+      constraints: [
+        'PLC0->TCP_CMD = PLC0_TCP_CMD_CONNECT(1)로 연결 후 SR & PLC0_SR_TCP_CONN 확인',
+        '매 요청마다 8B V2GTP(0x01, 0xFE, 0x8001, Big-Endian Len) 헤더를 직접 프레이밍',
+        '응답 코드가 FAILED이거나 2000 ms(V2G_EVCC_Msg_Timeout) 초과 시 즉시 TCP_CMD = CLOSE(3)로 종료',
+      ],
+    },
+    checklist: [
+      { id: '7-2-tcp', label: 'PLC0 TCP_CMD CONNECT/SEND/CLOSE 및 TCP_TX/RX_FIFO 드라이버 구현' },
+      { id: '7-2-eim', label: 'V2GTP(0x8001) + <v2g_exi.h> 6단계 EIM 협상 완료' },
+      { id: '7-2-fault', label: 'FAILED 응답 및 V2G_EVCC_Msg_Timeout(2000 ms) 안전 종료 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: PLC0 TCP 소켓 연결 및 송수신 순서',
+        penalty: 0,
+        manualSectionId: 'plc-tcp-v2gtp',
+        body: 'SDP가 완료되면 PLC0->TCP_PEER_IP/PORT가 이미 채워져 있습니다. PLC0->TCP_CMD = PLC0_TCP_CMD_CONNECT를 쓰고 SR & PLC0_SR_TCP_CONN이 1이 되면 V2GTP(8B) + EXI 바이트를 TCP_TX_LEN/TCP_TX_FIFO에 적은 뒤 TCP_CMD = PLC0_TCP_CMD_SEND를 쓰세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: SessionID 보관 및 응답 코드 검사',
+        penalty: 0,
+        manualSectionId: 'v2g-iso15118-eim',
+        body: 'SessionSetupRes에서 받은 8바이트 session_id를 전역/정적 버퍼에 복사해 이후 ServiceDiscoveryReq ~ ChargeParameterDiscoveryReq에 모두 넣어야 합니다. 응답의 response_code > 2이면 실패로 간주하고 TCP_CMD = PLC0_TCP_CMD_CLOSE를 호출하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: V2G_EVCC_Msg_Timeout (2000 ms) 감시',
+        penalty: 0,
+        manualSectionId: 'plc-tcp-v2gtp',
+        body: '요청 송신 시점의 SYS->CYCLE_LO를 저장하고, 매 루프마다 (now_cycles - req_tx_cycle) >= 20000000u (2000 ms @ 10 MHz)가 되면 타임아웃으로 판정해 PLC0->TCP_CMD = PLC0_TCP_CMD_CLOSE로 소켓을 닫고 에러 상태로 전이하세요.',
+      },
+    ],
+  },
+  'ch7-cert': {
+    id: 'ch7-cert',
+    chapterId: 'ch7',
+    title: 'ch7-cert. Ch 7 HLC 풀 스택 & 타임아웃 인증',
+    starterFiles: {},
+    functionStub: '',
+    defaultManualSectionId: 'v2g-iso15118-eim',
+    intro: {
+      headline: 'Chapter 7 인증: SLAC → SDP → V2G 풀 스택',
+      oneLiner: '단일 EVCC 펌웨어로 CP 5% HLC, SLAC(크로스톡 방어), SDP(재시도), V2G EIM & 2000 ms 타임아웃을 모두 통과합니다.',
+      bullets: [
+        'CP 5% → SLAC → SDP → TCP V2G EIM 풀 스택 연속 동작 검증',
+        '이웃 충전소 크로스톡 + SDP 유실 복합 결함 복구',
+        'V2G_EVCC_Msg_Timeout(2000 ms) 안전 종료 및 AC 25% 완속 충전 비회귀',
+      ],
+      goal: '단일 코드베이스로 Ch 7 인증 시나리오 4종을 모두 통과해 Ch 7 Certified 배지를 획득하세요.',
+    },
+    briefing: {
+      context:
+        'Chapter 7의 최종 인증 관문입니다. L2 SLAC, L3/L4 IPv6/UDP SDP, L4/L7 TCP V2GTP + ISO 15118-2 EIM 협상이 단일 펌웨어에서 끊김 없이 이어지고, 복합 결함 및 타임아웃 상황에서도 안전하게 복구/종료해야 합니다.',
+      summary:
+        '별도 분기 없이 하나의 EVCC 펌웨어로 정상 풀 스택, 크로스톡+SDP유실 복합 결함, 2000 ms V2G 타임아웃, AC 완속 비회귀 시나리오를 모두 통과하세요.',
+      constraints: [
+        'CP 5% HLC와 AC 10~96% 완속 충전 분기 모두 정상 유지',
+        '언플러그 시 SLAC/SDP/V2G 상태 머신 및 TCP 소켓 초기화',
+      ],
+    },
+    checklist: [
+      { id: 'ch7-fullstack', label: 'CP 5% → SLAC → SDP → V2G EIM 풀 스택 통과' },
+      { id: 'ch7-crosstalk-sdp', label: 'SLAC 크로스톡 + SDP 유실 복합 복구 통과' },
+      { id: 'ch7-timeout', label: 'V2G_EVCC_Msg_Timeout(2000 ms) 안전 종료 통과' },
+      { id: 'ch7-ac-nonreg', label: 'AC 완속 충전(CP 25%) 비회귀 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 계층 간 상태 전이 연결 확인',
+        penalty: 0,
+        manualSectionId: 'v2g-iso15118-eim',
+        body: 'SLAC 매칭(PLC0->SR & PLC0_SR_LINK_UP) → SDP 완료(sdp_is_discovered()) → V2G 협상(v2g_tick())이 순차적으로 트리거되는지 main 루프를 점검하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 복합 결함(크로스톡 + SDP 유실) 내성',
+        penalty: 0,
+        manualSectionId: 'plc-sdp-ipv6-udp',
+        body: 'SLAC에서 RunID 불일치 프레임을 무시하고, SDP에서 응답 유실 시 250 ms 주기로 재요청하면 복합 결함에서도 V2G 단계까지 안전하게 도달합니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 타임아웃 후 재시도 무한 루프 방지',
+        penalty: 0,
+        manualSectionId: 'plc-tcp-v2gtp',
+        body: 'V2G_EVCC_Msg_Timeout(2000 ms) 발생 시 소켓을 닫은 뒤 에러 상태(V2G_STATE_ERROR)로 머물러야 하며, 케이블 언플러그(CP != 5%) 시에만 상태를 리셋하세요.',
+      },
+    ],
+  },
 };
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
@@ -4525,6 +4794,8 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
     nodes: [
       { id: '7-1', title: '7-1. 🔒 IPv6/UDP SDP Client (15118)', chapterId: 'ch7', unlockMilestone: 'Ch 6 SLAC 인증 시 해금', requires: ['ch6-cert'] },
       { id: 'b5', title: '⭐ B5. 🔒 패킷 링버퍼와 인터럽트 경쟁 조건', chapterId: 'ch7', unlockMilestone: 'Ch 6 SLAC 인증 시 해금 (선택 보너스)', requires: ['ch6-cert'] },
+      { id: '7-2', title: '7-2. 🔒 PLC0 TCP · <v2g_exi.h> ISO 15118-2 EIM', chapterId: 'ch7', unlockMilestone: '7-1 클리어 시 해금', requires: ['7-1'] },
+      { id: 'ch7-cert', title: 'Ch 7 Cert 🔒', chapterId: 'ch7', isCert: true, unlockMilestone: '7-2 클리어 시 해금', requires: ['7-2'] },
     ],
   },
 ];

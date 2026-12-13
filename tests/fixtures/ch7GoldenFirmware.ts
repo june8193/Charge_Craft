@@ -462,3 +462,308 @@ export function createB5GoldenProject(): {
     buildConfig: injected.buildConfig,
   };
 }
+
+export const GOLDEN_V2G_H = `#ifndef V2G_H
+#define V2G_H
+
+#include <stdint.h>
+
+void v2g_init(void);
+void v2g_on_unplug(void);
+void v2g_tick(uint32_t now_cycles, uint8_t sdp_discovered);
+uint8_t v2g_is_ready(void);
+uint8_t v2g_has_error(void);
+
+#endif
+`;
+
+export const GOLDEN_V2G_C = `#include "v2g.h"
+#include <mcu.h>
+#include <v2g_exi.h>
+
+#define V2G_MSG_TIMEOUT_CYCLES 20000000u
+
+typedef enum {
+  V2G_ST_IDLE = 0,
+  V2G_ST_WAIT_SAP = 1,
+  V2G_ST_WAIT_SESSION_SETUP = 2,
+  V2G_ST_WAIT_SERVICE_DISC = 3,
+  V2G_ST_WAIT_PAYMENT_SEL = 4,
+  V2G_ST_WAIT_AUTH = 5,
+  V2G_ST_WAIT_CPD = 6,
+  V2G_ST_READY = 7,
+  V2G_ST_ERROR = 8
+} v2g_state_t;
+
+static v2g_state_t s_v2g_state = V2G_ST_IDLE;
+static uint8_t s_session_id[8];
+static uint32_t s_req_tx_cycle = 0u;
+static const uint8_t s_evcc_id[6] = {0x02u, 0xCCu, 0x00u, 0x00u, 0x00u, 0x01u};
+
+void v2g_init(void) {
+  s_v2g_state = V2G_ST_IDLE;
+  for (uint32_t i = 0u; i < 8u; i++) s_session_id[i] = 0u;
+  s_req_tx_cycle = 0u;
+}
+
+static void v2g_close_with_error(void) {
+  PLC0->TCP_CMD = PLC0_TCP_CMD_CLOSE;
+  s_v2g_state = V2G_ST_ERROR;
+}
+
+void v2g_on_unplug(void) {
+  if ((PLC0->SR & PLC0_SR_TCP_CONN) != 0u) {
+    PLC0->TCP_CMD = PLC0_TCP_CMD_CLOSE;
+  }
+  v2g_init();
+}
+
+static void v2g_send_exi(const uint8_t *exi, int exi_len, uint32_t now_cycles) {
+  if (exi_len <= 0 || exi_len > 120) {
+    v2g_close_with_error();
+    return;
+  }
+  uint8_t frame[128];
+  frame[0] = 0x01u;
+  frame[1] = 0xFEu;
+  frame[2] = 0x80u;
+  frame[3] = 0x01u;
+  frame[4] = 0u;
+  frame[5] = 0u;
+  frame[6] = (uint8_t)(((uint32_t)exi_len >> 8) & 0xFFu);
+  frame[7] = (uint8_t)((uint32_t)exi_len & 0xFFu);
+  for (int i = 0; i < exi_len; i++) {
+    frame[8 + i] = exi[i];
+  }
+  uint32_t total = (uint32_t)(8 + exi_len);
+  PLC0->TCP_TX_LEN = total;
+  uint32_t words = (total + 3u) / 4u;
+  for (uint32_t w = 0u; w < words; w++) {
+    uint32_t base = w * 4u;
+    uint32_t word = (uint32_t)frame[base];
+    if (base + 1u < total) word |= ((uint32_t)frame[base + 1u] << 8);
+    if (base + 2u < total) word |= ((uint32_t)frame[base + 2u] << 16);
+    if (base + 3u < total) word |= ((uint32_t)frame[base + 3u] << 24);
+    PLC0->TCP_TX_FIFO = word;
+  }
+  PLC0->TCP_CMD = PLC0_TCP_CMD_SEND;
+  s_req_tx_cycle = now_cycles;
+}
+
+static int v2g_recv_exi(uint8_t *out_exi, uint32_t max_len) {
+  if ((PLC0->SR & PLC0_SR_TCP_RXNE) == 0u) return 0;
+  uint32_t len = PLC0->TCP_RX_LEN;
+  if (len < 10u || len > 256u) {
+    PLC0->TCP_RX_LEN = 0u;
+    return -1;
+  }
+  uint8_t buf[256];
+  uint32_t words = (len + 3u) / 4u;
+  for (uint32_t w = 0u; w < words; w++) {
+    uint32_t word = PLC0->TCP_RX_FIFO;
+    uint32_t base = w * 4u;
+    if (base < len) buf[base] = (uint8_t)(word & 0xFFu);
+    if (base + 1u < len) buf[base + 1u] = (uint8_t)((word >> 8) & 0xFFu);
+    if (base + 2u < len) buf[base + 2u] = (uint8_t)((word >> 16) & 0xFFu);
+    if (base + 3u < len) buf[base + 3u] = (uint8_t)((word >> 24) & 0xFFu);
+  }
+  if (buf[0] != 0x01u || buf[1] != 0xFEu || buf[2] != 0x80u || buf[3] != 0x01u) {
+    return -1;
+  }
+  uint32_t exi_len = len - 8u;
+  if (exi_len > max_len) return -1;
+  for (uint32_t i = 0u; i < exi_len; i++) {
+    out_exi[i] = buf[8u + i];
+  }
+  return (int)exi_len;
+}
+
+static void send_sap_req(uint32_t now_cycles) {
+  uint8_t exi[32];
+  v2g_supported_app_protocol_req_t req = {1u, 2u, 0u, 1u, 1u};
+  int n = v2g_exi_encode_supported_app_protocol_req(&req, exi, sizeof(exi));
+  s_v2g_state = V2G_ST_WAIT_SAP;
+  v2g_send_exi(exi, n, now_cycles);
+}
+
+static void send_session_setup_req(uint32_t now_cycles) {
+  uint8_t exi[32];
+  v2g_session_setup_req_t req;
+  for (uint32_t i = 0u; i < 6u; i++) req.evcc_id[i] = s_evcc_id[i];
+  int n = v2g_exi_encode_session_setup_req(&req, exi, sizeof(exi));
+  s_v2g_state = V2G_ST_WAIT_SESSION_SETUP;
+  v2g_send_exi(exi, n, now_cycles);
+}
+
+static void send_service_discovery_req(uint32_t now_cycles) {
+  uint8_t exi[32];
+  v2g_service_discovery_req_t req;
+  for (uint32_t i = 0u; i < 8u; i++) req.session_id[i] = s_session_id[i];
+  req.service_scope_present = 0u;
+  req.service_category = 0u;
+  int n = v2g_exi_encode_service_discovery_req(&req, exi, sizeof(exi));
+  s_v2g_state = V2G_ST_WAIT_SERVICE_DISC;
+  v2g_send_exi(exi, n, now_cycles);
+}
+
+static void send_payment_sel_req(uint32_t now_cycles) {
+  uint8_t exi[32];
+  v2g_payment_service_selection_req_t req;
+  for (uint32_t i = 0u; i < 8u; i++) req.session_id[i] = s_session_id[i];
+  req.selected_payment_option = V2G_PAYMENT_EIM;
+  req.selected_service_id = 1u;
+  int n = v2g_exi_encode_payment_service_selection_req(&req, exi, sizeof(exi));
+  s_v2g_state = V2G_ST_WAIT_PAYMENT_SEL;
+  v2g_send_exi(exi, n, now_cycles);
+}
+
+static void send_auth_req(uint32_t now_cycles) {
+  uint8_t exi[32];
+  v2g_authorization_req_t req;
+  for (uint32_t i = 0u; i < 8u; i++) req.session_id[i] = s_session_id[i];
+  req.gen_challenge_present = 0u;
+  int n = v2g_exi_encode_authorization_req(&req, exi, sizeof(exi));
+  s_v2g_state = V2G_ST_WAIT_AUTH;
+  v2g_send_exi(exi, n, now_cycles);
+}
+
+static void send_cpd_req(uint32_t now_cycles) {
+  uint8_t exi[32];
+  v2g_charge_parameter_discovery_req_t req;
+  for (uint32_t i = 0u; i < 8u; i++) req.session_id[i] = s_session_id[i];
+  req.requested_energy_transfer_mode = V2G_ETM_DC_EXTENDED;
+  req.ev_max_voltage_v = 500u;
+  req.ev_max_current_a = 125u;
+  req.ev_max_power_kw = 60u;
+  int n = v2g_exi_encode_charge_parameter_discovery_req(&req, exi, sizeof(exi));
+  s_v2g_state = V2G_ST_WAIT_CPD;
+  v2g_send_exi(exi, n, now_cycles);
+}
+
+void v2g_tick(uint32_t now_cycles, uint8_t sdp_discovered) {
+  if (sdp_discovered == 0u || s_v2g_state == V2G_ST_READY || s_v2g_state == V2G_ST_ERROR) {
+    return;
+  }
+
+  if (s_v2g_state == V2G_ST_IDLE) {
+    if ((PLC0->SR & PLC0_SR_TCP_CONN) == 0u) {
+      PLC0->TCP_CMD = PLC0_TCP_CMD_CONNECT;
+    }
+    if ((PLC0->SR & PLC0_SR_TCP_CONN) != 0u) {
+      send_sap_req(now_cycles);
+    }
+    return;
+  }
+
+  uint8_t exi[128];
+  int exi_len = v2g_recv_exi(exi, sizeof(exi));
+  if (exi_len > 0) {
+    uint8_t mtype = 0u;
+    if (v2g_exi_decode_msg_type(exi, (uint32_t)exi_len, &mtype) != 0) {
+      v2g_close_with_error();
+      return;
+    }
+    if (s_v2g_state == V2G_ST_WAIT_SAP && mtype == V2G_MSG_SUPPORTED_APP_PROTOCOL_RES) {
+      v2g_supported_app_protocol_res_t res;
+      if (v2g_exi_decode_supported_app_protocol_res(exi, (uint32_t)exi_len, &res) != 0 ||
+          res.response_code > V2G_SAP_RC_OK_MINOR_DEVIATION) {
+        v2g_close_with_error();
+        return;
+      }
+      send_session_setup_req(now_cycles);
+    } else if (s_v2g_state == V2G_ST_WAIT_SESSION_SETUP && mtype == V2G_MSG_SESSION_SETUP_RES) {
+      v2g_session_setup_res_t res;
+      if (v2g_exi_decode_session_setup_res(exi, (uint32_t)exi_len, &res) != 0 ||
+          res.response_code > V2G_RC_OK_OLD_SESSION_JOINED) {
+        v2g_close_with_error();
+        return;
+      }
+      for (uint32_t i = 0u; i < 8u; i++) s_session_id[i] = res.session_id[i];
+      send_service_discovery_req(now_cycles);
+    } else if (s_v2g_state == V2G_ST_WAIT_SERVICE_DISC && mtype == V2G_MSG_SERVICE_DISCOVERY_RES) {
+      v2g_service_discovery_res_t res;
+      if (v2g_exi_decode_service_discovery_res(exi, (uint32_t)exi_len, &res) != 0 ||
+          res.response_code > V2G_RC_OK_OLD_SESSION_JOINED || res.payment_option_eim == 0u) {
+        v2g_close_with_error();
+        return;
+      }
+      send_payment_sel_req(now_cycles);
+    } else if (s_v2g_state == V2G_ST_WAIT_PAYMENT_SEL && mtype == V2G_MSG_PAYMENT_SERVICE_SEL_RES) {
+      v2g_payment_service_selection_res_t res;
+      if (v2g_exi_decode_payment_service_selection_res(exi, (uint32_t)exi_len, &res) != 0 ||
+          res.response_code > V2G_RC_OK_OLD_SESSION_JOINED) {
+        v2g_close_with_error();
+        return;
+      }
+      send_auth_req(now_cycles);
+    } else if (s_v2g_state == V2G_ST_WAIT_AUTH && mtype == V2G_MSG_AUTHORIZATION_RES) {
+      v2g_authorization_res_t res;
+      if (v2g_exi_decode_authorization_res(exi, (uint32_t)exi_len, &res) != 0 ||
+          res.response_code > V2G_RC_OK_OLD_SESSION_JOINED) {
+        v2g_close_with_error();
+        return;
+      }
+      send_cpd_req(now_cycles);
+    } else if (s_v2g_state == V2G_ST_WAIT_CPD && mtype == V2G_MSG_CHARGE_PARAM_DISCOVERY_RES) {
+      v2g_charge_parameter_discovery_res_t res;
+      if (v2g_exi_decode_charge_parameter_discovery_res(exi, (uint32_t)exi_len, &res) != 0 ||
+          res.response_code > V2G_RC_OK_OLD_SESSION_JOINED) {
+        v2g_close_with_error();
+        return;
+      }
+      s_v2g_state = V2G_ST_READY;
+    } else {
+      v2g_close_with_error();
+    }
+    return;
+  }
+
+  if ((uint32_t)(now_cycles - s_req_tx_cycle) >= V2G_MSG_TIMEOUT_CYCLES) {
+    v2g_close_with_error();
+  }
+}
+
+uint8_t v2g_is_ready(void) {
+  return (s_v2g_state == V2G_ST_READY) ? 1u : 0u;
+}
+
+uint8_t v2g_has_error(void) {
+  return (s_v2g_state == V2G_ST_ERROR) ? 1u : 0u;
+}
+`;
+
+export function createCh7V2gGoldenProject(): {
+  playerFiles: PlayerFileRecord[];
+  buildConfig: BuildConfiguration;
+} {
+  const ch7Sdp = createCh7GoldenProject();
+  const withoutMakefile = ch7Sdp.playerFiles
+    .filter((f) => f.path !== 'Makefile')
+    .map((f) => {
+      if (f.path === 'src/plc.c') {
+        const withInclude = `#include "v2g.h"\n${f.content}`;
+        const withInit = withInclude.replace('sdp_init();', 'sdp_init();\n  v2g_init();');
+        const withTick = withInit.replace(
+          'sdp_tick(SYS->CYCLE_LO, link_up);',
+          'sdp_tick(SYS->CYCLE_LO, link_up);\n  v2g_tick(SYS->CYCLE_LO, sdp_is_discovered());',
+        );
+        const withUnplug = withTick.replace('sdp_on_unplug();', 'sdp_on_unplug();\n  v2g_on_unplug();');
+        return { ...f, content: withUnplug, mtimeSeq: f.mtimeSeq + 1 };
+      }
+      return f;
+    });
+
+  const baseFiles: PlayerFileRecord[] = [
+    ...withoutMakefile,
+    { path: 'include/v2g.h', content: GOLDEN_V2G_H, mtimeSeq: 30 },
+    { path: 'src/v2g.c', content: GOLDEN_V2G_C, mtimeSeq: 31 },
+  ];
+  const buildConfig = createDefaultBuildConfiguration(baseFiles);
+  return {
+    buildConfig,
+    playerFiles: [
+      ...baseFiles,
+      { path: 'Makefile', content: createDefaultMakefile(buildConfig), mtimeSeq: 32 },
+    ],
+  };
+}

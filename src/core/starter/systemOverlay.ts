@@ -1014,7 +1014,16 @@ typedef struct {
   volatile uint32_t TCP_CMD;
   volatile uint32_t TCP_PEER_IP[4];
   volatile uint32_t TCP_PEER_PORT;
+  volatile uint32_t TCP_TX_LEN;
+  volatile uint32_t TCP_TX_FIFO;
+  volatile uint32_t TCP_RX_LEN;
+  volatile uint32_t TCP_RX_FIFO;
 } PLC0_TypeDef;
+
+#define PLC0_TCP_CMD_NONE    0U
+#define PLC0_TCP_CMD_CONNECT 1U
+#define PLC0_TCP_CMD_SEND    2U
+#define PLC0_TCP_CMD_CLOSE   3U
 
 #define PLC0_CR_EN          (1U << 0)
 #define PLC0_CR_LOOPBACK    (1U << 1)
@@ -2097,8 +2106,496 @@ export function hasAdc0AnalogStage(stageId?: string): boolean {
   return getStagePolicy(stageId).rank >= getStagePolicy('1-5').rank;
 }
 
+const V2G_EXI_H = `#ifndef _CHARGECRAFT_V2G_EXI_H
+#define _CHARGECRAFT_V2G_EXI_H
+
+#include <stdint.h>
+
+/* W3C EXI Distinguishing Header Byte (ISO 15118-2 XSD Schema Binding) */
+#define V2G_EXI_HEADER_BYTE 0x80U
+
+typedef enum {
+  V2G_MSG_SUPPORTED_APP_PROTOCOL_REQ = 0x01U,
+  V2G_MSG_SUPPORTED_APP_PROTOCOL_RES = 0x02U,
+  V2G_MSG_SESSION_SETUP_REQ          = 0x10U,
+  V2G_MSG_SESSION_SETUP_RES          = 0x11U,
+  V2G_MSG_SERVICE_DISCOVERY_REQ      = 0x20U,
+  V2G_MSG_SERVICE_DISCOVERY_RES      = 0x21U,
+  V2G_MSG_PAYMENT_SERVICE_SEL_REQ    = 0x30U,
+  V2G_MSG_PAYMENT_SERVICE_SEL_RES    = 0x31U,
+  V2G_MSG_AUTHORIZATION_REQ          = 0x40U,
+  V2G_MSG_AUTHORIZATION_RES          = 0x41U,
+  V2G_MSG_CHARGE_PARAM_DISCOVERY_REQ = 0x50U,
+  V2G_MSG_CHARGE_PARAM_DISCOVERY_RES = 0x51U
+} v2g_msg_type_t;
+
+typedef enum {
+  V2G_RC_OK                           = 0U,
+  V2G_RC_OK_NEW_SESSION_ESTABLISHED   = 1U,
+  V2G_RC_OK_OLD_SESSION_JOINED        = 2U,
+  V2G_RC_FAILED                       = 10U,
+  V2G_RC_FAILED_SEQUENCE_ERROR        = 11U,
+  V2G_RC_FAILED_SERVICE_ID_INVALID    = 12U,
+  V2G_RC_FAILED_UNKNOWN_SESSION       = 13U,
+  V2G_RC_FAILED_PAYMENT_SEL_INVALID   = 14U,
+  V2G_RC_FAILED_CHARGING_PROF_INVALID = 15U
+} v2g_response_code_t;
+
+typedef enum {
+  V2G_SAP_RC_OK_NEGOTIATED       = 0U,
+  V2G_SAP_RC_OK_MINOR_DEVIATION  = 1U,
+  V2G_SAP_RC_FAILED_NO_NEG       = 2U
+} v2g_sap_response_code_t;
+
+typedef enum {
+  V2G_PAYMENT_EIM = 0U,
+  V2G_PAYMENT_PNC = 1U
+} v2g_payment_option_t;
+
+typedef enum {
+  V2G_ETM_AC_SINGLE_PHASE = 0U,
+  V2G_ETM_AC_THREE_PHASE  = 1U,
+  V2G_ETM_DC_CORE         = 2U,
+  V2G_ETM_DC_EXTENDED     = 3U
+} v2g_energy_transfer_mode_t;
+
+typedef enum {
+  V2G_PROC_FINISHED = 0U,
+  V2G_PROC_ONGOING  = 1U
+} v2g_evse_processing_t;
+
+typedef struct {
+  uint8_t protocol_count;
+  uint8_t version_major;
+  uint8_t version_minor;
+  uint8_t priority;
+  uint32_t schema_id;
+} v2g_supported_app_protocol_req_t;
+
+typedef struct {
+  uint8_t response_code;
+  uint8_t schema_id;
+} v2g_supported_app_protocol_res_t;
+
+typedef struct {
+  uint8_t evcc_id[6];
+} v2g_session_setup_req_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t response_code;
+  uint8_t evse_id_len;
+  char evse_id[16];
+} v2g_session_setup_res_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t service_scope_present;
+  uint8_t service_category;
+} v2g_service_discovery_req_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t response_code;
+  uint8_t payment_option_eim;
+  uint8_t payment_option_pnc;
+  uint16_t charge_service_id;
+  uint8_t free_service;
+  uint8_t supported_energy_transfer_mask;
+} v2g_service_discovery_res_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t selected_payment_option;
+  uint16_t selected_service_id;
+} v2g_payment_service_selection_req_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t response_code;
+} v2g_payment_service_selection_res_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t gen_challenge_present;
+} v2g_authorization_req_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t response_code;
+  uint8_t evse_processing;
+} v2g_authorization_res_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t requested_energy_transfer_mode;
+  uint16_t ev_max_voltage_v;
+  uint16_t ev_max_current_a;
+  uint16_t ev_max_power_kw;
+} v2g_charge_parameter_discovery_req_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t response_code;
+  uint8_t evse_processing;
+  uint16_t evse_max_voltage_v;
+  uint16_t evse_max_current_a;
+  uint16_t evse_max_power_kw;
+  uint16_t evse_min_voltage_v;
+  uint16_t evse_min_current_a;
+} v2g_charge_parameter_discovery_res_t;
+
+static inline void _v2g_put_u16_be(uint8_t *p, uint16_t v) {
+  p[0] = (uint8_t)((v >> 8) & 0xFFU);
+  p[1] = (uint8_t)(v & 0xFFU);
+}
+
+static inline uint16_t _v2g_get_u16_be(const uint8_t *p) {
+  return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
+}
+
+static inline void _v2g_put_u32_be(uint8_t *p, uint32_t v) {
+  p[0] = (uint8_t)((v >> 24) & 0xFFU);
+  p[1] = (uint8_t)((v >> 16) & 0xFFU);
+  p[2] = (uint8_t)((v >> 8) & 0xFFU);
+  p[3] = (uint8_t)(v & 0xFFU);
+}
+
+static inline uint32_t _v2g_get_u32_be(const uint8_t *p) {
+  return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+         ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+static inline void _v2g_copy_bytes(uint8_t *dst, const uint8_t *src, uint32_t n) {
+  for (uint32_t i = 0U; i < n; i++) {
+    dst[i] = src[i];
+  }
+}
+
+static inline int v2g_exi_decode_msg_type(const uint8_t *buf, uint32_t len, uint8_t *out_type) {
+  if (!buf || !out_type || len < 2U || buf[0] != V2G_EXI_HEADER_BYTE) {
+    return -1;
+  }
+  *out_type = buf[1];
+  return 0;
+}
+
+static inline int v2g_exi_encode_supported_app_protocol_req(
+    const v2g_supported_app_protocol_req_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 10U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_SUPPORTED_APP_PROTOCOL_REQ;
+  out[2] = msg->protocol_count;
+  out[3] = msg->version_major;
+  out[4] = msg->version_minor;
+  out[5] = msg->priority;
+  _v2g_put_u32_be(&out[6], msg->schema_id);
+  return 10;
+}
+
+static inline int v2g_exi_decode_supported_app_protocol_req(
+    const uint8_t *buf, uint32_t len, v2g_supported_app_protocol_req_t *out) {
+  if (!buf || !out || len < 10U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_SUPPORTED_APP_PROTOCOL_REQ) {
+    return -1;
+  }
+  out->protocol_count = buf[2];
+  out->version_major = buf[3];
+  out->version_minor = buf[4];
+  out->priority = buf[5];
+  out->schema_id = _v2g_get_u32_be(&buf[6]);
+  return 0;
+}
+
+static inline int v2g_exi_encode_supported_app_protocol_res(
+    const v2g_supported_app_protocol_res_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 4U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_SUPPORTED_APP_PROTOCOL_RES;
+  out[2] = msg->response_code;
+  out[3] = msg->schema_id;
+  return 4;
+}
+
+static inline int v2g_exi_decode_supported_app_protocol_res(
+    const uint8_t *buf, uint32_t len, v2g_supported_app_protocol_res_t *out) {
+  if (!buf || !out || len < 4U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_SUPPORTED_APP_PROTOCOL_RES) {
+    return -1;
+  }
+  out->response_code = buf[2];
+  out->schema_id = buf[3];
+  return 0;
+}
+
+static inline int v2g_exi_encode_session_setup_req(
+    const v2g_session_setup_req_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 8U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_SESSION_SETUP_REQ;
+  _v2g_copy_bytes(&out[2], msg->evcc_id, 6U);
+  return 8;
+}
+
+static inline int v2g_exi_decode_session_setup_req(
+    const uint8_t *buf, uint32_t len, v2g_session_setup_req_t *out) {
+  if (!buf || !out || len < 8U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_SESSION_SETUP_REQ) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->evcc_id, &buf[2], 6U);
+  return 0;
+}
+
+static inline int v2g_exi_encode_session_setup_res(
+    const v2g_session_setup_res_t *msg, uint8_t *out, uint32_t max_len) {
+  uint32_t id_len = msg ? msg->evse_id_len : 0U;
+  if (id_len > 16U) id_len = 16U;
+  if (!msg || !out || max_len < 12U + id_len) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_SESSION_SETUP_RES;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->response_code;
+  out[11] = (uint8_t)id_len;
+  for (uint32_t i = 0U; i < id_len; i++) {
+    out[12U + i] = (uint8_t)msg->evse_id[i];
+  }
+  return (int)(12U + id_len);
+}
+
+static inline int v2g_exi_decode_session_setup_res(
+    const uint8_t *buf, uint32_t len, v2g_session_setup_res_t *out) {
+  if (!buf || !out || len < 12U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_SESSION_SETUP_RES) {
+    return -1;
+  }
+  uint32_t id_len = buf[11];
+  if (id_len > 16U || len < 12U + id_len) return -1;
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->response_code = buf[10];
+  out->evse_id_len = (uint8_t)id_len;
+  for (uint32_t i = 0U; i < 16U; i++) {
+    out->evse_id[i] = (i < id_len) ? (char)buf[12U + i] : '\\0';
+  }
+  return 0;
+}
+
+static inline int v2g_exi_encode_service_discovery_req(
+    const v2g_service_discovery_req_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 12U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_SERVICE_DISCOVERY_REQ;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->service_scope_present;
+  out[11] = msg->service_category;
+  return 12;
+}
+
+static inline int v2g_exi_decode_service_discovery_req(
+    const uint8_t *buf, uint32_t len, v2g_service_discovery_req_t *out) {
+  if (!buf || !out || len < 12U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_SERVICE_DISCOVERY_REQ) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->service_scope_present = buf[10];
+  out->service_category = buf[11];
+  return 0;
+}
+
+static inline int v2g_exi_encode_service_discovery_res(
+    const v2g_service_discovery_res_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 17U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_SERVICE_DISCOVERY_RES;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->response_code;
+  out[11] = msg->payment_option_eim;
+  out[12] = msg->payment_option_pnc;
+  _v2g_put_u16_be(&out[13], msg->charge_service_id);
+  out[15] = msg->free_service;
+  out[16] = msg->supported_energy_transfer_mask;
+  return 17;
+}
+
+static inline int v2g_exi_decode_service_discovery_res(
+    const uint8_t *buf, uint32_t len, v2g_service_discovery_res_t *out) {
+  if (!buf || !out || len < 17U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_SERVICE_DISCOVERY_RES) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->response_code = buf[10];
+  out->payment_option_eim = buf[11];
+  out->payment_option_pnc = buf[12];
+  out->charge_service_id = _v2g_get_u16_be(&buf[13]);
+  out->free_service = buf[15];
+  out->supported_energy_transfer_mask = buf[16];
+  return 0;
+}
+
+static inline int v2g_exi_encode_payment_service_selection_req(
+    const v2g_payment_service_selection_req_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 13U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_PAYMENT_SERVICE_SEL_REQ;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->selected_payment_option;
+  _v2g_put_u16_be(&out[11], msg->selected_service_id);
+  return 13;
+}
+
+static inline int v2g_exi_decode_payment_service_selection_req(
+    const uint8_t *buf, uint32_t len, v2g_payment_service_selection_req_t *out) {
+  if (!buf || !out || len < 13U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_PAYMENT_SERVICE_SEL_REQ) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->selected_payment_option = buf[10];
+  out->selected_service_id = _v2g_get_u16_be(&buf[11]);
+  return 0;
+}
+
+static inline int v2g_exi_encode_payment_service_selection_res(
+    const v2g_payment_service_selection_res_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 11U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_PAYMENT_SERVICE_SEL_RES;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->response_code;
+  return 11;
+}
+
+static inline int v2g_exi_decode_payment_service_selection_res(
+    const uint8_t *buf, uint32_t len, v2g_payment_service_selection_res_t *out) {
+  if (!buf || !out || len < 11U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_PAYMENT_SERVICE_SEL_RES) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->response_code = buf[10];
+  return 0;
+}
+
+static inline int v2g_exi_encode_authorization_req(
+    const v2g_authorization_req_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 11U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_AUTHORIZATION_REQ;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->gen_challenge_present;
+  return 11;
+}
+
+static inline int v2g_exi_decode_authorization_req(
+    const uint8_t *buf, uint32_t len, v2g_authorization_req_t *out) {
+  if (!buf || !out || len < 11U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_AUTHORIZATION_REQ) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->gen_challenge_present = buf[10];
+  return 0;
+}
+
+static inline int v2g_exi_encode_authorization_res(
+    const v2g_authorization_res_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 12U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_AUTHORIZATION_RES;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->response_code;
+  out[11] = msg->evse_processing;
+  return 12;
+}
+
+static inline int v2g_exi_decode_authorization_res(
+    const uint8_t *buf, uint32_t len, v2g_authorization_res_t *out) {
+  if (!buf || !out || len < 12U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_AUTHORIZATION_RES) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->response_code = buf[10];
+  out->evse_processing = buf[11];
+  return 0;
+}
+
+static inline int v2g_exi_encode_charge_parameter_discovery_req(
+    const v2g_charge_parameter_discovery_req_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 17U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_CHARGE_PARAM_DISCOVERY_REQ;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->requested_energy_transfer_mode;
+  _v2g_put_u16_be(&out[11], msg->ev_max_voltage_v);
+  _v2g_put_u16_be(&out[13], msg->ev_max_current_a);
+  _v2g_put_u16_be(&out[15], msg->ev_max_power_kw);
+  return 17;
+}
+
+static inline int v2g_exi_decode_charge_parameter_discovery_req(
+    const uint8_t *buf, uint32_t len, v2g_charge_parameter_discovery_req_t *out) {
+  if (!buf || !out || len < 17U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_CHARGE_PARAM_DISCOVERY_REQ) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->requested_energy_transfer_mode = buf[10];
+  out->ev_max_voltage_v = _v2g_get_u16_be(&buf[11]);
+  out->ev_max_current_a = _v2g_get_u16_be(&buf[13]);
+  out->ev_max_power_kw = _v2g_get_u16_be(&buf[15]);
+  return 0;
+}
+
+static inline int v2g_exi_encode_charge_parameter_discovery_res(
+    const v2g_charge_parameter_discovery_res_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 22U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_CHARGE_PARAM_DISCOVERY_RES;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->response_code;
+  out[11] = msg->evse_processing;
+  _v2g_put_u16_be(&out[12], msg->evse_max_voltage_v);
+  _v2g_put_u16_be(&out[14], msg->evse_max_current_a);
+  _v2g_put_u16_be(&out[16], msg->evse_max_power_kw);
+  _v2g_put_u16_be(&out[18], msg->evse_min_voltage_v);
+  _v2g_put_u16_be(&out[20], msg->evse_min_current_a);
+  return 22;
+}
+
+static inline int v2g_exi_decode_charge_parameter_discovery_res(
+    const uint8_t *buf, uint32_t len, v2g_charge_parameter_discovery_res_t *out) {
+  if (!buf || !out || len < 22U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_CHARGE_PARAM_DISCOVERY_RES) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->response_code = buf[10];
+  out->evse_processing = buf[11];
+  out->evse_max_voltage_v = _v2g_get_u16_be(&buf[12]);
+  out->evse_max_current_a = _v2g_get_u16_be(&buf[14]);
+  out->evse_max_power_kw = _v2g_get_u16_be(&buf[16]);
+  out->evse_min_voltage_v = _v2g_get_u16_be(&buf[18]);
+  out->evse_min_current_a = _v2g_get_u16_be(&buf[20]);
+  return 0;
+}
+
+#endif
+`;
+
 export function hasCh2ContractStage(stageId?: string): boolean {
   return getStagePolicy(stageId).overlayTier === 'ch2_contract';
+}
+
+export const CH7_V2G_OVERLAY_FILES: Record<string, string> = {
+  'system/include/v2g_exi.h': V2G_EXI_H,
+};
+
+export function hasV2gExiStage(stageId?: string): boolean {
+  const policy = getStagePolicy(stageId);
+  return policy.isKnown && policy.rank >= getStagePolicy('7-2').rank;
 }
 
 export function getSystemOverlayFilesForStage(stageId?: string): Record<string, string> {
@@ -2108,6 +2605,7 @@ export function getSystemOverlayFilesForStage(stageId?: string): Record<string, 
       ...SYSTEM_OVERLAY_FILES,
       ...BUILD_STAGE_2_OVERLAY_FILES,
       ...CH2_OVERLAY_FILES,
+      ...(hasV2gExiStage(stageId) ? CH7_V2G_OVERLAY_FILES : {}),
     };
   }
   if (tier === 'ch1_contract') {

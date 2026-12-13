@@ -1,0 +1,153 @@
+import { describe, expect, it } from 'vitest';
+import {
+  SeccV2gModel,
+  V2G_ETM_DC_EXTENDED,
+  V2G_EXI_HEADER_BYTE,
+  V2G_MSG_AUTHORIZATION_REQ,
+  V2G_MSG_AUTHORIZATION_RES,
+  V2G_MSG_CHARGE_PARAM_DISCOVERY_REQ,
+  V2G_MSG_CHARGE_PARAM_DISCOVERY_RES,
+  V2G_MSG_PAYMENT_SERVICE_SEL_REQ,
+  V2G_MSG_PAYMENT_SERVICE_SEL_RES,
+  V2G_MSG_SERVICE_DISCOVERY_REQ,
+  V2G_MSG_SERVICE_DISCOVERY_RES,
+  V2G_MSG_SESSION_SETUP_REQ,
+  V2G_MSG_SESSION_SETUP_RES,
+  V2G_MSG_SUPPORTED_APP_PROTOCOL_REQ,
+  V2G_MSG_SUPPORTED_APP_PROTOCOL_RES,
+  V2G_PAYMENT_EIM,
+  V2G_RC_FAILED,
+  V2G_RC_FAILED_SEQUENCE_ERROR,
+  V2G_RC_OK,
+  decodeV2gtpSummary,
+} from '../../src/core/simulation/SeccV2gModel';
+
+function wrapV2gtp(exiPayload: Uint8Array): Uint8Array {
+  const out = new Uint8Array(8 + exiPayload.length);
+  out[0] = 0x01;
+  out[1] = 0xfe;
+  out[2] = 0x80;
+  out[3] = 0x01;
+  out[4] = (exiPayload.length >>> 24) & 0xff;
+  out[5] = (exiPayload.length >>> 16) & 0xff;
+  out[6] = (exiPayload.length >>> 8) & 0xff;
+  out[7] = exiPayload.length & 0xff;
+  out.set(exiPayload, 8);
+  return out;
+}
+
+describe('SeccV2gModel (ISO 15118-2 EIM Responder)', () => {
+  it('completes the full 6-step ISO 15118-2 EIM handshake and decodes summaries', () => {
+    const secc = new SeccV2gModel();
+    secc.onTcpConnect(0);
+    expect(secc.getState().phase).toBe('CONNECTED');
+
+    // 1. SupportedAppProtocol
+    const sapReq = wrapV2gtp(new Uint8Array([V2G_EXI_HEADER_BYTE, V2G_MSG_SUPPORTED_APP_PROTOCOL_REQ, 1, 2, 0, 1, 0, 0, 0, 1]));
+    const sapRes = secc.handleEvccTcpPayload(sapReq, 1000);
+    expect(sapRes).toHaveLength(1);
+    expect(sapRes[0]![8]).toBe(V2G_EXI_HEADER_BYTE);
+    expect(sapRes[0]![9]).toBe(V2G_MSG_SUPPORTED_APP_PROTOCOL_RES);
+    expect(sapRes[0]![10]).toBe(0); // V2G_SAP_RC_OK_NEGOTIATED
+    expect(secc.getState().phase).toBe('APP_PROTOCOL_NEGOTIATED');
+    expect(decodeV2gtpSummary(sapRes[0]!)).toContain('SupportedAppProtocolRes');
+
+    // 2. SessionSetup
+    const ssReq = wrapV2gtp(new Uint8Array([V2G_EXI_HEADER_BYTE, V2G_MSG_SESSION_SETUP_REQ, 0x02, 0xcc, 0, 0, 0, 1]));
+    const ssRes = secc.handleEvccTcpPayload(ssReq, 2000);
+    expect(ssRes).toHaveLength(1);
+    expect(ssRes[0]![9]).toBe(V2G_MSG_SESSION_SETUP_RES);
+    const sessionId = ssRes[0]!.slice(10, 18);
+    expect(sessionId.some((b) => b !== 0)).toBe(true);
+    expect(secc.getState().phase).toBe('SESSION_SETUP');
+
+    // 3. ServiceDiscovery
+    const sdExi = new Uint8Array(12);
+    sdExi[0] = V2G_EXI_HEADER_BYTE;
+    sdExi[1] = V2G_MSG_SERVICE_DISCOVERY_REQ;
+    sdExi.set(sessionId, 2);
+    const sdRes = secc.handleEvccTcpPayload(wrapV2gtp(sdExi), 3000);
+    expect(sdRes).toHaveLength(1);
+    expect(sdRes[0]![9]).toBe(V2G_MSG_SERVICE_DISCOVERY_RES);
+    expect(sdRes[0]![18]).toBe(V2G_RC_OK);
+    expect(secc.getState().phase).toBe('SERVICE_DISCOVERED');
+
+    // 4. PaymentServiceSelection
+    const pssExi = new Uint8Array(13);
+    pssExi[0] = V2G_EXI_HEADER_BYTE;
+    pssExi[1] = V2G_MSG_PAYMENT_SERVICE_SEL_REQ;
+    pssExi.set(sessionId, 2);
+    pssExi[10] = V2G_PAYMENT_EIM;
+    pssExi[11] = 0;
+    pssExi[12] = 1;
+    const pssRes = secc.handleEvccTcpPayload(wrapV2gtp(pssExi), 4000);
+    expect(pssRes).toHaveLength(1);
+    expect(pssRes[0]![9]).toBe(V2G_MSG_PAYMENT_SERVICE_SEL_RES);
+    expect(pssRes[0]![18]).toBe(V2G_RC_OK);
+    expect(secc.getState().phase).toBe('PAYMENT_SELECTED');
+
+    // 5. Authorization
+    const authExi = new Uint8Array(11);
+    authExi[0] = V2G_EXI_HEADER_BYTE;
+    authExi[1] = V2G_MSG_AUTHORIZATION_REQ;
+    authExi.set(sessionId, 2);
+    const authRes = secc.handleEvccTcpPayload(wrapV2gtp(authExi), 5000);
+    expect(authRes).toHaveLength(1);
+    expect(authRes[0]![9]).toBe(V2G_MSG_AUTHORIZATION_RES);
+    expect(authRes[0]![18]).toBe(V2G_RC_OK);
+    expect(secc.getState().phase).toBe('AUTHORIZED');
+
+    // 6. ChargeParameterDiscovery
+    const cpdExi = new Uint8Array(17);
+    cpdExi[0] = V2G_EXI_HEADER_BYTE;
+    cpdExi[1] = V2G_MSG_CHARGE_PARAM_DISCOVERY_REQ;
+    cpdExi.set(sessionId, 2);
+    cpdExi[10] = V2G_ETM_DC_EXTENDED;
+    cpdExi[11] = 0x01;
+    cpdExi[12] = 0xf4; // 500V
+    const cpdRes = secc.handleEvccTcpPayload(wrapV2gtp(cpdExi), 6000);
+    expect(cpdRes).toHaveLength(1);
+    expect(cpdRes[0]![9]).toBe(V2G_MSG_CHARGE_PARAM_DISCOVERY_RES);
+    expect(cpdRes[0]![18]).toBe(V2G_RC_OK);
+    expect(secc.getState().phase).toBe('CHARGE_PARAMS_READY');
+    expect(secc.getState().chargeParamsReady).toBe(true);
+  });
+
+  it('rejects out-of-order requests with V2G_RC_FAILED_SEQUENCE_ERROR', () => {
+    const secc = new SeccV2gModel();
+    secc.onTcpConnect(0);
+    const authExi = new Uint8Array(11);
+    authExi[0] = V2G_EXI_HEADER_BYTE;
+    authExi[1] = V2G_MSG_AUTHORIZATION_REQ;
+    const res = secc.handleEvccTcpPayload(wrapV2gtp(authExi), 1000);
+    expect(res).toHaveLength(1);
+    expect(res[0]![9]).toBe(V2G_MSG_AUTHORIZATION_RES);
+    expect(res[0]![18]).toBe(V2G_RC_FAILED_SEQUENCE_ERROR);
+  });
+
+  it('injects FAILED response and deterministic responseDelayMs', () => {
+    const secc = new SeccV2gModel();
+    secc.patchFaults({ injectFailedResponseAt: 'SupportedAppProtocol' });
+    secc.onTcpConnect(0);
+    const sapReq = wrapV2gtp(new Uint8Array([V2G_EXI_HEADER_BYTE, V2G_MSG_SUPPORTED_APP_PROTOCOL_REQ, 1, 2, 0, 1, 0, 0, 0, 1]));
+    const sapRes = secc.handleEvccTcpPayload(sapReq, 1000);
+    expect(sapRes).toHaveLength(1);
+    expect(sapRes[0]![10]).toBe(2); // V2G_SAP_RC_FAILED_NO_NEG
+    expect(secc.getState().phase).toBe('FAILED');
+
+    secc.reset();
+    secc.patchFaults({ responseDelayMs: 2500, injectFailedResponseAt: 'none' });
+    secc.onTcpConnect(0);
+    const delayed = secc.handleEvccTcpPayload(sapReq, 1000);
+    expect(delayed).toHaveLength(0);
+    // Before 2500ms (25_000_000 cycles)
+    expect(secc.popReadyResponses(1000 + 24_999_999)).toHaveLength(0);
+    // At 2500ms
+    const ready = secc.popReadyResponses(1000 + 25_000_000);
+    expect(ready).toHaveLength(1);
+    expect(ready[0]![9]).toBe(V2G_MSG_SUPPORTED_APP_PROTOCOL_RES);
+
+    // Unused import check
+    expect(V2G_RC_FAILED).toBe(10);
+  });
+});

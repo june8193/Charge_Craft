@@ -87,4 +87,43 @@ describe('DiagnosticsDrawer PLC / V2G Packet Analyzer Tab (M7-01)', () => {
     fireEvent.click(screen.getByTestId('plc-v2g-clear-btn'));
     expect(onClear).toHaveBeenCalledTimes(1);
   });
+
+  it('renders V2GTP / ISO 15118-2 decoded summary column for TCP V2G frames', () => {
+    const v2gFrames: PlcFrameLogEntry[] = [
+      {
+        seq: 10,
+        cycle: 45_000,
+        timestampMs: 4.5,
+        direction: 'RX',
+        length: 30,
+        etherType: 0x8001,
+        transport: 'TCP',
+        summary: 'ChargeParameterDiscoveryRes (OK 500V/125A)',
+        payloadHex: '01 FE 80 01 00 00 00 16',
+        dataBytes: [0x01, 0xfe, 0x80, 0x01, 0x00, 0x00, 0x00, 0x16],
+      },
+    ];
+    render(
+      <DiagnosticsDrawer
+        isOpen={true}
+        activeTab="plc-v2g"
+        onSelectTab={vi.fn()}
+        onClose={vi.fn()}
+        diagnostics={[]}
+        rawLog=""
+        preprocessedSource={null}
+        scopeUnlocked={true}
+        uartMonitorUnlocked={true}
+        canMonitorUnlocked={true}
+        plcV2gAnalyzerUnlocked={true}
+        plcFrames={v2gFrames}
+        onSelectDiagnostic={vi.fn()}
+      />,
+    );
+
+    const table = screen.getByTestId('plc-v2g-frame-table');
+    expect(table.textContent).toContain('Summary');
+    expect(table.textContent).toContain('ChargeParameterDiscoveryRes (OK 500V/125A)');
+    expect(table.textContent).toContain('0x8001');
+  });
 });

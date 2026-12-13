@@ -199,6 +199,17 @@ export const PLC0_TCP_PEER_IP1_OFFSET = 0x48;
 export const PLC0_TCP_PEER_IP2_OFFSET = 0x4c;
 export const PLC0_TCP_PEER_IP3_OFFSET = 0x50;
 export const PLC0_TCP_PEER_PORT_OFFSET = 0x54;
+export const PLC0_TCP_TX_LEN_OFFSET = 0x58;
+export const PLC0_TCP_TX_FIFO_OFFSET = 0x5c;
+export const PLC0_TCP_RX_LEN_OFFSET = 0x60;
+export const PLC0_TCP_RX_FIFO_OFFSET = 0x64;
+
+export const PLC0_TCP_CMD_NONE = 0;
+export const PLC0_TCP_CMD_CONNECT = 1;
+export const PLC0_TCP_CMD_SEND = 2;
+export const PLC0_TCP_CMD_CLOSE = 3;
+
+export const PLC0_MAX_TCP_LEN = 1460;
 
 export const PLC0_CR_EN = 1 << 0;
 export const PLC0_CR_LOOPBACK = 1 << 1;

@@ -69,6 +69,12 @@ import {
   type SeccSdpFaultConfig,
   type SeccSdpState,
 } from './SeccSdpModel';
+import {
+  SeccV2gModel,
+  decodeV2gtpSummary,
+  type SeccV2gFaultConfig,
+  type SeccV2gState,
+} from './SeccV2gModel';
 import { Rv32imCore, type HardFaultKind } from './Rv32imCore';
 
 export type SimulationStatus = 'idle' | 'running' | 'paused' | 'halted' | 'fault';
@@ -133,6 +139,8 @@ export interface PlcFrameLogEntry {
   etherType: number;
   payloadHex: string;
   dataBytes: number[];
+  transport?: 'L2' | 'TCP';
+  summary?: string;
 }
 
 function formatIeee754Value(val: number, precisionDigits?: number): string {
@@ -285,6 +293,7 @@ export interface SimulationSnapshot {
   vehicleCanState?: VehicleCanBusState;
   seccSlacState?: SeccSlacState;
   seccSdpState?: SeccSdpState;
+  seccV2gState?: SeccV2gState;
   hardFault: HardFaultInfo | null;
   watchVariables: WatchVariableEntry[];
 }
@@ -361,6 +370,8 @@ export class SimulationSession {
   private seccSlacEnabled = false;
   private readonly seccSdp = new SeccSdpModel();
   private seccSdpEnabled = false;
+  private readonly seccV2g = new SeccV2gModel();
+  private seccV2gEnabled = false;
   private readonly ringRecordInput: SnapshotRecordInput = {
     cycleCount: 0,
     pc: 0,
@@ -438,12 +449,85 @@ export class SimulationSession {
     this.peripherals.setOnPlcRxFrame((frame, cycle) => {
       this.recordPlcFrame('RX', frame, cycle);
     });
+    this.peripherals.setOnPlcTcpConnect((_ip, _port, cycle) => {
+      if (this.seccV2gEnabled) {
+        this.seccV2g.onTcpConnect(cycle);
+      }
+    });
+    this.peripherals.setOnPlcTcpTxPayload((payload, cycle) => {
+      this.recordPlcTcpPayload('TX', payload, cycle);
+      if (this.seccV2gEnabled) {
+        const resPayloads = this.seccV2g.handleEvccTcpPayload(payload, cycle);
+        for (const rx of resPayloads) {
+          this.deliverV2gTcpRx(rx, cycle);
+        }
+      }
+    });
+    this.peripherals.setOnPlcTcpClose((cycle) => {
+      if (this.seccV2gEnabled) {
+        this.seccV2g.onTcpClose(cycle);
+      }
+    });
+  }
+
+  private deliverV2gTcpRx(payload: Uint8Array, cycle: number): void {
+    if (this.peripherals.injectPlcTcpRxPayload(payload)) {
+      this.recordPlcTcpPayload('RX', payload, cycle);
+    }
+  }
+
+  private summarizePlcL2Frame(etherType: number, bytes: readonly number[]): string | undefined {
+    if (etherType === 0x88e1 && bytes.length >= 17) {
+      const mmtype = ((bytes[15]! & 0xff) | ((bytes[16]! & 0xff) << 8)) >>> 0;
+      const names: Record<number, string> = {
+        0x6064: 'SLAC CM_SLAC_PARM.REQ',
+        0x6065: 'SLAC CM_SLAC_PARM.CNF',
+        0x606a: 'SLAC CM_START_ATTEN_CHAR.IND',
+        0x606e: 'SLAC CM_ATTEN_CHAR.IND',
+        0x606f: 'SLAC CM_ATTEN_CHAR.RSP',
+        0x6076: 'SLAC CM_MNBC_SOUND.IND',
+        0x607c: 'SLAC CM_SLAC_MATCH.REQ',
+        0x607d: 'SLAC CM_SLAC_MATCH.CNF',
+      };
+      return names[mmtype] ?? `MME (0x${mmtype.toString(16).toUpperCase().padStart(4, '0')})`;
+    }
+    if (etherType === 0x86dd && bytes.length >= 62) {
+      const nextHdr = bytes[20]!;
+      if (nextHdr === 17) {
+        const v2gtpSummary = decodeV2gtpSummary(bytes.slice(62));
+        if (v2gtpSummary) return v2gtpSummary;
+      }
+    }
+    return undefined;
+  }
+
+  private recordPlcTcpPayload(direction: 'RX' | 'TX', payload: Uint8Array, cycle: number): void {
+    const bytes = Array.from(payload);
+    const payloadHex = bytes.map((b) => (b & 0xff).toString(16).padStart(2, '0').toUpperCase()).join(' ');
+    const summary = decodeV2gtpSummary(bytes) ?? 'TCP V2G';
+    this.plcFrameLog.push({
+      seq: this.plcFrameSeq++,
+      cycle,
+      timestampMs: cycle / CYCLES_PER_MS,
+      direction,
+      length: bytes.length,
+      etherType: 0x8001,
+      payloadHex,
+      dataBytes: bytes,
+      transport: 'TCP',
+      summary,
+    });
+    if (this.plcFrameLog.length > 512) {
+      this.plcFrameLog.shift();
+      this.plcFramePendingCursor = Math.max(0, this.plcFramePendingCursor - 1);
+    }
   }
 
   private recordPlcFrame(direction: 'RX' | 'TX', frame: Plc0Frame, cycle: number): void {
     const bytes = Array.from(frame.data);
     const etherType = bytes.length >= 14 ? ((bytes[12]! << 8) | bytes[13]!) >>> 0 : 0;
     const payloadHex = bytes.map((b) => (b & 0xff).toString(16).padStart(2, '0').toUpperCase()).join(' ');
+    const summary = this.summarizePlcL2Frame(etherType, bytes);
     this.plcFrameLog.push({
       seq: this.plcFrameSeq++,
       cycle,
@@ -453,6 +537,8 @@ export class SimulationSession {
       etherType,
       payloadHex,
       dataBytes: bytes,
+      transport: 'L2',
+      ...(summary ? { summary } : {}),
     });
     if (this.plcFrameLog.length > 512) {
       this.plcFrameLog.shift();
@@ -564,6 +650,7 @@ export class SimulationSession {
     this.vehicleCanBus.reset();
     this.seccSlac.reset();
     this.seccSdp.reset();
+    this.seccV2g.reset();
     if (this.seccSlacEnabled) {
       this.peripherals.setPlcLinkUp(false);
     }
@@ -709,6 +796,7 @@ export class SimulationSession {
     this.seccSlacEnabled = enabled;
     this.seccSlac.reset();
     this.seccSdp.reset();
+    this.seccV2g.reset();
     this.peripherals.setPlcLinkUp(!enabled);
   }
 
@@ -727,6 +815,7 @@ export class SimulationSession {
   setSeccSdpEnabled(enabled: boolean): void {
     this.seccSdpEnabled = enabled;
     this.seccSdp.reset();
+    this.seccV2g.reset();
   }
 
   setSeccSdpFaults(patch: Partial<SeccSdpFaultConfig>): void {
@@ -735,6 +824,19 @@ export class SimulationSession {
 
   getSeccSdpState(): SeccSdpState {
     return this.seccSdp.getState();
+  }
+
+  setSeccV2gEnabled(enabled: boolean): void {
+    this.seccV2gEnabled = enabled;
+    this.seccV2g.reset();
+  }
+
+  setSeccV2gFaults(patch: Partial<SeccV2gFaultConfig>): void {
+    this.seccV2g.patchFaults(patch);
+  }
+
+  getSeccV2gState(): SeccV2gState {
+    return this.seccV2g.getState();
   }
 
   getPlcFrameLog(): readonly PlcFrameLogEntry[] {
@@ -961,6 +1063,7 @@ export class SimulationSession {
     cyclesExecuted: number,
     stopReason: StopReason,
   ): StepResult {
+    this.pumpSeccV2gResponses();
     if (this.seccSlacEnabled && this.seccSlac.getState().phase === 'MATCH_CNF_SENT') {
       const plc0 = this.peripherals.getPlc0Registers();
       if (
@@ -1315,8 +1418,17 @@ export class SimulationSession {
     return result;
   }
 
+  private pumpSeccV2gResponses(): void {
+    if (!this.seccV2gEnabled) return;
+    const due = this.seccV2g.popReadyResponses(this.core.cycleCount);
+    for (const rx of due) {
+      this.deliverV2gTcpRx(rx, this.core.cycleCount);
+    }
+  }
+
   getSnapshot(): SimulationSnapshot {
     this.peripherals.setCycleCount(this.core.cycleCount);
+    this.pumpSeccV2gResponses();
     const pins = this.peripherals.getTestbedPins();
     const gpio = this.peripherals.getGpioRegisters();
     const sys = this.peripherals.getSysRegisters();
@@ -1414,6 +1526,7 @@ export class SimulationSession {
       vehicleCanState: this.vehicleCanBusEnabled ? this.vehicleCanBus.getState() : undefined,
       seccSlacState: this.seccSlacEnabled ? this.seccSlac.getState() : undefined,
       seccSdpState: this.seccSdpEnabled ? this.seccSdp.getState() : undefined,
+      seccV2gState: this.seccV2gEnabled ? this.seccV2g.getState() : undefined,
       hardFault: this.buildHardFaultInfo(),
       watchVariables,
     };

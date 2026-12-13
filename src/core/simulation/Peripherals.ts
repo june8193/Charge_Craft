@@ -105,6 +105,7 @@ import {
   PLC0_MAC_HI_OFFSET,
   PLC0_MAC_LO_OFFSET,
   PLC0_MAX_FRAME_LEN,
+  PLC0_MAX_TCP_LEN,
   PLC0_MIN_FRAME_LEN,
   PLC0_NID0_OFFSET,
   PLC0_NID1_OFFSET,
@@ -118,10 +119,19 @@ import {
   PLC0_SR_L2_TX_FULL,
   PLC0_SR_LINK_UP,
   PLC0_SR_OFFSET,
+  PLC0_SR_TCP_CONN,
+  PLC0_SR_TCP_RXNE,
+  PLC0_TCP_CMD_CLOSE,
+  PLC0_TCP_CMD_CONNECT,
   PLC0_TCP_CMD_OFFSET,
+  PLC0_TCP_CMD_SEND,
   PLC0_TCP_PEER_IP0_OFFSET,
   PLC0_TCP_PEER_IP3_OFFSET,
   PLC0_TCP_PEER_PORT_OFFSET,
+  PLC0_TCP_RX_FIFO_OFFSET,
+  PLC0_TCP_RX_LEN_OFFSET,
+  PLC0_TCP_TX_FIFO_OFFSET,
+  PLC0_TCP_TX_LEN_OFFSET,
   PLC0_TX_FIFO_CAPACITY,
   PLC0_TX_FIFO_OFFSET,
   PLC0_TX_FRAME_CYCLES,
@@ -1536,6 +1546,9 @@ export interface Plc0RegisterSnapshot {
   nid1: number;
   tcpPeerIp: readonly number[];
   tcpPeerPort: number;
+  tcpConnected: boolean;
+  tcpTxLen: number;
+  tcpRxLen: number;
 }
 
 export class Plc0Peripheral implements MmioDevice {
@@ -1549,6 +1562,13 @@ export class Plc0Peripheral implements MmioDevice {
   private tcpCmd = 0;
   private readonly tcpPeerIp = new Uint32Array(4);
   private tcpPeerPort = 0;
+  private tcpConnected = false;
+  private tcpTxTargetLen = 0;
+  private tcpTxWordCursor = 0;
+  private readonly tcpTxStaging = new Uint8Array(PLC0_MAX_TCP_LEN);
+  private tcpTxReadyPayload: Uint8Array | null = null;
+  private readonly tcpRxQueue: Uint8Array[] = [];
+  private tcpRxWordCursor = 0;
   private linkUp = true;
   private txTargetLen = 0;
   private txWordCursor = 0;
@@ -1561,6 +1581,9 @@ export class Plc0Peripheral implements MmioDevice {
   private onIrqActive?: () => void;
   private onTxFrame?: (frame: Plc0Frame, cycle: number) => void;
   private onRxFrame?: (frame: Plc0Frame, cycle: number) => void;
+  private onTcpConnect?: (peerIp: readonly number[], peerPort: number, cycle: number) => void;
+  private onTcpTxPayload?: (payload: Uint8Array, cycle: number) => void;
+  private onTcpClose?: (cycle: number) => void;
 
   setOnIrqActive(cb?: () => void): void {
     this.onIrqActive = cb;
@@ -1574,6 +1597,18 @@ export class Plc0Peripheral implements MmioDevice {
     this.onRxFrame = cb;
   }
 
+  setOnTcpConnect(cb?: (peerIp: readonly number[], peerPort: number, cycle: number) => void): void {
+    this.onTcpConnect = cb;
+  }
+
+  setOnTcpTxPayload(cb?: (payload: Uint8Array, cycle: number) => void): void {
+    this.onTcpTxPayload = cb;
+  }
+
+  setOnTcpClose(cb?: (cycle: number) => void): void {
+    this.onTcpClose = cb;
+  }
+
   reset(): void {
     this.cr = 0;
     this.ier = 0;
@@ -1585,6 +1620,13 @@ export class Plc0Peripheral implements MmioDevice {
     this.tcpCmd = 0;
     this.tcpPeerIp.fill(0);
     this.tcpPeerPort = 0;
+    this.tcpConnected = false;
+    this.tcpTxTargetLen = 0;
+    this.tcpTxWordCursor = 0;
+    this.tcpTxStaging.fill(0);
+    this.tcpTxReadyPayload = null;
+    this.tcpRxQueue.length = 0;
+    this.tcpRxWordCursor = 0;
     this.linkUp = true;
     this.txTargetLen = 0;
     this.txWordCursor = 0;
@@ -1599,6 +1641,9 @@ export class Plc0Peripheral implements MmioDevice {
   setLinkUp(up: boolean): void {
     if (this.linkUp === up) return;
     this.linkUp = up;
+    if (!up && this.tcpConnected) {
+      this.closeTcpSocket(this.lastCycle);
+    }
     this.isr = (this.isr | PLC0_ISR_LINK_IF) >>> 0;
     if ((this.ier & PLC0_IER_LINK_IE) !== 0) {
       this.onIrqActive?.();
@@ -1650,6 +1695,33 @@ export class Plc0Peripheral implements MmioDevice {
     return true;
   }
 
+  enqueueTcpRxPayload(payload: Uint8Array): boolean {
+    if ((this.cr & PLC0_CR_EN) === 0 || !this.tcpConnected) {
+      return false;
+    }
+    if (payload.length === 0 || payload.length > PLC0_MAX_TCP_LEN) {
+      return false;
+    }
+    if (this.tcpRxQueue.length >= PLC0_RX_FIFO_CAPACITY) {
+      return false;
+    }
+    this.tcpRxQueue.push(new Uint8Array(payload));
+    return true;
+  }
+
+  private closeTcpSocket(cycle: number): void {
+    const wasConnected = this.tcpConnected;
+    this.tcpConnected = false;
+    this.tcpTxTargetLen = 0;
+    this.tcpTxWordCursor = 0;
+    this.tcpTxReadyPayload = null;
+    this.tcpRxQueue.length = 0;
+    this.tcpRxWordCursor = 0;
+    if (wasConnected) {
+      this.onTcpClose?.(cycle);
+    }
+  }
+
   private computeSr(): number {
     let sr = 0;
     if (this.rxFifo.length > 0) {
@@ -1658,6 +1730,12 @@ export class Plc0Peripheral implements MmioDevice {
     if ((this.cr & PLC0_CR_EN) !== 0 && this.linkUp) {
       sr |= PLC0_SR_LINK_UP;
     }
+    if ((this.cr & PLC0_CR_EN) !== 0 && this.linkUp && this.tcpConnected) {
+      sr |= PLC0_SR_TCP_CONN;
+    }
+    if (this.tcpRxQueue.length > 0) {
+      sr |= PLC0_SR_TCP_RXNE;
+    }
     if (this.txFifo.length === 0) {
       sr |= PLC0_SR_L2_TX_EMPTY;
     }
@@ -1665,6 +1743,25 @@ export class Plc0Peripheral implements MmioDevice {
       sr |= PLC0_SR_L2_TX_FULL;
     }
     return sr >>> 0;
+  }
+
+  private readTcpRxWord(): number {
+    if (this.tcpRxQueue.length === 0) {
+      return 0;
+    }
+    const head = this.tcpRxQueue[0]!;
+    const byteBase = this.tcpRxWordCursor * 4;
+    const b0 = head[byteBase] ?? 0;
+    const b1 = head[byteBase + 1] ?? 0;
+    const b2 = head[byteBase + 2] ?? 0;
+    const b3 = head[byteBase + 3] ?? 0;
+    const word = (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)) >>> 0;
+    this.tcpRxWordCursor += 1;
+    if (this.tcpRxWordCursor * 4 >= head.length) {
+      this.tcpRxQueue.shift();
+      this.tcpRxWordCursor = 0;
+    }
+    return word;
   }
 
   private readRxWord(): number {
@@ -1709,6 +1806,9 @@ export class Plc0Peripheral implements MmioDevice {
         this.tcpPeerIp[3]! >>> 0,
       ],
       tcpPeerPort: this.tcpPeerPort >>> 0,
+      tcpConnected: this.tcpConnected,
+      tcpTxLen: this.tcpTxTargetLen >>> 0,
+      tcpRxLen: (this.tcpRxQueue.length > 0 ? this.tcpRxQueue[0]!.length : 0) >>> 0,
     };
   }
 
@@ -1742,6 +1842,14 @@ export class Plc0Peripheral implements MmioDevice {
         return { ok: true, value: this.tcpCmd >>> 0 };
       case PLC0_TCP_PEER_PORT_OFFSET:
         return { ok: true, value: this.tcpPeerPort >>> 0 };
+      case PLC0_TCP_TX_LEN_OFFSET:
+        return { ok: true, value: this.tcpTxTargetLen >>> 0 };
+      case PLC0_TCP_TX_FIFO_OFFSET:
+        return { ok: true, value: 0 };
+      case PLC0_TCP_RX_LEN_OFFSET:
+        return { ok: true, value: (this.tcpRxQueue.length > 0 ? this.tcpRxQueue[0]!.length : 0) >>> 0 };
+      case PLC0_TCP_RX_FIFO_OFFSET:
+        return { ok: true, value: this.readTcpRxWord() };
       default:
         if (offset >= PLC0_NMK0_OFFSET && offset <= PLC0_NMK3_OFFSET && (offset - PLC0_NMK0_OFFSET) % 4 === 0) {
           return { ok: true, value: this.nmk[(offset - PLC0_NMK0_OFFSET) >>> 2]! >>> 0 };
@@ -1771,6 +1879,7 @@ export class Plc0Peripheral implements MmioDevice {
           this.rxFifo.length = 0;
           this.rxWordCursor = 0;
           this.txDrainReadyCycle = null;
+          this.closeTcpSocket(this.lastCycle);
         }
         return true;
       }
@@ -1840,9 +1949,62 @@ export class Plc0Peripheral implements MmioDevice {
         return true;
       case PLC0_TCP_CMD_OFFSET:
         this.tcpCmd = uval;
+        if (uval === PLC0_TCP_CMD_CONNECT) {
+          if ((this.cr & PLC0_CR_EN) !== 0 && this.linkUp && this.tcpPeerPort > 0) {
+            this.tcpConnected = true;
+            this.onTcpConnect?.(Array.from(this.tcpPeerIp), this.tcpPeerPort, this.lastCycle);
+          }
+        } else if (uval === PLC0_TCP_CMD_SEND) {
+          if ((this.cr & PLC0_CR_EN) !== 0 && this.linkUp && this.tcpConnected && this.tcpTxReadyPayload) {
+            const payload = this.tcpTxReadyPayload;
+            this.tcpTxReadyPayload = null;
+            this.tcpTxTargetLen = 0;
+            this.tcpTxWordCursor = 0;
+            this.onTcpTxPayload?.(payload, this.lastCycle);
+          }
+        } else if (uval === PLC0_TCP_CMD_CLOSE) {
+          this.closeTcpSocket(this.lastCycle);
+        }
         return true;
       case PLC0_TCP_PEER_PORT_OFFSET:
         this.tcpPeerPort = uval & 0xffff;
+        return true;
+      case PLC0_TCP_TX_LEN_OFFSET:
+        if (uval >= 1 && uval <= PLC0_MAX_TCP_LEN) {
+          this.tcpTxTargetLen = uval;
+          this.tcpTxWordCursor = 0;
+          this.tcpTxStaging.fill(0);
+          this.tcpTxReadyPayload = null;
+        } else {
+          this.tcpTxTargetLen = 0;
+          this.tcpTxWordCursor = 0;
+          this.tcpTxReadyPayload = null;
+        }
+        return true;
+      case PLC0_TCP_TX_FIFO_OFFSET: {
+        if (this.tcpTxTargetLen < 1 || this.tcpTxTargetLen > PLC0_MAX_TCP_LEN) {
+          return true;
+        }
+        const byteBase = this.tcpTxWordCursor * 4;
+        if (byteBase < this.tcpTxTargetLen) {
+          this.tcpTxStaging[byteBase] = uval & 0xff;
+          if (byteBase + 1 < this.tcpTxTargetLen) this.tcpTxStaging[byteBase + 1] = (uval >>> 8) & 0xff;
+          if (byteBase + 2 < this.tcpTxTargetLen) this.tcpTxStaging[byteBase + 2] = (uval >>> 16) & 0xff;
+          if (byteBase + 3 < this.tcpTxTargetLen) this.tcpTxStaging[byteBase + 3] = (uval >>> 24) & 0xff;
+        }
+        this.tcpTxWordCursor += 1;
+        if (this.tcpTxWordCursor * 4 >= this.tcpTxTargetLen) {
+          this.tcpTxReadyPayload = this.tcpTxStaging.slice(0, this.tcpTxTargetLen);
+        }
+        return true;
+      }
+      case PLC0_TCP_RX_LEN_OFFSET:
+        if (this.tcpRxQueue.length > 0) {
+          this.tcpRxQueue.shift();
+          this.tcpRxWordCursor = 0;
+        }
+        return true;
+      case PLC0_TCP_RX_FIFO_OFFSET:
         return true;
       default:
         if (offset >= PLC0_NMK0_OFFSET && offset <= PLC0_NMK3_OFFSET && (offset - PLC0_NMK0_OFFSET) % 4 === 0) {
@@ -2283,6 +2445,22 @@ export class PeripheralBus {
 
   setOnPlcRxFrame(cb?: (frame: Plc0Frame, cycle: number) => void): void {
     this.plc0.setOnRxFrame(cb);
+  }
+
+  injectPlcTcpRxPayload(payload: Uint8Array): boolean {
+    return this.plc0.enqueueTcpRxPayload(payload);
+  }
+
+  setOnPlcTcpConnect(cb?: (peerIp: readonly number[], peerPort: number, cycle: number) => void): void {
+    this.plc0.setOnTcpConnect(cb);
+  }
+
+  setOnPlcTcpTxPayload(cb?: (payload: Uint8Array, cycle: number) => void): void {
+    this.plc0.setOnTcpTxPayload(cb);
+  }
+
+  setOnPlcTcpClose(cb?: (cycle: number) => void): void {
+    this.plc0.setOnTcpClose(cb);
   }
 
   getPlc0Registers(): Plc0RegisterSnapshot {

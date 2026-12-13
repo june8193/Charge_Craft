@@ -123,6 +123,7 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       'ch4-cert',
       'ch5-cert',
       'ch6-cert',
+      'ch7-cert',
     ]);
     expect(getCertStageLabel('ch1-cert')).toBe('Ch 1 Certified');
     expect(getCertStageLabel('ch5-cert')).toBe('Final EVCC AC Certified');

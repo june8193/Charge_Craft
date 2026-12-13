@@ -369,6 +369,26 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
     verifyKind: 'makefile',
     requiredLinkSource: 'src/b5_ringbuf_lab.c',
   }),
+  definePolicy({
+    id: '7-2',
+    chapterId: 'ch7',
+    rank: 34,
+    regressionGroup: 'ch7',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: 'ch7-cert',
+    chapterId: 'ch7',
+    rank: 35,
+    category: 'cert',
+    certLabel: 'Ch 7 Cert',
+    regressionGroup: 'ch7',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
 ];
 
 const STAGE_POLICY_MAP = new Map<string, StagePolicyDescriptor>(

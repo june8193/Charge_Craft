@@ -546,6 +546,7 @@ export function DiagnosticsDrawer({
                       <th>Dir</th>
                       <th>EtherType</th>
                       <th>Length</th>
+                      <th>Summary</th>
                       <th>Raw Hex</th>
                     </tr>
                   </thead>
@@ -560,6 +561,7 @@ export function DiagnosticsDrawer({
                         </td>
                         <td>{formatEtherTypeHex(frame.etherType)}</td>
                         <td>{`${frame.length}B`}</td>
+                        <td>{frame.summary ?? '—'}</td>
                         <td className="cc-can-hex">{frame.payloadHex || '—'}</td>
                       </tr>
                     ))}

@@ -16,6 +16,10 @@ import {
   SECC_PRIMARY_TCP_PORT,
   type SeccSdpFaultConfig,
 } from './SeccSdpModel';
+import {
+  type SeccV2gFaultConfig,
+  type SeccV2gPhase,
+} from './SeccV2gModel';
 import { SimulationSession, type SimulationSnapshot } from './SimulationSession';
 import {
   corruptOneBitE2eFrame,
@@ -68,6 +72,8 @@ export interface PhysicalPinInputState {
   seccSlacFaults?: Partial<SeccSlacFaultConfig>;
   seccSdpEnabled?: boolean;
   seccSdpFaults?: Partial<SeccSdpFaultConfig>;
+  seccV2gEnabled?: boolean;
+  seccV2gFaults?: Partial<SeccV2gFaultConfig>;
   strictAlignment?: boolean;
 }
 
@@ -114,6 +120,10 @@ export interface PhysicalPinObservation {
   plcTcpPeerIp?: readonly number[];
   plcTcpPeerPort?: number;
   seccSdpMinResponseCount?: number;
+  seccV2gChargeParamsReady?: boolean;
+  seccV2gPhase?: SeccV2gPhase;
+  seccV2gTcpClosedCleanly?: boolean;
+  seccV2gMinRequestCount?: number;
 }
 
 export interface PhysicalPinStep {
@@ -2372,6 +2382,151 @@ const STAGE_7_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   makeCh6AcNonRegressionScenario(4, 'plc-sdp-ipv6-udp'),
 ];
 
+function makeCh7V2gScenario(params: {
+  id: number;
+  name: string;
+  summary: string;
+  manualSectionId: string;
+  runCycles: number;
+  seccSlacFaults?: Partial<SeccSlacFaultConfig>;
+  seccSdpFaults?: Partial<SeccSdpFaultConfig>;
+  seccV2gFaults?: Partial<SeccV2gFaultConfig>;
+  observe: PhysicalPinObservation;
+}): PhysicalPinScenario {
+  return {
+    id: params.id,
+    name: params.name,
+    summary: params.summary,
+    manualSectionId: params.manualSectionId,
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          seccSlacEnabled: true,
+          ...(params.seccSlacFaults ? { seccSlacFaults: params.seccSlacFaults } : {}),
+          seccSdpEnabled: true,
+          ...(params.seccSdpFaults ? { seccSdpFaults: params.seccSdpFaults } : {}),
+          seccV2gEnabled: true,
+          ...(params.seccV2gFaults ? { seccV2gFaults: params.seccV2gFaults } : {}),
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 50,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: params.runCycles,
+        observe: params.observe,
+      },
+    ],
+  };
+}
+
+const STAGE_7_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  makeCh7V2gScenario({
+    id: 1,
+    name: 'TCP V2GTP(0x8001) & ISO 15118-2 EIM 6단계 정상 협상',
+    summary:
+      'PLC0 TCP 소켓으로 SECC에 연결한 뒤 SupportedAppProtocol → SessionSetup → ServiceDiscovery → PaymentServiceSelection → Authorization → ChargeParameterDiscovery를 순서대로 완료해야 합니다.',
+    manualSectionId: 'v2g-iso15118-eim',
+    runCycles: 3_000_000,
+    observe: {
+      s2SwitchOn: false,
+      faultLedOn: false,
+      plcLinkUp: true,
+      seccV2gChargeParamsReady: true,
+      seccV2gPhase: 'CHARGE_PARAMS_READY',
+      seccV2gMinRequestCount: 6,
+    },
+  }),
+  makeCh7V2gScenario({
+    id: 2,
+    name: 'SECC FAILED 응답 시 시퀀스 중단 및 TCP 소켓 안전 종료',
+    summary:
+      'AuthorizationRes에서 FAILED 응답을 수신하면 즉시 ChargeParameterDiscovery 진행을 중단하고 PLC0->TCP_CMD = CLOSE로 소켓을 닫아야 합니다.',
+    manualSectionId: 'v2g-iso15118-eim',
+    runCycles: 3_000_000,
+    seccV2gFaults: { injectFailedResponseAt: 'Authorization' },
+    observe: {
+      s2SwitchOn: false,
+      plcLinkUp: true,
+      seccV2gChargeParamsReady: false,
+      seccV2gTcpClosedCleanly: true,
+    },
+  }),
+  makeCh7V2gScenario({
+    id: 3,
+    name: 'V2G_EVCC_Msg_Timeout (2000 ms) 초과 시 안전 종료',
+    summary:
+      'SECC 응답이 2000 ms(2500 ms 지연)를 초과해 도착하지 않으면 무한 대기하지 않고 V2G_EVCC_Msg_Timeout으로 판정해 TCP 소켓을 안전하게 닫아야 합니다.',
+    manualSectionId: 'plc-tcp-v2gtp',
+    runCycles: 28_000_000,
+    seccV2gFaults: { responseDelayMs: 2500 },
+    observe: {
+      s2SwitchOn: false,
+      plcLinkUp: true,
+      seccV2gChargeParamsReady: false,
+      seccV2gTcpClosedCleanly: true,
+    },
+  }),
+  makeCh6AcNonRegressionScenario(4, 'v2g-iso15118-eim'),
+];
+
+const STAGE_CH7_CERT_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  makeCh7V2gScenario({
+    id: 1,
+    name: 'Ch 7 풀 스택 인증: CP 5% → SLAC → SDP → TCP V2G EIM 협상 완료',
+    summary:
+      '단일 펌웨어로 CP 5% HLC 감지, SLAC 매칭, IPv6/UDP SDP 탐색, TCP V2G ISO 15118-2 EIM 6단계 협상을 연속 완주해야 합니다.',
+    manualSectionId: 'v2g-iso15118-eim',
+    runCycles: 3_500_000,
+    observe: {
+      s2SwitchOn: false,
+      faultLedOn: false,
+      plcLinkUp: true,
+      seccSlacMinMatchCount: 1,
+      seccSdpMinResponseCount: 1,
+      seccV2gChargeParamsReady: true,
+      seccV2gPhase: 'CHARGE_PARAMS_READY',
+    },
+  }),
+  makeCh7V2gScenario({
+    id: 2,
+    name: '이웃 충전소 크로스톡 + SDP 응답 유실 복합 복구 후 V2G 완료',
+    summary:
+      'SLAC 크로스톡(48 dB 이웃 충전기)과 SDP 응답 1회 유실이 동시에 발생해도 정상 매칭·재시도 후 ChargeParameterDiscovery까지 완료해야 합니다.',
+    manualSectionId: 'plc-sdp-ipv6-udp',
+    runCycles: 7_000_000,
+    seccSlacFaults: { crosstalkEnabled: true },
+    seccSdpFaults: { dropSdpResOnce: true },
+    observe: {
+      s2SwitchOn: false,
+      faultLedOn: false,
+      plcLinkUp: true,
+      seccV2gChargeParamsReady: true,
+      seccV2gPhase: 'CHARGE_PARAMS_READY',
+    },
+  }),
+  makeCh7V2gScenario({
+    id: 3,
+    name: 'V2G_EVCC_Msg_Timeout (2000 ms) 타임아웃 안전 종료 인증',
+    summary:
+      'V2G 응답 지연(2500 ms) 발생 시 V2G_EVCC_Msg_Timeout으로 안전 종료해 TCP 소켓을 닫아야 합니다.',
+    manualSectionId: 'v2g-iso15118-eim',
+    runCycles: 28_000_000,
+    seccV2gFaults: { responseDelayMs: 2500 },
+    observe: {
+      s2SwitchOn: false,
+      plcLinkUp: true,
+      seccV2gChargeParamsReady: false,
+      seccV2gTcpClosedCleanly: true,
+    },
+  }),
+  makeCh6AcNonRegressionScenario(4, 'v2g-iso15118-eim'),
+];
+
 function makeB5BurstFrame(seq: number): { data: number[] } {
   const data = new Array<number>(60).fill(0);
   data[12] = 0x88;
@@ -2518,6 +2673,12 @@ export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalP
   if (normalized === 'b5') {
     return STAGE_B5_PHYSICAL_SCENARIOS;
   }
+  if (normalized === '7-2') {
+    return STAGE_7_2_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === 'ch7-cert') {
+    return STAGE_CH7_CERT_PHYSICAL_SCENARIOS;
+  }
   return DEFAULT_CH3_PHYSICAL_SCENARIOS;
 }
 
@@ -2591,6 +2752,12 @@ function applyPhysicalInputs(session: SimulationSession, inputs?: PhysicalPinInp
   }
   if (inputs.seccSdpFaults !== undefined) {
     session.setSeccSdpFaults(inputs.seccSdpFaults);
+  }
+  if (inputs.seccV2gEnabled !== undefined) {
+    session.setSeccV2gEnabled(inputs.seccV2gEnabled);
+  }
+  if (inputs.seccV2gFaults !== undefined) {
+    session.setSeccV2gFaults(inputs.seccV2gFaults);
   }
   if (inputs.strictAlignment !== undefined) {
     session.setStrictAlignment(inputs.strictAlignment);
@@ -2742,6 +2909,42 @@ function checkObservation(
       return {
         ok: false,
         mismatch: `SECC SDP 0x9001 응답 수 기대값>=${observe.seccSdpMinResponseCount}, 실제값=${actualSdpRes}`,
+      };
+    }
+  }
+  if (observe.seccV2gChargeParamsReady !== undefined) {
+    const actualReady = snap.seccV2gState?.chargeParamsReady ?? false;
+    if (actualReady !== observe.seccV2gChargeParamsReady) {
+      return {
+        ok: false,
+        mismatch: `SECC V2G ChargeParameterDiscovery 완료 기대값=${observe.seccV2gChargeParamsReady}, 실제값=${actualReady} (phase=${snap.seccV2gState?.phase ?? 'NONE'})`,
+      };
+    }
+  }
+  if (observe.seccV2gPhase !== undefined) {
+    const actualPhase = snap.seccV2gState?.phase ?? 'DISCONNECTED';
+    if (actualPhase !== observe.seccV2gPhase) {
+      return {
+        ok: false,
+        mismatch: `SECC V2G 상태 기대값=${observe.seccV2gPhase}, 실제값=${actualPhase}`,
+      };
+    }
+  }
+  if (observe.seccV2gTcpClosedCleanly !== undefined) {
+    const actualClosed = snap.seccV2gState?.tcpClosedCleanly ?? false;
+    if (actualClosed !== observe.seccV2gTcpClosedCleanly) {
+      return {
+        ok: false,
+        mismatch: `SECC V2G TCP 안전 종료 기대값=${observe.seccV2gTcpClosedCleanly}, 실제값=${actualClosed}`,
+      };
+    }
+  }
+  if (observe.seccV2gMinRequestCount !== undefined) {
+    const actualReqs = snap.seccV2gState?.requestCount ?? 0;
+    if (actualReqs < observe.seccV2gMinRequestCount) {
+      return {
+        ok: false,
+        mismatch: `SECC V2G 요청 수 기대값>=${observe.seccV2gMinRequestCount}, 실제값=${actualReqs}`,
       };
     }
   }

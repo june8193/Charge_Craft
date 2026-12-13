@@ -873,4 +873,32 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     example: 'IRQ_CTRL->GIE = 0u; /* critical section */ IRQ_CTRL->GIE = 1u;',
     relatedManualSectionId: 'c-ringbuf-isr-guide',
   },
+  {
+    id: 'concept-v2gtp-0x8001',
+    title: 'V2GTP (0x8001) TCP 프레이밍',
+    matchPatterns: ['V2GTP', '0x8001', 'V2G_EVCC_Msg_Timeout'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '7-2',
+    stageIds: ['7-2', 'ch7-cert'],
+    shortSummary: 'TCP 바이트 스트림 위에서 EXI 메시지 경계와 페이로드 타입(0x8001)을 구분하는 8바이트 프레이밍 헤더와 2000 ms 응답 타임아웃 규격입니다.',
+    analogy: '물류 컨베이어 벨트(TCP)에 실린 상자마다 붙이는 "내용물 종류(0x8001) + 상자 크기(4B)" 송장입니다.',
+    inGameContext:
+      '0x01, 0xFE, 0x80, 0x01과 4바이트 Big-Endian 길이를 앞에 붙여 PLC0->TCP_TX_FIFO로 송신하고, 2000 ms 초과 시 TCP_CMD = CLOSE로 종료하세요.',
+    example: 'uint8_t hdr[8] = {0x01u, 0xFEu, 0x80u, 0x01u, 0u, 0u, 0u, (uint8_t)exi_len};',
+    relatedManualSectionId: 'plc-tcp-v2gtp',
+  },
+  {
+    id: 'concept-exi-eim',
+    title: 'EXI 코덱 (<v2g_exi.h>) & EIM 협상',
+    matchPatterns: ['EXI', 'v2g_exi.h', 'EIM', 'SupportedAppProtocol', 'ChargeParameterDiscovery'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '7-2',
+    stageIds: ['7-2', 'ch7-cert'],
+    shortSummary: 'ISO 15118-2 XML 스키마를 이진 압축한 W3C EXI 코덱(<v2g_exi.h>)과 외부 인증(EIM) 6단계 세션 핸드셰이크입니다.',
+    analogy: '긴 계약서 문장을 약속된 번호표로 압축(EXI)하고, 하이패스 대신 카드 태그 방식(EIM)으로 충전을 승인받는 절차입니다.',
+    inGameContext:
+      'SupportedAppProtocol → SessionSetup(8B SessionID) → ServiceDiscovery → PaymentServiceSelection(EIM) → Authorization → ChargeParameterDiscovery 순서로 진행하세요.',
+    example: 'int n = v2g_exi_encode_session_setup_req(&req, &frame[8], sizeof(frame) - 8u);',
+    relatedManualSectionId: 'v2g-iso15118-eim',
+  },
 ];

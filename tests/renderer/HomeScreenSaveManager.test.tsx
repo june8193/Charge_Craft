@@ -626,7 +626,7 @@ int main(void) {
 
   it('derives CERT_LABEL_BY_ID and formatCertLabel from the single catalog cert metadata', () => {
     const metas = getCertStageMetas();
-    expect(metas).toHaveLength(6);
+    expect(metas).toHaveLength(7);
     for (const meta of metas) {
       expect(CERT_LABEL_BY_ID[meta.id]).toBe(meta.label);
       expect(formatCertLabel(meta.id)).toBe(meta.label);

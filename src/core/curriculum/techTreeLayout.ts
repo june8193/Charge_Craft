@@ -99,6 +99,8 @@ const KNOWN_NODE_SLOTS: Record<string, { row: number; lane: number }> = {
   // Chapter 7
   '7-1': { row: 25, lane: 1 },
   b5: { row: 25, lane: 2 },
+  '7-2': { row: 26, lane: 1 },
+  'ch7-cert': { row: 27, lane: 1 },
 };
 
 export function isBonusStageId(stageId: string): boolean {
