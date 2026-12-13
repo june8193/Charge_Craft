@@ -236,8 +236,6 @@ export function isValidSaveManifestV5(candidate: unknown): candidate is SaveMani
   );
 }
 
-export const isValidSaveManifestV4 = isValidSaveManifestV5;
-
 /**
  * Normalizes any raw layout (docked or legacy floating) into a viewport-clamped
  * DockedWorkbenchLayout and resolves the canonical activeStageId.
