@@ -61,6 +61,34 @@ describe('Promo multipage production build & bundle isolation', () => {
     return dir;
   }
 
+  async function resolveOrBuildOutDir(
+    envVarName: string,
+    configFileName: string,
+    tempPrefix: string,
+  ): Promise<string> {
+    const prebuiltDir = process.env[envVarName]?.trim();
+    if (prebuiltDir) {
+      const resolvedDir = resolve(REPO_ROOT, prebuiltDir);
+      if (!existsSync(join(resolvedDir, 'index.html'))) {
+        throw new Error(
+          `${envVarName}=${prebuiltDir} does not contain index.html at ${resolvedDir}`,
+        );
+      }
+      return resolvedDir;
+    }
+
+    const tempOutDir = createTempOutDir(tempPrefix);
+    await build({
+      configFile: resolve(REPO_ROOT, configFileName),
+      logLevel: 'silent',
+      build: {
+        outDir: tempOutDir,
+        emptyOutDir: true,
+      },
+    });
+    return tempOutDir;
+  }
+
   afterAll(() => {
     for (const dir of tempDirs) {
       rmSync(dir, { recursive: true, force: true });
@@ -68,16 +96,11 @@ describe('Promo multipage production build & bundle isolation', () => {
   });
 
   it('builds root home and /changelog/ HTML entries with valid relative asset paths', async () => {
-    const promoOutDir = createTempOutDir('charge-craft-promo-build-');
-
-    await build({
-      configFile: resolve(REPO_ROOT, 'vite.promo.config.ts'),
-      logLevel: 'silent',
-      build: {
-        outDir: promoOutDir,
-        emptyOutDir: true,
-      },
-    });
+    const promoOutDir = await resolveOrBuildOutDir(
+      'CHARGE_CRAFT_PROMO_DIST',
+      'vite.promo.config.ts',
+      'charge-craft-promo-build-',
+    );
 
     const homeHtmlPath = join(promoOutDir, 'index.html');
     const changelogHtmlPath = join(promoOutDir, 'changelog', 'index.html');
@@ -90,16 +113,11 @@ describe('Promo multipage production build & bundle isolation', () => {
   }, 30_000);
 
   it('keeps Electron renderer production build isolated from promo-only entries and assets', async () => {
-    const rendererOutDir = createTempOutDir('charge-craft-renderer-build-');
-
-    await build({
-      configFile: resolve(REPO_ROOT, 'vite.config.ts'),
-      logLevel: 'silent',
-      build: {
-        outDir: rendererOutDir,
-        emptyOutDir: true,
-      },
-    });
+    const rendererOutDir = await resolveOrBuildOutDir(
+      'CHARGE_CRAFT_RENDERER_DIST',
+      'vite.config.ts',
+      'charge-craft-renderer-build-',
+    );
 
     expect(existsSync(join(rendererOutDir, 'index.html'))).toBe(true);
     expect(existsSync(join(rendererOutDir, 'changelog'))).toBe(false);

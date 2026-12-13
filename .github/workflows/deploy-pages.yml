@@ -48,11 +48,16 @@ jobs:
 
       # Full `npm test` includes unrelated renderer tests that require `.toolchain/llvm`;
       # `spec.md` specifies no LLVM sidecar setup for Pages CI.
-      - name: Run promotional site unit & build isolation tests
+      - name: Run promotional site unit tests
         run: npx vitest run --project unit tests/promo
 
       - name: Build promotional site
         run: npm run promo:build
+
+      - name: Verify promotional & renderer bundle isolation
+        run: npm run test:build-isolation
+        env:
+          CHARGE_CRAFT_PROMO_DIST: dist-promo
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

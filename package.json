@@ -11,6 +11,8 @@
     "test": "vitest run --project unit",
     "test:watch": "vitest --project unit",
     "test:e2e": "vitest run --project e2e --maxWorkers=2",
+    "test:build-isolation": "vitest run --project build-isolation",
+    "test:build-isolation:dist": "node -e \"const { execFileSync } = require('node:child_process'); execFileSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--project', 'build-isolation'], { stdio: 'inherit', env: { ...process.env, CHARGE_CRAFT_RENDERER_DIST: 'dist' } });\"",
     "test:all": "npm test && npm run test:e2e",
     "test:electron": "playwright test --config=playwright.electron.config.ts",
     "playtest": "node scripts/playtest.mjs",
