@@ -102,10 +102,10 @@ describe('stageSeedBuilder', () => {
     expect(buildRes.ok).toBe(true);
   });
 
-  it('seeds Stage 4 Makefile stages (3-1, b3, ch5-cert) and reloads all 36 playable stages with matching summary, progress, and files', async () => {
+  it('seeds Stage 4 Makefile stages (3-1, b3, ch5-cert) and reloads all 40 playable stages with matching summary, progress, and files', async () => {
     const registry = new CurriculumRegistry();
     const playableStages = registry.getPlayableStageIds();
-    expect(playableStages).toHaveLength(36);
+    expect(playableStages).toHaveLength(40);
 
     const toolchain = new NativeCompilerToolchain();
 
@@ -154,7 +154,7 @@ describe('stageSeedBuilder', () => {
         expect(buildRes.ok, `Stage ${stageId} build failed: ${buildRes.ok ? '' : buildRes.rawLog}`).toBe(true);
       }
     }
-  }, 60_000);
+  }, 90_000);
 
   it('starts every intermediate stage in an unsolved state when seeded via seedStageEntrySave', async () => {
     const toolchain = new NativeCompilerToolchain();

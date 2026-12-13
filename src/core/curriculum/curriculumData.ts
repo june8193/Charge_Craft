@@ -2443,8 +2443,36 @@ int v2g_exi_decode_charge_parameter_discovery_res(const uint8_t *buf, uint32_t l
         label: '<v2g_exi.h> DC 전력 단계 코덱 API (CableCheck ~ SessionStop)',
         code: `#include <v2g_exi.h>
 
-/* CableCheck (0x60/0x61), PreCharge (0x70/0x71), PowerDelivery (0x80/0x81),
-   CurrentDemand (0x90/0x91), WeldingDetection (0xA0/0xA1), SessionStop (0xB0/0xB1) */
+typedef enum {
+  V2G_MSG_CABLE_CHECK_REQ       = 0x60U, V2G_MSG_CABLE_CHECK_RES       = 0x61U,
+  V2G_MSG_PRE_CHARGE_REQ        = 0x70U, V2G_MSG_PRE_CHARGE_RES        = 0x71U,
+  V2G_MSG_POWER_DELIVERY_REQ    = 0x80U, V2G_MSG_POWER_DELIVERY_RES    = 0x81U,
+  V2G_MSG_CURRENT_DEMAND_REQ    = 0x90U, V2G_MSG_CURRENT_DEMAND_RES    = 0x91U,
+  V2G_MSG_WELDING_DETECTION_REQ = 0xA0U, V2G_MSG_WELDING_DETECTION_RES = 0xA1U,
+  V2G_MSG_SESSION_STOP_REQ      = 0xB0U, V2G_MSG_SESSION_STOP_RES      = 0xB1U
+} v2g_dc_msg_type_t;
+
+typedef enum {
+  V2G_CHARGE_PROGRESS_START = 0U, V2G_CHARGE_PROGRESS_STOP = 1U, V2G_CHARGE_PROGRESS_RENEGOTIATE = 2U
+} v2g_charge_progress_t;
+
+typedef enum {
+  V2G_ISOLATION_INVALID = 0U, V2G_ISOLATION_VALID = 1U, V2G_ISOLATION_WARNING = 2U, V2G_ISOLATION_FAULT = 3U
+} v2g_isolation_level_t;
+
+typedef struct { uint8_t session_id[8]; uint8_t dc_ev_ready; uint8_t dc_ev_error_code; uint8_t ev_soc; } v2g_cable_check_req_t;
+typedef struct { uint8_t session_id[8]; uint8_t response_code; uint8_t evse_processing; uint8_t evse_isolation_status; uint8_t evse_status_code; } v2g_cable_check_res_t;
+typedef struct { uint8_t session_id[8]; uint8_t dc_ev_ready; uint8_t dc_ev_error_code; uint8_t ev_soc; uint16_t ev_target_voltage_v; uint16_t ev_target_current_a; } v2g_pre_charge_req_t;
+typedef struct { uint8_t session_id[8]; uint8_t response_code; uint8_t evse_isolation_status; uint8_t evse_status_code; uint16_t evse_present_voltage_v; } v2g_pre_charge_res_t;
+typedef struct { uint8_t session_id[8]; uint8_t charge_progress; uint8_t dc_ev_ready; uint8_t dc_ev_error_code; uint8_t ev_soc; } v2g_power_delivery_req_t;
+typedef struct { uint8_t session_id[8]; uint8_t response_code; uint8_t evse_isolation_status; uint8_t evse_status_code; } v2g_power_delivery_res_t;
+typedef struct { uint8_t session_id[8]; uint8_t dc_ev_ready; uint8_t dc_ev_error_code; uint8_t ev_soc; uint16_t ev_target_voltage_v; uint16_t ev_target_current_a; uint16_t ev_max_voltage_limit_v; uint16_t ev_max_current_limit_a; uint8_t charging_complete; } v2g_current_demand_req_t;
+typedef struct { uint8_t session_id[8]; uint8_t response_code; uint8_t evse_isolation_status; uint8_t evse_status_code; uint16_t evse_present_voltage_v; uint16_t evse_present_current_a; uint8_t evse_current_limit_achieved; uint8_t evse_voltage_limit_achieved; uint8_t evse_power_limit_achieved; } v2g_current_demand_res_t;
+typedef struct { uint8_t session_id[8]; uint8_t dc_ev_ready; uint8_t dc_ev_error_code; uint8_t ev_soc; } v2g_welding_detection_req_t;
+typedef struct { uint8_t session_id[8]; uint8_t response_code; uint8_t evse_isolation_status; uint8_t evse_status_code; uint16_t evse_present_voltage_v; } v2g_welding_detection_res_t;
+typedef struct { uint8_t session_id[8]; uint8_t charging_session; } v2g_session_stop_req_t;
+typedef struct { uint8_t session_id[8]; uint8_t response_code; } v2g_session_stop_res_t;
+
 int v2g_exi_encode_cable_check_req(const v2g_cable_check_req_t *msg, uint8_t *out, uint32_t max_len);
 int v2g_exi_decode_cable_check_res(const uint8_t *buf, uint32_t len, v2g_cable_check_res_t *out);
 int v2g_exi_encode_pre_charge_req(const v2g_pre_charge_req_t *msg, uint8_t *out, uint32_t max_len);
@@ -2524,8 +2552,8 @@ uint16_t req_a = (uint16_t)(bms.max_charge_current_01a / 10u);`,
     keywords: ['weldingdetection', 'sessionstop', '<5a', '<60v', '<50ms', 'fault latch', '비상 차단', '8-3'],
     paragraphs: [
       '왜 <5A 무부하 개방과 <60V 방전 후 인렛 언락이 필수인가? 수십~수백 암페어가 흐르는 상태에서 S2나 DC 릴레이를 열면(활선 개방) 고에너지 직류 아크가 발생해 접점이 융착됩니다. 또한 커패시터에 60V 이상의 고전압이 남아 있을 때 커넥터 인렛 잠금을 해제하면 감전 위험이 발생합니다(IEC 61851-23 / ISO 15118-2).',
-      '정상 종료 타임라인: (1) VCU_Status.ChargePermission == 0 또는 BMS 종료 조건 시 PowerDeliveryReq(charge_progress = 1 Stop)를 송신합니다. (2) BMS_Status.PackCurrent(< 50, 즉 < 5.0 A) 또는 CurrentDemandRes(0A)로 I < 5 A 감쇠를 확인한 **뒤에만** S2 OFF 및 EVCC_BMS_Cmd.DcRelayReq = OPEN(0)을 인가합니다. (3) WeldingDetectionReq/Res를 반복하며 evse_present_voltage_v < 60 V 확인 후에만 INLET_LOCK_CMD = 0(언락) 및 SessionStopReq(charging_session = 0 Terminate) → TCP CLOSE로 종료합니다. 만약 컨택터 융착으로 V_bus ≥ 60 V가 지속(1.5 s 초과)되면 인렛 잠금을 유지(LOCKED)하고 FAULT_LED ON · 영구 Fault Latch로 진입합니다.',
-      '<50 ms 비상 차단 & 영구 Fault Latch: DC 전력 공급(PreCharge 이후) 중 CAN-FD E2E AC 동결·CRC 오류(연속 2회 이상 또는 E2E fail-safe), CP 상실(pos_mv < 4800), 인렛 과온도(INLET_TEMP > 85 °C, ADC0 CH3 > 2200)가 발생하면 **50 ms 이내**에 S2 OFF, EVCC_BMS_Cmd.DcRelayReq = OPEN(0), FAULT_LED ON, TCP CLOSE를 수행하고 하드웨어 전원 리셋 전까지 영구 Fault Latch를 유지해야 합니다.',
+      '정상 종료 타임라인: (1) VCU_Status.ChargePermission == 0 또는 BMS 종료 조건 시 PowerDeliveryReq(charge_progress = 1 Stop)를 송신합니다. (2) BMS_Status.PackCurrent(< 50, 즉 < 5.0 A) 또는 CurrentDemandRes(0A)로 I < 5 A 감쇠를 확인한 뒤에만 S2 OFF 및 EVCC_BMS_Cmd.DcRelayReq = OPEN(0)을 인가합니다. (3) WeldingDetectionReq/Res를 반복하며 evse_present_voltage_v < 60 V 확인 후에만 INLET_LOCK_CMD = 0(언락) 및 SessionStopReq(charging_session = 0 Terminate) → TCP CLOSE로 종료합니다. 만약 컨택터 융착으로 V_bus ≥ 60 V가 지속(1.5 s 초과)되면 인렛 잠금을 유지(LOCKED)하고 FAULT_LED ON · 영구 Fault Latch로 진입합니다.',
+      '<50 ms 비상 차단 & 영구 Fault Latch: DC 전력 공급(PreCharge 이후) 중 CAN-FD E2E AC 동결·CRC 오류(연속 2회 이상 또는 E2E fail-safe), CP 상실(pos_mv < 4800), 인렛 과온도(INLET_TEMP > 85 °C, ADC0 CH3 > 2200)가 발생하면 50 ms 이내에 S2 OFF, EVCC_BMS_Cmd.DcRelayReq = OPEN(0), FAULT_LED ON, TCP CLOSE를 수행하고 하드웨어 전원 리셋 전까지 영구 Fault Latch를 유지해야 합니다.',
       'EXI 메시지 바이트 레이아웃 (<v2g_exi.h>): PowerDeliveryReq(14B: [0]=0x80, [1]=0x80, [2..9]=SessionID, [10]=charge_progress 0=Start/1=Stop) | WeldingDetectionReq(13B: [0]=0x80, [1]=0xA0, [2..9]=SessionID, [10]=dc_ev_ready, [11]=err, [12]=soc) | WeldingDetectionRes(15B: [10]=rc, [11]=iso, [12]=status, [13..14]=evse_present_voltage_v BE) | SessionStopReq(11B: [0]=0x80, [1]=0xB0, [2..9]=SessionID, [10]=charging_session).',
     ],
     mermaidDiagrams: [

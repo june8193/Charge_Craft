@@ -2636,7 +2636,7 @@ const STAGE_8_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
           diodeShort: false,
           inletLockStall: false,
         },
-        runCycles: 12_000_000,
+        runCycles: 20_000_000,
         observe: {
           inletLocked: true,
           s2SwitchOn: true,
@@ -2713,7 +2713,7 @@ function makeCh8DcChargingStep(seccV2gFaults?: Partial<SeccV2gFaultConfig>): Phy
       diodeShort: false,
       inletLockStall: false,
     },
-    runCycles: 12_000_000,
+    runCycles: 20_000_000,
     observe: {
       inletLocked: true,
       s2SwitchOn: true,
