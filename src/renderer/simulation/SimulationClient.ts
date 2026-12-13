@@ -257,6 +257,18 @@ export class SimulationClient {
     this.transport.send({ type: 'set_relay_welded', welded });
   }
 
+  setEvccInletMode(enabled: boolean): void {
+    this.transport.send({ type: 'set_evcc_inlet_mode', enabled });
+  }
+
+  setEvseCpPwmDutyPermille(dutyPermille: number | null, periodCycles?: number): void {
+    this.transport.send({ type: 'set_evse_cp_pwm_duty', dutyPermille, periodCycles });
+  }
+
+  setInletLockStall(stalled: boolean): void {
+    this.transport.send({ type: 'set_inlet_lock_stall', stalled });
+  }
+
   setCurrentMa(ma: number): void {
     this.transport.send({ type: 'set_current_ma', ma });
   }

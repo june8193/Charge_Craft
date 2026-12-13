@@ -32,6 +32,7 @@ import {
   GPIO_DIR_OFFSET,
   GPIO_IN_OFFSET,
   GPIO_OUT_OFFSET,
+  INLET_LOCK_DELAY_CYCLES,
   IRQ_COUNT,
   IRQ_CTRL_BASE,
   IRQ_CTRL_GIE_OFFSET,
@@ -45,6 +46,9 @@ import {
   PIN_CONTACTOR_AUX,
   PIN_CONTACTOR_COIL,
   PIN_FAULT_LED,
+  PIN_INLET_LOCK_CMD,
+  PIN_INLET_LOCK_FB,
+  PIN_S2_SWITCH,
   PIN_STATUS_LED,
   SYS_BASE,
   SYS_CYCLE_HI_OFFSET,
@@ -64,6 +68,10 @@ import {
   TIM0_CR_TRGO_COMPARE,
   TIM0_CR_TRGO_MASK,
   TIM0_CR_TRGO_UPDATE,
+  TIM0_IC_HIGH_OFFSET,
+  TIM0_IC_PERIOD_OFFSET,
+  TIM0_IC_SR_CAP_FLAG,
+  TIM0_IC_SR_OFFSET,
   TIM0_IER_OFFSET,
   TIM0_PSC_OFFSET,
   TIM0_SR_CCIF,
@@ -593,6 +601,12 @@ export class Tim0Peripheral implements MmioDevice {
   private sr = 0;
   private ier = 0;
   private cnt = 0;
+  private icPeriod = 0;
+  private icHigh = 0;
+  private icSr = 0;
+  private externalPeriodCycles = 10_000;
+  private externalDutyPermille: number | null = null;
+  private externalPhaseCycles = 0;
   private pscCounter = 0;
   private lastCycle = 0;
   private lastEdgeCycle = -CP_SETTLING_CYCLES;
@@ -601,6 +615,11 @@ export class Tim0Peripheral implements MmioDevice {
   private onIrqActive?: () => void;
   private onStateChange?: (cycle: number) => void;
   private onTrgo?: (cycle: number) => void;
+
+  setExternalCpPwmDutyPermille(dutyPermille: number | null, periodCycles = 10_000): void {
+    this.externalDutyPermille = dutyPermille;
+    this.externalPeriodCycles = Math.max(1, Math.round(periodCycles));
+  }
 
   setOnIrqActive(cb?: () => void): void {
     this.onIrqActive = cb;
@@ -622,6 +641,10 @@ export class Tim0Peripheral implements MmioDevice {
     this.sr = 0;
     this.ier = 0;
     this.cnt = 0;
+    this.icPeriod = 0;
+    this.icHigh = 0;
+    this.icSr = 0;
+    this.externalPhaseCycles = 0;
     this.pscCounter = 0;
     this.lastCycle = 0;
     this.lastEdgeCycle = -CP_SETTLING_CYCLES;
@@ -680,6 +703,20 @@ export class Tim0Peripheral implements MmioDevice {
     }
     const delta = cycles - this.lastCycle;
     const baseCycle = this.lastCycle;
+    if (
+      (this.cr & TIM0_CR_PWM_EN) === 0 &&
+      this.externalDutyPermille !== null &&
+      this.externalDutyPermille > 0 &&
+      this.externalDutyPermille < 1000
+    ) {
+      this.externalPhaseCycles += delta;
+      if (this.externalPhaseCycles >= this.externalPeriodCycles) {
+        this.externalPhaseCycles %= this.externalPeriodCycles;
+        this.icPeriod = this.externalPeriodCycles;
+        this.icHigh = Math.round((this.externalPeriodCycles * this.externalDutyPermille) / 1000);
+        this.icSr = (this.icSr | TIM0_IC_SR_CAP_FLAG) & 0x01;
+      }
+    }
     for (let i = 1; i <= delta; i++) {
       const current = baseCycle + i;
       this.lastCycle = current;
@@ -745,6 +782,9 @@ export class Tim0Peripheral implements MmioDevice {
     sr: number;
     ier: number;
     cnt: number;
+    icPeriod: number;
+    icHigh: number;
+    icSr: number;
   } {
     return {
       cr: this.cr >>> 0,
@@ -754,6 +794,9 @@ export class Tim0Peripheral implements MmioDevice {
       sr: this.sr >>> 0,
       ier: this.ier >>> 0,
       cnt: this.cnt >>> 0,
+      icPeriod: this.icPeriod >>> 0,
+      icHigh: this.icHigh >>> 0,
+      icSr: this.icSr >>> 0,
     };
   }
 
@@ -773,6 +816,12 @@ export class Tim0Peripheral implements MmioDevice {
         return { ok: true, value: this.ier >>> 0 };
       case TIM0_CNT_OFFSET:
         return { ok: true, value: this.cnt >>> 0 };
+      case TIM0_IC_PERIOD_OFFSET:
+        return { ok: true, value: this.icPeriod >>> 0 };
+      case TIM0_IC_HIGH_OFFSET:
+        return { ok: true, value: this.icHigh >>> 0 };
+      case TIM0_IC_SR_OFFSET:
+        return { ok: true, value: this.icSr >>> 0 };
       default:
         return { ok: false, value: 0 };
     }
@@ -808,6 +857,9 @@ export class Tim0Peripheral implements MmioDevice {
         this.checkIrq();
         return true;
       case TIM0_CNT_OFFSET:
+        return true;
+      case TIM0_IC_SR_OFFSET:
+        this.icSr = (this.icSr & ~uval) & 0x01;
         return true;
       default:
         return false;
@@ -1032,6 +1084,14 @@ export class PeripheralBus {
   private contactorTargetClosed = false;
   private contactorTransitionDoneCycle = 0;
   private relayWelded = false;
+  private evccInletMode = false;
+  private evseCpPwmDutyPermille: number | null = null;
+  private evseCpPwmPeriodCycles = 10_000;
+  private inletLocked = false;
+  private inletLockTransitionActive = false;
+  private inletLockTarget = false;
+  private inletLockTransitionDoneCycle = 0;
+  private inletLockStall = false;
 
   constructor() {
     this.adc0.setCpVoltageProvider(() => this.getCpVoltageMv());
@@ -1076,6 +1136,10 @@ export class PeripheralBus {
   }
 
   private scheduleContactorFromCoil(currentCycle: number): void {
+    if (this.evccInletMode) {
+      this.scheduleInletLockFromCmd(currentCycle);
+      return;
+    }
     const coilOn = this.gpio.isOutputPinHigh(PIN_CONTACTOR_COIL);
     if (this.contactorTransitionActive) {
       if (coilOn === this.contactorMainClosed) {
@@ -1093,7 +1157,30 @@ export class PeripheralBus {
     }
   }
 
+  private scheduleInletLockFromCmd(currentCycle: number): void {
+    const cmdOn = this.gpio.isOutputPinHigh(PIN_INLET_LOCK_CMD);
+    if (this.inletLockTransitionActive) {
+      if (cmdOn === this.inletLocked && !this.inletLockStall) {
+        this.inletLockTransitionActive = false;
+      } else if (cmdOn !== this.inletLockTarget) {
+        this.inletLockTarget = cmdOn;
+        this.inletLockTransitionDoneCycle = Math.max(0, currentCycle) + INLET_LOCK_DELAY_CYCLES;
+      }
+      return;
+    }
+    if (cmdOn !== this.inletLocked || (cmdOn && this.inletLockStall)) {
+      this.inletLockTarget = cmdOn;
+      this.inletLockTransitionActive = true;
+      this.inletLockTransitionDoneCycle = Math.max(0, currentCycle) + INLET_LOCK_DELAY_CYCLES;
+    }
+  }
+
   private applyEffectiveAux(): void {
+    if (this.evccInletMode) {
+      const fbOn = this.inletLockStall ? false : this.inletLocked;
+      this.gpio.setExternalPin(PIN_INLET_LOCK_FB, fbOn);
+      return;
+    }
     const auxOn = this.relayWelded ? true : this.contactorMainClosed;
     this.gpio.setExternalPin(PIN_CONTACTOR_AUX, auxOn);
   }
@@ -1119,6 +1206,11 @@ export class PeripheralBus {
     this.contactorTargetClosed = false;
     this.contactorTransitionDoneCycle = 0;
     this.relayWelded = false;
+    this.inletLocked = false;
+    this.inletLockTransitionActive = false;
+    this.inletLockTarget = false;
+    this.inletLockTransitionDoneCycle = 0;
+    this.inletLockStall = false;
     this.lastNotifiedCpMv = this.getCpVoltageMv();
   }
 
@@ -1155,7 +1247,55 @@ export class PeripheralBus {
       this.applyEffectiveAux();
       this.onContactorStateChange?.();
     }
+    if (this.inletLockTransitionActive && cycles >= this.inletLockTransitionDoneCycle) {
+      this.inletLockTransitionActive = false;
+      this.inletLocked = this.inletLockStall ? false : this.inletLockTarget;
+      this.applyEffectiveAux();
+      this.onContactorStateChange?.();
+    }
     this.notifyIfCpChanged(cycles);
+  }
+
+  setEvccInletMode(enabled: boolean): void {
+    this.evccInletMode = enabled;
+    if (enabled) {
+      this.applyEffectiveAux();
+      this.notifyIfCpChanged(Math.max(0, this.lastCycleCount));
+    }
+  }
+
+  isEvccInletMode(): boolean {
+    return this.evccInletMode;
+  }
+
+  setEvseCpPwmDutyPermille(dutyPermille: number | null, periodCycles = 10_000): void {
+    this.evseCpPwmDutyPermille = dutyPermille;
+    this.evseCpPwmPeriodCycles = Math.max(1, Math.round(periodCycles));
+    this.tim0.setExternalCpPwmDutyPermille(dutyPermille, this.evseCpPwmPeriodCycles);
+    this.notifyIfCpChanged(Math.max(0, this.lastCycleCount));
+  }
+
+  getEvseCpPwmDutyPermille(): number | null {
+    return this.evseCpPwmDutyPermille;
+  }
+
+  setInletLockStall(stalled: boolean): void {
+    this.inletLockStall = stalled;
+    if (stalled) {
+      this.inletLocked = false;
+    }
+    if (this.evccInletMode) {
+      this.applyEffectiveAux();
+      this.onContactorStateChange?.();
+    }
+  }
+
+  isInletLockStalled(): boolean {
+    return this.inletLockStall;
+  }
+
+  isInletLocked(): boolean {
+    return this.inletLocked;
   }
 
   setAuxInput(on: boolean): void {
@@ -1232,6 +1372,26 @@ export class PeripheralBus {
     if (this.isCpGlitchActive()) {
       return this.glitchMv;
     }
+    if (this.evccInletMode && (this.tim0.getRegisterSnapshot().cr & TIM0_CR_PWM_EN) === 0) {
+      let highMv = this.adc0.getCpVoltageMv();
+      if (highMv === 9000 && this.gpio.isOutputPinHigh(PIN_S2_SWITCH)) {
+        highMv = 6000;
+      }
+      if (highMv <= 0) {
+        return highMv;
+      }
+      const duty = this.evseCpPwmDutyPermille;
+      if (duty === null || duty >= 1000) {
+        return highMv;
+      }
+      if (duty <= 0) {
+        return CP_LOW_VOLTAGE_MV;
+      }
+      const pos = Math.max(0, this.lastCycleCount) % this.evseCpPwmPeriodCycles;
+      const highCycles = Math.round((this.evseCpPwmPeriodCycles * duty) / 1000);
+      const lowMv = this.diodeShort ? highMv : CP_LOW_VOLTAGE_MV;
+      return pos < highCycles ? highMv : lowMv;
+    }
     return this.tim0.getEffectiveCpVoltageMv(this.adc0.getCpVoltageMv(), this.diodeShort);
   }
 
@@ -1287,6 +1447,9 @@ export class PeripheralBus {
     sr: number;
     ier: number;
     cnt: number;
+    icPeriod: number;
+    icHigh: number;
+    icSr: number;
   } {
     return this.tim0.getRegisterSnapshot();
   }
@@ -1294,6 +1457,10 @@ export class PeripheralBus {
   getTestbedPins(): {
     contactorCoilOn: boolean;
     contactorClosed: boolean;
+    s2SwitchOn: boolean;
+    inletLockCmdOn: boolean;
+    inletLocked: boolean;
+    inletLockStalled: boolean;
     statusLedOn: boolean;
     faultLedOn: boolean;
     auxInputOn: boolean;
@@ -1302,6 +1469,10 @@ export class PeripheralBus {
     return {
       contactorCoilOn: this.gpio.isOutputPinHigh(PIN_CONTACTOR_COIL),
       contactorClosed: this.contactorMainClosed,
+      s2SwitchOn: this.gpio.isOutputPinHigh(PIN_S2_SWITCH),
+      inletLockCmdOn: this.gpio.isOutputPinHigh(PIN_INLET_LOCK_CMD),
+      inletLocked: this.inletLocked,
+      inletLockStalled: this.inletLockStall,
       statusLedOn: this.gpio.isOutputPinHigh(PIN_STATUS_LED),
       faultLedOn: this.gpio.isOutputPinHigh(PIN_FAULT_LED),
       auxInputOn: this.gpio.isExternalPinHigh(PIN_CONTACTOR_AUX),

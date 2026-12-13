@@ -73,6 +73,15 @@ export class SimulationLoopController {
       case 'set_relay_welded':
         this.session.setRelayWelded(command.welded);
         break;
+      case 'set_evcc_inlet_mode':
+        this.session.setEvccInletMode(command.enabled);
+        break;
+      case 'set_evse_cp_pwm_duty':
+        this.session.setEvseCpPwmDutyPermille(command.dutyPermille, command.periodCycles);
+        break;
+      case 'set_inlet_lock_stall':
+        this.session.setInletLockStall(command.stalled);
+        break;
       case 'set_current_ma':
         this.session.setCurrentMa(command.ma);
         break;

@@ -169,6 +169,9 @@ export interface SimulationSnapshot {
   tim0Sr: number;
   tim0Ier: number;
   tim0Cnt: number;
+  tim0IcPeriod?: number;
+  tim0IcHigh?: number;
+  tim0IcSr?: number;
   extiCr?: number;
   extiSr?: number;
   extiIer?: number;
@@ -189,6 +192,12 @@ export interface SimulationSnapshot {
   cpGlitchActive: boolean;
   rcdTripped?: boolean;
   relayWelded?: boolean;
+  evccInletMode?: boolean;
+  evseCpPwmDutyPermille?: number | null;
+  s2SwitchOn?: boolean;
+  inletLockCmdOn?: boolean;
+  inletLocked?: boolean;
+  inletLockStalled?: boolean;
   hardFault: HardFaultInfo | null;
   watchVariables: WatchVariableEntry[];
 }
@@ -432,6 +441,33 @@ export class SimulationSession {
 
   isRelayWelded(): boolean {
     return this.peripherals.isRelayWelded();
+  }
+
+  setEvccInletMode(enabled: boolean): void {
+    this.peripherals.setEvccInletMode(enabled);
+    this.recordAnalogPresetChange();
+  }
+
+  isEvccInletMode(): boolean {
+    return this.peripherals.isEvccInletMode();
+  }
+
+  setEvseCpPwmDutyPermille(dutyPermille: number | null, periodCycles = 10_000): void {
+    this.peripherals.setEvseCpPwmDutyPermille(dutyPermille, periodCycles);
+    this.recordAnalogPresetChange();
+  }
+
+  setInletLockStall(stalled: boolean): void {
+    this.peripherals.setInletLockStall(stalled);
+    this.handleSignalChange(SNAPSHOT_REASON_AUX);
+  }
+
+  isInletLockStalled(): boolean {
+    return this.peripherals.isInletLockStalled();
+  }
+
+  isInletLocked(): boolean {
+    return this.peripherals.isInletLocked();
   }
 
   raiseIrq(irqNum: number): void {
@@ -950,6 +986,9 @@ export class SimulationSession {
       tim0Sr: tim0.sr,
       tim0Ier: tim0.ier,
       tim0Cnt: tim0.cnt,
+      tim0IcPeriod: tim0.icPeriod,
+      tim0IcHigh: tim0.icHigh,
+      tim0IcSr: tim0.icSr,
       extiCr: exti.cr,
       extiSr: exti.sr,
       extiIer: exti.ier,
@@ -970,6 +1009,12 @@ export class SimulationSession {
       cpGlitchActive: this.peripherals.isCpGlitchActive(),
       rcdTripped: this.peripherals.isRcdTripped(),
       relayWelded: pins.relayWelded,
+      evccInletMode: this.peripherals.isEvccInletMode(),
+      evseCpPwmDutyPermille: this.peripherals.getEvseCpPwmDutyPermille(),
+      s2SwitchOn: pins.s2SwitchOn,
+      inletLockCmdOn: pins.inletLockCmdOn,
+      inletLocked: pins.inletLocked,
+      inletLockStalled: pins.inletLockStalled,
       hardFault: this.buildHardFaultInfo(),
       watchVariables,
     };

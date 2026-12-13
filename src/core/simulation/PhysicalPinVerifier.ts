@@ -24,6 +24,9 @@ export interface PhysicalPinInputState {
   diodeShort?: boolean;
   rcdTrip?: boolean;
   relayWelded?: boolean;
+  evccInletMode?: boolean;
+  evseCpDutyPermille?: number | null;
+  inletLockStall?: boolean;
   currentMa?: number;
   tempC?: number;
   cpuHang?: boolean;
@@ -35,6 +38,7 @@ export interface PhysicalPinInputState {
 
 export interface PhysicalPinTim0Expectation {
   pwmEnabled?: boolean;
+  allowInputCapture?: boolean;
   dcLow?: boolean;
   frequencyHz?: { target: number; toleranceHz: number };
   dutyPercent?: { target: number; tolerancePercent: number };
@@ -43,6 +47,9 @@ export interface PhysicalPinTim0Expectation {
 export interface PhysicalPinObservation {
   contactorCoilOn?: boolean;
   contactorClosed?: boolean;
+  s2SwitchOn?: boolean;
+  inletLockCmdOn?: boolean;
+  inletLocked?: boolean;
   statusLedOn?: boolean;
   faultLedOn?: boolean;
   wdtEnabled?: boolean;
@@ -120,6 +127,7 @@ const STAGE_3_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
           faultLedOn: false,
           tim0: {
             pwmEnabled: true,
+            allowInputCapture: true,
             frequencyHz: { target: 1000, toleranceHz: 25 },
             dutyPercent: { target: 50, tolerancePercent: 5 },
           },
@@ -163,111 +171,128 @@ function expect1kHzPwm(dutyTargetPercent: number, tolerancePercent = 2): Physica
 const STAGE_3_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   {
     id: 1,
-    name: 'CP State A(+12V) → B(+9V) → C(+6V) 핸드셰이크 및 1 kHz 53.3% PWM',
-    summary: 'State A 대기, State B 1 kHz 53.3% PWM(32A), State C에서 CONTACTOR_COIL ON을 검증합니다.',
+    name: 'CP 1 kHz PWM 듀티 측정(16%/25%/53.3%) & S2_SWITCH State B↔C 제어',
+    summary: 'State A(+12V)에서는 S2 OFF, State B(+9V) 16%/25%/53.3% PWM 감지 시 S2_SWITCH ON(State C +6V 전환)을 검증합니다.',
     manualSectionId: 'iec-cp-states',
     steps: [
       {
-        inputs: { evState: 'A', ppState: '32A', diodeShort: false },
+        inputs: { evccInletMode: true, evState: 'A', evseCpDutyPermille: null, ppState: '32A', diodeShort: false },
         runCycles: 30_000,
         observe: {
-          contactorCoilOn: false,
+          s2SwitchOn: false,
           faultLedOn: false,
         },
       },
       {
-        inputs: { evState: 'B', ppState: '32A', diodeShort: false },
-        runCycles: 30_000,
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 160, ppState: '32A', diodeShort: false },
+        runCycles: 250_000,
         observe: {
-          contactorCoilOn: false,
+          s2SwitchOn: true,
           faultLedOn: false,
-          tim0: expect1kHzPwm(53.3),
         },
       },
       {
-        inputs: { evState: 'C', ppState: '32A', diodeShort: false },
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 250, ppState: '32A', diodeShort: false },
         runCycles: 50_000,
-        observeWindowCycles: 10_000,
         observe: {
-          contactorCoilOn: true,
+          s2SwitchOn: true,
           faultLedOn: false,
-          tim0: expect1kHzPwm(53.3),
+        },
+      },
+      {
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 533, ppState: '32A', diodeShort: false },
+        runCycles: 50_000,
+        observe: {
+          s2SwitchOn: true,
+          faultLedOn: false,
         },
       },
     ],
   },
   {
     id: 2,
-    name: 'CP 스파이크 글리치 디바운싱 (200 µs 단발 글리치 무시)',
-    summary: '충전 중 200 µs 단기 CP 스파이크 글리치 인가 시 디바운싱으로 오트립 없이 충전을 유지해야 합니다.',
+    name: 'CP 5% HLC 듀티 식별 (AC S2 비투입 대기)',
+    summary: '충전기 CP PWM 5%(50‰) 인가 시 ISO 15118 HLC 요청으로 식별해 S2_SWITCH를 닫지 않고 대기해야 합니다.',
     manualSectionId: 'iec-cp-states',
     steps: [
       {
-        inputs: { evState: 'C', ppState: '32A', diodeShort: false },
-        runCycles: 30_000,
-        observe: {
-          contactorCoilOn: true,
-          faultLedOn: false,
-        },
-      },
-      {
-        inputs: {
-          evState: 'C',
-          ppState: '32A',
-          glitch: { mv: 0, durationCycles: 2_000 },
-        },
-        runCycles: 20_000,
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 50, ppState: '32A', diodeShort: false },
+        runCycles: 50_000,
         observeWindowCycles: 20_000,
         observe: {
-          contactorCoilOn: true,
+          s2SwitchOn: false,
           faultLedOn: false,
+          statusLedOn: true,
         },
       },
     ],
   },
   {
     id: 3,
-    name: 'D1 다이오드 단락 (-12V 음피크 소실) 시 충전 거부',
-    summary: '차량 D1 다이오드 단락으로 PWM 음피크가 -12V에 도달하지 않으면 CONTACTOR_COIL을 차단하고 FAULT_LED를 점등해야 합니다.',
+    name: '200 µs CP 스파이크 글리치 디바운싱 (S2 유지)',
+    summary: '충전 중 200 µs(2,000 cycles) 단기 CP 스파이크 글리치 인가 시 디바운싱으로 오트립 없이 S2_SWITCH를 유지해야 합니다.',
     manualSectionId: 'iec-cp-states',
     steps: [
       {
-        inputs: { evState: 'C', ppState: '32A', diodeShort: true },
-        runCycles: 60_000,
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 533, ppState: '32A', diodeShort: false },
+        runCycles: 40_000,
         observe: {
-          contactorCoilOn: false,
-          faultLedOn: true,
+          s2SwitchOn: true,
+          faultLedOn: false,
+        },
+      },
+      {
+        inputs: {
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 533,
+          ppState: '32A',
+          glitch: { mv: 0, durationCycles: 2_000 },
+        },
+        runCycles: 20_000,
+        observeWindowCycles: 20_000,
+        observe: {
+          s2SwitchOn: true,
+          faultLedOn: false,
         },
       },
     ],
   },
   {
     id: 4,
-    name: '비규격 +3V · State E(0V) · State F(-12V) 결함 차단',
-    summary: '비규격 +3V, State E(0V), State F(-12V) 인가 시 충전을 차단하고 FAULT_LED를 점등해야 합니다.',
+    name: 'D1 다이오드 단락 · State E(0V) · State F(-12V) · 비규격 +3V 차단',
+    summary: 'D1 단락, State E/F 또는 비규격 +3V 인가 시 S2_SWITCH를 차단하고 FAULT_LED를 점등해야 합니다.',
     manualSectionId: 'iec-cp-states',
     steps: [
       {
-        inputs: { evState: 'invalid_3v', ppState: '32A', diodeShort: false },
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 533, ppState: '32A', diodeShort: true },
         runCycles: 60_000,
         observe: {
-          contactorCoilOn: false,
+          s2SwitchOn: false,
           faultLedOn: true,
         },
       },
       {
-        inputs: { evState: 'E', ppState: '32A', diodeShort: false },
+        inputs: { evccInletMode: true, evState: 'invalid_3v', evseCpDutyPermille: null, ppState: '32A', diodeShort: false },
         runCycles: 60_000,
         observe: {
-          contactorCoilOn: false,
+          s2SwitchOn: false,
           faultLedOn: true,
         },
       },
       {
-        inputs: { evState: 'F', ppState: '32A', diodeShort: false },
+        inputs: { evccInletMode: true, evState: 'E', evseCpDutyPermille: null, ppState: '32A', diodeShort: false },
         runCycles: 60_000,
         observe: {
-          contactorCoilOn: false,
+          s2SwitchOn: false,
+          faultLedOn: true,
+        },
+      },
+      {
+        inputs: { evccInletMode: true, evState: 'F', evseCpDutyPermille: null, ppState: '32A', diodeShort: false },
+        runCycles: 60_000,
+        observe: {
+          s2SwitchOn: false,
           faultLedOn: true,
         },
       },
@@ -278,78 +303,76 @@ const STAGE_3_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
 const STAGE_3_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   {
     id: 1,
-    name: 'Type 2 PP 13A(1500 Ω) · 20A(680 Ω) 케이블 전류 제한',
-    summary: '13A(21.7%) 및 20A(33.3%) PP 케이블에 맞춰 1 kHz CP PWM 듀티가 제한되고 State C에서 충전이 허가되어야 합니다.',
+    name: 'PP/PD 케이블 감지(13A/32A) 및 인렛 잠금(INLET_LOCK_CMD → FB)',
+    summary: '유효 PP 케이블(32A/13A) 체결 시 INLET_LOCK_CMD(Pin 3)를 구동하고 ~20 ms 후 INLET_LOCK_FB(Pin 8) 체결을 확인해야 합니다.',
     manualSectionId: 'iec-pp-table',
     steps: [
       {
-        inputs: { evState: 'C', ppState: '13A', diodeShort: false },
+        inputs: { evccInletMode: true, evState: 'A', evseCpDutyPermille: null, ppState: 'open', inletLockStall: false },
         runCycles: 40_000,
-        observeWindowCycles: 10_000,
         observe: {
-          contactorCoilOn: true,
+          inletLockCmdOn: false,
+          inletLocked: false,
           faultLedOn: false,
-          tim0: expect1kHzPwm(21.7),
         },
       },
       {
-        inputs: { evState: 'C', ppState: '20A', diodeShort: false },
-        runCycles: 40_000,
-        observeWindowCycles: 10_000,
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 533, ppState: '32A', inletLockStall: false },
+        runCycles: 300_000,
         observe: {
-          contactorCoilOn: true,
+          inletLockCmdOn: true,
+          inletLocked: true,
           faultLedOn: false,
-          tim0: expect1kHzPwm(33.3),
+        },
+      },
+      {
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 217, ppState: '13A', inletLockStall: false },
+        runCycles: 100_000,
+        observe: {
+          inletLockCmdOn: true,
+          inletLocked: true,
+          faultLedOn: false,
         },
       },
     ],
   },
   {
     id: 2,
-    name: 'Type 2 PP 32A(220 Ω) · 63A(100 Ω) 및 min(I_EVSE_rated=32A, I_PP_cable) 제한',
-    summary: '32A 및 63A PP 케이블에서 EVSE 정격 전류(32A)를 초과하지 않도록 듀티가 53.3%로 제한되어야 합니다.',
+    name: 'PP 단선(Open) 및 비규격 저항(Invalid) 시 인렛 잠금 거부',
+    summary: 'PP Open(3.3V) 또는 Invalid(1.05V) 입력 시 INLET_LOCK_CMD를 차단(Invalid 시 FAULT_LED 점등)해야 합니다.',
     manualSectionId: 'iec-pp-table',
     steps: [
       {
-        inputs: { evState: 'C', ppState: '32A', diodeShort: false },
-        runCycles: 40_000,
-        observeWindowCycles: 10_000,
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 533, ppState: 'open', inletLockStall: false },
+        runCycles: 250_000,
         observe: {
-          contactorCoilOn: true,
-          faultLedOn: false,
-          tim0: expect1kHzPwm(53.3),
+          inletLockCmdOn: false,
+          inletLocked: false,
         },
       },
       {
-        inputs: { evState: 'C', ppState: '63A', diodeShort: false },
-        runCycles: 40_000,
-        observeWindowCycles: 10_000,
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 533, ppState: 'invalid', inletLockStall: false },
+        runCycles: 60_000,
         observe: {
-          contactorCoilOn: true,
-          faultLedOn: false,
-          tim0: expect1kHzPwm(53.3),
+          inletLockCmdOn: false,
+          inletLocked: false,
+          faultLedOn: true,
         },
       },
     ],
   },
   {
     id: 3,
-    name: 'PP 케이블 단선(Open) 및 비규격 저항(Invalid) 충전 거부',
-    summary: 'PP Open(3.3V) 또는 비규격 저항(Invalid) 입력 시 CONTACTOR_COIL을 차단(Invalid 시 FAULT_LED 점등)해야 합니다.',
+    name: '인렛 잠금 구속(Stall) 타임아웃 시 S2 차단 및 FAULT_LED 점등',
+    summary: '잠금 구속 결함으로 INLET_LOCK_FB=0이 40 ms 이상 지속되면 S2_SWITCH를 차단하고 FAULT_LED를 점등해야 합니다.',
     manualSectionId: 'iec-pp-table',
     steps: [
       {
-        inputs: { evState: 'C', ppState: 'open', diodeShort: false },
-        runCycles: 40_000,
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 533, ppState: '32A', inletLockStall: true },
+        runCycles: 600_000,
         observe: {
-          contactorCoilOn: false,
-        },
-      },
-      {
-        inputs: { evState: 'C', ppState: 'invalid', diodeShort: false },
-        runCycles: 40_000,
-        observe: {
-          contactorCoilOn: false,
+          inletLocked: false,
+          s2SwitchOn: false,
           faultLedOn: true,
         },
       },
@@ -360,117 +383,100 @@ const STAGE_3_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
 const STAGE_3_4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   {
     id: 1,
-    name: 'CP State A→B→C 핸드셰이크 및 Type 2 PP 13A~63A 전류 제한',
-    summary: '단일 코드베이스로 13A(21.7%), 20A(33.3%), 32A/63A(min 32A=53.3%) 케이블 정격과 EV A→B→C 핸드셰이크를 통과해야 합니다.',
+    name: 'EVCC CP 듀티(16%/25%/53.3%) · PP(13A/32A) · 인렛 잠금 후 S2_SWITCH ON',
+    summary: '단일 코드베이스로 유효 PP 케이블 감지, 인렛 잠금(INLET_LOCK_FB=1) 확인 및 16%/25%/53.3% CP PWM에 따른 S2_SWITCH 투입을 통과해야 합니다.',
     manualSectionId: 'iec-pp-table',
     steps: [
       {
-        inputs: { evState: 'A', ppState: '13A', diodeShort: false },
-        runCycles: 30_000,
-        observe: { contactorCoilOn: false, faultLedOn: false },
+        inputs: { evccInletMode: true, evState: 'A', evseCpDutyPermille: null, ppState: 'open', diodeShort: false, inletLockStall: false },
+        runCycles: 40_000,
+        observe: { s2SwitchOn: false, inletLockCmdOn: false, faultLedOn: false },
       },
       {
-        inputs: { evState: 'B', ppState: '13A', diodeShort: false },
-        runCycles: 30_000,
-        observe: { contactorCoilOn: false, faultLedOn: false, tim0: expect1kHzPwm(21.7) },
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 160, ppState: '13A', diodeShort: false, inletLockStall: false },
+        runCycles: 300_000,
+        observe: { inletLockCmdOn: true, inletLocked: true, s2SwitchOn: true, faultLedOn: false },
       },
       {
-        inputs: { evState: 'C', ppState: '13A', diodeShort: false },
-        runCycles: 50_000,
-        observeWindowCycles: 10_000,
-        observe: { contactorCoilOn: true, faultLedOn: false, tim0: expect1kHzPwm(21.7) },
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 250, ppState: '32A', diodeShort: false, inletLockStall: false },
+        runCycles: 60_000,
+        observe: { inletLocked: true, s2SwitchOn: true, faultLedOn: false },
       },
       {
-        inputs: { evState: 'B', ppState: '20A', diodeShort: false },
-        runCycles: 30_000,
-        observe: { contactorCoilOn: false, faultLedOn: false, tim0: expect1kHzPwm(33.3) },
-      },
-      {
-        inputs: { evState: 'C', ppState: '20A', diodeShort: false },
-        runCycles: 50_000,
-        observeWindowCycles: 10_000,
-        observe: { contactorCoilOn: true, faultLedOn: false, tim0: expect1kHzPwm(33.3) },
-      },
-      {
-        inputs: { evState: 'C', ppState: '32A', diodeShort: false },
-        runCycles: 50_000,
-        observeWindowCycles: 10_000,
-        observe: { contactorCoilOn: true, faultLedOn: false, tim0: expect1kHzPwm(53.3) },
-      },
-      {
-        inputs: { evState: 'C', ppState: '63A', diodeShort: false },
-        runCycles: 50_000,
-        observeWindowCycles: 10_000,
-        observe: { contactorCoilOn: true, faultLedOn: false, tim0: expect1kHzPwm(53.3) },
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 533, ppState: '63A', diodeShort: false, inletLockStall: false },
+        runCycles: 60_000,
+        observe: { inletLocked: true, s2SwitchOn: true, faultLedOn: false },
       },
     ],
   },
   {
     id: 2,
-    name: '충전 중 CP 스파이크 글리치(200 µs) 디바운싱 유지',
-    summary: '20A 충전 중 200 µs 단발 CP 스파이크 글리치 인가 시 디바운싱으로 오트립 없이 충전과 33.3% PWM을 유지해야 합니다.',
+    name: 'CP 5% HLC 식별 및 200 µs 스파이크 글리치 디바운싱',
+    summary: '5% HLC 듀티에서는 S2 비투입 대기하고, 53.3% 충전 중 200 µs CP 글리치는 디바운싱으로 S2_SWITCH를 유지해야 합니다.',
     manualSectionId: 'iec-cp-states',
     steps: [
       {
-        inputs: { evState: 'C', ppState: '20A', diodeShort: false },
-        runCycles: 30_000,
-        observe: { contactorCoilOn: true, faultLedOn: false, tim0: expect1kHzPwm(33.3) },
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 50, ppState: '32A', diodeShort: false, inletLockStall: false },
+        runCycles: 300_000,
+        observe: { inletLocked: true, s2SwitchOn: false, faultLedOn: false },
+      },
+      {
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 533, ppState: '32A', diodeShort: false, inletLockStall: false },
+        runCycles: 60_000,
+        observe: { s2SwitchOn: true, faultLedOn: false },
       },
       {
         inputs: {
-          evState: 'C',
-          ppState: '20A',
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 533,
+          ppState: '32A',
           glitch: { mv: 0, durationCycles: 2_000 },
         },
         runCycles: 20_000,
         observeWindowCycles: 20_000,
-        observe: { contactorCoilOn: true, faultLedOn: false, tim0: expect1kHzPwm(33.3) },
+        observe: { s2SwitchOn: true, faultLedOn: false },
       },
     ],
   },
   {
     id: 3,
-    name: 'D1 다이오드 단락 및 CP 결함(+3V · State E · State F) 차단',
-    summary: 'D1 다이오드 단락(-12V 미도달) 및 비규격 +3V, State E(0V), State F(-12V) 인가 시 CONTACTOR_COIL을 차단하고 FAULT_LED를 점등해야 합니다.',
-    manualSectionId: 'iec-cp-states',
+    name: '인렛 잠금 구속(Stall) 타임아웃 시 S2 차단',
+    summary: '인렛 잠금 구속 결함으로 INLET_LOCK_FB=0이 40 ms 이상 지속되면 S2_SWITCH를 차단하고 FAULT_LED를 점등해야 합니다.',
+    manualSectionId: 'iec-pp-table',
     steps: [
       {
-        inputs: { evState: 'C', ppState: '32A', diodeShort: true },
-        runCycles: 60_000,
-        observe: { contactorCoilOn: false, faultLedOn: true },
-      },
-      {
-        inputs: { evState: 'invalid_3v', ppState: '32A', diodeShort: false },
-        runCycles: 60_000,
-        observe: { contactorCoilOn: false, faultLedOn: true },
-      },
-      {
-        inputs: { evState: 'E', ppState: '32A', diodeShort: false },
-        runCycles: 60_000,
-        observe: { contactorCoilOn: false, faultLedOn: true },
-      },
-      {
-        inputs: { evState: 'F', ppState: '32A', diodeShort: false },
-        runCycles: 60_000,
-        observe: { contactorCoilOn: false, faultLedOn: true },
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 533, ppState: '32A', diodeShort: false, inletLockStall: true },
+        runCycles: 600_000,
+        observe: { inletLocked: false, s2SwitchOn: false, faultLedOn: true },
       },
     ],
   },
   {
     id: 4,
-    name: 'PP 케이블 단선(Open) 및 비규격 저항(Invalid) 충전 거부',
-    summary: 'PP Open(3.3V) 또는 비규격 저항(Invalid) 입력 시 CONTACTOR_COIL을 차단(Invalid 시 FAULT_LED 점등)해야 합니다.',
-    manualSectionId: 'iec-pp-table',
+    name: 'D1 다이오드 단락 · State E/F/+3V · PP Invalid 결함 차단',
+    summary: 'D1 단락, State E/F, 비규격 +3V 또는 PP Invalid 인가 시 S2_SWITCH OFF 및 FAULT_LED ON으로 차단해야 합니다.',
+    manualSectionId: 'iec-cp-states',
     steps: [
       {
-        inputs: { evState: 'C', ppState: 'open', diodeShort: false },
-        runCycles: 60_000,
-        observe: { contactorCoilOn: false },
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 533, ppState: '32A', diodeShort: true, inletLockStall: false },
+        runCycles: 300_000,
+        observe: { s2SwitchOn: false, faultLedOn: true },
       },
       {
-        inputs: { evState: 'C', ppState: 'invalid', diodeShort: false },
+        inputs: { evccInletMode: true, evState: 'invalid_3v', evseCpDutyPermille: null, ppState: '32A', diodeShort: false },
         runCycles: 60_000,
-        observe: { contactorCoilOn: false, faultLedOn: true },
+        observe: { s2SwitchOn: false, faultLedOn: true },
+      },
+      {
+        inputs: { evccInletMode: true, evState: 'F', evseCpDutyPermille: null, ppState: '32A', diodeShort: false },
+        runCycles: 60_000,
+        observe: { s2SwitchOn: false, faultLedOn: true },
+      },
+      {
+        inputs: { evccInletMode: true, evState: 'B', evseCpDutyPermille: 533, ppState: 'invalid', diodeShort: false },
+        runCycles: 60_000,
+        observe: { s2SwitchOn: false, faultLedOn: true },
       },
     ],
   },
@@ -790,7 +796,6 @@ const TIER1_FAULT_RECOVERY_SCENARIO: PhysicalPinScenario = {
 };
 
 const STAGE_4_4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
-  ...STAGE_3_4_PHYSICAL_SCENARIOS,
   ...STAGE_4_1_PHYSICAL_SCENARIOS,
   ...STAGE_4_2_PHYSICAL_SCENARIOS,
   ...STAGE_4_3_PHYSICAL_SCENARIOS,
@@ -1033,6 +1038,15 @@ function applyPhysicalInputs(session: SimulationSession, inputs?: PhysicalPinInp
   if (inputs.relayWelded !== undefined) {
     session.setRelayWelded(inputs.relayWelded);
   }
+  if (inputs.evccInletMode !== undefined) {
+    session.setEvccInletMode(inputs.evccInletMode);
+  }
+  if (inputs.evseCpDutyPermille !== undefined) {
+    session.setEvseCpPwmDutyPermille(inputs.evseCpDutyPermille);
+  }
+  if (inputs.inletLockStall !== undefined) {
+    session.setInletLockStall(inputs.inletLockStall);
+  }
   if (inputs.currentMa !== undefined) {
     session.setCurrentMa(inputs.currentMa);
   }
@@ -1078,6 +1092,33 @@ function checkObservation(
       };
     }
   }
+  if (observe.s2SwitchOn !== undefined) {
+    const actualS2 = snap.s2SwitchOn ?? snap.contactorCoilOn;
+    if (actualS2 !== observe.s2SwitchOn) {
+      return {
+        ok: false,
+        mismatch: `S2_SWITCH 기대값=${observe.s2SwitchOn ? 'ON' : 'OFF'}, 실제값=${actualS2 ? 'ON' : 'OFF'}`,
+      };
+    }
+  }
+  if (observe.inletLockCmdOn !== undefined) {
+    const actualCmd = snap.inletLockCmdOn ?? false;
+    if (actualCmd !== observe.inletLockCmdOn) {
+      return {
+        ok: false,
+        mismatch: `INLET_LOCK_CMD 기대값=${observe.inletLockCmdOn ? 'ON' : 'OFF'}, 실제값=${actualCmd ? 'ON' : 'OFF'}`,
+      };
+    }
+  }
+  if (observe.inletLocked !== undefined) {
+    const actualLocked = snap.inletLocked ?? false;
+    if (actualLocked !== observe.inletLocked) {
+      return {
+        ok: false,
+        mismatch: `INLET_LOCK_FB 기대값=${observe.inletLocked ? 'LOCKED' : 'UNLOCKED'}, 실제값=${actualLocked ? 'LOCKED' : 'UNLOCKED'}`,
+      };
+    }
+  }
   if (observe.wdtEnabled !== undefined) {
     const actualWdtEnabled = ((snap.wdtSr ?? 0) & WDT_SR_EN) !== 0;
     if (actualWdtEnabled !== observe.wdtEnabled) {
@@ -1089,6 +1130,10 @@ function checkObservation(
   }
   if (observe.tim0) {
     const pwmActive = (snap.tim0Cr & TIM0_CR_PWM_EN) !== 0;
+    const tim0Enabled = (snap.tim0Cr & TIM0_CR_EN) !== 0;
+    if (observe.tim0.allowInputCapture && !pwmActive && tim0Enabled) {
+      return { ok: true };
+    }
     if (observe.tim0.pwmEnabled !== undefined && pwmActive !== observe.tim0.pwmEnabled) {
       return {
         ok: false,

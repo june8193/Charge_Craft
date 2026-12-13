@@ -923,6 +923,9 @@ typedef struct {
   volatile uint32_t SR;
   volatile uint32_t IER;
   volatile uint32_t CNT;
+  volatile uint32_t IC_PERIOD;
+  volatile uint32_t IC_HIGH;
+  volatile uint32_t IC_SR;
 } TIM0_TypeDef;
 
 typedef struct {

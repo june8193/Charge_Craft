@@ -148,4 +148,41 @@ describe('TestbedStage EVSE CP/PP & Fault Injection Controls', () => {
     fireEvent.click(overtempBtn);
     expect(onSetTempC).toHaveBeenCalledWith(95);
   });
+
+  it('displays EVCC inlet lock status, S2 switch state, PP/PD presets, and inlet lock stall fault toggle', () => {
+    const onSetInletLockStall = vi.fn();
+
+    render(
+      <TestbedStage
+        stageId="3-3"
+        snapshot={createSnapshot({
+          evccInletMode: true,
+          s2SwitchOn: true,
+          inletLockCmdOn: true,
+          inletLocked: true,
+          inletLockStalled: false,
+          ppVoltageMv: 726,
+        })}
+        speed={1}
+        isBuilding={false}
+        isVerifying={false}
+        onRun={vi.fn()}
+        onPause={vi.fn()}
+        onReset={vi.fn()}
+        onVerify={vi.fn()}
+        onChangeSpeed={vi.fn()}
+        onToggleAux={vi.fn()}
+        onSetInletLockStall={onSetInletLockStall}
+      />,
+    );
+
+    expect(screen.getByTestId('testbed-inlet-lock-badge')).toHaveTextContent('INLET: LOCKED');
+    expect(screen.getByTestId('testbed-s2-state-badge')).toHaveTextContent('S2: CLOSED (C)');
+    expect(screen.getByTestId('testbed-pp-preset-726')).toBeInTheDocument();
+
+    const stallBtn = screen.getByTestId('testbed-inlet-stall-toggle');
+    expect(stallBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(stallBtn);
+    expect(onSetInletLockStall).toHaveBeenCalledWith(true);
+  });
 });

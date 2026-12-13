@@ -90,6 +90,9 @@ export const TIM0_CCR_OFFSET = 0x0c;
 export const TIM0_SR_OFFSET = 0x10;
 export const TIM0_IER_OFFSET = 0x14;
 export const TIM0_CNT_OFFSET = 0x18;
+export const TIM0_IC_PERIOD_OFFSET = 0x1c;
+export const TIM0_IC_HIGH_OFFSET = 0x20;
+export const TIM0_IC_SR_OFFSET = 0x24;
 
 export const TIM0_CR_EN = 1 << 0;
 export const TIM0_CR_PWM_EN = 1 << 1;
@@ -104,6 +107,7 @@ export const TIM0_SR_UIF = 1 << 0;
 export const TIM0_SR_CCIF = 1 << 1;
 export const TIM0_IER_UIE = 1 << 0;
 export const TIM0_IER_CCIE = 1 << 1;
+export const TIM0_IC_SR_CAP_FLAG = 1 << 0;
 
 export const CP_LOW_VOLTAGE_MV = -12000;
 export const CP_SETTLING_CYCLES = 50;
@@ -111,7 +115,11 @@ export const CP_SETTLING_CYCLES = 50;
 export const PERIPHERAL_WINDOW_SIZE = 0x100;
 
 export const PIN_CONTACTOR_COIL = 0;
+export const PIN_S2_SWITCH = 0;
 export const PIN_STATUS_LED = 1;
 export const PIN_FAULT_LED = 2;
+export const PIN_INLET_LOCK_CMD = 3;
 export const PIN_CONTACTOR_AUX = 8;
+export const PIN_INLET_LOCK_FB = 8;
 export const CONTACTOR_DELAY_CYCLES = 200_000;
+export const INLET_LOCK_DELAY_CYCLES = 200_000;

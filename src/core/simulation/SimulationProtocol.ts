@@ -19,6 +19,11 @@ const FLAG_CP_GLITCH = 1 << 5;
 const FLAG_RCD_TRIPPED = 1 << 6;
 const FLAG_RELAY_WELDED = 1 << 7;
 const FLAG_CONTACTOR_CLOSED = 1 << 8;
+const FLAG_EVCC_INLET_MODE = 1 << 9;
+const FLAG_S2_SWITCH = 1 << 10;
+const FLAG_INLET_LOCK_CMD = 1 << 11;
+const FLAG_INLET_LOCKED = 1 << 12;
+const FLAG_INLET_LOCK_STALLED = 1 << 13;
 
 export interface SimulationFrameDelta {
   status: SimulationStatus;
@@ -44,6 +49,9 @@ export interface SimulationFrameDelta {
   tim0Sr: number;
   tim0Ier: number;
   tim0Cnt: number;
+  tim0IcPeriod?: number;
+  tim0IcHigh?: number;
+  tim0IcSr?: number;
   extiCr?: number;
   extiSr?: number;
   extiIer?: number;
@@ -52,6 +60,7 @@ export interface SimulationFrameDelta {
   wdtSr?: number;
   cpVoltageMv: number;
   evCpVoltageMv?: number;
+  evseCpPwmDutyPermille?: number | null;
   ppVoltageMv: number;
   currentMa?: number;
   tempC?: number;
@@ -91,6 +100,9 @@ export type SimulationWorkerCommand =
   | { type: 'inject_cp_glitch'; mv: number; durationCycles: number }
   | { type: 'set_rcd_trip'; tripped: boolean }
   | { type: 'set_relay_welded'; welded: boolean }
+  | { type: 'set_evcc_inlet_mode'; enabled: boolean }
+  | { type: 'set_evse_cp_pwm_duty'; dutyPermille: number | null; periodCycles?: number }
+  | { type: 'set_inlet_lock_stall'; stalled: boolean }
   | { type: 'set_current_ma'; ma: number }
   | { type: 'set_temp_c'; tempC: number }
   | { type: 'set_breakpoints'; breakpoints: SourceBreakpoint[] }
@@ -147,7 +159,12 @@ export function packSimulationFrameDelta(
     (snapshot.cpGlitchActive ? FLAG_CP_GLITCH : 0) |
     (snapshot.rcdTripped ? FLAG_RCD_TRIPPED : 0) |
     (snapshot.relayWelded ? FLAG_RELAY_WELDED : 0) |
-    (snapshot.contactorClosed ? FLAG_CONTACTOR_CLOSED : 0);
+    (snapshot.contactorClosed ? FLAG_CONTACTOR_CLOSED : 0) |
+    (snapshot.evccInletMode ? FLAG_EVCC_INLET_MODE : 0) |
+    (snapshot.s2SwitchOn ? FLAG_S2_SWITCH : 0) |
+    (snapshot.inletLockCmdOn ? FLAG_INLET_LOCK_CMD : 0) |
+    (snapshot.inletLocked ? FLAG_INLET_LOCKED : 0) |
+    (snapshot.inletLockStalled ? FLAG_INLET_LOCK_STALLED : 0);
 
   const effectiveStatus = statusOverride ?? snapshot.status;
   return {
@@ -174,6 +191,9 @@ export function packSimulationFrameDelta(
     tim0Sr: snapshot.tim0Sr >>> 0,
     tim0Ier: snapshot.tim0Ier >>> 0,
     tim0Cnt: snapshot.tim0Cnt >>> 0,
+    tim0IcPeriod: (snapshot.tim0IcPeriod ?? 0) >>> 0,
+    tim0IcHigh: (snapshot.tim0IcHigh ?? 0) >>> 0,
+    tim0IcSr: (snapshot.tim0IcSr ?? 0) >>> 0,
     extiCr: (snapshot.extiCr ?? 0) >>> 0,
     extiSr: (snapshot.extiSr ?? 0) >>> 0,
     extiIer: (snapshot.extiIer ?? 0) >>> 0,
@@ -182,6 +202,7 @@ export function packSimulationFrameDelta(
     wdtSr: (snapshot.wdtSr ?? 0) >>> 0,
     cpVoltageMv: snapshot.cpVoltageMv,
     evCpVoltageMv: snapshot.evCpVoltageMv ?? snapshot.cpVoltageMv,
+    evseCpPwmDutyPermille: snapshot.evseCpPwmDutyPermille ?? null,
     ppVoltageMv: snapshot.ppVoltageMv,
     currentMa: snapshot.currentMa ?? 0,
     tempC: snapshot.tempC ?? 25,
@@ -226,6 +247,9 @@ export function unpackSimulationFrameDelta(delta: SimulationFrameDelta): Simulat
     tim0Sr: delta.tim0Sr >>> 0,
     tim0Ier: delta.tim0Ier >>> 0,
     tim0Cnt: delta.tim0Cnt >>> 0,
+    tim0IcPeriod: (delta.tim0IcPeriod ?? 0) >>> 0,
+    tim0IcHigh: (delta.tim0IcHigh ?? 0) >>> 0,
+    tim0IcSr: (delta.tim0IcSr ?? 0) >>> 0,
     extiCr: (delta.extiCr ?? 0) >>> 0,
     extiSr: (delta.extiSr ?? 0) >>> 0,
     extiIer: (delta.extiIer ?? 0) >>> 0,
@@ -234,6 +258,7 @@ export function unpackSimulationFrameDelta(delta: SimulationFrameDelta): Simulat
     wdtSr: (delta.wdtSr ?? 0) >>> 0,
     cpVoltageMv: delta.cpVoltageMv,
     evCpVoltageMv: delta.evCpVoltageMv ?? delta.cpVoltageMv,
+    evseCpPwmDutyPermille: delta.evseCpPwmDutyPermille ?? null,
     ppVoltageMv: delta.ppVoltageMv,
     currentMa: delta.currentMa ?? 0,
     tempC: delta.tempC ?? 25,
@@ -246,6 +271,11 @@ export function unpackSimulationFrameDelta(delta: SimulationFrameDelta): Simulat
     cpGlitchActive: (flags & FLAG_CP_GLITCH) !== 0,
     rcdTripped: (flags & FLAG_RCD_TRIPPED) !== 0,
     relayWelded: (flags & FLAG_RELAY_WELDED) !== 0,
+    evccInletMode: (flags & FLAG_EVCC_INLET_MODE) !== 0,
+    s2SwitchOn: (flags & FLAG_S2_SWITCH) !== 0,
+    inletLockCmdOn: (flags & FLAG_INLET_LOCK_CMD) !== 0,
+    inletLocked: (flags & FLAG_INLET_LOCKED) !== 0,
+    inletLockStalled: (flags & FLAG_INLET_LOCK_STALLED) !== 0,
     hardFault: delta.hardFault,
     watchVariables: delta.watchVariables,
   };

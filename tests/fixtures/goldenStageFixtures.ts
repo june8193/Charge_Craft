@@ -472,7 +472,7 @@ export function buildGoldenFixtureForStage(
       );
     }
     case '3-2':
-      return createCh3GoldenProject({ clampEvse: 0 });
+      return createCh3GoldenProject({ requireLock: 0 });
     case '3-3':
     case 'ch3-cert':
       return createCh3GoldenProject();

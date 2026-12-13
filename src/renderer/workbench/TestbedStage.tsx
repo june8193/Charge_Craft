@@ -378,6 +378,7 @@ interface TestbedStageProps {
   onInjectCpGlitch?: (mv: number, durationCycles: number) => void;
   onSetRcdTrip?: (tripped: boolean) => void;
   onSetRelayWelded?: (welded: boolean) => void;
+  onSetInletLockStall?: (stalled: boolean) => void;
   onSetCurrentMa?: (ma: number) => void;
   onSetTempC?: (tempC: number) => void;
   verifyFeedback?: VerifyFeedbackState | null;
@@ -409,6 +410,7 @@ export function TestbedStage({
   onInjectCpGlitch,
   onSetRcdTrip,
   onSetRelayWelded,
+  onSetInletLockStall,
   onSetCurrentMa,
   onSetTempC,
   verifyFeedback = null,
@@ -652,8 +654,29 @@ export function TestbedStage({
                 <span className="cc-mono" data-testid="testbed-pp-state-badge">
                   {formatStateBadge(snapshot.ppVoltageMv, decodePpCableStateFromMv, PP_CABLE_STATES)}
                 </span>
+                <span className="cc-mono" data-testid="testbed-inlet-lock-badge">
+                  {snapshot.inletLockStalled
+                    ? 'INLET: STALL'
+                    : snapshot.inletLocked
+                      ? 'INLET: LOCKED'
+                      : snapshot.inletLockCmdOn
+                        ? 'INLET: LOCKING'
+                        : 'INLET: UNLOCKED'}
+                </span>
+                <span className="cc-mono" data-testid="testbed-s2-state-badge">
+                  {(snapshot.s2SwitchOn ?? snapshot.contactorCoilOn) ? 'S2: CLOSED (C)' : 'S2: OPEN (B)'}
+                </span>
               </div>
               <div className="cc-preset-buttons">
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${snapshot.inletLockStalled ? 'is-active' : ''}`}
+                  data-testid="testbed-inlet-stall-toggle"
+                  aria-pressed={Boolean(snapshot.inletLockStalled)}
+                  onClick={() => onSetInletLockStall?.(!snapshot.inletLockStalled)}
+                >
+                  Inlet Lock Stall: {snapshot.inletLockStalled ? 'ON' : 'OFF'}
+                </button>
                 <button
                   type="button"
                   className={`cc-preset-btn ${snapshot.diodeShort ? 'is-active' : ''}`}

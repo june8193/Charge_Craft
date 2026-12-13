@@ -391,6 +391,62 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     example: 'build/main.o: src/main.c include/hal.h\n\t$(CC) $(CFLAGS) -c $< -o $@',
     relatedManualSectionId: 'c-make-ssot',
   },
+  {
+    id: 'concept-input-capture',
+    title: 'Input Capture (입력 캡처)',
+    matchPatterns: ['Input Capture', '입력 캡처', 'IC_PERIOD', 'IC_HIGH', 'IC_SR'],
+    category: '주변장치',
+    unlockedFromStage: '3-2',
+    stageIds: ['3-2', 'ch3-cert'],
+    shortSummary: '외부에서 들어오는 PWM 펄스의 주기(IC_PERIOD)와 High 구간 길이(IC_HIGH)를 하드웨어 타이머로 자동 측정하는 기능입니다.',
+    analogy: '스톱워치를 손으로 누르지 않고 신호가 올라가고 내려갈 때마다 자동으로 랩타임을 기록해 주는 계측기입니다.',
+    inGameContext:
+      'EVCC는 TIM0 입력 캡처(`IC_SR` W1C)로 충전기 CP 1 kHz PWM 듀티(16%/25%/53.3% vs 5% HLC)를 읽어 허용 전류와 통신 모드를 판별합니다.',
+    example: 'if (TIM0->IC_SR & 1u) { duty = (TIM0->IC_HIGH * 1000u) / TIM0->IC_PERIOD; TIM0->IC_SR = 1u; }',
+    relatedManualSectionId: 'mcu-tim0',
+  },
+  {
+    id: 'concept-s2-switch',
+    title: 'S2 Switch (S2 스위치)',
+    matchPatterns: ['S2_SWITCH', 'S2 스위치'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '3-2',
+    stageIds: ['3-2', 'ch3-cert'],
+    shortSummary: '차량 인렛 CP 라인의 저항을 전환해 충전기 CP 전압을 State B(+9V)에서 State C(+6V)로 바꾸어 전력 공급을 요청하는 차량 측 스위치입니다.',
+    analogy: '주유소에서 노즐을 꽂은 뒤 차량 쪽 준비 완료 밸브를 열어 "이제 전기를 보내도 좋습니다"라고 알리는 신호입니다.',
+    inGameContext:
+      'Pin 0(`S2_SWITCH`)을 HIGH로 구동하면 State B(+9V)가 State C(+6V)로 전이되며, 5% HLC나 결함 시에는 반드시 개방(OFF)을 유지해야 합니다.',
+    example: 'GPIO->BSRR = (1u << 0); /* S2_SWITCH ON -> State C (+6V) */',
+    relatedManualSectionId: 'iec-cp-states',
+  },
+  {
+    id: 'concept-hlc-5pct',
+    title: 'HLC 5% PWM (고수준 통신 식별)',
+    matchPatterns: ['5% HLC', 'HLC'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '3-2',
+    stageIds: ['3-2', 'ch3-cert'],
+    shortSummary: 'IEC 61851-1에서 CP 듀티 5%(3~7%)는 아날로그 전류 지령이 아니라 ISO 15118 PLC 기반 고수준 통신(HLC) 세션을 시작하라는 신호입니다.',
+    analogy: '모스 부호(아날로그 PWM) 대신 디지털 모뎀 통화를 연결하자는 안내음입니다.',
+    inGameContext:
+      'Ch 3에서는 CP 듀티 5% 감지 시 AC 완속용 S2_SWITCH를 닫지 않고 대기(S2=0, FAULT=0)해야 합니다.',
+    example: 'if (duty_permille >= 30u && duty_permille <= 70u) { /* 5% HLC: keep S2 OFF */ }',
+    relatedManualSectionId: 'iec-cp-states',
+  },
+  {
+    id: 'concept-inlet-lock',
+    title: 'Inlet Lock (인렛 잠금 & 구속 타임아웃)',
+    matchPatterns: ['INLET_LOCK_CMD', 'INLET_LOCK_FB', '인렛 잠금', '구속'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '3-3',
+    stageIds: ['3-3', 'ch3-cert'],
+    shortSummary: '충전 중 커넥터가 빠지지 않도록 잠금 모터를 구동(`Pin 3`)하고 기계적 체결 피드백(`Pin 8`)을 확인하는 안전 장치입니다.',
+    analogy: '세탁기 탈수 전에 문이 완전히 잠겼는지 잠금 센서로 확인한 뒤에야 동작을 시작하는 안전 걸쇠입니다.',
+    inGameContext:
+      'INLET_LOCK_CMD=1 후 약 20 ms 뒤에 INLET_LOCK_FB=1이 되며, 40 ms 이상 체결되지 않으면 구속(Stall) 결함으로 차단해야 합니다.',
+    example: 'GPIO->BSRR = (1u << 3); /* Lock CMD */ if ((GPIO->IN & (1u << 8)) != 0u) { /* Locked */ }',
+    relatedManualSectionId: 'iec-pp-table',
+  },
 
   // === Ch 4 ===
   {

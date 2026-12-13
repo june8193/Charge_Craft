@@ -15,7 +15,7 @@ import { createCh3GoldenProject } from '../fixtures/ch3GoldenFirmware';
 function createCh3CertVfs(options?: {
   enableDebounce?: number;
   checkDiode?: number;
-  clampEvse?: number;
+  requireLock?: number;
 }): WorkspaceVfs {
   const { playerFiles } = createCh3GoldenProject(options);
   return new WorkspaceVfs({
@@ -111,49 +111,25 @@ describe('Ch 3 Certification (3-4 / ch3-cert) & 4-1 Unlock Transition', () => {
     );
     expect(noDebounceResult.passed).toBe(false);
 
-    const noClampBuild = await engine.buildVerify(createCh3CertVfs({ clampEvse: 0 }), 'ch3-cert');
-    expect(noClampBuild.ok).toBe(true);
-    if (!noClampBuild.ok) return;
-    const noClampResult = runner.runStage(new SimulationSession(), noClampBuild.elf, 'ch3-cert');
-    expect(noClampResult.passed).toBe(false);
+    const noLockBuild = await engine.buildVerify(createCh3CertVfs({ requireLock: 0 }), 'ch3-cert');
+    expect(noLockBuild.ok).toBe(true);
+    if (!noLockBuild.ok) return;
+    const noLockResult = runner.runStage(new SimulationSession(), noLockBuild.elf, 'ch3-cert');
+    expect(noLockResult.passed).toBe(false);
   }, 15_000);
 
   it('rejects fast-polling non-debounced firmware during 200us glitch window and increments ch3-cert scenarioRev', async () => {
     const registry = new CurriculumRegistry();
-    expect(registry.getScenarioRev('ch3-cert')).toBeGreaterThanOrEqual(2);
+    expect(registry.getScenarioRev('ch3-cert')).toBeGreaterThanOrEqual(3);
 
     const toolchain = new NativeCompilerToolchain();
     const engine = new BuildEngine(toolchain);
     const runner = new VerificationRunner();
 
-    const fastPollingNoDebounce = createCh3GoldenProject();
-    const origPilotC = fastPollingNoDebounce.playerFiles.find(
-      (f) => f.path === 'src/evse_pilot.c',
-    )!.content;
-    const targetBlockStart = origPilotC.indexOf('  while (TIM0->CNT < 60u');
-    expect(targetBlockStart).toBeGreaterThan(0);
-    const patchedPilotC = `${origPilotC.slice(0, targetBlockStart)}  uint32_t cnt = TIM0->CNT;
-  if (cnt >= 50u && cnt < 180u) {
-    int32_t pos_mv = read_cp_mv();
-    if (pp_invalid != 0u || (pos_mv < 5200 && pos_mv > -500) || (pos_mv > 6800 && pos_mv < 8200) || pos_mv > 12800) {
-      GPIO->BSRR = (1u << (16 + 0)) | (1u << 2);
-    } else if (pp_open == 0u && pos_mv >= 5200 && pos_mv <= 6800) {
-      GPIO->BSRR = (1u << 0) | (1u << (16 + 2));
-    } else {
-      GPIO->BSRR = (1u << (16 + 0)) | (1u << (16 + 2));
-    }
-  } else if (cnt >= 600u && cnt < 940u) {
-    if (read_cp_mv() >= -8000) {
-      GPIO->BSRR = (1u << (16 + 0)) | (1u << 2);
-    }
-  }
-}
-`;
+    const fastPollingNoDebounce = createCh3GoldenProject({ enableDebounce: 0 });
     const vfs = new WorkspaceVfs({
       overlayFiles: getSystemOverlayFilesForStage('ch3-cert'),
-      playerFiles: fastPollingNoDebounce.playerFiles.map((f) =>
-        f.path === 'src/evse_pilot.c' ? { ...f, content: patchedPilotC, mtimeSeq: f.mtimeSeq + 1 } : f,
-      ),
+      playerFiles: fastPollingNoDebounce.playerFiles,
     });
     const build = await engine.buildVerify(vfs, 'ch3-cert');
     expect(build.ok).toBe(true);

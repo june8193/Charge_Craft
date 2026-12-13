@@ -1959,6 +1959,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                   }
                   onSetRcdTrip={(tripped) => simClientRef.current?.setRcdTrip(tripped)}
                   onSetRelayWelded={(welded) => simClientRef.current?.setRelayWelded(welded)}
+                  onSetInletLockStall={(stalled) => simClientRef.current?.setInletLockStall(stalled)}
                   onSetCurrentMa={(ma) => simClientRef.current?.setCurrentMa(ma)}
                   onSetTempC={(tempC) => simClientRef.current?.setTempC(tempC)}
                   verifyFeedback={verifyFeedback}
