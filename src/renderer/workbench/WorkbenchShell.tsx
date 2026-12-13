@@ -10,6 +10,7 @@ import {
   getCertStageMetas,
   getStageCapabilities,
 } from '../../core/curriculum/CurriculumRegistry';
+import { getStagePolicy } from '../../core/curriculum/stagePolicyCatalog';
 import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
 import {
   BOTTOM_PANEL_DEFAULT_HEIGHT,
@@ -658,14 +659,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         simClientRef.current?.loadElf(result.elf);
         const activeStageId = session.getSnapshot().activeStageId;
         const isEvccInletStage =
-          activeStageId === '3-2' ||
-          activeStageId === '3-3' ||
-          activeStageId === 'ch3-cert' ||
-          activeStageId.startsWith('4-') ||
-          activeStageId === 'ch4-cert' ||
-          activeStageId.startsWith('5-') ||
-          activeStageId === 'ch5-cert' ||
-          activeStageId === 'b3';
+          getStagePolicy(activeStageId).rank >= getStagePolicy('3-2').rank;
         simClientRef.current?.setEvccInletMode(isEvccInletStage);
         if (isEvccInletStage) {
           simClientRef.current?.setCpVoltageMv(9000);

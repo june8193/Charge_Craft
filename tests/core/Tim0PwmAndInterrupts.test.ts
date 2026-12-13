@@ -254,6 +254,9 @@ describe('Stage 2-3 (1kHz Heartbeat) Curriculum, Reference Manual & E2E Verifica
       'TIM0->SR',
       'TIM0->IER',
       'TIM0->CNT',
+      'TIM0->IC_PERIOD',
+      'TIM0->IC_HIGH',
+      'TIM0->IC_SR',
     ]);
     expect(manual?.paragraphs.join(' ')).toContain('10 MHz');
   });
