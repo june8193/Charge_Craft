@@ -7,6 +7,8 @@ import { createWorkspaceService } from '../../src/main/workspaceService';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 import { isBuildStage4Active } from '../../src/core/build/BuildConfig';
 import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
+import { SimulationSession } from '../../src/core/simulation/SimulationSession';
+import { VerificationRunner } from '../../src/core/simulation/VerificationRunner';
 import { STAGE_0_1_STARTER_MAIN_C } from '../../src/core/starter/starterFiles';
 import { seedStageEntrySave } from '../fixtures/stageSeedBuilder';
 
@@ -153,4 +155,51 @@ describe('stageSeedBuilder', () => {
       }
     }
   }, 60_000);
+
+  it('starts every intermediate stage and ch5-cert in an unsolved state when seeded via seedStageEntrySave', async () => {
+    const toolchain = new NativeCompilerToolchain();
+    const runner = new VerificationRunner();
+    // Exclude Ch 1–4 certification gates (satisfied by cumulative prior-stage code)
+    // and 5-1 (whose scenarios are already a subset of ch4-cert).
+    const stagesToCheck = [
+      '0-1',
+      '1-1',
+      '1-2',
+      '1-3',
+      '1-4',
+      '1-5',
+      '2-1',
+      '2-2',
+      'b1',
+      '2-3',
+      '2-4',
+      '3-1',
+      'b2',
+      '3-2',
+      '3-3',
+      '4-1',
+      '4-2',
+      '4-3',
+      'b3',
+      'ch5-cert',
+    ];
+
+    const alreadySolved: string[] = [];
+    for (const stageId of stagesToCheck) {
+      const stageDir = join(userDataDir, `unsolved-${stageId}`);
+      await seedStageEntrySave({ userDataDir: stageDir, stageId, saveId: 'seed' });
+      const storage = new LocalFsStorage(join(stageDir, 'workspace'));
+      const service = createWorkspaceService(storage, toolchain);
+      const loaded = await service.loadSave('seed');
+
+      const buildRes = await service.buildVerify(loaded.playerFiles, stageId, loaded.buildConfig);
+      if (buildRes.ok) {
+        const verifyRes = runner.runStage(new SimulationSession(), buildRes.elf, stageId);
+        if (verifyRes.passed) {
+          alreadySolved.push(stageId);
+        }
+      }
+    }
+    expect(alreadySolved).toEqual([]);
+  }, 120_000);
 });

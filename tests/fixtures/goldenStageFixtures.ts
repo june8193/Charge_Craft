@@ -22,7 +22,8 @@ export interface GoldenStageFixture {
   buildConfig?: BuildConfiguration;
 }
 
-const GOLDEN_CH1_MAIN_C = `#include <stdbool.h>
+function createCh1HalMainC(tailSource: string): string {
+  return `#include <stdbool.h>
 #include <stdint.h>
 #include <mcu.h>
 #include <ch1_contract.h>
@@ -81,7 +82,10 @@ void uart0_put_dec(int32_t v) {
   }
 }
 
-uint16_t adc0_read_raw(uint8_t ch) {
+${tailSource}`;
+}
+
+const GOLDEN_CH1_MAIN_C = createCh1HalMainC(`uint16_t adc0_read_raw(uint8_t ch) {
   ADC0->CR = (uint32_t)(ch & 0x0Fu) | (1u << 4);
   while ((ADC0->SR & 1u) == 0u) {}
   return (uint16_t)(ADC0->DR & 0x0FFFu);
@@ -125,9 +129,34 @@ int main(void) {
   while (1) {}
   return 0;
 }
-`;
+`);
 
-const GOLDEN_1_1_1_2_MAIN_C = `#include <stdint.h>
+const GOLDEN_1_4_MAIN_C = createCh1HalMainC(`uint16_t adc0_read_raw(uint8_t ch) {
+  (void)ch;
+  return 0u;
+}
+
+int32_t adc0_read_cp_mv(void) {
+  return 0;
+}
+
+int32_t adc0_read_pp_mv(void) {
+  return 0;
+}
+
+bool post_run(void) {
+  return false;
+}
+
+int main(void) {
+  gpio_init_outputs();
+  while (1) { gpio_set_status_led(true); }
+  return 0;
+}
+`);
+
+function createCh1GpioMainC(auxReturnExpr: string): string {
+  return `#include <stdint.h>
 #include <stdbool.h>
 
 #define GPIO_DIR (*(volatile uint32_t *)0x40001000u)
@@ -151,7 +180,7 @@ void gpio_set_contactor_coil(bool on) {
 }
 
 bool gpio_read_aux(void) {
-  return (GPIO_IN & (1u << 8)) != 0u;
+  return ${auxReturnExpr};
 }
 
 int main(void) {
@@ -160,6 +189,10 @@ int main(void) {
   return 0;
 }
 `;
+}
+
+const GOLDEN_1_2_MAIN_C = createCh1GpioMainC('false');
+const GOLDEN_1_3_MAIN_C = createCh1GpioMainC('(GPIO_IN & (1u << 8)) != 0u');
 
 function buildMakefileStageFixture(
   stageId: string,
@@ -250,11 +283,17 @@ export function buildGoldenFixtureForStage(
         ],
       };
     case '1-2':
+      return {
+        playerFiles: [{ path: 'src/main.c', content: GOLDEN_1_2_MAIN_C, mtimeSeq: 1 }],
+      };
     case '1-3':
       return {
-        playerFiles: [{ path: 'src/main.c', content: GOLDEN_1_1_1_2_MAIN_C, mtimeSeq: 1 }],
+        playerFiles: [{ path: 'src/main.c', content: GOLDEN_1_3_MAIN_C, mtimeSeq: 1 }],
       };
     case '1-4':
+      return {
+        playerFiles: [{ path: 'src/main.c', content: GOLDEN_1_4_MAIN_C, mtimeSeq: 1 }],
+      };
     case '1-5':
     case 'ch1-cert':
       return {
@@ -329,7 +368,18 @@ export function buildGoldenFixtureForStage(
         buildConfig: { ...createDefaultBuildConfiguration(files), optLevel: '-O2' },
       };
     }
-    case '2-3':
+    case '2-3': {
+      const files: PlayerFileRecord[] = [
+        { path: 'include/tim0.h', content: GOLDEN_TIM0_H, mtimeSeq: 1 },
+        { path: 'src/tim0.c', content: GOLDEN_TIM0_C, mtimeSeq: 2 },
+        {
+          path: 'src/main.c',
+          content: '#include <ch2_contract.h>\nint main(void) {\n  tim0_init_pwm_1khz(500u);\n  while (1) {}\n  return 0;\n}\n',
+          mtimeSeq: 3,
+        },
+      ];
+      return { playerFiles: files, buildConfig: createDefaultBuildConfiguration(files) };
+    }
     case '2-4':
     case 'ch2-cert': {
       const files: PlayerFileRecord[] = [
@@ -422,18 +472,37 @@ export function buildGoldenFixtureForStage(
       );
     }
     case '3-2':
+      return createCh3GoldenProject({ clampEvse: 0 });
     case '3-3':
     case 'ch3-cert':
       return createCh3GoldenProject();
     case '4-1':
+      return createCh4GoldenProject({
+        enableExtiRcd: 0,
+        checkRelayWeld: 1,
+        checkOvercurrent: 0,
+        checkOvertemp: 0,
+        enableWdt: 0,
+        checkWdtReset: 0,
+        latchPermanentFault: 1,
+      });
     case '4-2':
+      return createCh4GoldenProject({
+        enableExtiRcd: 1,
+        checkRelayWeld: 1,
+        checkOvercurrent: 1,
+        checkOvertemp: 1,
+        enableWdt: 0,
+        checkWdtReset: 0,
+        latchPermanentFault: 1,
+      });
     case '4-3':
     case 'ch4-cert':
       return createCh4GoldenProject();
     case 'b3': {
-      const ch4 = createCh4GoldenProject();
+      const ch4 = buildGoldenFixtureForStage('4-2', registry);
       const b3Stage = registry.getStage('b3')!;
-      const injected = applyStageStarterFiles(ch4.playerFiles, ch4.buildConfig, b3Stage.starterFiles);
+      const injected = applyStageStarterFiles(ch4.playerFiles, ch4.buildConfig!, b3Stage.starterFiles);
       const goldenB3C = [
         '#include "b3_filter_lab.h"',
         'void b3_filter_init(B3FilterState *state, float init_current_a, float init_temp_c) {',
@@ -465,6 +534,7 @@ export function buildGoldenFixtureForStage(
       };
     }
     case '5-1':
+      return createCh5GoldenProject({ dynamicCurrentLimit: 0 });
     case 'ch5-cert':
       return createCh5GoldenProject();
     default:
