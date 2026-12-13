@@ -156,10 +156,10 @@ describe('stageSeedBuilder', () => {
     }
   }, 60_000);
 
-  it('starts every intermediate stage and ch5-cert in an unsolved state when seeded via seedStageEntrySave', async () => {
+  it('starts every intermediate stage in an unsolved state when seeded via seedStageEntrySave', async () => {
     const toolchain = new NativeCompilerToolchain();
     const runner = new VerificationRunner();
-    // Exclude Ch 1–4 certification gates (satisfied by cumulative prior-stage code)
+    // Exclude Ch 1–5 certification gates (satisfied by cumulative prior-stage code)
     // and 5-1 (whose scenarios are already a subset of ch4-cert).
     const stagesToCheck = [
       '0-1',
@@ -179,9 +179,11 @@ describe('stageSeedBuilder', () => {
       '3-3',
       '4-1',
       '4-2',
+      'b4',
       '4-3',
       'b3',
-      'ch5-cert',
+      '5-2',
+      '5-3',
     ];
 
     const alreadySolved: string[] = [];

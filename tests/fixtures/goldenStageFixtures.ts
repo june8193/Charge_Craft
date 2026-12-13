@@ -580,7 +580,19 @@ void b4_extract_unaligned(const uint8_t *rx_buf_at_offset1, B4DecodedFrame *out)
       };
     }
     case '5-1':
+      return createCh5GoldenProject({
+        enableWdt: 0,
+        checkWdtReset: 0,
+        recoverTier1OnStateA: 0,
+        latchPermanentFault: 0,
+        dynamicCurrentMin: 0,
+        cleanStopUnlock: 0,
+      });
     case '5-2':
+      return createCh5GoldenProject({
+        dynamicCurrentMin: 0,
+        cleanStopUnlock: 0,
+      });
     case '5-3':
     case 'ch5-cert':
       return createCh5GoldenProject();
