@@ -19,7 +19,7 @@ interface SpotlightOverlayProps {
   onHide: () => void;
 }
 
-const DEFAULT_TOOLTIP_SIZE = { width: 340, height: 180 };
+const DEFAULT_TOOLTIP_SIZE = { width: 316, height: 220 };
 const CUTOUT_PADDING = 6;
 const SCROLL_IDLE_MS = 120;
 const SCROLL_CONTAINER_CLASSES = [
@@ -156,7 +156,9 @@ export function SpotlightOverlay({
     measureClippedTarget(step ? findTargetElement(step.targetSelectors) : null),
   );
   const [viewport, setViewport] = useState(getViewportSize);
+  const [tooltipSize, setTooltipSize] = useState(DEFAULT_TOOLTIP_SIZE);
   const [isScrolling, setIsScrolling] = useState(false);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoScrolledStepKeyRef = useRef<string | null>(null);
 
@@ -171,6 +173,19 @@ export function SpotlightOverlay({
         ? prev
         : nextViewport,
     );
+    const tooltipEl = tooltipRef.current;
+    if (tooltipEl) {
+      const tooltipRect = tooltipEl.getBoundingClientRect();
+      if (tooltipRect.width > 0 && tooltipRect.height > 0) {
+        const nextSize = {
+          width: Math.ceil(tooltipRect.width),
+          height: Math.ceil(tooltipRect.height),
+        };
+        setTooltipSize((prev) =>
+          prev.width === nextSize.width && prev.height === nextSize.height ? prev : nextSize,
+        );
+      }
+    }
   }, [step]);
 
   const tryAutoScrollForStep = useCallback(() => {
@@ -230,12 +245,14 @@ export function SpotlightOverlay({
     observer?.observe(document.body, { childList: true, subtree: true });
 
     const el = findTargetElement(step.targetSelectors);
+    const tooltipEl = tooltipRef.current;
     const resizeObserver =
-      el && typeof ResizeObserver !== 'undefined'
-        ? new ResizeObserver(recalculate)
-        : null;
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(recalculate) : null;
     if (el) {
       resizeObserver?.observe(el);
+    }
+    if (tooltipEl) {
+      resizeObserver?.observe(tooltipEl);
     }
 
     return () => {
@@ -327,7 +344,7 @@ export function SpotlightOverlay({
     return null;
   }
 
-  const tooltipPos = clampTooltipPosition(clipped.anchorRect, DEFAULT_TOOLTIP_SIZE, viewport);
+  const tooltipPos = clampTooltipPosition(clipped.anchorRect, tooltipSize, viewport);
   const cutoutRect = clipped.cutoutRect;
   const rightEdge = cutoutRect ? cutoutRect.left + cutoutRect.width : 0;
   const bottomEdge = cutoutRect ? cutoutRect.top + cutoutRect.height : 0;
@@ -395,6 +412,7 @@ export function SpotlightOverlay({
 
       {/* Interactive walkthrough tooltip bubble */}
       <div
+        ref={tooltipRef}
         className={`cc-spotlight-tooltip is-${tooltipPos.placement}`}
         data-testid="spotlight-tooltip"
         role="dialog"

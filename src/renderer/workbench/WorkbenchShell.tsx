@@ -1986,6 +1986,69 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               Testbed
             </button>
           )}
+
+          {/* [2. Build Pipeline] Glass Overlay */}
+          {layout.activeMode === 'build_pipeline' && buildPipelineUnlocked && (
+            <BuildPipelineOverlay
+              availableSources={availableSources}
+              buildConfig={buildConfig}
+              lastBuild={lastBuildSuccess}
+              isBuilding={isBuilding}
+              o2Unlocked={o2Unlocked}
+              buildStage4Active={buildStage4Active}
+              makefileContent={playerFiles.find((f) => f.path === 'Makefile')?.content}
+              onChangeBuildConfig={(nextConfig) => session.updateBuildConfig(nextConfig)}
+              onBuild={() => void handleBuild()}
+              onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
+            />
+          )}
+
+          {/* [3. Tech Tree & Cert] 5-Chapter Overview */}
+          {layout.activeMode === 'tech_tree' && (
+            <TechTreeOverlay
+              tree={techTree}
+              activeStageId={activeStageId}
+              playableStageIds={playableStageIds}
+              playerFiles={playerFiles}
+              milestoneSnapshots={milestoneSnapshots}
+              onSelectStage={handleSelectStage}
+              onRestoreSnapshotFiles={(certId, selectedPaths) => {
+                session.restoreMilestoneSnapshot(certId, selectedPaths);
+              }}
+              onExportZip={async () => {
+                await session.flushPendingSave();
+                const result = await bridge.exportSaveZip(activeSaveId ?? undefined);
+                downloadZipBlob(result.zipBytes, result.fileName);
+              }}
+              onImportZip={async (zipBytes, mode) => {
+                const imported = await bridge.importSaveZip({
+                  zipBytes,
+                  mode,
+                  targetSaveId: mode === 'overwrite' ? (activeSaveId ?? undefined) : undefined,
+                  viewport: getViewportSize(),
+                });
+                resetTransientUiState();
+                const loaded = await session.applyImportedSnapshot({
+                  ...imported,
+                  layout: {
+                    ...imported.layout,
+                    activeMode: 'tech_tree',
+                  },
+                });
+                setSpotlightState(
+                  createInitialSpotlightState(
+                    loaded.activeStageId,
+                    loaded.stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared',
+                  ),
+                );
+                await refreshSaveList();
+              }}
+              onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
+              onReturnToHome={() => {
+                void handleReturnToHome();
+              }}
+            />
+          )}
         </div>
 
         {/* Bottom Status Bar */}
@@ -1997,69 +2060,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
           onClickDiagnostics={() => openBottomTab('diag')}
           updateStatus={updateStatus}
         />
-
-        {/* [2. Build Pipeline] Glass Overlay */}
-        {layout.activeMode === 'build_pipeline' && buildPipelineUnlocked && (
-          <BuildPipelineOverlay
-            availableSources={availableSources}
-            buildConfig={buildConfig}
-            lastBuild={lastBuildSuccess}
-            isBuilding={isBuilding}
-            o2Unlocked={o2Unlocked}
-            buildStage4Active={buildStage4Active}
-            makefileContent={playerFiles.find((f) => f.path === 'Makefile')?.content}
-            onChangeBuildConfig={(nextConfig) => session.updateBuildConfig(nextConfig)}
-            onBuild={() => void handleBuild()}
-            onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
-          />
-        )}
-
-        {/* [3. Tech Tree & Cert] 5-Chapter Overview */}
-        {layout.activeMode === 'tech_tree' && (
-          <TechTreeOverlay
-            tree={techTree}
-            activeStageId={activeStageId}
-            playableStageIds={playableStageIds}
-            playerFiles={playerFiles}
-            milestoneSnapshots={milestoneSnapshots}
-            onSelectStage={handleSelectStage}
-            onRestoreSnapshotFiles={(certId, selectedPaths) => {
-              session.restoreMilestoneSnapshot(certId, selectedPaths);
-            }}
-            onExportZip={async () => {
-              await session.flushPendingSave();
-              const result = await bridge.exportSaveZip(activeSaveId ?? undefined);
-              downloadZipBlob(result.zipBytes, result.fileName);
-            }}
-            onImportZip={async (zipBytes, mode) => {
-              const imported = await bridge.importSaveZip({
-                zipBytes,
-                mode,
-                targetSaveId: mode === 'overwrite' ? (activeSaveId ?? undefined) : undefined,
-                viewport: getViewportSize(),
-              });
-              resetTransientUiState();
-              const loaded = await session.applyImportedSnapshot({
-                ...imported,
-                layout: {
-                  ...imported.layout,
-                  activeMode: 'tech_tree',
-                },
-              });
-              setSpotlightState(
-                createInitialSpotlightState(
-                  loaded.activeStageId,
-                  loaded.stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared',
-                ),
-              );
-              await refreshSaveList();
-            }}
-            onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}
-            onReturnToHome={() => {
-              void handleReturnToHome();
-            }}
-          />
-        )}
 
         {isDirtyUpdateConfirmOpen && (
           <div

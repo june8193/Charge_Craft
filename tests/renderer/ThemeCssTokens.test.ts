@@ -234,5 +234,8 @@ describe('Theme CSS tokens and dark color-scheme integrity', () => {
     expect(auxTitleRule).toMatch(/font-weight:\s*500\s*;/);
     expect(auxTitleRule).toMatch(/letter-spacing:\s*-0\.01em\s*;/);
     expect(css).toMatch(/\.cc-tab-icon-scope\s*\{[^}]*color:\s*var\(--cc-accent-text\)\s*;/s);
+    expect(css).toMatch(/\.cc-docked-body\s*\{[^}]*position:\s*relative\s*;/s);
+    expect(css).toMatch(/\.cc-tech-overlay\s*\{[^}]*position:\s*absolute\s*;[^}]*inset:\s*0\s*;/s);
+    expect(css).toMatch(/\.cc-pipeline-overlay\s*\{[^}]*position:\s*absolute\s*;[^}]*inset:\s*0\s*;/s);
   });
 });

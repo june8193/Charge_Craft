@@ -30,6 +30,7 @@ async function openBuildPipelineAtStage(
   await waitFor(() => {
     expect(screen.getByTestId('build-pipeline-overlay')).toBeInTheDocument();
   });
+  expect(screen.getByTestId('build-pipeline-overlay').closest('.cc-docked-body')).not.toBeNull();
 }
 
 describe('BuildPipelineOverlay Read-Only Inspector in Build Stage 4', () => {

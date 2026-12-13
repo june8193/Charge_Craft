@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   SPOTLIGHT_STEPS,
   advanceSpotlightStep,
+  clampTooltipPosition,
   completeSpotlightTour,
   computeClippedSpotlightRect,
   createInitialSpotlightState,
@@ -199,5 +200,38 @@ describe('spotlightWalkthroughModel', () => {
       cutoutRect: { top: 144, left: 64, width: 212, height: 48 },
       anchorRect: { top: 144, left: 64, width: 212, height: 48 },
     });
+  });
+
+  it('places Step 4 and Step 5 tooltips without overlapping cutout or clipping 1440x816 viewport', () => {
+    const viewport = { width: 1440, height: 816 };
+    const tooltipSize = { width: 316, height: 248 };
+
+    // Step 4: 32-bit bit diagram in center pane, not enough room below -> places above with zero overlap
+    const bitDiagramBelowTight = { top: 400, left: 320, width: 760, height: 200 };
+    const posAbove = clampTooltipPosition(bitDiagramBelowTight, tooltipSize, viewport);
+    expect(posAbove.placement).toBe('top');
+    expect(posAbove.top + tooltipSize.height).toBeLessThanOrEqual(bitDiagramBelowTight.top);
+    expect(posAbove.top + tooltipSize.height).toBeLessThanOrEqual(viewport.height - 12);
+
+    // Step 4: tall diagram where neither below nor above fits -> places right with zero overlap
+    const bitDiagramTall = { top: 240, left: 320, width: 760, height: 380 };
+    const posRightDiagram = clampTooltipPosition(bitDiagramTall, tooltipSize, viewport);
+    expect(posRightDiagram.placement).toBe('right');
+    expect(posRightDiagram.left).toBeGreaterThanOrEqual(bitDiagramTall.left + bitDiagramTall.width);
+    expect(posRightDiagram.top + tooltipSize.height).toBeLessThanOrEqual(viewport.height - 12);
+
+    // Step 5: CodeMirror editor occupying center pane (1440x816, 340px right sidebar) -> places right, zero overlap
+    const editorRect = { top: 108, left: 304, width: 796, height: 684 };
+    const posEditor = clampTooltipPosition(editorRect, tooltipSize, viewport);
+    expect(posEditor.placement).toBe('right');
+    expect(posEditor.left).toBeGreaterThanOrEqual(editorRect.left + editorRect.width);
+    expect(posEditor.top + tooltipSize.height).toBeLessThanOrEqual(viewport.height - 12);
+
+    // Step 5 fallback when right sidebar is narrower (280px) -> picks a side placement (left/right) with minimal overlap, never 'bottom' over editor, never clips viewport
+    const wideEditorRect = { top: 108, left: 304, width: 856, height: 684 };
+    const posWideEditor = clampTooltipPosition(wideEditorRect, tooltipSize, viewport);
+    expect(['left', 'right']).toContain(posWideEditor.placement);
+    expect(posWideEditor.top + tooltipSize.height).toBeLessThanOrEqual(viewport.height - 12);
+    expect(posWideEditor.left + tooltipSize.width).toBeLessThanOrEqual(viewport.width - 12);
   });
 });

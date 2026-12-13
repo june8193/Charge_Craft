@@ -570,4 +570,77 @@ describe('Stage 0-1 Spotlight Walkthrough (WorkbenchShell)', () => {
     expect(screen.getByTestId('codemirror-editor')).toBeInTheDocument();
     expect(screen.getByTestId('editor-doc-view-secondary')).toBeInTheDocument();
   });
+
+  it('measures rendered tooltip height in Step 5 so tall tooltips avoid bottom viewport clipping and editor overlap', async () => {
+    const origInnerWidth = window.innerWidth;
+    const origInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 816, configurable: true });
+
+    try {
+      const bridge = createInMemoryWorkspaceBridge();
+      render(<WorkbenchShell bridge={bridge} />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('spotlight-welcome-card')).toBeInTheDocument();
+      });
+      fireEvent.click(screen.getByTestId('spotlight-start-btn'));
+      fireEvent.click(screen.getByTestId('spotlight-next-btn'));
+      fireEvent.click(screen.getByTestId('spotlight-next-btn'));
+      fireEvent.click(screen.getByTestId('briefing-gpio-doc-btn'));
+      await waitFor(() => {
+        expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
+          'data-step-id',
+          'inspect-gpio-pin1',
+        );
+      });
+      fireEvent.click(screen.getByTestId('spotlight-next-btn'));
+      await waitFor(() => {
+        expect(screen.getByTestId('spotlight-overlay')).toHaveAttribute(
+          'data-step-id',
+          'write-pin1-code',
+        );
+      });
+
+      const editorEl = screen.getByTestId('codemirror-editor');
+      const tooltipEl = screen.getByTestId('spotlight-tooltip');
+      editorEl.getBoundingClientRect = () =>
+        ({
+          top: 108,
+          left: 304,
+          width: 796,
+          height: 480,
+          right: 1100,
+          bottom: 588,
+          x: 304,
+          y: 108,
+          toJSON: () => ({}),
+        }) as DOMRect;
+      tooltipEl.getBoundingClientRect = () =>
+        ({
+          top: 0,
+          left: 0,
+          width: 316,
+          height: 260,
+          right: 316,
+          bottom: 260,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect;
+
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+
+      await waitFor(() => {
+        expect(tooltipEl).toHaveClass('is-right');
+      });
+      const top = Number.parseFloat(tooltipEl.style.top);
+      expect(top + 260).toBeLessThanOrEqual(816 - 12);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: origInnerWidth, configurable: true });
+      Object.defineProperty(window, 'innerHeight', { value: origInnerHeight, configurable: true });
+    }
+  });
 });

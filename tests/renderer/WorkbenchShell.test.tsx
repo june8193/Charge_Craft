@@ -278,6 +278,8 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
 
     // Switch to Tech Tree overlay and return
     fireEvent.click(screen.getByRole('button', { name: 'Tech Tree & Cert' }));
+    const techOverlay = screen.getByTestId('tech-tree-overlay');
+    expect(techOverlay.closest('.cc-docked-body')).not.toBeNull();
     expect(screen.getByRole('button', { name: /Lab & Code로 돌아가기/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Lab & Code로 돌아가기/i }));
     expect(screen.getByTestId('left-sidebar')).toBeInTheDocument();

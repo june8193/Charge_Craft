@@ -351,6 +351,16 @@ export interface TooltipPosition {
   placement: 'top' | 'bottom' | 'left' | 'right';
 }
 
+function rectIntersectionArea(a: RectBox, b: RectBox): number {
+  const interLeft = Math.max(a.left, b.left);
+  const interTop = Math.max(a.top, b.top);
+  const interRight = Math.min(a.left + a.width, b.left + b.width);
+  const interBottom = Math.min(a.top + a.height, b.top + b.height);
+  const interWidth = Math.max(0, interRight - interLeft);
+  const interHeight = Math.max(0, interBottom - interTop);
+  return interWidth * interHeight;
+}
+
 export function clampTooltipPosition(
   targetRect: RectBox,
   tooltipSize: { width: number; height: number },
@@ -363,36 +373,39 @@ export function clampTooltipPosition(
   const tw = Math.min(tooltipSize.width, vw - margin * 2);
   const th = Math.min(tooltipSize.height, vh - margin * 2);
 
-  const spaceBelow = vh - (targetRect.top + targetRect.height) - margin;
-  const spaceAbove = targetRect.top - margin;
-  const spaceRight = vw - (targetRect.left + targetRect.width) - margin;
-  const spaceLeft = targetRect.left - margin;
+  const candidates: Array<{ placement: TooltipPosition['placement']; top: number; left: number }> = [
+    { placement: 'bottom', top: targetRect.top + targetRect.height + gap, left: targetRect.left },
+    { placement: 'top', top: targetRect.top - th - gap, left: targetRect.left },
+    { placement: 'right', top: targetRect.top, left: targetRect.left + targetRect.width + gap },
+    { placement: 'left', top: targetRect.top, left: targetRect.left - tw - gap },
+  ];
 
-  let placement: TooltipPosition['placement'] = 'bottom';
-  let top = targetRect.top + targetRect.height + gap;
-  let left = targetRect.left;
+  let best: TooltipPosition = {
+    top: margin,
+    left: margin,
+    placement: 'bottom',
+  };
+  let bestOverlap = Number.POSITIVE_INFINITY;
 
-  if (spaceBelow < th + gap) {
-    if (spaceAbove >= th + gap) {
-      placement = 'top';
-      top = targetRect.top - th - gap;
-    } else if (spaceRight >= tw + gap) {
-      placement = 'right';
-      top = targetRect.top;
-      left = targetRect.left + targetRect.width + gap;
-    } else if (spaceLeft >= tw + gap) {
-      placement = 'left';
-      top = targetRect.top;
-      left = targetRect.left - tw - gap;
+  for (const candidate of candidates) {
+    const clampedLeft = Math.max(margin, Math.min(candidate.left, vw - tw - margin));
+    const clampedTop = Math.max(margin, Math.min(candidate.top, vh - th - margin));
+    const overlap = rectIntersectionArea(
+      { top: clampedTop, left: clampedLeft, width: tw, height: th },
+      targetRect,
+    );
+    if (overlap < bestOverlap) {
+      bestOverlap = overlap;
+      best = {
+        top: clampedTop,
+        left: clampedLeft,
+        placement: candidate.placement,
+      };
+      if (overlap === 0) {
+        break;
+      }
     }
   }
 
-  const clampedLeft = Math.max(margin, Math.min(left, vw - tw - margin));
-  const clampedTop = Math.max(margin, Math.min(top, vh - th - margin));
-
-  return {
-    top: clampedTop,
-    left: clampedLeft,
-    placement,
-  };
+  return best;
 }
