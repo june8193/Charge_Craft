@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   buildToolchainExecEnv,
@@ -252,5 +252,309 @@ describe('CompilerToolchain resolution', () => {
     if (result.ok) {
       expect(result.elf.segments.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('NativeCompilerToolchain parallel compileSteps', () => {
+  const tempDirs: string[] = [];
+
+  function makeFakeBinDir(name: string): string {
+    const dir = mkdtempSync(join(tmpdir(), `cc-par-${name}-`));
+    tempDirs.push(dir);
+    const binDir = join(dir, 'bin');
+    mkdirSync(binDir, { recursive: true });
+    const ext = process.platform === 'win32' ? '.exe' : '';
+    writeFileSync(join(binDir, `clang${ext}`), '');
+    writeFileSync(join(binDir, `ld.lld${ext}`), '');
+    return binDir;
+  }
+
+  afterEach(() => {
+    for (const d of tempDirs.splice(0)) {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  function createConcurrencyTrackingToolchain(
+    binName: string,
+    maxConcurrency?: number,
+  ) {
+    const sidecarBin = makeFakeBinDir(binName);
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const executedArgs: string[][] = [];
+
+    const toolchain = new NativeCompilerToolchain({
+      env: {},
+      sidecarDirs: [sidecarBin],
+      pathFallback: false,
+      ...(maxConcurrency !== undefined ? { maxConcurrency } : {}),
+      execRunner: async (_executable, args, cwd) => {
+        executedArgs.push([...args]);
+        if (args.includes('-c') || args.includes('-E')) {
+          inFlight++;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          await new Promise((r) => setTimeout(r, 25));
+          inFlight--;
+        }
+        const outIdx = args.indexOf('-o');
+        if (outIdx !== -1 && args[outIdx + 1]) {
+          const outPath = join(cwd, args[outIdx + 1]);
+          mkdirSync(dirname(outPath), { recursive: true });
+          const label = args.includes('-E')
+            ? `pp:${args[args.indexOf('-E') + 1]}`
+            : `bin:${args[outIdx + 1]}`;
+          writeFileSync(outPath, label, 'utf8');
+        }
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+    });
+
+    return {
+      toolchain,
+      getMaxInFlight: () => maxInFlight,
+      getExecutedArgs: () => executedArgs,
+    };
+  }
+
+  function makeSyntheticPlan(count: number, withPreprocess: boolean) {
+    const files: Record<string, string> = { 'system/linker.ld': 'SECTIONS {}' };
+    const compileSteps = Array.from({ length: count }, (_, i) => {
+      const sourcePath = `src/mod${i}.c`;
+      files[sourcePath] = `int fn${i}(void) { return ${i}; }\n`;
+      return {
+        sourcePath,
+        objectPath: `build/src/mod${i}.o`,
+        ...(withPreprocess ? { preprocessedPath: `build/src/mod${i}.i` } : {}),
+        compileArgs: ['-Wall'],
+        collectObject: true,
+      };
+    });
+    return {
+      files,
+      compileSteps,
+      linkStep: {
+        linkerScriptPath: 'system/linker.ld',
+        objectPaths: compileSteps.map((s) => s.objectPath),
+        outputElfPath: 'build/firmware.elf',
+        linkBuiltinsRuntime: false,
+      },
+    };
+  }
+
+  it('executes independent compileSteps in parallel bounded by maxConcurrency and collects all artifacts', async () => {
+    const { toolchain, getMaxInFlight, getExecutedArgs } =
+      createConcurrencyTrackingToolchain('bounded', 2);
+    const plan = makeSyntheticPlan(5, true);
+
+    const output = await toolchain.executePlan(plan);
+
+    expect(output.ok).toBe(true);
+    expect(getMaxInFlight()).toBe(2);
+    expect(Object.keys(output.preprocessedByFile ?? {})).toEqual(
+      plan.compileSteps.map((s) => s.sourcePath),
+    );
+    expect(Object.keys(output.objectsByPath ?? {})).toEqual(
+      plan.compileSteps.map((s) => s.objectPath),
+    );
+    expect(output.elfBytes?.byteLength).toBeGreaterThan(0);
+    expect(getExecutedArgs().some((a) => a.includes('-T'))).toBe(true);
+  });
+
+  it('uses a bounded default concurrency (2..4) when maxConcurrency is omitted', async () => {
+    const { toolchain, getMaxInFlight } = createConcurrencyTrackingToolchain('default-conc');
+    const plan = makeSyntheticPlan(6, false);
+
+    const output = await toolchain.executePlan(plan);
+
+    expect(output.ok).toBe(true);
+    expect(getMaxInFlight()).toBeGreaterThanOrEqual(2);
+    expect(getMaxInFlight()).toBeLessThanOrEqual(4);
+  });
+
+  it('returns deterministic failedStage and rawLog in plan order, stops queued steps, and cleans workDir after in-flight steps finish', async () => {
+    const sidecarBin = makeFakeBinDir('det-fail');
+    const startedSources: string[] = [];
+    let observedWorkDir = '';
+    let workDirExistedAtEndOfStep0 = false;
+
+    const toolchain = new NativeCompilerToolchain({
+      env: {},
+      sidecarDirs: [sidecarBin],
+      pathFallback: false,
+      maxConcurrency: 2,
+      execRunner: async (_executable, args, cwd) => {
+        observedWorkDir = cwd;
+        const isPreprocess = args.includes('-E');
+        const srcArg = isPreprocess
+          ? args[args.indexOf('-E') + 1]
+          : args[args.indexOf('-c') + 1];
+        if (srcArg) startedSources.push(`${isPreprocess ? 'E' : 'c'}:${srcArg}`);
+
+        if (srcArg === 'src/s0.c' && isPreprocess) {
+          // Step 0 takes longer and fails in preprocess AFTER step 1 has already failed in compile
+          await new Promise((r) => setTimeout(r, 50));
+          workDirExistedAtEndOfStep0 = existsSync(cwd);
+          return { exitCode: 1, stdout: '', stderr: 's0 preprocess error' };
+        }
+        if (srcArg === 'src/s1.c' && isPreprocess) {
+          const outPath = join(cwd, args[args.indexOf('-o') + 1]);
+          mkdirSync(dirname(outPath), { recursive: true });
+          writeFileSync(outPath, 'pp1', 'utf8');
+          return { exitCode: 0, stdout: '', stderr: 's1 preprocess warning' };
+        }
+        if (srcArg === 'src/s1.c' && !isPreprocess) {
+          return { exitCode: 1, stdout: '', stderr: 's1 compile error' };
+        }
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+    });
+
+    const files: Record<string, string> = { 'system/linker.ld': 'SECTIONS {}' };
+    const compileSteps = Array.from({ length: 5 }, (_, i) => {
+      const sourcePath = `src/s${i}.c`;
+      files[sourcePath] = `int s${i}(void) { return ${i}; }\n`;
+      return {
+        sourcePath,
+        objectPath: `build/src/s${i}.o`,
+        preprocessedPath: `build/src/s${i}.i`,
+        compileArgs: ['-Wall'],
+      };
+    });
+
+    const output = await toolchain.executePlan({
+      files,
+      compileSteps,
+      linkStep: {
+        linkerScriptPath: 'system/linker.ld',
+        objectPaths: compileSteps.map((s) => s.objectPath),
+        outputElfPath: 'build/firmware.elf',
+        linkBuiltinsRuntime: false,
+      },
+    });
+
+    expect(output.ok).toBe(false);
+    expect(output.failedStage).toBe('preprocess');
+    expect(output.rawLog).toBe('s0 preprocess error');
+    expect(workDirExistedAtEndOfStep0).toBe(true);
+    expect(existsSync(observedWorkDir)).toBe(false);
+    expect(startedSources.some((s) => s.includes('src/s2.c'))).toBe(false);
+    expect(startedSources.some((s) => s.includes('src/s3.c'))).toBe(false);
+    expect(startedSources.some((s) => s.includes('src/s4.c'))).toBe(false);
+  });
+
+  it('validates all compileSteps and linkStep VFS paths before executing any parallel compile command', async () => {
+    const sidecarBin = makeFakeBinDir('vfs-upfront');
+    let execCount = 0;
+
+    const toolchain = new NativeCompilerToolchain({
+      env: {},
+      sidecarDirs: [sidecarBin],
+      pathFallback: false,
+      execRunner: async () => {
+        execCount++;
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+    });
+
+    await expect(
+      toolchain.executePlan({
+        files: {
+          'system/linker.ld': 'SECTIONS {}',
+          'src/a.c': 'int a(void) { return 1; }\n',
+          'src/b.c': 'int b(void) { return 2; }\n',
+        },
+        compileSteps: [
+          { sourcePath: 'src/a.c', objectPath: 'build/src/a.o', compileArgs: [] },
+          { sourcePath: 'src/b.c', objectPath: '../escape.o', compileArgs: [] },
+        ],
+        linkStep: {
+          linkerScriptPath: 'system/linker.ld',
+          objectPaths: ['build/src/a.o'],
+          outputElfPath: 'build/firmware.elf',
+          linkBuiltinsRuntime: false,
+        },
+      }),
+    ).rejects.toThrow(/Invalid VFS path/);
+
+    expect(execCount).toBe(0);
+  });
+
+  it('compiles a multi-file C project with real sidecar clang/ld.lld and reports compile/link failures cleanly', async () => {
+    const toolchain = new NativeCompilerToolchain({
+      env: {},
+      pathFallback: false,
+      maxConcurrency: 3,
+    });
+    const overlay = getSystemOverlayFilesForStage('3-1');
+    const baseFiles: Record<string, string> = {
+      ...overlay,
+      'include/mods.h': 'int mod1(void);\nint mod2(void);\nint mod3(void);\nint mod4(void);\n',
+      'src/mod1.c': 'int mod1(void) { return 1; }\n',
+      'src/mod2.c': 'int mod2(void) { return 2; }\n',
+      'src/mod3.c': 'int mod3(void) { return 3; }\n',
+      'src/mod4.c': 'int mod4(void) { return 4; }\n',
+      'src/main.c':
+        '#include "mods.h"\nint main(void) { return mod1() + mod2() + mod3() + mod4(); }\n',
+    };
+    const baseRequest = {
+      files: baseFiles,
+      entrySourcePath: 'src/main.c',
+      sourcePaths: ['src/main.c', 'src/mod1.c', 'src/mod2.c', 'src/mod3.c', 'src/mod4.c'],
+      crt0Path: 'system/crt0.s',
+      linkerScriptPath: 'system/linker.ld',
+      includeDir: 'system/include',
+      includeDirs: ['include'],
+      targetFlags: [
+        '--target=riscv32-unknown-elf',
+        '-march=rv32im',
+        '-mabi=ilp32',
+        '-ffreestanding',
+        '-nostdlib',
+      ],
+      extraFlags: ['-O0'],
+    };
+
+    const okResult = await toolchain.runBuildPipeline(baseRequest);
+    expect(okResult.ok).toBe(true);
+    expect(Object.keys(okResult.preprocessedByFile ?? {}).sort()).toEqual([
+      'src/main.c',
+      'src/mod1.c',
+      'src/mod2.c',
+      'src/mod3.c',
+      'src/mod4.c',
+    ]);
+    expect(Object.keys(okResult.objectsByPath ?? {}).sort()).toEqual([
+      'build/src/main.o',
+      'build/src/mod1.o',
+      'build/src/mod2.o',
+      'build/src/mod3.o',
+      'build/src/mod4.o',
+    ]);
+    expect(okResult.elfBytes?.byteLength).toBeGreaterThan(0);
+
+    // Verify real compile failure in one of multiple parallel files reports deterministic failedStage and rawLog
+    const compileFailResult = await toolchain.runBuildPipeline({
+      ...baseRequest,
+      files: {
+        ...baseFiles,
+        'src/mod3.c': 'int mod3(void) { return undefined_sym; }\n',
+      },
+    });
+    expect(compileFailResult.ok).toBe(false);
+    expect(compileFailResult.failedStage).toBe('compile');
+    expect(compileFailResult.rawLog).toContain('undefined_sym');
+
+    // Verify real link failure reports deterministic failedStage and rawLog
+    const linkFailResult = await toolchain.runBuildPipeline({
+      ...baseRequest,
+      files: {
+        ...baseFiles,
+        'src/mod4.c': 'int other_fn(void) { return 4; }\n',
+      },
+    });
+    expect(linkFailResult.ok).toBe(false);
+    expect(linkFailResult.failedStage).toBe('link');
+    expect(linkFailResult.rawLog).toContain('mod4');
   });
 });

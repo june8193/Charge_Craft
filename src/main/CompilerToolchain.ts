@@ -131,10 +131,38 @@ export function resolveToolchainPaths(
   );
 }
 
-interface ExecResult {
+export interface ToolchainExecResult {
   exitCode: number;
   stdout: string;
   stderr: string;
+}
+
+export type ToolchainExecRunner = (
+  executable: string,
+  args: readonly string[],
+  cwd: string,
+) => Promise<ToolchainExecResult>;
+
+export interface NativeCompilerToolchainOptions extends ResolveToolchainOptions {
+  maxConcurrency?: number;
+  execRunner?: ToolchainExecRunner;
+}
+
+interface ValidatedCompileStep {
+  sourcePath: string;
+  objectPath: string;
+  preprocessedPath: string | undefined;
+  compileArgs: readonly string[];
+  collectObject: boolean;
+}
+
+const DEFAULT_COMPILE_CONCURRENCY = 4;
+
+function normalizeMaxConcurrency(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) {
+    return DEFAULT_COMPILE_CONCURRENCY;
+  }
+  return Math.max(1, Math.floor(value));
 }
 
 export function buildToolchainExecEnv(
@@ -171,7 +199,7 @@ function execFileNoShell(
   executable: string,
   args: readonly string[],
   cwd: string,
-): Promise<ExecResult> {
+): Promise<ToolchainExecResult> {
   return new Promise((resolvePromise) => {
     execFile(
       executable,
@@ -202,9 +230,13 @@ function execFileNoShell(
  */
 export class NativeCompilerToolchain implements ToolchainRunner {
   private readonly resolveOptions: ResolveToolchainOptions;
+  private readonly maxConcurrency: number;
+  private readonly execRunner: ToolchainExecRunner;
 
-  constructor(resolveOptions: ResolveToolchainOptions = {}) {
-    this.resolveOptions = resolveOptions;
+  constructor(options: NativeCompilerToolchainOptions = {}) {
+    this.resolveOptions = options;
+    this.maxConcurrency = normalizeMaxConcurrency(options.maxConcurrency);
+    this.execRunner = options.execRunner ?? execFileNoShell;
   }
 
   /**
@@ -233,7 +265,19 @@ export class NativeCompilerToolchain implements ToolchainRunner {
         }
       }
 
-      if ((plan.syntaxCheckSteps?.length ?? 0) > 0 || plan.compileSteps.length > 0) {
+      const validatedCompileSteps: ValidatedCompileStep[] = plan.compileSteps.map((step) => ({
+        sourcePath: validateVfsPath(step.sourcePath),
+        objectPath: validateVfsPath(step.objectPath),
+        preprocessedPath:
+          step.preprocessedPath !== undefined ? validateVfsPath(step.preprocessedPath) : undefined,
+        compileArgs: step.compileArgs,
+        collectObject: step.collectObject !== false,
+      }));
+      const safeLinkerScript = validateVfsPath(plan.linkStep.linkerScriptPath);
+      const safeLinkObjects = plan.linkStep.objectPaths.map((objPath) => validateVfsPath(objPath));
+      const safeElfPath = validateVfsPath(plan.linkStep.outputElfPath);
+
+      if ((plan.syntaxCheckSteps?.length ?? 0) > 0 || validatedCompileSteps.length > 0) {
         plan.onProgress?.('compile');
       }
 
@@ -251,43 +295,16 @@ export class NativeCompilerToolchain implements ToolchainRunner {
         if (syntaxFail) return syntaxFail;
       }
 
-      for (const step of plan.compileSteps) {
-        const safeSrc = validateVfsPath(step.sourcePath);
-        const safeObj = validateVfsPath(step.objectPath);
+      const compileFail = await this.runCompileStepsParallel(
+        clangPath,
+        workDir,
+        validatedCompileSteps,
+        logs,
+        preprocessedByFile,
+        objectsByPath,
+      );
+      if (compileFail) return compileFail;
 
-        if (step.preprocessedPath !== undefined) {
-          const safePp = validateVfsPath(step.preprocessedPath);
-          mkdirSync(dirname(join(workDir, safePp)), { recursive: true });
-          const ppFail = await this.runStepOrFail(
-            clangPath,
-            [...step.compileArgs, '-E', safeSrc, '-o', safePp],
-            workDir,
-            logs,
-            'preprocess',
-          );
-          if (ppFail) return ppFail;
-
-          preprocessedByFile[safeSrc] = readFileSync(join(workDir, safePp), 'utf8');
-        }
-
-        mkdirSync(dirname(join(workDir, safeObj)), { recursive: true });
-        const compileFail = await this.runStepOrFail(
-          clangPath,
-          [...step.compileArgs, '-c', safeSrc, '-o', safeObj],
-          workDir,
-          logs,
-          'compile',
-        );
-        if (compileFail) return compileFail;
-
-        if (step.collectObject !== false) {
-          objectsByPath[safeObj] = new Uint8Array(readFileSync(join(workDir, safeObj)));
-        }
-      }
-
-      const safeLinkerScript = validateVfsPath(plan.linkStep.linkerScriptPath);
-      const safeLinkObjects = plan.linkStep.objectPaths.map((objPath) => validateVfsPath(objPath));
-      const safeElfPath = validateVfsPath(plan.linkStep.outputElfPath);
       mkdirSync(dirname(join(workDir, safeElfPath)), { recursive: true });
 
       const linkArgs = [
@@ -331,6 +348,120 @@ export class NativeCompilerToolchain implements ToolchainRunner {
     return this.executePlan(createVerifyActionPlan(request));
   }
 
+  private async runCompileStepsParallel(
+    clangPath: string,
+    workDir: string,
+    steps: readonly ValidatedCompileStep[],
+    logs: string[],
+    preprocessedByFile: Record<string, string>,
+    objectsByPath: Record<string, Uint8Array>,
+  ): Promise<ToolchainBuildOutput | null> {
+    if (steps.length === 0) return null;
+
+    for (const step of steps) {
+      if (step.preprocessedPath !== undefined) {
+        mkdirSync(dirname(join(workDir, step.preprocessedPath)), { recursive: true });
+      }
+      mkdirSync(dirname(join(workDir, step.objectPath)), { recursive: true });
+    }
+
+    interface CompileStepOutcome {
+      logs: string[];
+      failedStage?: 'preprocess' | 'compile';
+      preprocessed?: { path: string; content: string };
+      object?: { path: string; bytes: Uint8Array };
+    }
+
+    const outcomes: Array<CompileStepOutcome | undefined> = new Array(steps.length);
+    let nextIndex = 0;
+    let hasFailure = false;
+    const workerCount = Math.min(this.maxConcurrency, steps.length);
+
+    const runSingleStep = async (step: ValidatedCompileStep): Promise<CompileStepOutcome> => {
+      const stepLogs: string[] = [];
+      let preprocessed: { path: string; content: string } | undefined;
+
+      if (step.preprocessedPath !== undefined) {
+        const ppOk = await this.runLoggedCommand(
+          clangPath,
+          [...step.compileArgs, '-E', step.sourcePath, '-o', step.preprocessedPath],
+          workDir,
+          stepLogs,
+        );
+        if (!ppOk) {
+          return { logs: stepLogs, failedStage: 'preprocess' };
+        }
+        preprocessed = {
+          path: step.sourcePath,
+          content: readFileSync(join(workDir, step.preprocessedPath), 'utf8'),
+        };
+      }
+
+      const compileOk = await this.runLoggedCommand(
+        clangPath,
+        [...step.compileArgs, '-c', step.sourcePath, '-o', step.objectPath],
+        workDir,
+        stepLogs,
+      );
+      if (!compileOk) {
+        return { logs: stepLogs, failedStage: 'compile' };
+      }
+
+      const object = step.collectObject
+        ? {
+            path: step.objectPath,
+            bytes: new Uint8Array(readFileSync(join(workDir, step.objectPath))),
+          }
+        : undefined;
+
+      return { logs: stepLogs, preprocessed, object };
+    };
+
+    const runWorker = async (): Promise<void> => {
+      while (!hasFailure && nextIndex < steps.length) {
+        const index = nextIndex++;
+        const outcome = await runSingleStep(steps[index]);
+        outcomes[index] = outcome;
+        if (outcome.failedStage) {
+          hasFailure = true;
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+
+    for (const outcome of outcomes) {
+      if (!outcome) break;
+      logs.push(...outcome.logs);
+      if (outcome.failedStage) {
+        return {
+          ok: false,
+          failedStage: outcome.failedStage,
+          rawLog: logs.join('\n').trim(),
+        };
+      }
+      if (outcome.preprocessed) {
+        preprocessedByFile[outcome.preprocessed.path] = outcome.preprocessed.content;
+      }
+      if (outcome.object) {
+        objectsByPath[outcome.object.path] = outcome.object.bytes;
+      }
+    }
+
+    return null;
+  }
+
+  private async runLoggedCommand(
+    executable: string,
+    args: readonly string[],
+    workDir: string,
+    logs: string[],
+  ): Promise<boolean> {
+    const res = await this.execRunner(executable, args, workDir);
+    if (res.stderr) logs.push(res.stderr);
+    return res.exitCode === 0;
+  }
+
   private async runStepOrFail(
     executable: string,
     args: readonly string[],
@@ -338,9 +469,8 @@ export class NativeCompilerToolchain implements ToolchainRunner {
     logs: string[],
     failedStage: NonNullable<ToolchainBuildOutput['failedStage']>,
   ): Promise<ToolchainBuildOutput | null> {
-    const res = await execFileNoShell(executable, args, workDir);
-    if (res.stderr) logs.push(res.stderr);
-    if (res.exitCode !== 0) {
+    const ok = await this.runLoggedCommand(executable, args, workDir, logs);
+    if (!ok) {
       return {
         ok: false,
         failedStage,
