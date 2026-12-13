@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import mermaid from 'mermaid';
+import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
 import { MermaidDiagramView } from '../../src/renderer/workbench/MermaidDiagramView';
 import { WysiwygMarkdownEditor } from '../../src/renderer/workbench/WysiwygMarkdownEditor';
 import type { MermaidRenderer } from '../../src/renderer/workbench/mermaidRenderer';
@@ -260,5 +262,18 @@ describe('MarkdownCodeBlockNodeView & WysiwygMarkdownEditor Mermaid integration'
     expect(screen.getByTestId('mermaid-codeblock')).toBeInTheDocument();
     expect(screen.getByLabelText('코드 블록 언어')).toBeDisabled();
     expect(screen.getByTestId('mock-mermaid-svg')).toBeInTheDocument();
+  });
+
+  it('parses all Reference Manual mermaidDiagrams without syntax errors', async () => {
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' });
+    const registry = new CurriculumRegistry();
+    const sections = registry.getManualSectionsByTab('iec', 'ch5-cert');
+    const diagrams = sections.flatMap((s) => s.mermaidDiagrams ?? []);
+    expect(diagrams.length).toBeGreaterThanOrEqual(3);
+
+    for (const diagram of diagrams) {
+      const result = await mermaid.parse(diagram.code);
+      expect(result, `Mermaid syntax check failed for "${diagram.label}"`).toBeTruthy();
+    }
   });
 });

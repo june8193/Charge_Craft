@@ -1010,6 +1010,29 @@ body,
   overflow-x: auto;
 }
 
+.cc-ds-mermaid-block {
+  margin: 10px 0;
+  border: 1px solid var(--cc-border-subtle);
+  border-radius: var(--cc-radius-sm);
+  overflow: hidden;
+  background: var(--cc-bg);
+}
+
+.cc-ds-mermaid-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  background: var(--cc-panel-alt);
+  border-bottom: 1px solid var(--cc-border-subtle);
+}
+
+.cc-ds-mermaid-header .cc-ds-code-label {
+  padding: 0;
+  border-bottom: none;
+}
+
 .cc-ds-table-wrap {
   overflow-x: auto;
   margin: 10px 0;

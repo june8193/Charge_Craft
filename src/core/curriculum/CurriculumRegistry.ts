@@ -182,11 +182,13 @@ function buildSectionSearchText(section: ManualSection): string {
     region.permissions,
     region.description,
   ]);
+  const diagramParts = (section.mermaidDiagrams ?? []).map((d) => d.label);
   return [
     section.title,
     section.summary,
     ...section.keywords,
     ...section.paragraphs,
+    ...diagramParts,
     ...regParts,
     ...mapParts,
   ]

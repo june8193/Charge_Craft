@@ -917,4 +917,78 @@ describe('CurriculumRegistry', () => {
     // Falls back to src/main.c when playerFiles is empty
     expect(resolveStageInitialFilePath(stage11, [])).toBe('src/main.c');
   });
+
+  it('includes valid Mermaid stateDiagram-v2 diagrams on iec-cp-states, iec-fault-latch, and iec-evse-state-machine', () => {
+    const targets: Array<{ sectionId: string; stageId: string; requiredTokens: string[] }> = [
+      {
+        sectionId: 'iec-cp-states',
+        stageId: '3-2',
+        requiredTokens: ['stateDiagram-v2', 'StateA', 'StateB', 'StateC', 'StateE'],
+      },
+      {
+        sectionId: 'iec-fault-latch',
+        stageId: '4-1',
+        requiredTokens: ['stateDiagram-v2', 'Tier1TempFault', 'Tier2FaultLatch'],
+      },
+      {
+        sectionId: 'iec-evse-state-machine',
+        stageId: '5-1',
+        requiredTokens: ['stateDiagram-v2', 'StateA', 'StateB', 'StateC', 'StateF'],
+      },
+    ];
+
+    for (const target of targets) {
+      const section = registry.getManualSection(target.sectionId, target.stageId);
+      expect(section, `${target.sectionId} must exist`).toBeDefined();
+      expect(section!.unlocked).toBe(true);
+      expect(section!.mermaidDiagrams?.length ?? 0).toBeGreaterThanOrEqual(1);
+      const code = section!.mermaidDiagrams![0]!.code;
+      for (const token of target.requiredTokens) {
+        expect(code).toContain(token);
+      }
+    }
+  });
+
+  it('uses pseudocode/structural guidance instead of copy-pasteable C solution code in Tier 3 hints for 1-5 through 2-4', () => {
+    const targetStages = ['1-5', 'ch1-cert', '2-1', '2-2', 'b1', '2-3', '2-4'] as const;
+    const forbiddenPatterns: RegExp[] = [
+      /void\s+ISR_TIM0\s*\(/,
+      /void\s+ISR_ADC0\s*\(/,
+      /void\s+tim0_init_pwm_1khz\s*\(/,
+      /void\s+tim0_set_dc_mode\s*\(/,
+      /void\s+cp_adc_sync_init\s*\(/,
+      /uint32_t\s+hal_status_get_count\s*\(\s*void\s*\)\s*\{/,
+      /while\s*\(\s*\(ADC0->SR\s*&\s*1\)\s*==\s*0\s*\)\s*\{\}/,
+      /if\s*\(\s*pass\s*\)\s*\{\s*gpio_set_status_led/,
+      /volatile\s+uint32_t\s*\*cycle_lo\s*=\s*\(volatile\s+uint32_t\s*\*\)/,
+      /ADC0->CR\s*=\s*\(1u\s*<<\s*6\)\s*\|\s*\(1u\s*<<\s*5\)/,
+    ];
+
+    for (const stageId of targetStages) {
+      const hints = registry.getHints(stageId);
+      expect(hints, `stage ${stageId} must have 3 hints`).toHaveLength(3);
+      const tier3 = hints[2]!;
+      expect(tier3.tier).toBe(3);
+      expect(tier3.penalty).toBe(0);
+      expect(tier3.body.trim().length).toBeGreaterThan(20);
+      for (const pattern of forbiddenPatterns) {
+        expect(tier3.body, `stage ${stageId} Tier 3 hint must not expose ${pattern}`).not.toMatch(
+          pattern,
+        );
+      }
+    }
+  });
+
+  it('documents INT32_MIN(-2147483648) signed overflow avoidance in C & Build Guide', () => {
+    const section = registry.getManualSection('c-build-stage-2', '1-4');
+    expect(section).toBeDefined();
+    expect(section!.unlocked).toBe(true);
+    const combined = [
+      ...section!.paragraphs,
+      ...(section!.codeExamples ?? []).map((e) => `${e.label}\n${e.code}`),
+    ].join('\n');
+    expect(combined).toContain('INT32_MIN');
+    expect(combined).toContain('-2147483648');
+    expect(combined).toContain('uint32_t');
+  });
 });

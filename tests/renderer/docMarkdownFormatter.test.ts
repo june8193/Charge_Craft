@@ -18,6 +18,12 @@ describe('docMarkdownFormatter', () => {
       summary: 'GPIO 핀 방향과 출력을 제어합니다.',
       keywords: ['GPIO', 'DIR', 'OUT'],
       paragraphs: ['첫 번째 본문 단락입니다.', '두 번째 본문 단락입니다.'],
+      mermaidDiagrams: [
+        {
+          label: 'GPIO 상태 전이도',
+          code: 'stateDiagram-v2\n  [*] --> Input\n  Input --> Output : DIR=1',
+        },
+      ],
       codeExamples: [
         {
           label: 'C 예제',
@@ -65,6 +71,9 @@ describe('docMarkdownFormatter', () => {
     expect(md).toContain('# 3. GPIO — 범용 입출력');
     expect(md).toContain('GPIO 핀 방향과 출력을 제어합니다.');
     expect(md).toContain('첫 번째 본문 단락입니다.\n\n두 번째 본문 단락입니다.');
+    expect(md).toContain(
+      '## GPIO 상태 전이도\n```mermaid\nstateDiagram-v2\n  [*] --> Input\n  Input --> Output : DIR=1\n```',
+    );
     expect(md).toContain('## C 예제\n```c\nGPIO->DIR |= (1u << 1);\nGPIO->OUT |= (1u << 1);\n```');
     expect(md).toContain('## Makefile 설정\n```makefile\nCFLAGS += -Wall -O2\n```');
     expect(md).toContain('## Memory Map');

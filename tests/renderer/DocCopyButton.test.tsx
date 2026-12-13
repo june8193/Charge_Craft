@@ -7,6 +7,11 @@ import {
   SectionDetailView,
 } from '../../src/renderer/workbench/FloatingDatasheet';
 import {
+  MERMAID_DEBOUNCE_MS,
+  MermaidRendererContext,
+} from '../../src/renderer/workbench/MermaidDiagramView';
+import type { MermaidRenderer } from '../../src/renderer/workbench/mermaidRenderer';
+import {
   formatConceptEntryToMarkdown,
   formatManualSectionToMarkdown,
 } from '../../src/renderer/workbench/docMarkdownFormatter';
@@ -145,5 +150,52 @@ describe('Docs & Help copy all button', () => {
     });
 
     expect(copyBtn).toHaveTextContent(/^전체 복사$/);
+  });
+
+  it('renders MermaidDiagramView for section.mermaidDiagrams and includes them in markdown copy', async () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    mockClipboard(writeText);
+
+    const renderMock = vi.fn(
+      async (def: string) => `<svg data-testid="manual-mermaid-svg" data-def="${def.length}"></svg>`,
+    );
+    const mockRenderer: MermaidRenderer = {
+      render: renderMock,
+      clearCache: vi.fn(),
+    };
+
+    const registry = new CurriculumRegistry();
+    const section = {
+      ...registry.getManualSection('mcu-gpio', '0-1')!,
+      mermaidDiagrams: [
+        {
+          label: '테스트 상태 머신',
+          code: 'stateDiagram-v2\n  [*] --> Ready',
+        },
+      ],
+    };
+
+    render(
+      <MermaidRendererContext.Provider value={mockRenderer}>
+        <SectionDetailView section={section} />
+      </MermaidRendererContext.Provider>,
+    );
+
+    expect(screen.getByText('테스트 상태 머신')).toBeInTheDocument();
+    expect(screen.getByTestId('mermaid-viewport')).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(MERMAID_DEBOUNCE_MS);
+    });
+
+    expect(renderMock).toHaveBeenCalledWith('stateDiagram-v2\n  [*] --> Ready');
+    expect(screen.getByTestId('manual-mermaid-svg')).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('doc-copy-all-btn'));
+      await Promise.resolve();
+    });
+    expect(writeText).toHaveBeenCalledWith(formatManualSectionToMarkdown(section));
   });
 });

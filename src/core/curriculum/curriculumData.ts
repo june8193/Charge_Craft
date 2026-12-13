@@ -54,6 +54,7 @@ export interface ManualSection {
   summary: string;
   keywords: readonly string[];
   paragraphs: readonly string[];
+  mermaidDiagrams?: readonly { label: string; code: string }[];
   codeExamples?: readonly { label: string; code: string }[];
   memoryMap?: readonly MemoryMapRegion[];
   registers?: readonly RegisterSpec[];
@@ -883,6 +884,29 @@ int main(void) {
       '스파이크 글리치 디바운싱: 단발/단기(예: 200 µs) CP 스파이크에 오트립하지 않도록 최소 3회 연속 1 kHz PWM 주기(>= 3 ms) 동안 동일 결함이 유지될 때만 결함으로 확정하세요.',
       '차량 다이오드(D1) 감시: PWM 음의 반주기(TIM0 Compare 이후 정착 구간)가 정상적인 -12V(-8000 mV 미만)로 떨어지지 않고 양전압(D1 단락)으로 유지되면 즉시 충전을 거부(CONTACTOR_COIL OFF, FAULT_LED ON)해야 합니다.',
     ],
+    mermaidDiagrams: [
+      {
+        label: 'IEC 61851-1 Control Pilot 상태 전이도',
+        code: [
+          'stateDiagram-v2',
+          '  [*] --> StateA',
+          '  StateA : State A (+12V, PWM OFF, COIL OFF)',
+          '  StateB : State B (+9V, 1kHz PWM ON, COIL OFF)',
+          '  StateC : State C (+6V & D1 -12V, COIL ON)',
+          '  StateE : State E / 비규격 (0V / +3V / D1 단락)',
+          '  StateF : State F (-12V DC_LOW, 영구 폴트)',
+          '  StateA --> StateB : +9V (차량 연결)',
+          '  StateB --> StateC : +6V & 유효 PP & D1 -12V',
+          '  StateC --> StateB : +9V (S2 개방)',
+          '  StateB --> StateA : +12V (차량 분리)',
+          '  StateC --> StateA : +12V (즉시 차단)',
+          '  StateB --> StateE : 0V / +3V / D1 단락 (>=3ms)',
+          '  StateC --> StateE : 0V / +3V / D1 단락 (>=3ms)',
+          '  StateE --> StateA : +12V 복귀 시 해제',
+          '  StateC --> StateF : 치명적 안전 결함',
+        ].join('\n'),
+      },
+    ],
     codeExamples: [
       {
         label: 'IEC 61851-1 전류 -> PWM CCR(1000분율) 변환',
@@ -927,6 +951,23 @@ int main(void) {
       '1단계 일시 오류(차량/케이블 측): D1 다이오드 단락, 비규격 PP 저항, 비규격 +3V 감지 시 즉시 충전을 차단하고 FAULT_LED를 점등하되, State A(+12V) 및 정상 PP 복귀 시 오류를 해제해 재충전을 허용합니다.',
       '2단계 치명적 안전 결함(영구 Fault Latch): 릴레이 융착, RCD 트립(EXTI), 과전류(> 35 A), 과온도(> 85 °C) 감지 시 즉시 코일 OFF + FAULT_LED ON + TIM0 DC_LOW(-12V, State F)를 유지합니다. 케이블 분리/재연결(A→B→C)을 반복해도 재충전을 절대 불허하며, 오직 MCU 하드웨어 전원 리셋으로만 해제됩니다.',
     ],
+    mermaidDiagrams: [
+      {
+        label: '1단계 일시 오류 vs 2단계 영구 Fault Latch 전이도',
+        code: [
+          'stateDiagram-v2',
+          '  [*] --> Normal',
+          '  Normal : 정상 대기 / 충전 (COIL 제어 허용)',
+          '  Tier1TempFault : 1단계 일시 오류 (COIL OFF, FAULT_LED ON)',
+          '  Tier2FaultLatch : 2단계 영구 Fault Latch (State F -12V 고정)',
+          '  Normal --> Tier1TempFault : D1 단락 / 비규격 PP / +3V',
+          '  Tier1TempFault --> Normal : State A(+12V) & 정상 PP 복귀',
+          '  Normal --> Tier2FaultLatch : 릴레이 융착 / RCD / 과전류 / 과온도',
+          '  Tier1TempFault --> Tier2FaultLatch : 치명적 결함 동시 발생',
+          '  Tier2FaultLatch --> Tier2FaultLatch : 케이블 재연결(A→B→C) 해제 불가',
+        ].join('\n'),
+      },
+    ],
     codeExamples: [
       {
         label: '2단계 영구 Fault Latch 진입 패턴',
@@ -952,6 +993,35 @@ int main(void) {
       '통합 EVSE 상태 머신은 최상단에서 (1) WDT 리셋 여부(SYS->RST_SR.WDT_FLAG) 및 (2) 2단계 영구 Fault Latch(g_permanent_fault)를 우선 검사해, 해당 시 어떠한 CP/PP 입력 변화에도 State F(-12V, COIL OFF, FAULT_LED ON)를 벗어나지 않도록 잠급니다.',
       '정상 동작에서는 CP 전압과 PP 케이블 용량(min(32A, I_PP))에 따라 State A(+12V 대기, PWM OFF) ↔ State B(+9V 차량 연결, 1 kHz PWM ON, COIL OFF) ↔ State C(+6V 충전 중, PWM ON + D1 -12V 확인 후 COIL ON)로 전이합니다.',
       'State E(0V 단락), +3V, D1 단락, 비규격/Open PP 등 1단계 일시 오류는 즉시 COIL OFF로 차단하되, 차량 분리(State A +12V) 복귀 시 일시 오류를 클리어해 다음 B → C 충전을 허용합니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: '통합 EVSE 상태 머신 (WDT · 1단계/2단계 폴트 우선순위)',
+        code: [
+          'stateDiagram-v2',
+          '  [*] --> Boot',
+          '  Boot : 부팅 초기화 (SYS.RST_SR.WDT_FLAG 검사)',
+          '  StateA : State A (+12V 대기, PWM OFF, 일시 오류 클리어)',
+          '  StateB : State B (+9V 차량 연결, 1kHz PWM ON, COIL OFF)',
+          '  StateC : State C (+6V 충전 중, PP 제한, COIL ON)',
+          '  Tier1Fault : 1단계 일시 오류 (COIL OFF, FAULT_LED ON)',
+          '  StateF : State F (-12V, 2단계 영구 Fault Latch)',
+          '  Boot --> StateF : WDT_FLAG == 1',
+          '  Boot --> StateA : 정상 부팅',
+          '  StateA --> StateB : +9V 감지',
+          '  StateB --> StateC : +6V & 유효 PP & D1 -12V',
+          '  StateC --> StateB : +9V (S2 개방)',
+          '  StateB --> StateA : +12V (차량 분리)',
+          '  StateC --> StateA : +12V / PP Open (100ms 내 차단)',
+          '  StateB --> Tier1Fault : State E(0V) / +3V / D1 단락 / 비규격 PP',
+          '  StateC --> Tier1Fault : State E(0V) / +3V / D1 단락 / 비규격 PP',
+          '  Tier1Fault --> StateA : State A(+12V) & 정상 PP 복귀',
+          '  StateA --> StateF : 2단계 치명적 안전 결함',
+          '  StateB --> StateF : 2단계 치명적 안전 결함',
+          '  StateC --> StateF : 융착 / RCD / 과전류 / 과온도',
+          '  Tier1Fault --> StateF : 2단계 치명적 안전 결함',
+        ].join('\n'),
+      },
     ],
   },
 
@@ -1158,11 +1228,16 @@ static inline uint32_t square_u32(uint32_t x) {
     paragraphs: [
       'Build 2단계에서는 #include <mcu.h>로 SYS, GPIO, UART0, ADC0 레지스터 구조체 포인터를 사용할 수 있으며, #include <ch1_contract.h>로 Ch 1 함수 시그니처 계약을 참조할 수 있습니다.',
       '단, 비트필드 마스크(예: TX_READY = 1u << 0)는 mcu.h에 제공되지 않으므로 Virtual MCU Datasheet를 보고 직접 비트 연산으로 작성해야 합니다.',
+      'uart0_put_dec(int32_t v) 구현 시 INT32_MIN(-2147483648) 부호 오버플로 회피 원리: 32비트 부호 있는 정수(int32_t)의 최댓값은 2147483647이므로, v == INT32_MIN일 때 int32_t 상태에서 바로 -v를 취하면 부호 있는 정수 오버플로(UB)가 발생합니다. 음수일 때는 "-"를 출력한 뒤 uint32_t 부호 없는 정수로 변환해(예: (uint32_t)(-(v + 1)) + 1u 또는 0u - (uint32_t)v) 절댓값을 계산해야 모든 32비트 정수를 안전하게 10진 출력할 수 있습니다.',
     ],
     codeExamples: [
       {
         label: 'Build 2단계 헤더 포함 예시',
         code: `#include <mcu.h>\n#include <ch1_contract.h>\n\nwhile ((UART0->SR & 1u) == 0u) {}\nUART0->TXDR = (uint8_t)c;`,
+      },
+      {
+        label: 'INT32_MIN(-2147483648) 안전 절댓값 변환 패턴',
+        code: `// int32_t 상태에서 -v는 v == INT32_MIN일 때 UB(오버플로)\nuint32_t mag = (v < 0) ? (uint32_t)(-(v + 1)) + 1u : (uint32_t)v;`,
       },
     ],
   },
@@ -1759,9 +1834,9 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         title: '3단계: 의사코드 스케치',
         penalty: 0,
         body: [
-          '1) adc0_read_raw(ch): ADC0->CR = (ch & 0xF) | (1 << 4); while ((ADC0->SR & 1) == 0) {} return ADC0->DR & 0xFFF;',
-          '2) adc0_read_cp_mv(): raw = adc0_read_raw(0); return ((int32_t)raw - 2048) * 8;',
-          '3) adc0_read_pp_mv(): return (int32_t)adc0_read_raw(1);',
+          '1) adc0_read_raw(ch): CR에 채널 번호(CH_SEL)와 START 비트를 기록한 뒤 SR.EOC가 1이 될 때까지 대기하고 DR의 하위 12비트 반환',
+          '2) adc0_read_cp_mv(): CH 0 원시값을 int32_t로 변환한 뒤 2048을 빼고 8을 곱해 mV 반환',
+          '3) adc0_read_pp_mv(): CH 1 원시값을 int32_t mV 값으로 그대로 반환',
         ].join('\n'),
       },
     ],
@@ -1830,13 +1905,10 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         title: '3단계: 의사코드 스케치',
         penalty: 0,
         body: [
-          'gpio_set_contactor_coil(false);',
-          'bool aux = gpio_read_aux();',
-          'int32_t cp_mv = adc0_read_cp_mv();',
-          'bool pass = (!aux) && (cp_mv >= 11000 && cp_mv <= 13000);',
-          'if (pass) { gpio_set_status_led(true); gpio_set_fault_led(false); uart0_puts("POST:PASS CP="); uart0_put_dec(cp_mv); uart0_putc(\'\\n\'); }',
-          'else { gpio_set_contactor_coil(false); gpio_set_status_led(false); gpio_set_fault_led(true); uart0_puts("POST:FAIL AUX="); uart0_put_dec(aux ? 1 : 0); uart0_puts(" CP="); uart0_put_dec(cp_mv); uart0_putc(\'\\n\'); }',
-          'return pass;',
+          '1) 코일을 먼저 끈 뒤 gpio_read_aux()와 adc0_read_cp_mv()로 현재 상태 계측',
+          '2) AUX == 0 이고 CP가 11000~13000 mV 범위일 때만 pass 판정',
+          '3) pass이면 STATUS_LED ON / FAULT_LED OFF 후 "POST:PASS CP=<mv>\\n" 출력',
+          '4) 실패 시 COIL OFF / STATUS_LED OFF / FAULT_LED ON 후 "POST:FAIL AUX=<0|1> CP=<mv>\\n" 출력하고 pass 반환',
         ].join('\n'),
       },
     ],
@@ -1898,12 +1970,12 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
       {
         tier: 3,
-        title: '3단계: 수정 스케치',
+        title: '3단계: 의사코드 스케치',
         penalty: 0,
         body: [
-          '// 1) include/hal/board_defs.h 상단/하단에 #ifndef HAL_BOARD_DEFS_H / #define HAL_BOARD_DEFS_H ... #endif',
-          '// 2) include/hal/board_helper.h: #include "hal/board_defs.h" 로 수정하고 #define PREP_CP_SCALE_MV 99u 제거',
-          '// 3) src/prep_lab.c: #include "hal/board_defs.h", #include "hal/board_helper.h" 로 수정',
+          '1) include/hal/board_defs.h: 파일 상·하단을 #ifndef/#define/#endif 헤더 가드로 감싸 중복 정의 방지',
+          '2) include/hal/board_helper.h: -I include 기준 "hal/board_defs.h" 경로로 수정하고 PREP_CP_SCALE_MV를 덮어쓰는 충돌 매크로 제거',
+          '3) src/prep_lab.c: 두 헤더의 #include 경로를 "hal/..." 형태로 통일',
         ].join('\n'),
       },
     ],
@@ -1965,13 +2037,12 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
       {
         tier: 3,
-        title: '3단계: 수정 스케치',
+        title: '3단계: 의사코드 스케치',
         penalty: 0,
         body: [
-          '// include/hal_status.h: extern uint32_t g_hal_duplicate_flag;',
-          '// src/hal_status.c: uint32_t g_hal_duplicate_flag = 1u; uint32_t g_hal_status_count = 0u;',
-          '// hal_status_increment/reset에서 s_hal_internal_steps와 g_hal_status_count 함께 갱신',
-          '// uint32_t hal_status_get_count(void) { return s_hal_internal_steps; } (static 제거)',
+          '1) include/hal_status.h: 전역 변수 정의(초기값 포함)를 제거하고 extern 선언만 남겨 duplicate symbol 해소',
+          '2) src/hal_status.c: 전역 변수 단일 정의를 배치하고, 내부 카운터 증감/리셋 시 g_hal_status_count를 함께 갱신',
+          '3) 외부에서 호출하는 hal_status_get_count()의 static 한정자를 제거하고, Build Pipeline에서 두 .c 파일이 모두 링크되도록 확인',
         ].join('\n'),
       },
     ],
@@ -2028,9 +2099,9 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
       {
         tier: 3,
-        title: '3단계: 수정 스케치',
+        title: '3단계: 의사코드 스케치',
         penalty: 0,
-        body: 'volatile uint32_t *cycle_lo = (volatile uint32_t *)B1_SYS_CYCLE_LO_ADDR;',
+        body: 'src/b1_volatile.c에서 SYS->CYCLE_LO 주소를 가리키는 포인터 타입에 volatile 한정자를 추가해, -O2 최적화에서도 매 루프마다 실제 메모리 주소를 다시 읽도록 강제하세요.',
       },
     ],
   },
@@ -2091,12 +2162,12 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
       {
         tier: 3,
-        title: '3단계: 수정 스케치',
+        title: '3단계: 의사코드 스케치',
         penalty: 0,
         body: [
-          'void ISR_TIM0(void) { if (TIM0->SR & 1u) { TIM0->SR = 1u; s_tim0_ticks++; } IRQ_CTRL->IPR = 1u; }',
-          'void tim0_init_pwm_1khz(uint16_t d) { TIM0->PSC = 9u; TIM0->ARR = 1000u; tim0_set_duty_permille(d); TIM0->SR = 3u; TIM0->IER = 1u; IRQ_CTRL->IER |= 1u; TIM0->CR = 0x3u; __enable_irq(); }',
-          'void tim0_set_dc_mode(bool low_level) { TIM0->CR = low_level ? (1u << 4) : 0u; }',
+          '1) ISR_TIM0: TIM0->SR 업데이트 플래그 확인 후 TIM0->SR과 IRQ_CTRL->IPR의 해당 비트를 각각 1 쓰기(W1C)로 클리어하고 volatile 틱 증가',
+          '2) tim0_init_pwm_1khz: PSC=9, ARR=1000 설정 후 듀티(CCR) 반영, 플래그 클리어, TIM0->IER 및 IRQ_CTRL->IER 활성화, TIM0->CR(EN|PWM_EN) 설정 후 전역 인터럽트 허용',
+          '3) tim0_set_dc_mode: low_level 여부에 따라 PWM_EN을 끄고 DC_LOW 비트를 설정/해제해 -12V/+12V 고정 출력 전환',
         ].join('\n'),
       },
     ],
@@ -2158,11 +2229,11 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
       {
         tier: 3,
-        title: '3단계: 수정 스케치',
+        title: '3단계: 의사코드 스케치',
         penalty: 0,
         body: [
-          'void ISR_ADC0(void) { int32_t mv = ((int32_t)(ADC0->DR & 0x0FFFu) - 2048) * 8; if (TIM0->CNT < TIM0->CCR) s_pos_peak_mv = mv; else s_neg_peak_mv = mv; s_sample_count++; IRQ_CTRL->IPR = (1u << 1); }',
-          'void cp_adc_sync_init(uint16_t d) { TIM0->PSC = 9u; TIM0->ARR = 1000u; TIM0->CCR = (d > 1000u ? 1000u : d); TIM0->SR = 3u; ADC0->CR = (1u << 6) | (1u << 5); IRQ_CTRL->IER |= (1u << 1); TIM0->CR = (3u << 2) | 0x3u; __enable_irq(); }',
+          '1) cp_adc_sync_init: TIM0를 1 kHz PWM + TRGO_MODE(Update+Compare)로 설정하고, ADC0->CR에 TRIG_SRC=TIM0_TRGO, EOCIE=1 및 IRQ_CTRL->IER ADC0 비트를 활성화한 뒤 전역 인터럽트 허용',
+          '2) ISR_ADC0: ADC0->DR 12비트 값을 mV로 환산한 뒤 현재 위상(TIM0->CNT < TIM0->CCR)에 따라 양(+)/음(-) 피크 변수에 분리 기록하고 샘플 카운터 증가 후 IRQ_CTRL->IPR ADC0 비트를 W1C 클리어',
         ].join('\n'),
       },
     ],

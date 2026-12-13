@@ -12,6 +12,12 @@ import {
   formatConceptEntryToMarkdown,
   formatManualSectionToMarkdown,
 } from './docMarkdownFormatter';
+import {
+  clampMermaidZoom,
+  MERMAID_ZOOM_STEP,
+  MermaidDiagramView,
+  type DiagramPan,
+} from './MermaidDiagramView';
 
 function CopyDocButton({
   resetKey,
@@ -143,6 +149,57 @@ interface FloatingDatasheetProps {
   onSelectConcept?: (conceptId: string) => void;
 }
 
+function ManualMermaidBlock({ label, code }: { label: string; code: string }) {
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<DiagramPan>({ x: 0, y: 0 });
+
+  const handleResetView = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  };
+
+  return (
+    <div className="cc-ds-mermaid-block" data-testid="manual-mermaid-block">
+      <div className="cc-ds-mermaid-header">
+        <span className="cc-ds-code-label">{label}</span>
+        <div className="cc-mermaid-zoom-group" role="group" aria-label="다이어그램 줌 컨트롤">
+          <button
+            type="button"
+            className="cc-codeblock-btn"
+            aria-label="축소"
+            onClick={() => setZoom((prev) => clampMermaidZoom(prev - MERMAID_ZOOM_STEP))}
+          >
+            -
+          </button>
+          <button
+            type="button"
+            className="cc-codeblock-btn cc-mermaid-zoom-reset"
+            aria-label="뷰 리셋 (100%)"
+            onClick={handleResetView}
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            type="button"
+            className="cc-codeblock-btn"
+            aria-label="확대"
+            onClick={() => setZoom((prev) => clampMermaidZoom(prev + MERMAID_ZOOM_STEP))}
+          >
+            +
+          </button>
+        </div>
+      </div>
+      <MermaidDiagramView
+        code={code}
+        zoom={zoom}
+        pan={pan}
+        onZoomChange={setZoom}
+        onPanChange={setPan}
+      />
+    </div>
+  );
+}
+
 export function SectionDetailView({
   section,
   relatedSection,
@@ -200,6 +257,14 @@ export function SectionDetailView({
           </button>
         </div>
       )}
+
+      {section.mermaidDiagrams?.map((diagram) => (
+        <ManualMermaidBlock
+          key={`${section.id}:${diagram.label}`}
+          label={diagram.label}
+          code={diagram.code}
+        />
+      ))}
 
       {section.codeExamples?.map((example) => (
         <div key={example.label} className="cc-ds-code-block">

@@ -30,6 +30,12 @@ export function formatManualSectionToMarkdown(section: ManualSection): string {
     blocks.push(paragraph);
   }
 
+  if (section.mermaidDiagrams) {
+    for (const diagram of section.mermaidDiagrams) {
+      blocks.push(`## ${diagram.label}\n\`\`\`mermaid\n${diagram.code}\n\`\`\``);
+    }
+  }
+
   if (section.codeExamples) {
     for (const example of section.codeExamples) {
       blocks.push(formatCodeBlock(example.label, example.code));
