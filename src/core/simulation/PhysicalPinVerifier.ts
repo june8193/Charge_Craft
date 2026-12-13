@@ -1839,6 +1839,19 @@ const STAGE_6_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
           canTxContains: [{ id: 0x210, dlc: 9 }],
         },
       },
+      {
+        inputs: {
+          evseCpDutyPermille: 533,
+          canRxFrames: makeEvccVcuBmsFrames(1),
+        },
+        runCycles: 120_000,
+        observe: {
+          s2SwitchOn: true,
+          inletLocked: true,
+          faultLedOn: false,
+          canTxContains: [{ id: 0x210, dlc: 9 }],
+        },
+      },
     ],
   },
 ];
@@ -2178,6 +2191,19 @@ function stepAndCheckExecutionStatus(
 
 const WINDOW_SAMPLE_CYCLES = 1000;
 
+function matchesDataSlice(
+  dataBytes: readonly number[],
+  slice?: { offset: number; bytes: readonly number[] },
+): boolean {
+  if (!slice) return true;
+  for (let i = 0; i < slice.bytes.length; i++) {
+    if (dataBytes[slice.offset + i] !== slice.bytes[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function checkCanTxObservation(
   session: SimulationSession,
   observe: PhysicalPinObservation,
@@ -2215,12 +2241,8 @@ function checkCanTxObservation(
             }
           }
         }
-        if (expected.dataSlice) {
-          for (let i = 0; i < expected.dataSlice.bytes.length; i++) {
-            if (f.dataBytes[expected.dataSlice.offset + i] !== expected.dataSlice.bytes[i]) {
-              return false;
-            }
-          }
+        if (!matchesDataSlice(f.dataBytes, expected.dataSlice)) {
+          return false;
         }
         if (expected.e2eOk && (!f.e2e?.crcOk || (f.e2e.deltaAc !== null && f.e2e.deltaAc !== 1))) {
           return false;
@@ -2263,13 +2285,7 @@ function checkPlcTxObservation(
         if (expected.minLength !== undefined && f.length < expected.minLength) return false;
         if (expected.maxLength !== undefined && f.length > expected.maxLength) return false;
         if (expected.etherType !== undefined && f.etherType !== expected.etherType) return false;
-        if (expected.dataSlice) {
-          for (let i = 0; i < expected.dataSlice.bytes.length; i++) {
-            if (f.dataBytes[expected.dataSlice.offset + i] !== expected.dataSlice.bytes[i]) {
-              return false;
-            }
-          }
-        }
+        if (!matchesDataSlice(f.dataBytes, expected.dataSlice)) return false;
         return true;
       });
       if (!matched) {
