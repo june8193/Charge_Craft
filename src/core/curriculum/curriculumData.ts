@@ -2006,6 +2006,67 @@ void plc0_send_frame(const uint8_t *buf, uint32_t len) {
       },
     ],
   },
+  {
+    id: 'plc-mme-0x88e1',
+    tabId: 'iec',
+    title: 'Ethernet II & HomePlug GreenPHY MME (0x88E1) 프레임 규격',
+    unlocked: false,
+    unlockedFromStage: '6-2',
+    unlockMilestone: 'Stage 6-2 진입 시 해금',
+    summary:
+      'ISO 15118-3 SLAC 제어 프레임은 14B Ethernet II 헤더(EtherType 0x88E1 Big-Endian) 뒤에 HomePlug GreenPHY MME 헤더(MMV=0x01, MMTYPE Little-Endian, FMI 2B)가 이어지는 혼합 엔디안 구조를 사용합니다.',
+    keywords: [
+      '0x88e1',
+      'ethernet ii',
+      'homeplug',
+      'mme',
+      'mmv',
+      'mmtype',
+      'fmi',
+      'big-endian',
+      'little-endian',
+      'mixed endian',
+      '6-2',
+    ],
+    paragraphs: [
+      '왜 혼합 엔디안(Mixed-Endian)을 이해해야 하는가? 표준 Ethernet II의 EtherType 필드(Byte[12..13])는 네트워크 바이트 순서(Big-Endian: 0x88, 0xE1)인 반면, HomePlug AV/GreenPHY MME 헤더의 MMTYPE 필드(Byte[15..16])는 Little-Endian(하위 바이트 먼저: 예 0x6064 → 0x64, 0x60)으로 인코딩됩니다. 바이트 순서를 혼동하면 SLAC 메시지를 전혀 해석할 수 없습니다.',
+      'L2 / MME 바이트 오프셋 및 혼합 엔디안 표 (1차 출처: ISO 15118-3 Annex A, open-plc-utils, EVerest/libslac): Byte[0..5] Dst MAC(6B) | Byte[6..11] Src MAC(6B) | Byte[12..13] EtherType=0x88E1(BE) | Byte[14] MMV=0x01(1B) | Byte[15..16] MMTYPE(LE, bits[1:0]: 00=.REQ, 01=.CNF, 10=.IND, 11=.RSP) | Byte[17..18] FMI(LE, 2B, 단편화 없을 시 0x0000) | Byte[19..len-1] MME Payload (최소 L2 길이 60B 미만은 0x00 패딩).',
+      '비규격 프레임 방어 규칙: 수신 길이(len)가 60B 미만이거나 1518B를 초과하면 무시합니다. EtherType이 0x88E1이 아닌 프레임(예: 0x0800 IPv4, 0x86DD IPv6)이나 MMV != 0x01 프레임도 MME 파서가 폐기(Drop)해야 하며, 절대 잘못된 응답을 송신하지 마세요.',
+      '유니캐스트 응답 조립 규칙: 유효한 MME .REQ 프레임((mmtype & 0x0003) == 0x0000)을 수신하면, 응답 프레임의 Dst MAC에 수신 프레임의 Src MAC(SECC MAC)을 복사하고, Src MAC에는 EVCC 자신의 MAC을 넣으며, MMTYPE은 .CNF((mmtype & 0xFFFC) | 0x0001)로 바꿔 60B 이상 L2 프레임으로 송신합니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'Ethernet II (BE) + HomePlug MME (LE) 혼합 엔디안 파싱 & 응답 흐름',
+        code: `flowchart LR
+  RX["PLC0 RX 프레임 (60..1518B)"] --> CHK1{"len 60..1518 & EtherType == 0x88E1 (BE)?"}
+  CHK1 -->|"No"| DROP["무시 (Drop)"]
+  CHK1 -->|"Yes"| CHK2{"MMV == 0x01 & (MMTYPE LE & 0x3) == .REQ?"}
+  CHK2 -->|"No"| DROP
+  CHK2 -->|"Yes"| RSP["Dst=RxSrc · Src=EVCC_MAC · MMTYPE=.CNF (LE) 조립 송신"]`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'Ethernet II (0x88E1 BE) + HomePlug MME (MMTYPE LE) 파싱 및 유니캐스트 .CNF 응답 예제',
+        code: `#include <stdint.h>
+
+static inline uint16_t read_u16_be(const uint8_t *p) {
+  return ((uint16_t)p[0] << 8) | (uint16_t)p[1];
+}
+static inline uint16_t read_u16_le(const uint8_t *p) {
+  return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+static inline void write_u16_be(uint8_t *p, uint16_t v) {
+  p[0] = (uint8_t)(v >> 8);
+  p[1] = (uint8_t)(v & 0xFFu);
+}
+static inline void write_u16_le(uint8_t *p, uint16_t v) {
+  p[0] = (uint8_t)(v & 0xFFu);
+  p[1] = (uint8_t)(v >> 8);
+}`,
+      },
+    ],
+  },
 ];
 
 export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
@@ -3887,6 +3948,68 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  '6-2': {
+    id: '6-2',
+    chapterId: 'ch6',
+    scenarioRev: 1,
+    title: '6-2. Ethernet II & HomePlug MME(0x88E1) 코덱',
+    starterFiles: {},
+    defaultManualSectionId: 'plc-mme-0x88e1',
+    intro: {
+      headline: 'Ethernet II(0x88E1 BE) & HomePlug MME(MMTYPE LE) 코덱',
+      oneLiner: '혼합 엔디안 L2/MME 헤더를 파싱·직렬화해 유니캐스트 .CNF 응답을 조립하고 비규격 EtherType·MMV·손상 길이를 방어합니다.',
+      bullets: [
+        '14B Ethernet II 헤더(EtherType 0x88E1 Big-Endian) 및 HomePlug MME 헤더(MMV=0x01, MMTYPE LE, FMI) 파싱',
+        'SECC의 .REQ 프레임 수신 시 Src MAC을 Dst MAC으로 복사한 유니캐스트 .CNF 응답 프레임 직렬화',
+        '타 EtherType(0x0800/0x86DD), 비규격 MMV(!=0x01), 손상 길이(<60B / >1518B) 무시 및 AC 완속 비회귀',
+      ],
+      goal: '혼합 엔디안 0x88E1 MME 코덱과 비규격 프레임 방어를 구현하세요.',
+    },
+    functionStub: [
+      '// 권장 모듈 분리: include/mme.h + src/mme.c (Makefile SRCS 등록)',
+      'int mme_parse_and_build_cnf(const uint8_t *rx, uint32_t rx_len, const uint8_t *our_mac, uint8_t *tx_out, uint32_t *tx_len);',
+    ].join('\n'),
+    briefing: {
+      context:
+        '6-1에서 PLC0 L2 원시 프레임 FIFO를 개통했습니다. 이제 6-3 SLAC 핸드셰이크를 시작하기 전에, 전력선 위를 오가는 다양한 이더넷 프레임 속에서 HomePlug GreenPHY 관리 프레임(0x88E1)만 정확히 골라내어 해석하고 응답을 조립하는 L2/MME 코덱 모듈이 필요합니다.',
+      summary:
+        '14바이트 Ethernet II 헤더(EtherType 0x88E1 Big-Endian)와 HomePlug MME 헤더(MMV=0x01, MMTYPE Little-Endian, FMI 2B)를 파싱·직렬화하여 유효한 .REQ 요청에 유니캐스트 .CNF 응답을 송신하고, 타 EtherType·비규격 MMV·손상 길이 프레임은 무시하도록 구현하세요.',
+      constraints: [
+        'Byte[12..13] EtherType은 Big-Endian(0x88, 0xE1), Byte[15..16] MMTYPE은 Little-Endian(하위 바이트 먼저)입니다.',
+        'EtherType != 0x88E1, MMV != 0x01, 길이 < 60B 또는 > 1518B 프레임은 반드시 무시하고 송신하지 마세요.',
+        '유효한 .REQ((mmtype & 0x3) == 0) 프레임에는 Dst MAC = 수신 Src MAC, Src MAC = EVCC MAC, MMTYPE = (mmtype & ~0x3) | 0x1(.CNF)로 유니캐스트 응답을 조립하세요.',
+        'CP 10~96% AC 완속 모드 비회귀를 유지하세요.',
+      ],
+    },
+    checklist: [
+      { id: '6-2-mme-unicast', label: '0x88E1(BE) + MME(MMV=0x01, MMTYPE LE) 유니캐스트 .CNF 응답 조립' },
+      { id: '6-2-invalid-drop', label: '타 EtherType(0x0800/0x86DD)·비규격 MMV·손상 길이 무시' },
+      { id: '6-2-mixed-endian-ac', label: '다중 MMTYPE 혼합 엔디안 변환 및 CP 10~96% AC 완속 비회귀' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 혼합 엔디안 경계 확인',
+        penalty: 0,
+        manualSectionId: 'plc-mme-0x88e1',
+        body: 'Ethernet II EtherType(Byte[12..13])은 Big-Endian((buf[12]<<8)|buf[13])으로 0x88E1인지 확인하고, MME MMTYPE(Byte[15..16])과 FMI(Byte[17..18])는 Little-Endian(buf[15]|(buf[16]<<8))으로 읽어야 합니다.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 비규격 프레임 조기 차단 조건',
+        penalty: 0,
+        manualSectionId: 'plc-mme-0x88e1',
+        body: '수신 프레임에서 len < 60 || len > 1518, ethertype != 0x88E1, mmv != 0x01, (mmtype & 0x3) != 0 조건 중 하나라도 해당하면 즉시 return하여 TX_FIFO에 아무것도 쓰지 마세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 유니캐스트 .CNF 응답 프레임 조립 의사코드',
+        penalty: 0,
+        manualSectionId: 'plc-mme-0x88e1',
+        body: 'memcpy(tx+0, rx+6, 6); memcpy(tx+6, our_mac, 6); write_u16_be(tx+12, 0x88E1); tx[14]=0x01; write_u16_le(tx+15, (mmtype & 0xFFFCu) | 0x0001u); write_u16_le(tx+17, fmi); memcpy(tx+19, rx+19, rx_len-19); 후 plc_send_l2(tx, rx_len)를 호출하세요.',
+      },
+    ],
+  },
 };
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
@@ -3966,6 +4089,7 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
     subtitle: 'CP 5% HLC 분기, PLC0 L2 Ethernet FIFO, 0x88E1 MME 코덱 및 SLAC Initiator',
     nodes: [
       { id: '6-1', title: '6-1. 🔒 CP 5% HLC 분기 & PLC0 L2 FIFO', chapterId: 'ch6', unlockMilestone: 'Ch 5 AC 인증 시 해금', requires: ['ch5-cert'] },
+      { id: '6-2', title: '6-2. 🔒 Ethernet II & HomePlug MME(0x88E1)', chapterId: 'ch6', unlockMilestone: '6-1 클리어 시 해금', requires: ['6-1'] },
     ],
   },
 ];

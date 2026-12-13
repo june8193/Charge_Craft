@@ -759,4 +759,32 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     example: 'PLC0->TX_LEN = 60u; for (i = 0; i < 15u; i++) PLC0->TX_FIFO = words[i];',
     relatedManualSectionId: 'mcu-plc0',
   },
+  {
+    id: 'concept-ethertype-0x88e1',
+    title: 'EtherType 0x88E1 (HomePlug AV / GreenPHY)',
+    matchPatterns: ['0x88E1', 'EtherType', 'Ethernet II'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '6-2',
+    stageIds: ['6-2'],
+    shortSummary: '14바이트 Ethernet II 헤더의 Byte[12..13]에 Big-Endian(0x88, 0xE1)으로 기록되어 이 프레임이 HomePlug GreenPHY 관리 메시지(MME)임을 알리는 프로토콜 식별자입니다.',
+    analogy: '편지 봉투 겉면에 적힌 "전력선 모뎀 관리용(0x88E1)" 우편 분류 코드와 같습니다.',
+    inGameContext:
+      'EVCC는 수신한 L2 프레임의 EtherType이 0x88E1이 아니면(예: 0x0800 IPv4, 0x86DD IPv6) MME 파서에서 즉시 무시해야 합니다.',
+    example: 'uint16_t ethertype = ((uint16_t)rx[12] << 8) | rx[13]; if (ethertype != 0x88E1u) return;',
+    relatedManualSectionId: 'plc-mme-0x88e1',
+  },
+  {
+    id: 'concept-homeplug-mme',
+    title: 'HomePlug MME (MMV · MMTYPE · FMI)',
+    matchPatterns: ['MME', 'MMV', 'MMTYPE', 'FMI'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '6-2',
+    stageIds: ['6-2'],
+    shortSummary: 'Ethernet II 페이로드의 선두 5바이트(MMV=0x01 1B, MMTYPE Little-Endian 2B, FMI Little-Endian 2B)로 구성된 HomePlug GreenPHY 관리 메시지 헤더입니다.',
+    analogy: '양식 서류 상단의 "양식 버전(MMV) · 요청/응답 종류(MMTYPE) · 페이지 번호(FMI)" 머리말과 같습니다.',
+    inGameContext:
+      'EtherType은 Big-Endian이지만 MMTYPE은 Little-Endian이며 하위 2비트([1:0])가 00=.REQ, 01=.CNF, 10=.IND, 11=.RSP를 뜻합니다.',
+    example: 'uint16_t mmtype = (uint16_t)rx[15] | ((uint16_t)rx[16] << 8);',
+    relatedManualSectionId: 'plc-mme-0x88e1',
+  },
 ];

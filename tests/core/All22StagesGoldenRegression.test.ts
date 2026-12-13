@@ -18,7 +18,7 @@ describe('All 28 Stages Deterministic Golden Firmware E2E Regression Suite', () 
     const registry = new CurriculumRegistry();
     const playableStages = registry.getPlayableStageIds();
 
-    expect(playableStages).toHaveLength(28);
+    expect(playableStages).toHaveLength(29);
     expect(playableStages).toContain('0-1');
     expect(playableStages).toContain('1-1');
     expect(playableStages).toContain('b1');

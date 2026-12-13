@@ -135,6 +135,7 @@ const ACTIVE_PLAYABLE_STAGES = new Set<StageId>([
   '5-3',
   'ch5-cert',
   '6-1',
+  '6-2',
 ]);
 
 function hasStageOrHigherProgress(

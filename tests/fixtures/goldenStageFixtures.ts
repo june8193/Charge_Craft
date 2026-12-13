@@ -599,6 +599,8 @@ void b4_extract_unaligned(const uint8_t *rx_buf_at_offset1, B4DecodedFrame *out)
       return createCh5GoldenProject();
     case '6-1':
       return createCh6GoldenProject();
+    case '6-2':
+      return createCh6GoldenProject({ mmeCodec: true });
     default:
       throw new Error(`No golden firmware fixture configured for stage: ${stageId}`);
   }

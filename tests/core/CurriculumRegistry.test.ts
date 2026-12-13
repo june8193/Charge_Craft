@@ -459,7 +459,7 @@ describe('CurriculumRegistry', () => {
       b4: { status: 'cleared' },
     } as const;
     for (const tab of registry.getManualTabs().filter((t) => t.id !== 'concepts')) {
-      const sections = registry.getManualSectionsByTab(tab.id, '6-1', allBonusCleared);
+      const sections = registry.getManualSectionsByTab(tab.id, '6-2', allBonusCleared);
       expect(sections.length).toBeGreaterThan(0);
       expect(sections.every((s) => s.unlocked && !s.title.includes('🔒'))).toBe(true);
     }
@@ -540,7 +540,7 @@ describe('CurriculumRegistry', () => {
     expect(uartConceptAt14?.displayTitle).not.toContain('🔒');
 
     // Ch 6 + cleared bonus stages unlocks 100% of concepts
-    const allAtCh6 = registry.getConceptEntries('6-1', 'all', {
+    const allAtCh6 = registry.getConceptEntries('6-2', 'all', {
       b1: { status: 'cleared' },
       b2: { status: 'cleared' },
       b3: { status: 'cleared' },
