@@ -5,6 +5,22 @@
 
 ---
 
+## [2.9.0] - 2026-12-13
+
+### Added
+- **Reference Manual 인라인 Mermaid 상태 전이 다이어그램**: `ManualSection`에 선택적 Mermaid 다이어그램 스키마를 도입하고 공용 `MermaidZoomControls`와 함께 인라인 렌더링 및 Markdown 복사(` ```mermaid `)를 지원하며, `iec-cp-states`·`iec-fault-latch`·`iec-evse-state-machine` 섹션에 IEC 상태 전이도를 수록 ([상세 스펙](.backlog/done/stage-design-audit-fixes/spec.md))
+- **Mission Briefing 동적 데이터시트 퀵링크**: `MissionBriefingPanel` 하단 데이터시트 바로가기 버튼이 항상 GPIO 문서로 고정되지 않고 각 스테이지의 `defaultManualSectionId`에 맞는 문서 라벨과 딥링크를 동적으로 표시·이동하도록 개선 ([상세 스펙](.backlog/done/stage-design-audit-fixes/spec.md))
+
+### Changed
+- **Stage `3-1` 1축 정합화 및 힌트·가이드 정비**: `3-1` 검증 시나리오와 브리핑·체크리스트에서 미해금 IEC `State C` 규칙을 제거해 `Makefile` SSOT·`stale .o` 1축(1 kHz PWM·`STATUS_LED`)에 집중하고 `scenarioRev: 2`로 상향했으며, `1-5`~`2-4` 7개 스테이지의 3단계 힌트를 의사코드 스케치로 통일하고 `C & Build Guide`에 `uart0_put_dec` `INT32_MIN` 부호 오버플로 회피 가이드를 보강 ([상세 스펙](.backlog/done/stage-design-audit-fixes/spec.md))
+- **점진적 골든 시드 분리 및 블라인드 플레이테스트 하네스 강화**: 챕터 단위 골든 시드를 중간 스테이지·`ch5-cert`별 점진적 시드로 분리해 `--seed-stage <id>` 진입 시 모든 스테이지가 미해결 상태로 시작되도록 보장 ([상세 스펙](.backlog/done/stage-design-audit-fixes/spec.md))
+
+### Fixed
+- **Ch 1 누적 회귀 오경보 해소**: `1-4`~`ch1-cert`에서 `<mcu.h>` 포함 펌웨어를 검증·회귀 재검사할 때 최고 해금 스테이지의 `overlayStageId`를 적용해 선행 `1-1`~`1-3`에서 헤더 불일치로 영구 `needs_reverify` 경고가 발생하던 문제 수정 ([상세 스펙](.backlog/done/stage-design-audit-fixes/spec.md))
+- **Bonus `b2` Makefile 링크 검증 및 검증 시나리오 허점 보강**: `b2`에서 `src/b2_sram_lab.c` 링크 누락 시 즉시 PASS되던 버그를 차단하고, `3-2`·`ch3-cert`의 200 µs CP 글리치 시나리오가 디바운싱 없는 오답을 확실히 실패 처리하도록 관찰 구간을 확장했으며, `ch4-cert`에 1단계 일시 오류 `State A` 복구 검증 시나리오를 추가(`scenarioRev: 2`) ([상세 스펙](.backlog/done/stage-design-audit-fixes/spec.md))
+- **커리큘럼 오기 수정 및 보너스·FPU 해금 격리**: `ch2-cert` 힌트 파일명·`testbed-1-1` 제목·Ch 4 제목·Explorer 잠긴 `Makefile` 라벨 오기 4건을 수정하고, 보너스 스테이지(`b1`~`b3`) 전용 매뉴얼·개념·FPU 옵션이 선형 `rank`로 누수 해금되지 않도록 격리했으며 `1-5` `concept-soft-float` 딥링크가 해금된 `c-fpu-guide`를 열도록 정합화 ([상세 스펙](.backlog/done/stage-design-audit-fixes/spec.md))
+- **오버레이 클리핑 및 Stage `0-1` 스포트라이트 배치 수정**: `TechTreeOverlay`와 `BuildPipelineOverlay`를 `.cc-docked-body` 내부(`inset: 0`)에 수용해 상단 헤더 클리핑·하단 스트립 노출을 제거하고, `SpotlightOverlay` 말풍선 실측 크기 측정과 최소 겹침 배치를 적용해 4·5단계 컷아웃 겹침 및 뷰포트 클리핑을 해소 ([상세 스펙](.backlog/done/stage-design-audit-fixes/spec.md))
+
 ## [2.8.1] - 2026-12-13
 
 ### Fixed
