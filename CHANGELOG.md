@@ -5,6 +5,25 @@
 
 ---
 
+## [2.8.0] - 2026-12-13
+
+### Added
+- **마크다운 설계 메모 워크스페이스(`docs/`) · 2모드 에디터 · 인라인 Mermaid 다이어그램**: C 빌드 파이프라인과 마일스톤 스냅샷에서 완전히 격리된 보호 폴더 `docs/`와 초기 `docs/memo.md` 시드를 신설하고, Tiptap v3 기반 `위지윅`/`Raw` 2모드 마크다운 에디터(서식 툴바·GFM 표 컨텍스트 편집), 다크 테마 인라인 Mermaid 다이어그램 블록(`DOMPurify`·줌/팬/리사이즈·문법 오류 직전 SVG 보존), 전체 파일 검색(`Raw` 자동 점프) 및 보조 창 팝아웃 양방향 동기화를 통합 ([상세 스펙](.backlog/done/markdown-memo-editor-docs/spec.md))
+- **Testbed Verify 실시간 진행률 · 시나리오 순차 재생 · 라이브 보드 동기화**: `Verify` 실행 즉시 `BUILDING` 상태 카드를 열어 `verifyRunId` 스코프 IPC로 빌드 단계(`makefile`/`compile`/`link`)를 실시간 스트리밍하고, 시나리오별 `SimulationSnapshot` 캡처·인라인 실패 요약과 함께 실행된 시나리오를 순차 점등하며 `TestbedPcbBoard`·LED·전압·클럭을 실시간 동기화 ([상세 스펙](.backlog/done/testbed-verify-progress-ui/spec.md))
+- **보조 창(Pop-out) C 언어 인텔리전스 · 진단 패리티**: 별도 Electron 보조 창으로 분리된 C/H 파일 탭에서도 메인 에디터와 동일한 인라인 진단 물결 밑줄, 심볼/진단 통합 호버 카드, 워크스페이스 심볼/`#include` 자동완성, `F12`/`Ctrl+클릭` 정의 이동, `Shift+F12` 레퍼런스 Peek 오버레이 및 타 파일/보조 창 포커스 내비게이션을 제공 ([상세 스펙](.backlog/done/c-language-intelligence-module/spec.md))
+- **Electron 런타임 E2E 스모크 스위트 · 블라인드 AI 플레이테스트 하네스**: 격리된 `userData`·헤드리스 창 모드 기반 Playwright Electron 스모크 테스트(`npm run test:electron`)를 릴리즈 게이트에 통합하고, 스테이지 시드 빌더·인터랙티브 플레이테스트 데몬/CLI(`npm run playtest`)·제로 스포일러 UI 옵저버·`playtest-charge-craft` 스킬을 추가 ([상세 스펙](.backlog/done/electron-e2e-and-ai-playtest/spec.md))
+
+### Changed
+- **핵심 아키텍처 심화 및 상태·빌드·저장 경계 통합**:
+  - 헤드리스 `WorkspaceCampaignSession`을 도입해 VFS·도킹 레이아웃·브레이크포인트·스테이지 전환·백그라운드 회귀 재검증을 원자적으로 통합하고 `WorkbenchShell`·`ExplorerSidebar`를 마이그레이션 ([상세 스펙](.backlog/done/workspace-campaign-session/spec.md))
+  - 명시적 `ToolchainActionPlan` 경계를 도입해 Stage 4 Makefile 커스텀 `.o` 경로·플래그 충실도를 보장하고 레거시 단일 아티팩트/캐시 배관을 제거 ([상세 스펙](.backlog/done/build-pipeline-planner-and-executor-seam/spec.md))
+  - 선언적 `stagePolicyCatalog`로 스테이지별 오버레이·빌드·스냅샷·회귀·해금 정책과 Stage 3-1 `buildVerify` 검증을 단일화 ([상세 스펙](.backlog/done/curriculum-stage-policy-catalog/spec.md))
+  - `StorageBackend` 포트 추출, V4 `SaveDirectoryStore` 중심 ZIP 내보내기/가져오기 통합, 델타 파일/스냅샷 동기화(`mtimeSeq` 보존), IPC 채널 1:1 패리티 검증 및 non-optional `WorkspaceBridgeApi` 강제를 완료하고 레거시 플로팅/V3 퍼시스턴스 API를 제거 ([V4 저장소 통합](.backlog/done/v4-save-repository-consolidation/spec.md), [워크스페이스 경계·델타 저장](.backlog/done/strict-workspace-seam-and-delta-save/spec.md))
+
+### Fixed
+- **CodeMirror 에디터 폰트 합자(Ligatures) 비활성화**: `font-variant-ligatures: none`을 적용해 `!=`, `<=`, `>=` 등 C 연산자가 합자 글리프로 변형되지 않고 원문 ASCII 문자 그대로 표시되도록 수정
+- **커리큘럼 모듈 순환 참조 해소**: `starterFiles`와 `stagePolicyCatalog` 간의 순환 임포트 제거
+
 ## [2.7.0] - 2026-12-09
 
 ### Added
