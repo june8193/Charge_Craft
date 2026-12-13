@@ -41,6 +41,7 @@ import { SYSTEM_OVERLAY_FILES } from '../starter/systemOverlay';
 import {
   VfsError,
   WorkspaceVfs,
+  createStarterFileContent,
   type PlayerFileRecord,
   type VfsFileEntry,
 } from '../vfs/WorkspaceVfs';
@@ -381,7 +382,7 @@ export class WorkspaceCampaignSession {
         return check;
       }
       const newPath = check.path;
-      const starterContent = newPath.endsWith('.h') ? '#pragma once\n\n' : '\n';
+      const starterContent = createStarterFileContent(newPath);
       const vfsRes = this.runVfsMutation(() => {
         this.vfs.write(newPath, starterContent);
       });

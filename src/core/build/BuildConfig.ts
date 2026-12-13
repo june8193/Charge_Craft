@@ -2,7 +2,12 @@ import {
   getStageCapabilities,
   getStagePolicy,
 } from '../curriculum/stagePolicyCatalog';
-import { validateVfsPath } from '../vfs/WorkspaceVfs';
+import {
+  getEditableWorkspaceDomain,
+  validateEditableSourcePath,
+} from '../vfs/WorkspaceVfs';
+
+export { validateEditableSourcePath };
 
 export type OptimizationLevel = '-O0' | '-O2';
 
@@ -78,6 +83,14 @@ export function createDefaultBuildConfiguration(
   };
 }
 
+function isMarkdownBuildExcluded(path: string): boolean {
+  return (
+    path.toLowerCase().endsWith('.md') ||
+    getEditableWorkspaceDomain(path) === 'docs' ||
+    path.startsWith('build/docs/')
+  );
+}
+
 export function normalizeBuildConfiguration(
   raw?: Partial<BuildConfiguration> | null,
   playerFiles?: readonly { path: string }[],
@@ -87,10 +100,10 @@ export function normalizeBuildConfiguration(
     return defaults;
   }
   const compileSources = Array.isArray(raw.compileSources)
-    ? [...raw.compileSources]
+    ? raw.compileSources.filter((p) => !isMarkdownBuildExcluded(p))
     : defaults.compileSources;
   const linkObjects = Array.isArray(raw.linkObjects)
-    ? [...raw.linkObjects]
+    ? raw.linkObjects.filter((o) => !isMarkdownBuildExcluded(o))
     : compileSources.map(sourceToObjectPath);
   const includeDirs = Array.isArray(raw.includeDirs)
     ? [...raw.includeDirs]
@@ -107,33 +120,6 @@ export function normalizeBuildConfiguration(
     useHwFpu: Boolean(raw.useHwFpu),
     wDoublePromotion: Boolean(raw.wDoublePromotion),
   };
-}
-
-export function validateEditableSourcePath(
-  rawPath: string,
-  existingPaths: readonly string[],
-  overlayFiles: Record<string, string>,
-): { ok: true; path: string } | { ok: false; error: string } {
-  const trimmed = rawPath.trim();
-  let safePath: string;
-  try {
-    safePath = validateVfsPath(trimmed);
-  } catch {
-    return { ok: false, error: '유효하지 않은 파일 경로입니다.' };
-  }
-  if (Object.prototype.hasOwnProperty.call(overlayFiles, safePath)) {
-    return { ok: false, error: '읽기 전용 시스템 파일은 수정할 수 없습니다.' };
-  }
-  if (!safePath.startsWith('src/') && !safePath.startsWith('include/')) {
-    return { ok: false, error: '파일은 src/ 또는 include/ 하위에만 생성할 수 있습니다.' };
-  }
-  if (!safePath.endsWith('.c') && !safePath.endsWith('.h')) {
-    return { ok: false, error: '.c 또는 .h 파일만 생성할 수 있습니다.' };
-  }
-  if (existingPaths.includes(safePath)) {
-    return { ok: false, error: `이미 존재하는 파일입니다: ${safePath}` };
-  }
-  return { ok: true, path: safePath };
 }
 
 export function addSourceToBuildConfig(
@@ -166,8 +152,12 @@ export function renameSourcesInBuildConfig(
   );
   return {
     ...config,
-    compileSources: config.compileSources.map((p) => srcMap.get(p) ?? p),
-    linkObjects: config.linkObjects.map((o) => objMap.get(o) ?? o),
+    compileSources: config.compileSources
+      .map((p) => srcMap.get(p) ?? p)
+      .filter((p) => !isMarkdownBuildExcluded(p)),
+    linkObjects: config.linkObjects
+      .map((o) => objMap.get(o) ?? o)
+      .filter((o) => !isMarkdownBuildExcluded(o)),
   };
 }
 

@@ -45,8 +45,10 @@ describe('stageSeedBuilder', () => {
     const loaded = await service.loadSave(seeded.saveId);
     expect(loaded.layout.activeStageId).toBe('0-1');
     expect(loaded.stageProgress).toEqual({});
-    expect(loaded.playerFiles.map((f) => f.path)).toEqual(['src/main.c']);
-    expect(loaded.playerFiles[0].content).toBe(STAGE_0_1_STARTER_MAIN_C);
+    expect(loaded.playerFiles.map((f) => f.path)).toEqual(['docs/memo.md', 'src/main.c']);
+    expect(loaded.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(
+      STAGE_0_1_STARTER_MAIN_C,
+    );
 
     const buildRes = await service.build(loaded.playerFiles, '0-1', loaded.buildConfig);
     expect(buildRes.ok).toBe(true);

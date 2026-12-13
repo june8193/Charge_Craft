@@ -484,7 +484,7 @@ export interface VerificationScenarioMeta {
 export function getStageVerificationScenarios(stageId: string): VerificationScenarioMeta[] {
   const policy = getStagePolicy(stageId);
   const scenarios: readonly { id: number; name: string }[] =
-    policy.verifyKind === 'physical_pins'
+    policy.verifyKind === 'makefile'
       ? getDefaultPhysicalScenarios(policy.id)
       : (SCENARIOS_BY_STAGE[policy.id] ?? STAGE_1_1_SCENARIOS);
   return scenarios.map((scenario) => ({

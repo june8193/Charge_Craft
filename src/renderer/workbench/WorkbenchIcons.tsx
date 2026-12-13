@@ -127,18 +127,22 @@ export type EditorTabIconTarget =
   | { kind: 'doc' }
   | { kind: 'scope' };
 
-export type EditorTabIconVariant =
+export type FileIconVariant =
   | 'c-source'
   | 'header'
   | 'makefile'
-  | 'generic'
-  | 'doc'
-  | 'scope';
+  | 'markdown'
+  | 'generic';
 
-function resolveFileTabIconVariant(filePath: string): EditorTabIconVariant {
-  const baseName = (filePath.split('/').pop() ?? filePath).toLowerCase();
+export type EditorTabIconVariant = FileIconVariant | 'doc' | 'scope';
+
+export function resolveFileIconVariant(filePathOrName: string): FileIconVariant {
+  const baseName = (filePathOrName.split('/').pop() ?? filePathOrName).toLowerCase();
   if (baseName === 'makefile') {
     return 'makefile';
+  }
+  if (baseName.endsWith('.md')) {
+    return 'markdown';
   }
   if (baseName.endsWith('.h')) {
     return 'header';
@@ -175,6 +179,12 @@ const TAB_ICON_PATHS: Record<EditorTabIconVariant, ReactNode> = {
       <path d="M5.75 11.5V7.25L8 9.75l2.25-2.5v4.25" />
     </>
   ),
+  markdown: (
+    <>
+      {FILE_PAGE_OUTLINE_PATHS}
+      <path d="M5.15 11.5V8l1.45 1.7L8.05 8v3.5M10.35 7.75v3.75m-1.05-1.1 1.05 1.1 1.05-1.1" />
+    </>
+  ),
   generic: (
     <>
       {FILE_PAGE_OUTLINE_PATHS}
@@ -197,7 +207,7 @@ interface EditorTabIconProps {
  */
 export function EditorTabIcon({ target, size = 14, className }: EditorTabIconProps) {
   const variant: EditorTabIconVariant =
-    target.kind === 'file' ? resolveFileTabIconVariant(target.path) : target.kind;
+    target.kind === 'file' ? resolveFileIconVariant(target.path) : target.kind;
   const classes = className
     ? `cc-icon cc-tab-icon cc-tab-icon-${variant} ${className}`
     : `cc-icon cc-tab-icon cc-tab-icon-${variant}`;

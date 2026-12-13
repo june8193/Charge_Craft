@@ -929,6 +929,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         line: target.line,
         column: target.column,
         seq: (prev?.seq ?? 0) + 1,
+        filePath: target.file,
       }));
     },
     [bridge, updateLayout],
@@ -1821,6 +1822,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
               isSnapshotCursorActive={cursorSnapshot !== null}
               breakpoints={breakpoints}
               jumpToLocation={jumpToLocation}
+              onJumpHandled={(seq) =>
+                setJumpToLocation((prev) => (prev?.seq === seq ? null : prev))
+              }
               onUpdateLayout={updateLayout}
               onCodeChange={updateFileContent}
               onToggleBreakpoint={handleToggleBreakpoint}

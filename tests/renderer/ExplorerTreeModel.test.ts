@@ -5,6 +5,7 @@ import {
   collectFolderPaths,
   flattenExplorerTree,
   getExplorerContextMenuItems,
+  isProtectedExplorerPath,
   isValidExplorerDropTarget,
   planExplorerMove,
   planFolderDelete,
@@ -17,15 +18,16 @@ import {
 } from '../../src/renderer/workbench/explorerTreeModel';
 
 describe('explorerTreeModel', () => {
-  it('always includes include and src folders even when empty, and places locked Makefile below folders', () => {
+  it('always includes docs, include, and src folders even when empty, and places locked Makefile below folders', () => {
     const tree = buildExplorerTree([], [], { showLockedMakefile: true });
 
     expect(tree.map((n) => ({ kind: n.kind, name: n.name, path: n.path, depth: n.depth }))).toEqual([
+      { kind: 'folder', name: 'docs', path: 'docs', depth: 0 },
       { kind: 'folder', name: 'include', path: 'include', depth: 0 },
       { kind: 'folder', name: 'src', path: 'src', depth: 0 },
       { kind: 'locked', name: 'Makefile', path: 'Makefile', depth: 0 },
     ]);
-    expect(tree[2].unlockHint).toBe('Ch 4 해금');
+    expect(tree[3].unlockHint).toBe('Ch 4 해금');
   });
 
   it('builds arbitrary-depth nested folders without Compact Folders and merges empty folders', () => {
@@ -68,6 +70,7 @@ describe('explorerTreeModel', () => {
     );
 
     expect(tree.map((n) => `${n.kind}:${n.name}`)).toEqual([
+      'folder:docs',
       'folder:include',
       'folder:src',
       'file:Makefile',
@@ -90,6 +93,7 @@ describe('explorerTreeModel', () => {
     );
 
     expect(collectFolderPaths(tree)).toEqual([
+      'docs',
       'include',
       'include/hal',
       'src',
@@ -99,6 +103,7 @@ describe('explorerTreeModel', () => {
 
     const expandedRows = flattenExplorerTree(tree, new Set());
     expect(expandedRows.map((r) => `${r.depth}:${r.kind}:${r.path}:${r.isExpanded}`)).toEqual([
+      '0:folder:docs:true',
       '0:folder:include:true',
       '1:folder:include/hal:true',
       '2:file:include/hal/board_defs.h:false',
@@ -111,6 +116,7 @@ describe('explorerTreeModel', () => {
     ]);
 
     expect(expandedRows.filter((r) => r.isProtected).map((r) => r.path)).toEqual([
+      'docs',
       'include',
       'src',
       'src/main.c',
@@ -119,6 +125,7 @@ describe('explorerTreeModel', () => {
 
     const collapsedRows = flattenExplorerTree(tree, new Set(['src', 'include/hal']));
     expect(collapsedRows.map((r) => `${r.depth}:${r.kind}:${r.path}:${r.isExpanded}`)).toEqual([
+      '0:folder:docs:true',
       '0:folder:include:true',
       '1:folder:include/hal:false',
       '0:folder:src:false',
@@ -266,8 +273,12 @@ describe('explorerTreeModel', () => {
     });
     // Collapsed src/drivers initially
     const rowsCollapsed = flattenExplorerTree(tree, new Set(['src/drivers']));
-    // Rows: include, src, src/drivers (collapsed), src/main.c
+    // Rows: docs, include, src, src/drivers (collapsed), src/main.c
     expect(resolveExplorerArrowNavigation('ArrowDown', rowsCollapsed, null)).toEqual({
+      type: 'select',
+      path: 'docs',
+    });
+    expect(resolveExplorerArrowNavigation('ArrowDown', rowsCollapsed, 'docs')).toEqual({
       type: 'select',
       path: 'include',
     });
@@ -438,5 +449,133 @@ describe('explorerTreeModel', () => {
         ],
       },
     });
+  });
+
+  it('protects root docs folder while supporting docs/ subfolder CRUD, internal moves, and blocking cross-domain moves with src/include', () => {
+    const files = [
+      'docs/memo.md',
+      'docs/ch1/fsm.md',
+      'docs/ch1/deep/pinout.md',
+      'include/hal/led.h',
+      'src/main.c',
+      'src/hal/led.c',
+    ];
+    const emptyFolders = ['docs/ch1/empty_notes', 'docs/archive', 'src/drivers'];
+
+    // Root docs is protected; docs/memo.md and docs/ch1 are NOT protected
+    expect(isProtectedExplorerPath('docs')).toBe(true);
+    expect(isProtectedExplorerPath('docs/memo.md')).toBe(false);
+    expect(isProtectedExplorerPath('docs/ch1')).toBe(false);
+
+    expect(planFolderRename('docs', 'notes', files, emptyFolders, {}).ok).toBe(false);
+    expect(planFolderDelete('docs', files, emptyFolders).ok).toBe(false);
+    expect(planExplorerMove('folder', 'docs', 'src', files, emptyFolders, {}).ok).toBe(false);
+    expect(planExplorerMove('folder', 'docs', 'docs/archive', files, emptyFolders, {}).ok).toBe(false);
+
+    // Target folder resolution for docs
+    expect(resolveTargetFolder('docs', files, emptyFolders)).toBe('docs');
+    expect(resolveTargetFolder('docs/memo.md', files, emptyFolders)).toBe('docs');
+    expect(resolveTargetFolder('docs/ch1/fsm.md', files, emptyFolders)).toBe('docs/ch1');
+    expect(resolveTargetFolder('docs/archive', files, emptyFolders)).toBe('docs/archive');
+
+    // New file and arbitrary-depth new folder resolution under docs/
+    expect(resolveNewFilePath('docs', 'plan.md')).toEqual({ ok: true, path: 'docs/plan.md' });
+    expect(resolveNewFilePath('src', 'docs/ch2/plan.md')).toEqual({
+      ok: true,
+      path: 'docs/ch2/plan.md',
+    });
+    expect(resolveNewFolderPath('docs', 'ch2/diagrams', files, emptyFolders)).toEqual({
+      ok: true,
+      path: 'docs/ch2/diagrams',
+    });
+    expect(resolveNewFolderPath('src', 'docs/specs', files, emptyFolders)).toEqual({
+      ok: true,
+      path: 'docs/specs',
+    });
+
+    // Subfolder rename & delete inside docs/
+    expect(planFolderRename('docs/ch1', 'chapter-1', files, emptyFolders, {})).toEqual({
+      ok: true,
+      plan: {
+        oldFolderPath: 'docs/ch1',
+        newFolderPath: 'docs/chapter-1',
+        fileRenames: [
+          { oldPath: 'docs/ch1/fsm.md', newPath: 'docs/chapter-1/fsm.md' },
+          { oldPath: 'docs/ch1/deep/pinout.md', newPath: 'docs/chapter-1/deep/pinout.md' },
+        ],
+        emptyFolderRenames: [
+          { oldPath: 'docs/ch1/empty_notes', newPath: 'docs/chapter-1/empty_notes' },
+        ],
+      },
+    });
+    expect(planFolderDelete('docs/ch1', files, emptyFolders)).toEqual({
+      ok: true,
+      plan: {
+        folderPath: 'docs/ch1',
+        deletedFilePaths: ['docs/ch1/fsm.md', 'docs/ch1/deep/pinout.md'],
+        deletedEmptyFolders: ['docs/ch1/empty_notes'],
+      },
+    });
+
+    // Internal moves within docs/ are allowed
+    expect(isValidExplorerDropTarget('file', 'docs/memo.md', 'docs/archive')).toBe(true);
+    expect(isValidExplorerDropTarget('file', 'docs/ch1/fsm.md', 'docs')).toBe(true);
+    expect(isValidExplorerDropTarget('folder', 'docs/ch1', 'docs/archive')).toBe(true);
+
+    expect(planExplorerMove('file', 'docs/memo.md', 'docs/archive', files, emptyFolders, {})).toEqual({
+      ok: true,
+      plan: {
+        sourceKind: 'file',
+        sourcePath: 'docs/memo.md',
+        targetFolderPath: 'docs/archive',
+        newPath: 'docs/archive/memo.md',
+        changed: true,
+        fileRenames: [{ oldPath: 'docs/memo.md', newPath: 'docs/archive/memo.md' }],
+        emptyFolderRenames: [],
+      },
+    });
+    expect(planExplorerMove('folder', 'docs/ch1', 'docs/archive', files, emptyFolders, {})).toEqual({
+      ok: true,
+      plan: {
+        sourceKind: 'folder',
+        sourcePath: 'docs/ch1',
+        targetFolderPath: 'docs/archive',
+        newPath: 'docs/archive/ch1',
+        changed: true,
+        fileRenames: [
+          { oldPath: 'docs/ch1/fsm.md', newPath: 'docs/archive/ch1/fsm.md' },
+          { oldPath: 'docs/ch1/deep/pinout.md', newPath: 'docs/archive/ch1/deep/pinout.md' },
+        ],
+        emptyFolderRenames: [
+          { oldPath: 'docs/ch1/empty_notes', newPath: 'docs/archive/ch1/empty_notes' },
+        ],
+      },
+    });
+
+    // Cross-domain moves between docs/ and src/ or include/ are blocked in both directions
+    expect(isValidExplorerDropTarget('file', 'docs/memo.md', 'src')).toBe(false);
+    expect(isValidExplorerDropTarget('file', 'docs/memo.md', 'include')).toBe(false);
+    expect(isValidExplorerDropTarget('folder', 'docs/ch1', 'src/drivers')).toBe(false);
+    expect(isValidExplorerDropTarget('file', 'src/hal/led.c', 'docs')).toBe(false);
+    expect(isValidExplorerDropTarget('file', 'include/hal/led.h', 'docs/ch1')).toBe(false);
+    expect(isValidExplorerDropTarget('folder', 'src/hal', 'docs')).toBe(false);
+
+    const docsToSrc = planExplorerMove('file', 'docs/memo.md', 'src', files, emptyFolders, {});
+    expect(docsToSrc.ok).toBe(false);
+    if (!docsToSrc.ok) {
+      expect(docsToSrc.error).toMatch(/docs\/.*(?:src\/|include\/)/);
+    }
+
+    const docsFolderToInc = planExplorerMove('folder', 'docs/ch1', 'include', files, emptyFolders, {});
+    expect(docsFolderToInc.ok).toBe(false);
+
+    const srcToDocs = planExplorerMove('file', 'src/hal/led.c', 'docs', files, emptyFolders, {});
+    expect(srcToDocs.ok).toBe(false);
+    if (!srcToDocs.ok) {
+      expect(srcToDocs.error).toMatch(/(?:src\/|include\/).*docs\//);
+    }
+
+    const incFolderToDocs = planExplorerMove('folder', 'include/hal', 'docs/archive', files, emptyFolders, {});
+    expect(incFolderToDocs.ok).toBe(false);
   });
 });

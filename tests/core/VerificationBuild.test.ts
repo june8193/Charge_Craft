@@ -129,7 +129,7 @@ int main(void) { return 0; }
     const vfs = createVfs(STAGE_1_1_STARTER_MAIN_C);
     const phases: string[] = [];
 
-    const verifyBuild = await engine.buildVerify(vfs, '1-2', undefined, undefined, {
+    const verifyBuild = await engine.buildVerify(vfs, '1-2', undefined, {
       onProgress: (phase) => phases.push(phase),
     });
 
@@ -160,7 +160,7 @@ int main(void) { return 0; }
     });
     const okPhases: string[] = [];
 
-    const okBuild = await engine.buildVerify(validVfs, '3-1', undefined, undefined, {
+    const okBuild = await engine.buildVerify(validVfs, '3-1', undefined, {
       onProgress: (phase) => okPhases.push(phase),
     });
     expect(okBuild.ok).toBe(true);
@@ -169,7 +169,7 @@ int main(void) { return 0; }
     const brokenVfs = createVfs('int main(void) { return 0; }\n');
     const failPhases: string[] = [];
 
-    const failBuild = await engine.buildVerify(brokenVfs, '3-1', undefined, undefined, {
+    const failBuild = await engine.buildVerify(brokenVfs, '3-1', undefined, {
       onProgress: (phase) => failPhases.push(phase),
     });
     expect(failBuild.ok).toBe(false);

@@ -68,6 +68,7 @@ describe('Delta Save Sync & mtimeSeq Preservation', () => {
 
     const firstSave = await service.save({
       playerFiles: [
+        { path: 'docs/memo.md', content: '# Memo\n', mtimeSeq: 5 },
         { path: 'src/main.c', content: 'int main(void) { return 1; }\n', mtimeSeq: 10 },
         { path: 'src/hal.c', content: 'void hal_init(void) {}\n', mtimeSeq: 25 },
       ],
@@ -77,12 +78,14 @@ describe('Delta Save Sync & mtimeSeq Preservation', () => {
     });
 
     expect(firstSave.playerFiles).toEqual([
+      { path: 'docs/memo.md', content: '# Memo\n', mtimeSeq: 5 },
       { path: 'src/hal.c', content: 'void hal_init(void) {}\n', mtimeSeq: 25 },
       { path: 'src/main.c', content: 'int main(void) { return 1; }\n', mtimeSeq: 10 },
     ]);
 
     const secondSave = await service.save({
       playerFiles: [
+        { path: 'docs/memo.md', content: '# Memo\n', mtimeSeq: 5 },
         { path: 'src/main.c', content: 'int main(void) { return 2; }\n', mtimeSeq: 30 },
         { path: 'src/hal.c', content: 'void hal_init(void) {}\n', mtimeSeq: 25 },
       ],
@@ -92,6 +95,7 @@ describe('Delta Save Sync & mtimeSeq Preservation', () => {
     });
 
     expect(secondSave.playerFiles).toEqual([
+      { path: 'docs/memo.md', content: '# Memo\n', mtimeSeq: 5 },
       { path: 'src/hal.c', content: 'void hal_init(void) {}\n', mtimeSeq: 25 },
       { path: 'src/main.c', content: 'int main(void) { return 2; }\n', mtimeSeq: 30 },
     ]);
@@ -100,6 +104,7 @@ describe('Delta Save Sync & mtimeSeq Preservation', () => {
     expect(rawManifest).not.toBeNull();
     const manifest = JSON.parse(rawManifest!);
     expect(manifest.domains.firmware.fileMeta).toEqual({
+      'docs/memo.md': { mtimeSeq: 5 },
       'src/hal.c': { mtimeSeq: 25 },
       'src/main.c': { mtimeSeq: 30 },
     });
@@ -107,6 +112,7 @@ describe('Delta Save Sync & mtimeSeq Preservation', () => {
     const reloadedService = createWorkspaceService(storage);
     const reloaded = await reloadedService.loadSave(saveId, VIEWPORT);
     expect(reloaded.playerFiles).toEqual([
+      { path: 'docs/memo.md', content: '# Memo\n', mtimeSeq: 5 },
       { path: 'src/hal.c', content: 'void hal_init(void) {}\n', mtimeSeq: 25 },
       { path: 'src/main.c', content: 'int main(void) { return 2; }\n', mtimeSeq: 30 },
     ]);
@@ -243,6 +249,7 @@ describe('Delta Save Sync & mtimeSeq Preservation', () => {
 
       await service.save({
         playerFiles: [
+          { path: 'docs/memo.md', content: '# Memo\n', mtimeSeq: 9 },
           { path: 'src/main.c', content: 'int main(void) { return 0; }\n', mtimeSeq: 10 },
           { path: 'src/old.c', content: 'void legacy(void) {}\n', mtimeSeq: 11 },
         ],
@@ -263,6 +270,7 @@ describe('Delta Save Sync & mtimeSeq Preservation', () => {
       };
 
       const nextFiles = [
+        { path: 'docs/memo.md', content: '# Memo\n', mtimeSeq: 9 },
         { path: 'include/hal.h', content: '#pragma once\n', mtimeSeq: 21 },
         { path: 'src/main.c', content: 'int main(void) { return 0; }\n', mtimeSeq: 10 },
       ];

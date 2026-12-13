@@ -49,6 +49,89 @@ export function validateVfsPath(rawPath: string): string {
   return segments.join('/');
 }
 
+export type EditableWorkspaceDomain = 'docs' | 'code';
+
+/**
+ * Classifies a workspace path into its editable domain ('docs' for docs/*, 'code' for src/* or include/*).
+ */
+export function getEditableWorkspaceDomain(path: string): EditableWorkspaceDomain | null {
+  if (path === 'docs' || path.startsWith('docs/')) {
+    return 'docs';
+  }
+  if (
+    path === 'src' ||
+    path === 'include' ||
+    path.startsWith('src/') ||
+    path.startsWith('include/')
+  ) {
+    return 'code';
+  }
+  return null;
+}
+
+export function createStarterFileContent(filePath: string): string {
+  if (filePath.endsWith('.h')) {
+    return '#pragma once\n\n';
+  }
+  if (filePath.toLowerCase().endsWith('.md')) {
+    const baseName = filePath.slice(filePath.lastIndexOf('/') + 1);
+    const stem = baseName.replace(/\.md$/i, '').trim() || 'Memo';
+    return `# ${stem}\n\n`;
+  }
+  return '\n';
+}
+
+export function validateEditableSourcePath(
+  rawPath: string,
+  existingPaths: readonly string[],
+  overlayFiles: Record<string, string>,
+): { ok: true; path: string } | { ok: false; error: string } {
+  const trimmed = rawPath.trim();
+  let safePath: string;
+  try {
+    safePath = validateVfsPath(trimmed);
+  } catch {
+    return { ok: false, error: '유효하지 않은 파일 경로입니다.' };
+  }
+  if (Object.prototype.hasOwnProperty.call(overlayFiles, safePath)) {
+    return { ok: false, error: '읽기 전용 시스템 파일은 수정할 수 없습니다.' };
+  }
+  const domain = safePath.includes('/') ? getEditableWorkspaceDomain(safePath) : null;
+  if (!domain) {
+    return { ok: false, error: '파일은 docs/, src/ 또는 include/ 하위에만 생성할 수 있습니다.' };
+  }
+  const baseName = safePath.slice(safePath.lastIndexOf('/') + 1);
+  if (domain === 'docs') {
+    if (!safePath.endsWith('.md')) {
+      return { ok: false, error: 'docs/ 하위에는 .md 파일만 생성할 수 있습니다.' };
+    }
+    if (baseName === '.md') {
+      return { ok: false, error: '유효하지 않은 파일 이름입니다.' };
+    }
+  } else {
+    if (!safePath.endsWith('.c') && !safePath.endsWith('.h')) {
+      return { ok: false, error: '.c 또는 .h 파일만 생성할 수 있습니다.' };
+    }
+    if (baseName === '.c' || baseName === '.h') {
+      return { ok: false, error: '유효하지 않은 파일 이름입니다.' };
+    }
+  }
+  if (existingPaths.includes(safePath)) {
+    return { ok: false, error: `이미 존재하는 파일입니다: ${safePath}` };
+  }
+  const segments = safePath.split('/');
+  for (let i = 1; i < segments.length; i += 1) {
+    const ancestor = segments.slice(0, i).join('/');
+    if (existingPaths.includes(ancestor)) {
+      return { ok: false, error: `파일 하위에 경로를 생성할 수 없습니다: ${ancestor}` };
+    }
+  }
+  if (existingPaths.some((p) => p.startsWith(`${safePath}/`))) {
+    return { ok: false, error: `이미 폴더로 존재하는 경로입니다: ${safePath}` };
+  }
+  return { ok: true, path: safePath };
+}
+
 /**
  * Pure TypeScript overlay VFS merging a read-only system overlay layer
  * and a player-writable layer with monotonic mtimeSeq tracking.

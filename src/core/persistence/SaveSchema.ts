@@ -89,7 +89,13 @@ export function createSeededWorkspaceVfs(
     playerFiles,
   });
   if (starterFiles) {
+    const hasExistingDocsFiles = vfs
+      .getPlayerFiles()
+      .some((file) => file.path.startsWith('docs/'));
     for (const [path, content] of Object.entries(starterFiles)) {
+      if (path.startsWith('docs/') && hasExistingDocsFiles) {
+        continue;
+      }
       vfs.seedIfAbsent(path, content);
     }
   }

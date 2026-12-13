@@ -3,10 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { InMemoryStorage } from '../../src/core/persistence/StorageBackend';
 import { createDefaultDockedWorkbenchLayout } from '../../src/core/persistence/DockedWorkbenchLayout';
-import { createMilestoneSnapshot } from '../../src/core/persistence/MilestoneSnapshots';
+import {
+  createMilestoneSnapshot,
+  diffSnapshotFiles,
+  restoreSnapshotFiles,
+} from '../../src/core/persistence/MilestoneSnapshots';
 import { exportSaveV4Zip, importSaveV4Zip } from '../../src/core/persistence/ZipArchive';
 import { SaveDirectoryStore } from '../../src/core/persistence/SaveDirectoryStore';
-import { CURRENT_SCHEMA_VERSION, type SaveManifestV4 } from '../../src/core/persistence/SaveSchema';
+import { CURRENT_SCHEMA_VERSION, DEFAULT_SAVE_ID, type SaveManifestV4 } from '../../src/core/persistence/SaveSchema';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
 import { createInMemoryWorkspaceBridge, createWorkspaceService } from '../../src/main/workspaceService';
 import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
@@ -517,5 +521,90 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
     expect(loaded.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(
       'int main(void) { return 11; }\n',
     );
+  });
+
+  it('excludes docs/ files from milestone snapshot capture, diff, and full restore', async () => {
+    const storage = new InMemoryStorage();
+    const saveStore = new SaveDirectoryStore(storage);
+    const vfs = new WorkspaceVfs();
+    vfs.write('src/main.c', 'int main(void) { return 0; }\n');
+    vfs.write('docs/memo.md', '# Ch1 Notes\nInitial note\n');
+
+    const snapshot = createMilestoneSnapshot(
+      'ch1-cert',
+      vfs.getPlayerFiles(),
+      '2026-11-25T00:00:00Z',
+    );
+    expect(snapshot.files.some((f) => f.path.startsWith('docs/'))).toBe(false);
+    expect(snapshot.files.map((f) => f.path)).toEqual(['src/main.c']);
+
+    // Mutate both C code and docs/ after certification, and add a new docs file
+    vfs.write('src/main.c', 'int main(void) { return 99; }\n');
+    vfs.write('docs/memo.md', '# Ch2 Notes\nUpdated player design memo\n');
+    vfs.write('docs/notes/design.md', '# Architecture\nKeep me safe!\n');
+
+    // Even if a legacy snapshot happened to contain a docs/ entry, diff and restore must exclude docs/
+    const legacySnapshotWithDocs = {
+      ...snapshot,
+      files: [
+        ...snapshot.files,
+        { path: 'docs/memo.md', content: '# Old Snapshot Memo\n', mtimeSeq: 1 },
+      ],
+    };
+    const diffs = diffSnapshotFiles(vfs.getPlayerFiles(), legacySnapshotWithDocs);
+    expect(diffs.some((d) => d.path.startsWith('docs/'))).toBe(false);
+
+    const restoredDirect = restoreSnapshotFiles(vfs.getPlayerFiles(), legacySnapshotWithDocs);
+    expect(restoredDirect.find((f) => f.path === 'src/main.c')?.content).toBe(
+      'int main(void) { return 0; }\n',
+    );
+    expect(restoredDirect.find((f) => f.path === 'docs/memo.md')?.content).toBe(
+      '# Ch2 Notes\nUpdated player design memo\n',
+    );
+    expect(restoredDirect.find((f) => f.path === 'docs/notes/design.md')?.content).toBe(
+      '# Architecture\nKeep me safe!\n',
+    );
+
+    const layout = createDefaultDockedWorkbenchLayout({ width: 1280, height: 720 });
+    layout.activeMode = 'tech_tree';
+
+    await saveStore.saveSave(DEFAULT_SAVE_ID, {
+      name: 'Default Save',
+      vfs,
+      layout,
+      stageProgress: {
+        'ch1-cert': { status: 'cleared', clearedAt: '2026-11-25T00:00:00Z', verifiedScenarioRev: 1 },
+      },
+      milestoneSnapshots: { 'ch1-cert': snapshot },
+    });
+
+    const bridge = createInMemoryWorkspaceBridge({ storage });
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('milestone-snapshots-panel')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('snapshot-item-ch1-cert'));
+    await waitFor(() => {
+      expect(screen.getByTestId('snapshot-diff-viewer')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('snapshot-diff-viewer')).not.toHaveTextContent('docs/memo.md');
+    expect(screen.getByTestId('snapshot-diff-viewer')).not.toHaveTextContent('docs/notes/design.md');
+
+    fireEvent.click(screen.getByTestId('snapshot-restore-all-btn'));
+
+    await waitFor(async () => {
+      const reloaded = await bridge.loadWorkspace({ width: 1280, height: 720 });
+      expect(reloaded.playerFiles.find((f) => f.path === 'src/main.c')?.content).toBe(
+        'int main(void) { return 0; }\n',
+      );
+      expect(reloaded.playerFiles.find((f) => f.path === 'docs/memo.md')?.content).toBe(
+        '# Ch2 Notes\nUpdated player design memo\n',
+      );
+      expect(reloaded.playerFiles.find((f) => f.path === 'docs/notes/design.md')?.content).toBe(
+        '# Architecture\nKeep me safe!\n',
+      );
+    });
   });
 });

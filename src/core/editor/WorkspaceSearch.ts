@@ -50,6 +50,7 @@ function isSearchablePlayerFile(filePath: string): boolean {
     return false;
   }
   return (
+    normalized.startsWith('docs/') ||
     normalized.startsWith('src/') ||
     normalized.startsWith('include/') ||
     normalized === 'Makefile'
@@ -83,7 +84,7 @@ function compileSearchPattern(
 }
 
 /**
- * Searches player VFS files (`src/`, `include/`, `Makefile`) for text or regex matches,
+ * Searches player VFS files (`docs/`, `src/`, `include/`, `Makefile`) for text or regex matches,
  * excluding public system headers and internal verification files.
  */
 export function searchWorkspaceFiles(

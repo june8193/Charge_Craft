@@ -108,8 +108,30 @@ int main(void) {
 }
 `;
 
+export const DEFAULT_DOCS_MEMO_MD = `# 설계 메모 (Design Memo)
+
+\`docs/\` 폴더는 C 빌드 파이프라인(컴파일·링킹)에 영향을 주지 않는 자유 설계 노트 공간입니다.
+가상 MCU 레지스터 핀 배정, 펌웨어 모듈 인터페이스, EVSE 충전 상태 흐름을 코드 작성 전에 정리해 보세요.
+
+## 구현 체크리스트
+
+- [ ] 미션 브리핑과 Reference Manual에서 대상 핀·레지스터 주소 확인
+- [ ] 경계 조건 및 결함 시나리오(안전 차단·폴트 래치 등) 예외 처리 점검
+- [ ] Sandbox Run 동작 관찰 후 Verify 제출
+
+## 상태 흐름 다이어그램 예시
+
+\`\`\`mermaid
+flowchart TD
+  Idle["대기 (State A: +12V)"] --> Connected["차량 연결 (State B: +9V)"]
+  Connected --> Charging["충전 중 (State C: +6V PWM)"]
+  Charging --> Fault["결함 차단 (Fault Latch: -12V)"]
+\`\`\`
+`;
+
 export const STARTER_FILES: Record<string, string> = {
   'src/main.c': STAGE_0_1_STARTER_MAIN_C,
+  'docs/memo.md': DEFAULT_DOCS_MEMO_MD,
 };
 
 /** Backwards-compatible alias for Stage 1-2 starter main.c */

@@ -24,6 +24,7 @@ import {
 } from '../../core/starter/systemOverlay';
 import type { SimulationSnapshot, SimulationStatus } from '../../core/simulation/SimulationSession';
 import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
+import { isMarkdownFilePath, MarkdownFileEditor } from './MarkdownFileEditor';
 import type { BuildDiagnostic } from '../../core/build/DiagnosticsParser';
 import type { EditorIntelligenceAdapter } from './useCWorkspaceIntelligence';
 import { ReferencesPeekOverlay } from './ReferencesPeekOverlay';
@@ -114,6 +115,7 @@ export interface PaneWorkspaceProps {
   isSnapshotCursorActive: boolean;
   breakpoints: readonly { file: string; line: number }[];
   jumpToLocation: EditorJumpLocation | null;
+  onJumpHandled?: (seq: number) => void;
   onUpdateLayout: (
     updater: (prev: DockedWorkbenchLayout) => DockedWorkbenchLayout,
     immediate?: boolean,
@@ -162,6 +164,7 @@ export function PaneWorkspace({
   isSnapshotCursorActive,
   breakpoints,
   jumpToLocation,
+  onJumpHandled,
   onUpdateLayout,
   onCodeChange,
   onToggleBreakpoint,
@@ -671,46 +674,73 @@ export function PaneWorkspace({
             />
           )}
           {activeFilePath && activeFileContent !== null ? (
-            <CodeMirrorEditor
-              value={activeFileContent}
-              filePath={activeFilePath}
-              diagnostics={diagnostics}
-              isMakefile={activeFilePath === 'Makefile'}
-              jumpToLocation={isActivePane ? jumpToLocation : null}
-              breakpoints={paneBreakpoints}
-              executionLine={executionLine}
-              readOnly={isSnapshotCursorActive || isActivePublicHeader}
-              onToggleBreakpoint={(line) => onToggleBreakpoint(activeFilePath, line)}
-              onGoToDefinition={
-                intelligence ? (offset) => intelligence.goToDefinition(activeFilePath, offset) : undefined
-              }
-              onFindReferences={
-                intelligence ? (offset) => intelligence.findReferences(activeFilePath, offset) : undefined
-              }
-              getHoverLinkRange={
-                intelligence ? (offset) => intelligence.getHoverLinkRange(activeFilePath, offset) : undefined
-              }
-              getSymbolHoverInfo={
-                intelligence
-                  ? (offset) => intelligence.getSymbolHoverInfo(activeFilePath, offset)
-                  : undefined
-              }
-              getCompletions={
-                intelligence
-                  ? (context) => intelligence.getCompletions(activeFilePath, context)
-                  : undefined
-              }
-              onCursorChange={
-                intelligence?.onCursorChange
-                  ? (line, column) => intelligence.onCursorChange!(activeFilePath, line, column)
-                  : undefined
-              }
-              onChange={(nextCode) => {
+            (() => {
+              const effectiveJumpLocation =
+                isActivePane &&
+                jumpToLocation &&
+                (!jumpToLocation.filePath || jumpToLocation.filePath === activeFilePath)
+                  ? jumpToLocation
+                  : null;
+              const isReadOnly = isSnapshotCursorActive || isActivePublicHeader;
+              const handleEditorChange = (nextCode: string) => {
                 if (!isActivePublicHeader) {
                   onCodeChange(activeFilePath, nextCode);
                 }
-              }}
-            />
+              };
+
+              if (isMarkdownFilePath(activeFilePath)) {
+                return (
+                  <MarkdownFileEditor
+                    value={activeFileContent}
+                    filePath={activeFilePath}
+                    readOnly={isReadOnly}
+                    jumpToLocation={effectiveJumpLocation}
+                    onJumpHandled={onJumpHandled}
+                    onChange={handleEditorChange}
+                  />
+                );
+              }
+
+              return (
+                <CodeMirrorEditor
+                  value={activeFileContent}
+                  filePath={activeFilePath}
+                  diagnostics={diagnostics}
+                  isMakefile={activeFilePath === 'Makefile'}
+                  jumpToLocation={effectiveJumpLocation}
+                  onJumpHandled={onJumpHandled}
+                  breakpoints={paneBreakpoints}
+                  executionLine={executionLine}
+                  readOnly={isReadOnly}
+                  onToggleBreakpoint={(line) => onToggleBreakpoint(activeFilePath, line)}
+                  onGoToDefinition={
+                    intelligence ? (offset) => intelligence.goToDefinition(activeFilePath, offset) : undefined
+                  }
+                  onFindReferences={
+                    intelligence ? (offset) => intelligence.findReferences(activeFilePath, offset) : undefined
+                  }
+                  getHoverLinkRange={
+                    intelligence ? (offset) => intelligence.getHoverLinkRange(activeFilePath, offset) : undefined
+                  }
+                  getSymbolHoverInfo={
+                    intelligence
+                      ? (offset) => intelligence.getSymbolHoverInfo(activeFilePath, offset)
+                      : undefined
+                  }
+                  getCompletions={
+                    intelligence
+                      ? (context) => intelligence.getCompletions(activeFilePath, context)
+                      : undefined
+                  }
+                  onCursorChange={
+                    intelligence?.onCursorChange
+                      ? (line, column) => intelligence.onCursorChange!(activeFilePath, line, column)
+                      : undefined
+                  }
+                  onChange={handleEditorChange}
+                />
+              );
+            })()
           ) : activeFilePath ? (
             <div className="cc-editor-empty" data-testid={`editor-empty-${paneId}`}>
               열 수 없는 파일입니다.

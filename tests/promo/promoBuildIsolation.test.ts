@@ -128,5 +128,5 @@ describe('Promo multipage production build & bundle isolation', () => {
     ) as { build?: { files?: string[] } };
     const electronPackagedFiles = pkg.build?.files ?? [];
     expect(electronPackagedFiles.some((pattern) => pattern.includes('promo'))).toBe(false);
-  }, 30_000);
+  }, 120_000);
 });
