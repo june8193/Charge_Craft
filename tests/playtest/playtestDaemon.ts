@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -99,10 +100,65 @@ function sendJson(res: ServerResponse, statusCode: number, payload: unknown): vo
   res.end(body);
 }
 
-function isPointerInterceptError(message: string): boolean {
+export function isPointerInterceptError(message: string): boolean {
   return /intercepts pointer events|element is not visible|not receiving pointer events/i.test(
     message,
   );
+}
+
+export async function enrichActionErrorWithInterception(
+  err: unknown,
+  detectIntercept: () => Promise<string | null>,
+): Promise<Error> {
+  const baseError = err instanceof Error ? err : new Error(String(err));
+  if (
+    isPointerInterceptError(baseError.message) ||
+    !/timeout\s+\d+ms\s+exceeded/i.test(baseError.message)
+  ) {
+    return baseError;
+  }
+
+  let reason: string | null = null;
+  try {
+    reason = await detectIntercept();
+  } catch {
+    return baseError;
+  }
+
+  if (reason) {
+    return new Error(`${baseError.message}\nDetected pointer interception: ${reason}`);
+  }
+  return baseError;
+}
+
+async function detectPointerInterception(page: Page, selector: string): Promise<string | null> {
+  try {
+    return await page
+      .locator(selector)
+      .first()
+      .evaluate(
+        (el) => {
+          const rect = el.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) {
+            return null;
+          }
+          const cx = rect.left + rect.width / 2;
+          const cy = rect.top + rect.height / 2;
+          const hit = document.elementFromPoint(cx, cy);
+          if (!hit || hit === el || el.contains(hit)) {
+            return null;
+          }
+          const tag = hit.tagName.toLowerCase();
+          const testId = hit.getAttribute('data-testid');
+          const label = testId ? `<${tag} data-testid="${testId}">` : `<${tag}>`;
+          return `${label} intercepts pointer events`;
+        },
+        undefined,
+        { timeout: 500 },
+      );
+  } catch {
+    return null;
+  }
 }
 
 export async function createElectronPlaytestDriver(options: {
@@ -130,34 +186,59 @@ export async function createElectronPlaytestDriver(options: {
       },
       async click(opts) {
         const timeout = opts.timeoutMs ?? DEFAULT_ACTION_TIMEOUT_MS;
-        await page.locator(opts.selector).first().click({
-          button: opts.button ?? 'left',
-          clickCount: opts.clickCount ?? 1,
-          timeout,
-        });
+        try {
+          await page.locator(opts.selector).first().click({
+            button: opts.button ?? 'left',
+            clickCount: opts.clickCount ?? 1,
+            timeout,
+          });
+        } catch (err) {
+          throw await enrichActionErrorWithInterception(err, () =>
+            detectPointerInterception(page, opts.selector),
+          );
+        }
       },
       async hover(opts) {
         const timeout = opts.timeoutMs ?? DEFAULT_ACTION_TIMEOUT_MS;
-        await page.locator(opts.selector).first().hover({ timeout });
+        try {
+          await page.locator(opts.selector).first().hover({ timeout });
+        } catch (err) {
+          throw await enrichActionErrorWithInterception(err, () =>
+            detectPointerInterception(page, opts.selector),
+          );
+        }
       },
       async press(opts) {
         await page.keyboard.press(opts.key);
       },
       async drag(opts) {
         const timeout = opts.timeoutMs ?? DEFAULT_ACTION_TIMEOUT_MS;
-        await page
-          .locator(opts.sourceSelector)
-          .first()
-          .dragTo(page.locator(opts.targetSelector).first(), { timeout });
+        try {
+          await page
+            .locator(opts.sourceSelector)
+            .first()
+            .dragTo(page.locator(opts.targetSelector).first(), { timeout });
+        } catch (err) {
+          throw await enrichActionErrorWithInterception(err, () =>
+            detectPointerInterception(page, opts.sourceSelector),
+          );
+        }
       },
       async edit(opts) {
         const timeout = opts.timeoutMs ?? DEFAULT_ACTION_TIMEOUT_MS;
-        const target = page.locator(opts.selector ?? '.cm-content').first();
-        await target.click({ timeout });
-        if (opts.clearFirst !== false) {
-          await page.keyboard.press('Control+a');
+        const selector = opts.selector ?? '.cm-content';
+        const target = page.locator(selector).first();
+        try {
+          await target.click({ timeout });
+          if (opts.clearFirst !== false) {
+            await page.keyboard.press('Control+a');
+          }
+          await page.keyboard.insertText(opts.content);
+        } catch (err) {
+          throw await enrichActionErrorWithInterception(err, () =>
+            detectPointerInterception(page, selector),
+          );
         }
-        await page.keyboard.insertText(opts.content);
       },
       async screenshot(filePath: string) {
         const base64 = await session.electronApp.evaluate(async ({ BrowserWindow }) => {

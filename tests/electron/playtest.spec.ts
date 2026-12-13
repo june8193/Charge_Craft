@@ -49,17 +49,17 @@ test.describe('Playtest daemon & CLI E2E', () => {
 
       const blockedClick = await postJson(daemon.port, '/click', {
         selector: '.cm-content',
-        timeoutMs: 1200,
+        timeoutMs: 3000,
       });
-      expect(blockedClick.status).toBe(409);
+      expect(blockedClick.status, JSON.stringify(blockedClick.data)).toBe(409);
       expect(blockedClick.data.ok).toBe(false);
       expect(blockedClick.data.intercepted).toBe(true);
 
       const blockedEdit = await postJson(daemon.port, '/edit', {
         content: 'int blocked = 1;',
-        timeoutMs: 1200,
+        timeoutMs: 3000,
       });
-      expect(blockedEdit.status).toBe(409);
+      expect(blockedEdit.status, JSON.stringify(blockedEdit.data)).toBe(409);
       expect(blockedEdit.data.ok).toBe(false);
       expect(blockedEdit.data.intercepted).toBe(true);
 

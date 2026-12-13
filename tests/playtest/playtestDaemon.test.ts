@@ -3,6 +3,8 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  enrichActionErrorWithInterception,
+  isPointerInterceptError,
   postPlaytestJson as postJson,
   startPlaytestHttpServer,
   type PlaytestDriver,
@@ -156,5 +158,47 @@ describe('playtestDaemon HTTP server', () => {
     expect(res.data.ok).toBe(false);
     expect(res.data.intercepted).toBe(true);
     expect(String(res.data.error)).toContain('intercepts pointer events');
+  });
+
+  it('enriches timeout errors with pointer interception details when detectIntercept finds a blocker', async () => {
+    const timeoutErr = new Error('locator.click: Timeout 1200ms exceeded.');
+    const detectIntercept = vi.fn(
+      async () => '<div data-testid="stage-goal-dialog-backdrop"> intercepts pointer events',
+    );
+
+    const enriched = await enrichActionErrorWithInterception(timeoutErr, detectIntercept);
+
+    expect(detectIntercept).toHaveBeenCalledTimes(1);
+    expect(isPointerInterceptError(enriched.message)).toBe(true);
+    expect(enriched.message).toContain('Timeout 1200ms exceeded.');
+    expect(enriched.message).toContain('stage-goal-dialog-backdrop');
+  });
+
+  it('returns the original timeout error when detectIntercept returns null or rejects', async () => {
+    const timeoutErr = new Error('locator.click: Timeout 1200ms exceeded.');
+
+    const noBlocker = await enrichActionErrorWithInterception(timeoutErr, async () => null);
+    expect(noBlocker).toBe(timeoutErr);
+    expect(isPointerInterceptError(noBlocker.message)).toBe(false);
+
+    const rejected = await enrichActionErrorWithInterception(timeoutErr, async () => {
+      throw new Error('evaluate failed');
+    });
+    expect(rejected).toBe(timeoutErr);
+    expect(isPointerInterceptError(rejected.message)).toBe(false);
+  });
+
+  it('skips detectIntercept when error already indicates interception or is not a timeout', async () => {
+    const alreadyIntercepted = new Error('<div> intercepts pointer events');
+    const detectIntercept = vi.fn(async () => 'should not be called');
+
+    const res1 = await enrichActionErrorWithInterception(alreadyIntercepted, detectIntercept);
+    expect(res1).toBe(alreadyIntercepted);
+    expect(detectIntercept).not.toHaveBeenCalled();
+
+    const nonTimeout = new Error('Target page, context or browser has been closed');
+    const res2 = await enrichActionErrorWithInterception(nonTimeout, detectIntercept);
+    expect(res2).toBe(nonTimeout);
+    expect(detectIntercept).not.toHaveBeenCalled();
   });
 });
