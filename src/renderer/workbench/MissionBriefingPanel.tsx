@@ -11,6 +11,36 @@ interface MissionBriefingPanelProps {
 
 type HintTier = 1 | 2 | 3;
 
+const MANUAL_SHORTCUT_LABELS: Readonly<Record<string, string>> = {
+  'mcu-gpio': 'GPIO 데이터시트 바로가기',
+  'mcu-uart0': 'UART0 데이터시트 바로가기',
+  'mcu-adc0': 'ADC0 데이터시트 바로가기',
+  'mcu-tim0': 'TIM0 데이터시트 바로가기',
+  'mcu-exti': 'EXTI 데이터시트 바로가기',
+  'mcu-wdt': 'WDT 데이터시트 바로가기',
+  'c-bitwise': '비트 연산 가이드 바로가기',
+  'c-header-guards': '헤더 가드 가이드 바로가기',
+  'c-hal-headers': '분할 컴파일·링킹 가이드 바로가기',
+  'c-volatile-o2': 'volatile · -O2 가이드 바로가기',
+  'c-make-ssot': 'Makefile SSOT 가이드 바로가기',
+  'c-sram-overflow': 'SRAM 오버플로 가이드 바로가기',
+  'c-fpu-guide': 'FPU · double 승격 가이드 바로가기',
+  'iec-cp-states': 'IEC CP 규격서 바로가기',
+  'iec-pp-table': 'IEC PP 규격서 바로가기',
+  'iec-fault-latch': 'Fault Latch 규격서 바로가기',
+};
+
+function resolveManualShortcut(defaultManualSectionId?: string): {
+  sectionId: string;
+  label: string;
+} {
+  const sectionId = defaultManualSectionId ?? 'mcu-gpio';
+  return {
+    sectionId,
+    label: MANUAL_SHORTCUT_LABELS[sectionId] ?? '핵심 매뉴얼 바로가기',
+  };
+}
+
 function splitChecklistLabel(label: string): { fn: string | null; desc: string } {
   const match = label.match(/^([a-zA-Z0-9_]+\([^)]*\)):\s*(.+)$/);
   if (!match) {
@@ -51,6 +81,7 @@ export function MissionBriefingPanel({
   };
 
   const openHints = stage.hints.filter((hint) => openTiers.has(hint.tier));
+  const manualShortcut = resolveManualShortcut(stage.defaultManualSectionId);
   const statusBadge = (
     <span className={`cc-briefing-status-badge ${isCleared ? 'is-cleared' : ''}`}>
       {isCleared ? 'CLEARED' : 'ACTIVE'}
@@ -198,9 +229,9 @@ export function MissionBriefingPanel({
               type="button"
               className="cc-briefing-shortcut-btn"
               data-testid="briefing-gpio-doc-btn"
-              onClick={() => onOpenManualSection('mcu-gpio')}
+              onClick={() => onOpenManualSection(manualShortcut.sectionId)}
             >
-              GPIO 데이터시트 바로가기
+              {manualShortcut.label}
             </button>
             <button
               type="button"

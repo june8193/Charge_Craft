@@ -27,7 +27,7 @@ describe('explorerTreeModel', () => {
       { kind: 'folder', name: 'src', path: 'src', depth: 0 },
       { kind: 'locked', name: 'Makefile', path: 'Makefile', depth: 0 },
     ]);
-    expect(tree[3].unlockHint).toBe('Ch 4 해금');
+    expect(tree[3].unlockHint).toBe('Ch 3 해금');
   });
 
   it('builds arbitrary-depth nested folders without Compact Folders and merges empty folders', () => {

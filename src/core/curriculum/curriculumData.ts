@@ -858,7 +858,7 @@ int main(void) {
   {
     id: 'testbed-1-1',
     tabId: 'iec',
-    title: '1. Stage 1-1 Testbed I/O 및 핀 배정',
+    title: '1. Testbed I/O 및 핀 배정',
     unlocked: true,
     summary: 'EVSE Testbed의 LED 표시등, 컨택터 코일 및 AUX 보조 접점 연동 규격입니다.',
     keywords: ['testbed', 'led', 'contactor', 'aux', 'pin', '1-1', 'contactor_coil', 'status_led', 'fault_led', 'contactor_aux'],
@@ -1366,8 +1366,8 @@ static inline uint32_t square_u32(uint32_t x) {
     tabId: 'c-guide',
     title: '13. 단정밀도 FPU 비교 · double 승격 · 안전 한계 (S32K 실무)',
     unlocked: false,
-    unlockedFromStage: '2-2',
-    unlockMilestone: 'Stage 2-2 (Build Pipeline) 진입 시 해금',
+    unlockedFromStage: '1-5',
+    unlockMilestone: '1-5 스테이지 진입 시 해금',
     summary:
       'NXP S32K11x(No-FPU) vs S32K14x/31x(단정밀도 FPU) 비교, 스타트업 활성화(CPACR/mstatus.FS) 및 ISR Stacking 비용, double 승격(-Wdouble-promotion), 전력량 누적 정밀도 소실 및 NaN 안전 한계를 다룹니다.',
     keywords: [
@@ -2295,7 +2295,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         tier: 3,
         title: '3단계: 모듈 분할 구성 가이드',
         penalty: 0,
-        body: 'include/tim0.h + src/tim0.c(2-3)와 include/cp_adc.h + src/cp_adc.c(2-4)를 각각 구현하고 [2. Build Pipeline]에서 두 .c 파일 모두 컴파일 및 링크에 포함하세요.',
+        body: 'include/tim0_hal.h + src/tim0_hal.c(2-3)와 include/cp_adc_sync.h + src/cp_adc_sync.c(2-4)를 각각 구현하고 [2. Build Pipeline]에서 두 .c 파일 모두 컴파일 및 링크에 포함하세요.',
       },
     ],
   },
@@ -3095,7 +3095,7 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
   },
   {
     id: 'ch4',
-    title: 'Chapter 4. 안전 보호 · 폴트 래치 & Make',
+    title: 'Chapter 4. 안전 보호 · 폴트 래치',
     subtitle: '100ms 차단, 릴레이 융착, EXTI RCD · 과전류/과온도 & WDT 안전 보호',
     nodes: [
       { id: '4-1', title: '4-1. 🔒 100ms 차단 & 릴레이 융착', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },

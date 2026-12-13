@@ -242,4 +242,63 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       })?.unlocked,
     ).toBe(true);
   });
+
+  it('isolates bonus (b1/b2/b3) manuals, concepts, and FPU unlock from linear rank progression', () => {
+    // 2-3 reached without entering/clearing b1 -> c-volatile-o2 stays locked
+    const prog23 = {
+      '2-2': { status: 'cleared' },
+      b1: { status: 'not_started' },
+      '2-3': { status: 'not_started' },
+    } as const;
+    expect(registry.getManualSection('c-volatile-o2', '2-3', prog23)?.unlocked).toBe(false);
+    expect(registry.getManualSection('c-volatile-o2', 'b1', prog23)?.unlocked).toBe(true);
+    expect(
+      registry.getManualSection('c-volatile-o2', '2-3', {
+        ...prog23,
+        b1: { status: 'cleared' },
+      })?.unlocked,
+    ).toBe(true);
+
+    // 3-2 reached without entering/clearing b2 -> c-sram-overflow stays locked
+    const prog32 = {
+      '3-1': { status: 'cleared' },
+      b2: { status: 'not_started' },
+      '3-2': { status: 'not_started' },
+    } as const;
+    expect(registry.getManualSection('c-sram-overflow', '3-2', prog32)?.unlocked).toBe(false);
+    expect(registry.getManualSection('c-sram-overflow', 'b2', prog32)?.unlocked).toBe(true);
+    expect(
+      registry.getManualSection('c-sram-overflow', '3-2', {
+        ...prog32,
+        b2: { status: 'cleared' },
+      })?.unlocked,
+    ).toBe(true);
+
+    // 4-3 / ch4-cert / 5-1 reached without entering/clearing b3 -> b3 concepts and fpuOptionUnlocked stay locked
+    const prog43 = {
+      '4-2': { status: 'cleared' },
+      b3: { status: 'not_started' },
+      '4-3': { status: 'not_started' },
+    } as const;
+    expect(registry.getConceptEntry('concept-fpu-isr-stacking', '4-3', prog43)?.unlocked).toBe(false);
+    expect(registry.getConceptEntry('concept-nan-safety', '4-3', prog43)?.unlocked).toBe(false);
+    expect(getStageCapabilities({ activeStageId: '4-3', stageProgress: prog43 }).fpuOptionUnlocked).toBe(false);
+    expect(getStageCapabilities({ activeStageId: '5-1', stageProgress: prog43 }).fpuOptionUnlocked).toBe(false);
+
+    // Entering or clearing b3 unlocks them
+    expect(registry.getConceptEntry('concept-fpu-isr-stacking', 'b3', prog43)?.unlocked).toBe(true);
+    expect(getStageCapabilities({ activeStageId: 'b3', stageProgress: prog43 }).fpuOptionUnlocked).toBe(true);
+    expect(
+      registry.getConceptEntry('concept-fpu-isr-stacking', '4-3', {
+        ...prog43,
+        b3: { status: 'cleared' },
+      })?.unlocked,
+    ).toBe(true);
+    expect(
+      getStageCapabilities({
+        activeStageId: '4-3',
+        stageProgress: { ...prog43, b3: { status: 'cleared' } },
+      }).fpuOptionUnlocked,
+    ).toBe(true);
+  });
 });

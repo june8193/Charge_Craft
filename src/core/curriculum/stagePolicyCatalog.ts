@@ -406,11 +406,18 @@ function isProgressClearedOrReverify(status?: string): boolean {
 
 function hasReachedStage(
   minStageId: string,
-  activeRank: number,
+  activePolicy: StagePolicyDescriptor,
   stageProgress?: Record<string, { status?: string }>,
 ): boolean {
-  const minRank = getStagePolicy(minStageId).rank;
-  if (activeRank >= minRank) {
+  const minPolicy = getStagePolicy(minStageId);
+  if (minPolicy.category === 'bonus') {
+    return (
+      activePolicy.id === minPolicy.id ||
+      isProgressUnlockedStatus(stageProgress?.[minPolicy.id]?.status)
+    );
+  }
+  const minRank = minPolicy.rank;
+  if (activePolicy.rank >= minRank) {
     return true;
   }
   if (!stageProgress) {
@@ -434,7 +441,7 @@ export function isManualMilestoneUnlocked(
     return false;
   }
   const activePolicy = getStagePolicy(input.activeStageId);
-  return hasReachedStage(unlockedFromStage, activePolicy.rank, input.stageProgress);
+  return hasReachedStage(unlockedFromStage, activePolicy, input.stageProgress);
 }
 
 /**
@@ -443,26 +450,26 @@ export function isManualMilestoneUnlocked(
  */
 export function getStageCapabilities(input: StageCapabilitiesInput = {}): StageCapabilities {
   const activePolicy = getStagePolicy(input.activeStageId);
-  const activeRank = activePolicy.rank;
   const progress = input.stageProgress;
 
   return {
     buildMode: activePolicy.buildMode,
     visualBuildPipelineUnlocked:
-      hasReachedStage('2-2', activeRank, progress) ||
+      hasReachedStage('2-2', activePolicy, progress) ||
       progress?.['2-1']?.status === 'cleared',
     o2OptimizationUnlocked:
-      hasReachedStage('b1', activeRank, progress) ||
+      hasReachedStage('b1', activePolicy, progress) ||
+      hasReachedStage('2-3', activePolicy, progress) ||
       progress?.['2-2']?.status === 'cleared',
     makefileSsotActive: activePolicy.buildMode === 'makefile_ssot',
     fpuOptionUnlocked:
-      activePolicy.fpuAvailable || hasReachedStage('b3', activeRank, progress),
-    oscilloscopeUnlocked: hasReachedStage('1-3', activeRank, progress),
-    uartTxScopeUnlocked: hasReachedStage('1-4', activeRank, progress),
+      activePolicy.fpuAvailable || hasReachedStage('b3', activePolicy, progress),
+    oscilloscopeUnlocked: hasReachedStage('1-3', activePolicy, progress),
+    uartTxScopeUnlocked: hasReachedStage('1-4', activePolicy, progress),
     uartMonitorUnlocked:
-      hasReachedStage('1-5', activeRank, progress) ||
+      hasReachedStage('1-5', activePolicy, progress) ||
       isProgressClearedOrReverify(progress?.['1-4']?.status),
-    analogPresetsUnlocked: hasReachedStage('1-5', activeRank, progress),
-    evseFaultControlsUnlocked: hasReachedStage('3-1', activeRank, progress),
+    analogPresetsUnlocked: hasReachedStage('1-5', activePolicy, progress),
+    evseFaultControlsUnlocked: hasReachedStage('3-1', activePolicy, progress),
   };
 }

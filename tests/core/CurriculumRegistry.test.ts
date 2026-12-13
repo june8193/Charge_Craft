@@ -450,9 +450,14 @@ describe('CurriculumRegistry', () => {
       expect(registry.getManualSection('c-safety-isr-wdt', ch4Stage)?.unlocked).toBe(true);
     }
 
-    // Ch 5 unlocks 100% of all Reference Manual tabs with zero locked (🔒) slots
+    // Ch 5 + cleared bonus stages unlocks 100% of all Reference Manual tabs with zero locked (🔒) slots
+    const allBonusCleared = {
+      b1: { status: 'cleared' },
+      b2: { status: 'cleared' },
+      b3: { status: 'cleared' },
+    } as const;
     for (const tab of registry.getManualTabs().filter((t) => t.id !== 'concepts')) {
-      const sections = registry.getManualSectionsByTab(tab.id, 'ch5-cert');
+      const sections = registry.getManualSectionsByTab(tab.id, 'ch5-cert', allBonusCleared);
       expect(sections.length).toBeGreaterThan(0);
       expect(sections.every((s) => s.unlocked && !s.title.includes('🔒'))).toBe(true);
     }
@@ -532,8 +537,12 @@ describe('CurriculumRegistry', () => {
     expect(uartConceptAt14?.unlocked).toBe(true);
     expect(uartConceptAt14?.displayTitle).not.toContain('🔒');
 
-    // Ch 5 unlocks 100% of concepts
-    const allAtCh5 = registry.getConceptEntries('ch5-cert', 'all');
+    // Ch 5 + cleared bonus stages unlocks 100% of concepts
+    const allAtCh5 = registry.getConceptEntries('ch5-cert', 'all', {
+      b1: { status: 'cleared' },
+      b2: { status: 'cleared' },
+      b3: { status: 'cleared' },
+    });
     expect(allAtCh5.every((c) => c.unlocked && !c.displayTitle.includes('🔒'))).toBe(true);
 
     // Every concept has 5-section fields and valid relatedManualSectionId if set
@@ -790,7 +799,13 @@ describe('CurriculumRegistry', () => {
 
     const fpuGuide = registry.getManualSection('c-fpu-guide', 'b3')!;
     expect(fpuGuide.unlocked).toBe(true);
-    expect(fpuGuide.unlockedFromStage).toBe('2-2');
+    expect(fpuGuide.unlockedFromStage).toBe('1-5');
+    const softFloatAt15 = registry.getConceptEntry('concept-soft-float', '1-5')!;
+    expect(softFloatAt15.unlocked).toBe(true);
+    expect(softFloatAt15.relatedManualSectionId).toBeTruthy();
+    expect(
+      registry.resolveManualSection(softFloatAt15.relatedManualSectionId!, '1-5')?.unlocked,
+    ).toBe(true);
     const fpuText = [...fpuGuide.paragraphs, fpuGuide.summary].join('\n');
     expect(fpuText).toContain('S32K11x');
     expect(fpuText).toContain('S32K14x');
@@ -990,5 +1005,20 @@ describe('CurriculumRegistry', () => {
     expect(combined).toContain('INT32_MIN');
     expect(combined).toContain('-2147483648');
     expect(combined).toContain('uint32_t');
+  });
+
+  it('uses accurate filenames and titles across ch2-cert hint, testbed-1-1, and ch4', () => {
+    const ch2CertTier3 = registry.getHints('ch2-cert')[2];
+    expect(ch2CertTier3?.body).toContain('include/tim0_hal.h');
+    expect(ch2CertTier3?.body).toContain('src/tim0_hal.c');
+    expect(ch2CertTier3?.body).toContain('include/cp_adc_sync.h');
+    expect(ch2CertTier3?.body).toContain('src/cp_adc_sync.c');
+
+    const testbedSec = registry.getManualSection('testbed-1-1', '0-1');
+    expect(testbedSec?.title).toBe('1. Testbed I/O 및 핀 배정');
+
+    const tree = registry.getTechTree({});
+    const ch4 = tree.chapters.find((c) => c.id === 'ch4');
+    expect(ch4?.title).toBe('Chapter 4. 안전 보호 · 폴트 래치');
   });
 });

@@ -111,7 +111,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 
 | 대표 용어 | 화면 라벨 | 코드 파일 · 컴포넌트 | 역할 · 설명 |
 | --- | --- | --- | --- |
-| **미션 브리핑 (MissionBriefingPanel)** | `BRIEFING — {title}`, `ACTIVE`/`CLEARED`, `GPIO 데이터시트 바로가기`, `이 스테이지 필수 C 문법 가이드`, `이 스테이지 핵심 용어 보기` | `src/renderer/workbench/MissionBriefingPanel.tsx` | 왼쪽 사이드바 `Briefing` 뷰에 단독 배치되어 `C1` 여백/구분선 중심으로 현재 스테이지 목표·제약 조건·체크리스트·힌트·GPIO 데이터시트/필수 C 문법/핵심 용어 바로가기를 표시하는 패널 |
+| **미션 브리핑 (MissionBriefingPanel)** | `BRIEFING — {title}`, `ACTIVE`/`CLEARED`, `{주제} 데이터시트/가이드/규격서 바로가기` (스테이지 `defaultManualSectionId` 동적 매핑, `0-1`은 `GPIO 데이터시트 바로가기`), `이 스테이지 필수 C 문법 가이드`, `이 스테이지 핵심 용어 보기` | `src/renderer/workbench/MissionBriefingPanel.tsx` | 왼쪽 사이드바 `Briefing` 뷰에 단독 배치되어 `C1` 여백/구분선 중심으로 현재 스테이지 목표·제약 조건·체크리스트·힌트·스테이지별 핵심 매뉴얼(데이터시트/가이드/규격서) 바로가기·필수 C 문법·핵심 용어 바로가기를 표시하는 패널 |
 | **미션 목표 · 제약 조건** | `미션 목표`, `제약 조건` | `MissionBriefingPanel.tsx` (`.cc-briefing-goal-box`, `.cc-briefing-constraints`) | 스테이지 배경 설명, 좌측 액센트 콜아웃(`미션 목표`) 및 외곽 박스 없는 구현 제약 조건 목록 |
 | **미션 체크리스트 · 함수 스텁 복사** | `미션 체크리스트`, `함수 스텁 복사` / `✓ 스텁 복사됨!` | `MissionBriefingPanel.tsx` | 하단 구분선으로 정돈된 스테이지 달성 항목 목록과 함수 시그니처 스텁 클립보드 복사 버튼 |
 | **힌트 (개별 토글)** | `힌트`, `힌트 1단계`~`3단계`, `접기 ▴`, `모두 접기`, `해당 매뉴얼 열기` | `MissionBriefingPanel.tsx` (`.cc-hint-actions`) | 단계별 힌트 카드를 독립적으로 열고 재클릭으로 접는 컨트롤(모두 접힌 상태에서 빈 안내 박스 미표시) 및 관련 데이터시트 섹션 바로가기 버튼 |

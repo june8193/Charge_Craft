@@ -2,6 +2,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
+import { MissionBriefingPanel } from '../../src/renderer/workbench/MissionBriefingPanel';
+import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 
 describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-Link', () => {
@@ -553,7 +555,37 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     fireEvent.click(deeplinkBtn);
 
     const testbedView = await screen.findByTestId('editor-doc-view-primary');
-    expect(testbedView).toHaveTextContent(/1\. Stage 1-1 Testbed I\/O 및 핀 배정/);
+    expect(testbedView).toHaveTextContent(/1\. Testbed I\/O 및 핀 배정/);
     expect(testbedView).toHaveTextContent(/Pin 0 \(CONTACTOR_COIL, Output\)/);
+  });
+
+  it('renders dynamic datasheet quick-link label and deep-link matching stage defaultManualSectionId', () => {
+    const registry = new CurriculumRegistry();
+    const cases = [
+      { stageId: '0-1', expectedLabel: 'GPIO 데이터시트 바로가기', expectedSectionId: 'mcu-gpio' },
+      { stageId: '1-4', expectedLabel: 'UART0 데이터시트 바로가기', expectedSectionId: 'mcu-uart0' },
+      { stageId: '1-5', expectedLabel: 'ADC0 데이터시트 바로가기', expectedSectionId: 'mcu-adc0' },
+      { stageId: '2-3', expectedLabel: 'TIM0 데이터시트 바로가기', expectedSectionId: 'mcu-tim0' },
+      { stageId: '4-2', expectedLabel: 'EXTI 데이터시트 바로가기', expectedSectionId: 'mcu-exti' },
+    ] as const;
+
+    for (const testCase of cases) {
+      const stage = registry.getStage(testCase.stageId)!;
+      const onOpenManualSection = vi.fn();
+      const { unmount } = render(
+        <MissionBriefingPanel
+          stage={stage}
+          isCleared={false}
+          onOpenManualSection={onOpenManualSection}
+          onOpenStageConcepts={() => {}}
+        />,
+      );
+
+      const quickLinkBtn = screen.getByTestId('briefing-gpio-doc-btn');
+      expect(quickLinkBtn).toHaveTextContent(testCase.expectedLabel);
+      fireEvent.click(quickLinkBtn);
+      expect(onOpenManualSection).toHaveBeenCalledWith(testCase.expectedSectionId);
+      unmount();
+    }
   });
 });

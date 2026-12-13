@@ -28,7 +28,7 @@ export interface FlatExplorerRow {
 }
 
 const DEFAULT_ROOT_FOLDERS = ['docs', 'include', 'src'] as const;
-const LOCKED_MAKEFILE_HINT = 'Ch 4 해금';
+const LOCKED_MAKEFILE_HINT = 'Ch 3 해금';
 const PROTECTED_EXPLORER_PATHS = new Set(['docs', 'include', 'src', 'src/main.c', 'Makefile']);
 
 interface MutableFolderNode {
