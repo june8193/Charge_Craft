@@ -105,7 +105,7 @@ describe('stageSeedBuilder', () => {
   it('seeds Stage 4 Makefile stages (3-1, b3, ch5-cert) and reloads all 25 playable stages with matching summary, progress, and files', async () => {
     const registry = new CurriculumRegistry();
     const playableStages = registry.getPlayableStageIds();
-    expect(playableStages).toHaveLength(26);
+    expect(playableStages).toHaveLength(28);
 
     const toolchain = new NativeCompilerToolchain();
 

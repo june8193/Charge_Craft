@@ -360,7 +360,7 @@ int main(void) {
   };
 }
 
-const GOLDEN_CAN_H = `#ifndef CAN_H
+export const GOLDEN_CAN_H = `#ifndef CAN_H
 #define CAN_H
 
 #include <stdbool.h>
@@ -382,7 +382,7 @@ bool can0_is_bus_off(void);
 #endif
 `;
 
-const GOLDEN_CAN_C = `#include "can.h"
+export const GOLDEN_CAN_C = `#include "can.h"
 #include <mcu.h>
 
 static volatile uint8_t g_can_rx_pending = 0u;
@@ -505,7 +505,7 @@ export function createCh4Can0GoldenProject(): {
   };
 }
 
-const GOLDEN_DBC_MATRIX_H = `#ifndef DBC_MATRIX_H
+export const GOLDEN_DBC_MATRIX_H = `#ifndef DBC_MATRIX_H
 #define DBC_MATRIX_H
 
 #include <stdbool.h>
@@ -548,7 +548,7 @@ void dbc_encode_evcc_bms_cmd(
 #endif
 `;
 
-const GOLDEN_DBC_MATRIX_C = `#include "dbc_matrix.h"
+export const GOLDEN_DBC_MATRIX_C = `#include "dbc_matrix.h"
 
 static uint16_t read_u16_le(const uint8_t *b) {
   return (uint16_t)b[0] | ((uint16_t)b[1] << 8);
@@ -723,7 +723,7 @@ export function createCh4DbcGoldenProject(): {
   };
 }
 
-const GOLDEN_E2E_H = `#ifndef E2E_H
+export const GOLDEN_E2E_H = `#ifndef E2E_H
 #define E2E_H
 
 #include <stdbool.h>
@@ -760,7 +760,7 @@ bool e2e_p5_check(
 #endif
 `;
 
-const GOLDEN_E2E_C = `#include "e2e.h"
+export const GOLDEN_E2E_C = `#include "e2e.h"
 
 static uint16_t crc16_update(uint16_t crc, uint8_t byte) {
   crc ^= (uint16_t)byte << 8;

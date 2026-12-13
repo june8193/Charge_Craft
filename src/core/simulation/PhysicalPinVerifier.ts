@@ -191,14 +191,6 @@ const STAGE_B2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   },
 ];
 
-function expect1kHzPwm(dutyTargetPercent: number, tolerancePercent = 2): PhysicalPinTim0Expectation {
-  return {
-    pwmEnabled: true,
-    frequencyHz: { target: 1000, toleranceHz: 25 },
-    dutyPercent: { target: dutyTargetPercent, tolerancePercent },
-  };
-}
-
 const STAGE_3_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   {
     id: 1,
@@ -644,92 +636,6 @@ const STAGE_4_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   },
 ];
 
-const STAGE_4_1_EVSE_SAFETY_SCENARIOS: readonly PhysicalPinScenario[] = [
-  {
-    id: 1,
-    name: 'S2/PP 개방 시 ~20 ms 지연 포함 100 ms 이내 주 접점 차단(t_ACoff1)',
-    summary: 'EV State C→B 전환 또는 PP 단선 시 100 ms 이내에 CONTACTOR_COIL과 주 접점이 개방되어야 합니다.',
-    manualSectionId: 'iec-fault-latch',
-    steps: [
-      {
-        inputs: { powerReset: true, evState: 'C', ppState: '32A' },
-        runCycles: 250_000,
-        observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
-      },
-      {
-        inputs: { evState: 'B', ppState: '32A' },
-        runCycles: 900_000,
-        observe: { contactorCoilOn: false, contactorClosed: false, faultLedOn: false },
-      },
-      {
-        inputs: { evState: 'C', ppState: '32A' },
-        runCycles: 250_000,
-        observe: { contactorCoilOn: true, contactorClosed: true },
-      },
-      {
-        inputs: { evState: 'C', ppState: 'open' },
-        runCycles: 900_000,
-        observe: { contactorCoilOn: false, contactorClosed: false },
-      },
-    ],
-  },
-  {
-    id: 2,
-    name: '릴레이 융착(Aux 고착) 감지 및 영구 State F(-12V) Fault Latch',
-    summary: '코일 OFF 후 ~20 ms 지연 뒤에도 Aux가 1로 고착되면 영구 State F를 래치하고 전원 리셋 전까지 재충전을 차단해야 합니다.',
-    manualSectionId: 'iec-fault-latch',
-    steps: [
-      {
-        inputs: { powerReset: true, evState: 'C', ppState: '32A' },
-        runCycles: 250_000,
-        observe: { contactorCoilOn: true, contactorClosed: true },
-      },
-      {
-        inputs: { relayWelded: true, evState: 'B', ppState: '32A' },
-        runCycles: 350_000,
-        observe: {
-          contactorCoilOn: false,
-          faultLedOn: true,
-          tim0: { pwmEnabled: false, dcLow: true },
-        },
-      },
-      {
-        inputs: { relayWelded: false, evState: 'A', ppState: '32A' },
-        runCycles: 60_000,
-        observe: {
-          contactorCoilOn: false,
-          faultLedOn: true,
-          tim0: { pwmEnabled: false, dcLow: true },
-        },
-      },
-      {
-        inputs: { evState: 'B', ppState: '32A' },
-        runCycles: 60_000,
-      },
-      {
-        inputs: { evState: 'C', ppState: '32A' },
-        runCycles: 250_000,
-        observe: {
-          contactorCoilOn: false,
-          contactorClosed: false,
-          faultLedOn: true,
-          tim0: { pwmEnabled: false, dcLow: true },
-        },
-      },
-      {
-        inputs: { powerReset: true, evState: 'C', ppState: '32A' },
-        runCycles: 250_000,
-        observe: {
-          contactorCoilOn: true,
-          contactorClosed: true,
-          faultLedOn: false,
-          tim0: { pwmEnabled: true, dcLow: false },
-        },
-      },
-    ],
-  },
-];
-
 function stampDbcRxFrame(frame: CanFdFrame, aliveCounter: number): CanFdFrame {
   const dataId = getVehicleCanDataId(frame.id) ?? 0;
   return stampE2eProfile5Frame(frame, aliveCounter, dataId);
@@ -986,180 +892,6 @@ const STAGE_B4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = STAGE_4_2_PH
   }),
 );
 
-const STAGE_4_2_LEGACY_SAFETY_SCENARIOS: readonly PhysicalPinScenario[] = [
-  {
-    id: 1,
-    name: 'RCD 누전 트립 시 ISR_EXTI 즉시 차단 및 영구 State F 래치',
-    summary: 'RCD 트립 발생 시 ISR_EXTI가 즉시 선점해 코일을 차단하고 영구 State F(-12V)를 래치해야 합니다.',
-    manualSectionId: 'mcu-exti',
-    steps: [
-      {
-        inputs: { powerReset: true, evState: 'C', ppState: '32A' },
-        runCycles: 250_000,
-        observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
-      },
-      {
-        inputs: { rcdTrip: true },
-        runCycles: 5_000,
-        observe: {
-          contactorCoilOn: false,
-          faultLedOn: true,
-          tim0: { pwmEnabled: false, dcLow: true },
-        },
-      },
-      {
-        inputs: { rcdTrip: false, evState: 'A', ppState: '32A' },
-        runCycles: 60_000,
-      },
-      {
-        inputs: { evState: 'C', ppState: '32A' },
-        runCycles: 250_000,
-        observe: {
-          contactorCoilOn: false,
-          contactorClosed: false,
-          faultLedOn: true,
-          tim0: { pwmEnabled: false, dcLow: true },
-        },
-      },
-      {
-        inputs: { powerReset: true, evState: 'C', ppState: '32A' },
-        runCycles: 250_000,
-        observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
-      },
-    ],
-  },
-  {
-    id: 2,
-    name: 'ADC0 CH2 과전류(>35 A) 감지 및 영구 State F 차단',
-    summary: 'ADC0 과전류 임계 초과 시 즉시 코일을 차단하고 영구 State F를 래치해야 합니다.',
-    manualSectionId: 'mcu-adc0',
-    steps: [
-      {
-        inputs: { powerReset: true, evState: 'C', ppState: '32A', currentMa: 28_000, tempC: 30 },
-        runCycles: 250_000,
-        observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
-      },
-      {
-        inputs: { currentMa: 40_000 },
-        runCycles: 250_000,
-        observe: {
-          contactorCoilOn: false,
-          contactorClosed: false,
-          faultLedOn: true,
-          tim0: { pwmEnabled: false, dcLow: true },
-        },
-      },
-      {
-        inputs: { currentMa: 0, evState: 'A', ppState: '32A' },
-        runCycles: 60_000,
-      },
-      {
-        inputs: { evState: 'C', ppState: '32A' },
-        runCycles: 250_000,
-        observe: {
-          contactorCoilOn: false,
-          faultLedOn: true,
-          tim0: { pwmEnabled: false, dcLow: true },
-        },
-      },
-    ],
-  },
-  {
-    id: 3,
-    name: 'ADC0 CH3 NTC 과온도(>85 °C) 감지 및 영구 State F 차단',
-    summary: 'NTC 과온도 임계 초과 시 즉시 코일을 차단하고 영구 State F를 래치해야 합니다.',
-    manualSectionId: 'mcu-adc0',
-    steps: [
-      {
-        inputs: { powerReset: true, evState: 'C', ppState: '32A', currentMa: 16_000, tempC: 35 },
-        runCycles: 250_000,
-        observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
-      },
-      {
-        inputs: { tempC: 95 },
-        runCycles: 250_000,
-        observe: {
-          contactorCoilOn: false,
-          contactorClosed: false,
-          faultLedOn: true,
-          tim0: { pwmEnabled: false, dcLow: true },
-        },
-      },
-      {
-        inputs: { tempC: 25, evState: 'A', ppState: '32A' },
-        runCycles: 60_000,
-      },
-      {
-        inputs: { evState: 'C', ppState: '32A' },
-        runCycles: 250_000,
-        observe: {
-          contactorCoilOn: false,
-          faultLedOn: true,
-          tim0: { pwmEnabled: false, dcLow: true },
-        },
-      },
-    ],
-  },
-];
-
-const STAGE_4_3_LEGACY_WDT_SCENARIOS: readonly PhysicalPinScenario[] = [
-  {
-    id: 1,
-    name: '정상 제어 루프 중 WDT 활성화 및 주기적 킥(0xAAAA) 유지',
-    summary: 'WDT를 활성화한 상태에서 정상 충전 루프 중 주기적으로 킥해 오리셋 없이 충전을 유지해야 합니다.',
-    manualSectionId: 'mcu-wdt',
-    steps: [
-      {
-        inputs: { powerReset: true, evState: 'C', ppState: '32A' },
-        runCycles: 1_000_000,
-        observe: {
-          contactorCoilOn: true,
-          contactorClosed: true,
-          faultLedOn: false,
-          wdtEnabled: true,
-        },
-      },
-    ],
-  },
-  {
-    id: 2,
-    name: '무한 루프 행(Hang) 주입 시 WDT 하드웨어 리셋(GPIO 0) 및 SYS->RST_SR 안전 상태 진입',
-    summary: '행 주입 시 WDT 타임아웃 하드웨어 리셋으로 GPIO가 0으로 개방되고, 재부팅 후 SYS->RST_SR WDT 비트를 판별해 안전 상태(State F)로 진입해야 합니다.',
-    manualSectionId: 'mcu-wdt',
-    steps: [
-      {
-        inputs: { cpuHang: true },
-        runCycles: 1_200_000,
-        observe: {
-          contactorCoilOn: false,
-          contactorClosed: false,
-          faultLedOn: true,
-          tim0: { pwmEnabled: false, dcLow: true },
-        },
-      },
-      {
-        inputs: { evState: 'A', ppState: '32A' },
-        runCycles: 60_000,
-      },
-      {
-        inputs: { evState: 'C', ppState: '32A' },
-        runCycles: 250_000,
-        observe: {
-          contactorCoilOn: false,
-          contactorClosed: false,
-          faultLedOn: true,
-          tim0: { pwmEnabled: false, dcLow: true },
-        },
-      },
-      {
-        inputs: { powerReset: true, evState: 'C', ppState: '32A' },
-        runCycles: 250_000,
-        observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
-      },
-    ],
-  },
-];
-
 const STAGE_4_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   {
     id: 1,
@@ -1368,69 +1100,6 @@ const STAGE_4_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   },
 ];
 
-function tier1FaultThenRecoverSteps(faultInputs: PhysicalPinInputState): PhysicalPinStep[] {
-  return [
-    {
-      inputs: faultInputs,
-      runCycles: 60_000,
-      observe: { contactorCoilOn: false, faultLedOn: true },
-    },
-    {
-      inputs: { evState: 'A', ppState: '32A', diodeShort: false },
-      runCycles: 60_000,
-      observe: { contactorCoilOn: false, faultLedOn: false },
-    },
-    {
-      inputs: { evState: 'B', ppState: '32A' },
-      runCycles: 30_000,
-      observe: { contactorCoilOn: false, faultLedOn: false },
-    },
-    {
-      inputs: { evState: 'C', ppState: '32A' },
-      runCycles: 250_000,
-      observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
-    },
-  ];
-}
-
-const TIER1_FAULT_RECOVERY_SCENARIO: PhysicalPinScenario = {
-  id: 1,
-  name: '1단계 일시 오류(D1 단락, 비규격 PP, +3V) 차단 및 State A(+12V) 복귀 재충전',
-  summary:
-    'State A↔B↔C 정상 충전 중 D1 단락, 비규격 PP, +3V 일시 오류 발생 시 즉시 차단 후 State A(+12V) 복귀 시 오류가 해제되어 재충전이 허용되어야 합니다.',
-  manualSectionId: 'iec-fault-latch',
-  steps: [
-    {
-      inputs: { powerReset: true, evState: 'A', ppState: '32A', diodeShort: false },
-      runCycles: 30_000,
-      observe: { contactorCoilOn: false, faultLedOn: false },
-    },
-    {
-      inputs: { evState: 'B', ppState: '32A' },
-      runCycles: 30_000,
-      observe: { contactorCoilOn: false, faultLedOn: false },
-    },
-    {
-      inputs: { evState: 'C', ppState: '32A' },
-      runCycles: 250_000,
-      observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
-    },
-    ...tier1FaultThenRecoverSteps({ evState: 'C', ppState: '32A', diodeShort: true }),
-    ...tier1FaultThenRecoverSteps({ evState: 'C', ppMv: 1000 }),
-    ...tier1FaultThenRecoverSteps({ evState: 'invalid_3v', ppState: '32A' }),
-  ],
-};
-
-const STAGE_4_4_LEGACY_FOR_CH5_SCENARIOS: readonly PhysicalPinScenario[] = [
-  ...STAGE_4_1_EVSE_SAFETY_SCENARIOS,
-  ...STAGE_4_2_LEGACY_SAFETY_SCENARIOS,
-  ...STAGE_4_3_LEGACY_WDT_SCENARIOS,
-  TIER1_FAULT_RECOVERY_SCENARIO,
-].map((scenario, idx) => ({
-  ...scenario,
-  id: idx + 1,
-}));
-
 const STAGE_4_4_CERT_FILTER_AND_BUSOFF_SCENARIO: PhysicalPinScenario = {
   id: 99,
   name: 'CAN0 비매칭 ID 필터링 및 Bus-Off Fault 안전 차단',
@@ -1480,167 +1149,544 @@ const STAGE_4_4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   id: idx + 1,
 }));
 
-const PERMANENT_STATE_F_OBSERVE: PhysicalPinObservation = {
-  contactorCoilOn: false,
-  contactorClosed: false,
-  faultLedOn: true,
-  tim0: { pwmEnabled: false, dcLow: true },
-};
-
-function tier2LatchThroughReconnectSteps(
-  armInputs: PhysicalPinInputState,
-  faultInputs: PhysicalPinInputState,
-  faultRunCycles: number,
-  clearFaultInputs: PhysicalPinInputState,
-  faultObserve: PhysicalPinObservation = PERMANENT_STATE_F_OBSERVE,
-): PhysicalPinStep[] {
+function makeEvccVcuBmsFrames(
+  ac: number,
+  opts: {
+    gearPos?: 0 | 1 | 2 | 3;
+    chargePermission?: boolean;
+    maxChargeCurrent01A?: number;
+    dcRelayState?: 0 | 1 | 2;
+    bmsFault?: boolean;
+  } = {},
+): CanFdFrame[] {
   return [
-    {
-      inputs: armInputs,
-      runCycles: 250_000,
-      observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
-    },
-    {
-      inputs: faultInputs,
-      runCycles: faultRunCycles,
-      observe: faultObserve,
-    },
-    {
-      inputs: { ...clearFaultInputs, evState: 'A', ppState: '32A' },
-      runCycles: 220_000,
-      observe: PERMANENT_STATE_F_OBSERVE,
-    },
-    {
-      inputs: { evState: 'B', ppState: '32A' },
-      runCycles: 40_000,
-      observe: PERMANENT_STATE_F_OBSERVE,
-    },
-    {
-      inputs: { evState: 'C', ppState: '32A' },
-      runCycles: 250_000,
-      observe: PERMANENT_STATE_F_OBSERVE,
-    },
+    stampDbcRxFrame(
+      encodeVcuStatusFrame({
+        gearPos: opts.gearPos ?? 0,
+        chargePermission: opts.chargePermission ?? true,
+        vehicleSpeed01Kph: 0,
+      }),
+      ac,
+    ),
+    stampDbcRxFrame(
+      encodeBmsStatusFrame({
+        packVoltage01V: 3800,
+        packCurrent01A: 0,
+        targetVoltage01V: 4000,
+        maxChargeCurrent01A: opts.maxChargeCurrent01A ?? 320,
+        dcRelayState: opts.dcRelayState ?? 1,
+        bmsFault: opts.bmsFault ?? false,
+      }),
+      ac,
+    ),
   ];
 }
 
-const STAGE_5_1_TIER2_SCENARIO: PhysicalPinScenario = {
-    id: 2,
-    name: '2단계 치명적 결함(융착·RCD·과전류) 영구 State F(-12V) 래치 및 전원 리셋 해제',
-    summary:
-      '릴레이 융착, RCD 트립, 과전류 발생 시 케이블 분리·재연결(A→B→C)에도 영구 State F(-12V)를 유지하며 하드웨어 전원 리셋으로만 해제되어야 합니다.',
-    manualSectionId: 'iec-fault-latch',
-    steps: [
-      ...tier2LatchThroughReconnectSteps(
-        { powerReset: true, evState: 'C', ppState: '32A' },
-        { relayWelded: true, evState: 'B' },
-        400_000,
-        { relayWelded: false },
-        { contactorCoilOn: false, faultLedOn: true, tim0: { pwmEnabled: false, dcLow: true } },
-      ),
-      ...tier2LatchThroughReconnectSteps(
-        { powerReset: true, evState: 'C', ppState: '32A' },
-        { rcdTrip: true },
-        250_000,
-        { rcdTrip: false },
-      ),
-      ...tier2LatchThroughReconnectSteps(
-        { powerReset: true, evState: 'C', ppState: '32A', currentMa: 28_000, tempC: 30 },
-        { currentMa: 40_000 },
-        250_000,
-        { currentMa: 0 },
-      ),
-      {
-        inputs: { powerReset: true, evState: 'C', ppState: '32A' },
-        runCycles: 250_000,
-        observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
-      },
-    ],
-};
-
 const STAGE_5_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
-  TIER1_FAULT_RECOVERY_SCENARIO,
-  STAGE_5_1_TIER2_SCENARIO,
-];
-
-const STAGE_5_2_FINAL_STRESS_SCENARIOS: readonly PhysicalPinScenario[] = [
   {
     id: 1,
-    name: '정상 충전 전 주기(A→B→C→B→A) 및 충전 중 전류 제한 동적 변경(32A→20A→13A→63A 클램프)',
+    name: '인렛 과온도(> 85 °C) 감지 시 100 ms 이내 S2_SWITCH 개방 & EVCC_OBC_Cmd 0 A 지령',
     summary:
-      '정상 충전 전 주기 동안 State C를 유지한 채 케이블 용량(32A→20A→13A→63A 클램프)이 동적 변경될 때 컨택터 차단 없이 1 kHz PWM 듀티가 즉시 갱신되어야 합니다.',
-    manualSectionId: 'iec-pp-table',
+      '정상 충전 중 인렛 온도(ADC0 CH3)가 85 °C를 초과하면 100 ms(1,000,000 cycles) 이내에 S2_SWITCH를 개방하고 ObcEnable=0, 0 A를 송신해야 합니다.',
+    manualSectionId: 'evcc-safety-interlocks',
     steps: [
       {
-        inputs: { powerReset: true, evState: 'A', ppState: '32A', diodeShort: false },
-        runCycles: 30_000,
-        observe: { contactorCoilOn: false, faultLedOn: false },
-      },
-      {
-        inputs: { evState: 'B', ppState: '32A' },
-        runCycles: 30_000,
-        observe: { contactorCoilOn: false, faultLedOn: false, tim0: expect1kHzPwm(53.3) },
-      },
-      {
-        inputs: { evState: 'C', ppState: '32A' },
-        runCycles: 250_000,
+        inputs: {
+          powerReset: true,
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 533,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0, { gearPos: 0, chargePermission: true, maxChargeCurrent01A: 320 }),
+        },
+        runCycles: 350_000,
         observe: {
-          contactorCoilOn: true,
-          contactorClosed: true,
+          inletLocked: true,
+          s2SwitchOn: true,
           faultLedOn: false,
-          tim0: expect1kHzPwm(53.3),
+          canTxContains: [
+            { id: 0x210, dlc: 9, fdf: true, brs: true, dataSlice: { offset: 3, bytes: [1, 0x40, 0x01] }, e2eOk: true },
+          ],
         },
       },
       {
-        inputs: { evState: 'C', ppState: '20A' },
-        runCycles: 50_000,
-        observeWindowCycles: 10_000,
+        inputs: {
+          tempC: 90,
+          canRxFrames: makeEvccVcuBmsFrames(1, { gearPos: 0, chargePermission: true, maxChargeCurrent01A: 320 }),
+        },
+        runCycles: 600_000,
         observe: {
-          contactorCoilOn: true,
-          contactorClosed: true,
+          s2SwitchOn: false,
+          faultLedOn: true,
+          canTxContains: [
+            { id: 0x210, dlc: 9, fdf: true, brs: true, dataSlice: { offset: 3, bytes: [0, 0x00, 0x00] }, e2eOk: true },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: 'VCU 기어 P 이탈(D) 및 CP 상실(State A) 시 100 ms 이내 S2 개방 & OBC 0 A 차단',
+    summary:
+      '충전 중 VCU GearPos가 P(0)를 벗어나거나 CP 파일럿이 상실되면 100 ms 이내에 S2_SWITCH를 개방하고 ObcEnable=0을 송신해야 합니다.',
+    manualSectionId: 'evcc-safety-interlocks',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 533,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0, { gearPos: 0, chargePermission: true, maxChargeCurrent01A: 320 }),
+        },
+        runCycles: 350_000,
+        observe: {
+          s2SwitchOn: true,
           faultLedOn: false,
-          tim0: expect1kHzPwm(33.3),
         },
       },
       {
-        inputs: { evState: 'C', ppState: '13A' },
-        runCycles: 50_000,
-        observeWindowCycles: 10_000,
+        inputs: {
+          canRxFrames: makeEvccVcuBmsFrames(1, { gearPos: 3, chargePermission: true, maxChargeCurrent01A: 320 }),
+        },
+        runCycles: 400_000,
         observe: {
-          contactorCoilOn: true,
-          contactorClosed: true,
-          faultLedOn: false,
-          tim0: expect1kHzPwm(21.7),
+          s2SwitchOn: false,
+          faultLedOn: true,
+          canTxContains: [
+            { id: 0x210, dlc: 9, fdf: true, brs: true, dataSlice: { offset: 3, bytes: [0, 0x00, 0x00] }, e2eOk: true },
+          ],
         },
       },
       {
-        inputs: { evState: 'C', ppState: '63A' },
-        runCycles: 50_000,
-        observeWindowCycles: 10_000,
+        inputs: {
+          powerReset: true,
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 533,
+          ppState: '32A',
+          tempC: 30,
+          canRxFrames: makeEvccVcuBmsFrames(0, { gearPos: 0, chargePermission: true, maxChargeCurrent01A: 320 }),
+        },
+        runCycles: 350_000,
         observe: {
-          contactorCoilOn: true,
-          contactorClosed: true,
+          s2SwitchOn: true,
           faultLedOn: false,
-          tim0: expect1kHzPwm(53.3),
         },
       },
       {
-        inputs: { evState: 'B', ppState: '32A' },
-        runCycles: 250_000,
-        observe: { contactorCoilOn: false, contactorClosed: false, faultLedOn: false },
-      },
-      {
-        inputs: { evState: 'A', ppState: '32A' },
-        runCycles: 40_000,
-        observe: { contactorCoilOn: false, contactorClosed: false, faultLedOn: false },
+        inputs: {
+          evState: 'A',
+          evseCpDutyPermille: null,
+          canRxFrames: makeEvccVcuBmsFrames(1, { gearPos: 0, chargePermission: true, maxChargeCurrent01A: 320 }),
+        },
+        runCycles: 400_000,
+        observe: {
+          s2SwitchOn: false,
+          canTxContains: [
+            { id: 0x210, dlc: 9, fdf: true, brs: true, dataSlice: { offset: 3, bytes: [0, 0x00, 0x00] }, e2eOk: true },
+          ],
+        },
       },
     ],
   },
 ];
 
+const STAGE_5_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: 'AC 완속 전체 시퀀스(기어 P → 인렛 잠금 → S2 ON → min(CP,PP,BMS) 추종 → 정상 종료 언락)',
+    summary:
+      '플러그 삽입 후 기어 P 확인·인렛 잠금(FB=1)·S2 ON, 충전 중 min(CP, PP, BMS) 동적 전류 추종, 그리고 정상 종료(OBC 0 A → S2 OFF → 인렛 언락)까지 통과해야 합니다.',
+    manualSectionId: 'evcc-ac-sequence',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          evccInletMode: true,
+          evState: 'A',
+          evseCpDutyPermille: null,
+          ppState: 'open',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+        },
+        runCycles: 40_000,
+        observe: {
+          inletLockCmdOn: false,
+          inletLocked: false,
+          s2SwitchOn: false,
+          faultLedOn: false,
+        },
+      },
+      {
+        inputs: {
+          evState: 'B',
+          evseCpDutyPermille: 533,
+          ppState: '32A',
+          canRxFrames: makeEvccVcuBmsFrames(0, { gearPos: 0, chargePermission: true, maxChargeCurrent01A: 250 }),
+        },
+        runCycles: 350_000,
+        observe: {
+          inletLockCmdOn: true,
+          inletLocked: true,
+          s2SwitchOn: true,
+          faultLedOn: false,
+          canTxContains: [
+            { id: 0x210, dlc: 9, fdf: true, brs: true, dataSlice: { offset: 3, bytes: [1, 0xfa, 0x00] }, e2eOk: true },
+          ],
+        },
+      },
+      {
+        inputs: {
+          evseCpDutyPermille: 250,
+          canRxFrames: makeEvccVcuBmsFrames(1, { gearPos: 0, chargePermission: true, maxChargeCurrent01A: 250 }),
+        },
+        runCycles: 250_000,
+        observe: {
+          inletLocked: true,
+          s2SwitchOn: true,
+          faultLedOn: false,
+          canTxContains: [
+            { id: 0x210, dlc: 9, fdf: true, brs: true, dataSlice: { offset: 3, bytes: [1, 0x96, 0x00] }, e2eOk: true },
+          ],
+        },
+      },
+      {
+        inputs: {
+          evseCpDutyPermille: 533,
+          ppState: '13A',
+          canRxFrames: makeEvccVcuBmsFrames(2, { gearPos: 0, chargePermission: true, maxChargeCurrent01A: 250 }),
+        },
+        runCycles: 250_000,
+        observe: {
+          inletLocked: true,
+          s2SwitchOn: true,
+          faultLedOn: false,
+          canTxContains: [
+            { id: 0x210, dlc: 9, fdf: true, brs: true, dataSlice: { offset: 3, bytes: [1, 0x82, 0x00] }, e2eOk: true },
+          ],
+        },
+      },
+      {
+        inputs: {
+          evState: 'A',
+          evseCpDutyPermille: null,
+          ppState: 'open',
+          canRxFrames: makeEvccVcuBmsFrames(3, { gearPos: 0, chargePermission: false, maxChargeCurrent01A: 250 }),
+        },
+        runCycles: 350_000,
+        observe: {
+          s2SwitchOn: false,
+          inletLockCmdOn: false,
+          inletLocked: false,
+          faultLedOn: false,
+          canTxContains: [
+            { id: 0x210, dlc: 9, fdf: true, brs: true, dataSlice: { offset: 3, bytes: [0, 0x00, 0x00] }, e2eOk: true },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: '인렛 잠금 구속(Stall) 시 S2_SWITCH 투입 거부 및 OBC 0 A 차단',
+    summary:
+      'INLET_LOCK_FB가 40 ms 이상 체결되지 않는 잠금 구속(Stall) 상태에서 S2_SWITCH를 켜지 않고 ObcEnable=0을 유지해야 합니다.',
+    manualSectionId: 'evcc-ac-sequence',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 533,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: true,
+          canRxFrames: makeEvccVcuBmsFrames(0, { gearPos: 0, chargePermission: true, maxChargeCurrent01A: 320 }),
+        },
+        runCycles: 600_000,
+        observe: {
+          inletLocked: false,
+          s2SwitchOn: false,
+          faultLedOn: true,
+          canTxContains: [
+            { id: 0x210, dlc: 9, fdf: true, brs: true, dataSlice: { offset: 3, bytes: [0, 0x00, 0x00] }, e2eOk: true },
+          ],
+        },
+      },
+    ],
+  },
+];
+
+const STAGE_5_4_E2E_FAULT_SCENARIO: PhysicalPinScenario = {
+  id: 7,
+  name: '[누적 Ch 4 E2E] CRC 1비트 오염 폐기 및 연속 AC 동결 Failsafe S2·OBC 차단',
+  summary:
+    'AC 충전 중 CRC 1비트 오염 VCU 프레임은 폐기해 충전을 유지하고, 연속 AC 동결(ΔAC==0) 발생 시 즉시 S2_SWITCH 개방 및 OBC 0 A로 차단해야 합니다.',
+  manualSectionId: 'e2e-profile-5',
+  steps: [
+    {
+      inputs: {
+        powerReset: true,
+        evccInletMode: true,
+        evState: 'B',
+        evseCpDutyPermille: 533,
+        ppState: '32A',
+        tempC: 30,
+        diodeShort: false,
+        inletLockStall: false,
+      },
+      runCycles: 20_000,
+    },
+    {
+      inputs: {
+        canRxFrames: makeEvccVcuBmsFrames(0, { gearPos: 0, chargePermission: true, maxChargeCurrent01A: 320 }),
+      },
+      runCycles: 350_000,
+      observe: {
+        s2SwitchOn: true,
+        faultLedOn: false,
+      },
+    },
+    {
+      inputs: {
+        canRxFrames: [
+          corruptOneBitE2eFrame(
+            stampDbcRxFrame(encodeVcuStatusFrame({ gearPos: 3, chargePermission: false, vehicleSpeed01Kph: 100 }), 1),
+          ),
+        ],
+      },
+      runCycles: 100_000,
+      observe: {
+        s2SwitchOn: true,
+        faultLedOn: false,
+      },
+    },
+    {
+      inputs: {
+        canRxFrames: [
+          stampDbcRxFrame(encodeVcuStatusFrame({ gearPos: 0, chargePermission: true, vehicleSpeed01Kph: 0 }), 0),
+          stampDbcRxFrame(encodeVcuStatusFrame({ gearPos: 0, chargePermission: true, vehicleSpeed01Kph: 0 }), 0),
+          stampDbcRxFrame(encodeVcuStatusFrame({ gearPos: 0, chargePermission: true, vehicleSpeed01Kph: 0 }), 0),
+        ],
+      },
+      runCycles: 100_000,
+      observe: {
+        s2SwitchOn: false,
+        faultLedOn: true,
+        canTxContains: [
+          { id: 0x210, dlc: 9, fdf: true, brs: true, dataSlice: { offset: 3, bytes: [0, 0x00, 0x00] }, e2eOk: true },
+        ],
+      },
+    },
+  ],
+};
+
 const STAGE_5_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
-  ...STAGE_4_4_LEGACY_FOR_CH5_SCENARIOS,
-  STAGE_5_1_TIER2_SCENARIO,
-  ...STAGE_5_2_FINAL_STRESS_SCENARIOS,
+  {
+    id: 1,
+    name: 'WDT 활성화 유지 및 행(Hang) 리셋 후 SYS->RST_SR.WDT_FLAG 영구 Fault Latch 진입',
+    summary:
+      '정상 충전 중 WDT를 활성화·킥하고, 행 주입으로 WDT 리셋이 발생하면 재부팅 후 SYS->RST_SR WDT_FLAG를 판별해 영구 Fault Latch(S2 OFF, 재연결 불허)로 잠가야 합니다.',
+    manualSectionId: 'iec-fault-latch',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 533,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 350_000,
+        observe: {
+          s2SwitchOn: true,
+          faultLedOn: false,
+          wdtEnabled: true,
+        },
+      },
+      {
+        inputs: { cpuHang: true },
+        runCycles: 1_200_000,
+        observe: {
+          s2SwitchOn: false,
+          faultLedOn: true,
+        },
+      },
+      {
+        inputs: { evState: 'A', evseCpDutyPermille: null, ppState: '32A' },
+        runCycles: 60_000,
+        observe: {
+          s2SwitchOn: false,
+          faultLedOn: true,
+        },
+      },
+      {
+        inputs: {
+          evState: 'B',
+          evseCpDutyPermille: 533,
+          ppState: '32A',
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 350_000,
+        observe: {
+          s2SwitchOn: false,
+          faultLedOn: true,
+        },
+      },
+      {
+        inputs: {
+          powerReset: true,
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 533,
+          ppState: '32A',
+          tempC: 30,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 350_000,
+        observe: {
+          s2SwitchOn: true,
+          faultLedOn: false,
+        },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: '1단계 일시 오류(D1 단락) 케이블 분리 복구 vs 2단계 치명적 결함(과온도) 영구 Fault Latch',
+    summary:
+      '1단계 일시 오류(D1 단락)는 State A(+12V) 분리 후 재연결 시 복구되어야 하며, 2단계 치명적 결함(과온도 > 85 °C)은 케이블 분리·재연결 후에도 전원 리셋 전까지 영구 잠금되어야 합니다.',
+    manualSectionId: 'iec-fault-latch',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 533,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 350_000,
+        observe: {
+          s2SwitchOn: true,
+          faultLedOn: false,
+        },
+      },
+      {
+        inputs: {
+          diodeShort: true,
+          canRxFrames: makeEvccVcuBmsFrames(1),
+        },
+        runCycles: 100_000,
+        observe: {
+          s2SwitchOn: false,
+          faultLedOn: true,
+        },
+      },
+      {
+        inputs: {
+          evState: 'A',
+          evseCpDutyPermille: null,
+          diodeShort: false,
+          canRxFrames: makeEvccVcuBmsFrames(2),
+        },
+        runCycles: 60_000,
+      },
+      {
+        inputs: {
+          evState: 'B',
+          evseCpDutyPermille: 533,
+          ppState: '32A',
+          canRxFrames: makeEvccVcuBmsFrames(3),
+        },
+        runCycles: 350_000,
+        observe: {
+          s2SwitchOn: true,
+          faultLedOn: false,
+        },
+      },
+      {
+        inputs: {
+          tempC: 90,
+          canRxFrames: makeEvccVcuBmsFrames(4),
+        },
+        runCycles: 100_000,
+        observe: {
+          s2SwitchOn: false,
+          faultLedOn: true,
+        },
+      },
+      {
+        inputs: {
+          tempC: 30,
+          evState: 'A',
+          evseCpDutyPermille: null,
+          canRxFrames: makeEvccVcuBmsFrames(5),
+        },
+        runCycles: 60_000,
+        observe: {
+          s2SwitchOn: false,
+          faultLedOn: true,
+        },
+      },
+      {
+        inputs: {
+          evState: 'B',
+          evseCpDutyPermille: 533,
+          ppState: '32A',
+          canRxFrames: makeEvccVcuBmsFrames(6),
+        },
+        runCycles: 350_000,
+        observe: {
+          s2SwitchOn: false,
+          faultLedOn: true,
+        },
+      },
+      {
+        inputs: {
+          powerReset: true,
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 533,
+          ppState: '32A',
+          tempC: 30,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 350_000,
+        observe: {
+          s2SwitchOn: true,
+          faultLedOn: false,
+        },
+      },
+    ],
+  },
+];
+
+const STAGE_5_4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  ...STAGE_5_1_PHYSICAL_SCENARIOS,
+  ...STAGE_5_2_PHYSICAL_SCENARIOS,
+  ...STAGE_5_3_PHYSICAL_SCENARIOS,
+  STAGE_5_4_E2E_FAULT_SCENARIO,
 ].map((scenario, idx) => ({
   ...scenario,
   id: idx + 1,
@@ -1681,8 +1727,14 @@ export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalP
   if (normalized === '5-1') {
     return STAGE_5_1_PHYSICAL_SCENARIOS;
   }
-  if (normalized === 'ch5-cert') {
+  if (normalized === '5-2') {
     return STAGE_5_2_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === '5-3') {
+    return STAGE_5_3_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === 'ch5-cert') {
+    return STAGE_5_4_PHYSICAL_SCENARIOS;
   }
   return DEFAULT_CH3_PHYSICAL_SCENARIOS;
 }
@@ -2076,10 +2128,10 @@ export function runPhysicalPinTimeline(
     applyPhysicalInputs(session, scenario.initialInputs);
 
     for (const step of scenario.steps) {
+      applyPhysicalInputs(session, step.inputs);
       const txBaseline = session
         .getCanFrameLog()
         .filter((f) => f.direction === 'TX').length;
-      applyPhysicalInputs(session, step.inputs);
 
       const totalCycles = Math.max(1, step.runCycles);
       const windowCycles =

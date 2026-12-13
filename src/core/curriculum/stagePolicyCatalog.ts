@@ -3,7 +3,7 @@ export function normalizeStageId(stageId: string): string {
   if (normalized === '2-5') return 'ch2-cert';
   if (normalized === '3-4') return 'ch3-cert';
   if (normalized === '4-4') return 'ch4-cert';
-  if (normalized === '5-2') return 'ch5-cert';
+  if (normalized === '5-4') return 'ch5-cert';
   return normalized;
 }
 
@@ -284,11 +284,29 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
     verifyKind: 'makefile',
   }),
   definePolicy({
-    id: 'ch5-cert',
+    id: '5-2',
     chapterId: 'ch5',
     rank: 25,
+    regressionGroup: 'ch5',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: '5-3',
+    chapterId: 'ch5',
+    rank: 26,
+    regressionGroup: 'ch5',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: 'ch5-cert',
+    chapterId: 'ch5',
+    rank: 27,
     category: 'cert',
-    certLabel: 'Final EVSE Certified',
+    certLabel: 'Final EVCC AC Certified',
     overlayTier: 'ch2_contract',
     buildMode: 'makefile_ssot',
     verifyKind: 'makefile',

@@ -11,7 +11,7 @@ describe('computeVerticalTechTreeLayout', () => {
     const tree = registry.getTechTree({});
     const layout = computeVerticalTechTreeLayout(tree);
 
-    expect(layout.nodes).toHaveLength(26);
+    expect(layout.nodes).toHaveLength(28);
     expect(layout.chapterBands).toHaveLength(6);
     expect(layout.width).toBeGreaterThan(0);
     expect(layout.height).toBeGreaterThan(0);
@@ -51,7 +51,7 @@ describe('computeVerticalTechTreeLayout', () => {
     const tree = registry.getTechTree({});
     const layout = computeVerticalTechTreeLayout(tree);
 
-    expect(layout.edges).toHaveLength(28);
+    expect(layout.edges).toHaveLength(30);
 
     const b1Edge = layout.edges.find((e) => e.fromId === '2-2' && e.toId === 'b1');
     const b2Edge = layout.edges.find((e) => e.fromId === '3-1' && e.toId === 'b2');

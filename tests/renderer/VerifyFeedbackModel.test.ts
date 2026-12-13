@@ -235,6 +235,8 @@ describe('recommendNextStage', () => {
       '4-3': { status: 'cleared' },
       'ch4-cert': { status: 'cleared' },
       '5-1': { status: 'cleared' },
+      '5-2': { status: 'cleared' },
+      '5-3': { status: 'cleared' },
       'ch5-cert': { status: 'cleared' },
     };
     expect(recommendNextStage('ch5-cert', progress, registry)).toBeNull();
@@ -263,6 +265,8 @@ describe('recommendNextStage', () => {
       '4-3': { status: 'cleared' },
       'ch4-cert': { status: 'cleared' },
       '5-1': { status: 'cleared' },
+      '5-2': { status: 'cleared' },
+      '5-3': { status: 'cleared' },
       'ch5-cert': { status: 'cleared' },
     };
     expect(recommendNextStage('2-2', progress, registry)?.id).toBe('b1');

@@ -134,7 +134,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     expect(screen.getByText(/Chapter 0\./i)).toBeInTheDocument();
     expect(screen.getByText(/Chapter 1\./i)).toBeInTheDocument();
     expect(screen.getByText(/Chapter 5\./i)).toBeInTheDocument();
-    expect(screen.getByText(/Final EVSE Cert/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ch 5 AC Cert/i)).toBeInTheDocument();
   });
 
   it('opens floating Datasheet to the referenced manual section when clicking a diagnostic card deep-link', async () => {

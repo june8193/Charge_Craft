@@ -1149,44 +1149,129 @@ if ((GPIO->IN & (1u << 8)) != 0u) {
   {
     id: 'iec-fault-latch',
     tabId: 'iec',
-    title: '4. Fault Latch & 100ms 안전 차단 규격',
+    title: '4. EVCC WDT 복구 & 2단계 Fault Latch 규격',
     unlocked: false,
     unlockedFromStage: '4-1',
     unlockMilestone: 'Chapter 4 (4-1~4-3) 진입 시 해금',
     summary:
-      '컨택터 ~20 ms 기계식 개폐 지연과 100 ms(t_ACoff1) 차단 데드라인, Aux 릴레이 융착 감지 및 1단계/2단계 Fault Latch 규격입니다.',
-    keywords: ['fault latch', '100ms', 't_acoff1', '20ms', 'contactor', 'aux', 'weld', 'rcd', 'overcurrent', 'overtemp', 'state f', '-12v', 'dc_low'],
+      'WDT 행 리셋(SYS->RST_SR.WDT_FLAG) 판별, 1단계 케이블 분리 복구형 오류와 2단계 치명적 결함 영구 Fault Latch 구분 규격입니다.',
+    keywords: ['fault latch', 'wdt', 'rst_sr', 'wdt_flag', '100ms', 's2_switch', 'state f', '-12v', 'overtemp', 'weld', 'bms'],
     paragraphs: [
-      '준물리 컨택터 지연 & 100 ms(t_ACoff1) 차단 데드라인: GPIO CONTACTOR_COIL 상태 변경 후 실제 주 접점과 Aux 피드백(Pin 8)이 도달하기까지 약 ~20 ms(200,000 cycles @ 10 MHz) 기계식 지연이 발생합니다. S2 개방(State C→B) 또는 PP 단선(Open) 감지 즉시 코일을 OFF해야 지연 포함 100 ms 이내에 주 접점이 개방됩니다.',
-      '릴레이 융착(Aux 고착) 감지: 코일 OFF 직후 ~20 ms 동안은 Aux가 아직 1일 수 있으므로 오판을 피하기 위해 코일 OFF 후 25~30 ms(250,000~300,000 cycles) 경과 시점에도 Aux == 1이면 릴레이 융착으로 판정합니다.',
-      '1단계 일시 오류(차량/케이블 측): D1 다이오드 단락, 비규격 PP 저항, 비규격 +3V 감지 시 즉시 충전을 차단하고 FAULT_LED를 점등하되, State A(+12V) 및 정상 PP 복귀 시 오류를 해제해 재충전을 허용합니다.',
-      '2단계 치명적 안전 결함(영구 Fault Latch): 릴레이 융착, RCD 트립(EXTI), 과전류(> 35 A), 과온도(> 85 °C) 감지 시 즉시 코일 OFF + FAULT_LED ON + TIM0 DC_LOW(-12V, State F)를 유지합니다. 케이블 분리/재연결(A→B→C)을 반복해도 재충전을 절대 불허하며, 오직 MCU 하드웨어 전원 리셋으로만 해제됩니다.',
+      'WDT 하드웨어 리셋 판별(SYS->RST_SR): 부팅 직후 SYS->RST_SR(0x4000_0000)을 읽어 bit 1(WDT_FLAG, 0x02)이 1이면 직전 제어 루프가 행(Hang)으로 워치독 리셋된 것이므로 즉시 2단계 영구 Fault Latch로 진입해 S2_SWITCH를 개방하고 FAULT_LED를 점등해야 합니다(읽은 뒤 W1C 클리어).',
+      '1단계 일시 오류(케이블/파일럿 측): D1 다이오드 단락, 비규격 PP 저항, 비규격 CP(+3V/State E) 감지 시 즉시 S2_SWITCH OFF 및 EVCC_OBC_Cmd(ObcEnable=0, 0 A)를 전송하고 FAULT_LED를 점등하되, 케이블 분리(State A +12V) 복귀 시 오류를 해제해 재충전을 허용합니다.',
+      '2단계 치명적 안전 결함(영구 Fault Latch): 인렛 과온도(> 85 °C), BMS 고장(BmsFault == 1) 또는 DC 릴레이 융착(DcRelayState == 2), WDT 리셋 감지 시 즉시 S2_SWITCH OFF + EVCC_OBC_Cmd(ObcEnable=0, 0 A) + FAULT_LED ON을 유지합니다. 케이블 분리/재연결(State A → B)을 반복해도 재충전을 절대 불허하며, 오직 MCU 하드웨어 전원 리셋(POR)으로만 해제됩니다.',
     ],
     mermaidDiagrams: [
       {
         label: '1단계 일시 오류 vs 2단계 영구 Fault Latch 전이도',
         code: [
           'stateDiagram-v2',
-          '  [*] --> Normal',
-          '  Normal : 정상 대기 / 충전 (COIL 제어 허용)',
-          '  Tier1TempFault : 1단계 일시 오류 (COIL OFF, FAULT_LED ON)',
-          '  Tier2FaultLatch : 2단계 영구 Fault Latch (State F -12V 고정)',
-          '  Normal --> Tier1TempFault : D1 단락 / 비규격 PP / +3V',
+          '  [*] --> Boot',
+          '  Boot : 부팅 (SYS.RST_SR.WDT_FLAG 검사)',
+          '  Normal : 정상 대기 / 충전 (S2 & OBC 제어 허용)',
+          '  Tier1TempFault : 1단계 일시 오류 (S2 OFF, OBC 0A, FAULT_LED ON)',
+          '  Tier2FaultLatch : 2단계 영구 Fault Latch (재연결 불가)',
+          '  Boot --> Tier2FaultLatch : WDT_FLAG == 1',
+          '  Boot --> Normal : 정상 POR 부팅',
+          '  Normal --> Tier1TempFault : D1 단락 / 비규격 PP / +3V / State E',
           '  Tier1TempFault --> Normal : State A(+12V) & 정상 PP 복귀',
-          '  Normal --> Tier2FaultLatch : 릴레이 융착 / RCD / 과전류 / 과온도',
-          '  Tier1TempFault --> Tier2FaultLatch : 치명적 결함 동시 발생',
-          '  Tier2FaultLatch --> Tier2FaultLatch : 케이블 재연결(A→B→C) 해제 불가',
+          '  Normal --> Tier2FaultLatch : 과온도(>85°C) / BmsFault / 릴레이 융착',
+          '  Tier1TempFault --> Tier2FaultLatch : 치명적 결함 발생',
+          '  Tier2FaultLatch --> Tier2FaultLatch : 케이블 재연결(A→B) 해제 불가',
         ].join('\n'),
       },
     ],
     codeExamples: [
       {
-        label: '2단계 영구 Fault Latch 진입 패턴',
-        code: `void enter_permanent_fault_latch(void) {
-  g_permanent_fault = 1u;
-  GPIO->BSRR = (1u << 16) | (1u << 2); /* COIL OFF, FAULT_LED ON */
-  TIM0->CR = (1u << 4);                /* PWM_EN=0, DC_LOW(-12V, State F) */
+        label: '부팅 시 WDT_FLAG 검사 및 2단계 영구 Fault Latch 진입',
+        code: `uint32_t rst = SYS->RST_SR;
+SYS->RST_SR = rst; /* W1C 클리어 */
+if ((rst & (1u << 1)) != 0u) {
+  enter_permanent_fault_latch(); /* S2 OFF, OBC 0A, FAULT_LED ON */
 }`,
+      },
+    ],
+  },
+  {
+    id: 'evcc-safety-interlocks',
+    tabId: 'iec',
+    title: '5. EVCC 안전 인터락 (기어 P · 인렛 과온도 · 100 ms S2 차단)',
+    unlocked: false,
+    unlockedFromStage: '5-1',
+    unlockMilestone: '5-1 스테이지 진입 시 해금',
+    summary:
+      'VCU 기어 P 인터락, 인렛 NTC 과온도(> 85 °C) 판정 및 100 ms 이내 S2_SWITCH 개방·EVCC_OBC_Cmd 0 A 차단 규격입니다.',
+    keywords: ['gear', 'interlock', 'inlet_temp', 'ntc', '85', 'overtemp', '100ms', 's2_switch', 'evcc_obc_cmd', '5-1'],
+    paragraphs: [
+      '공학적 동기(왜 필요한가?): 차량이 주행 가능 기어(R/N/D)로 전환되거나 인렛 접점이 85 °C를 초과해 과열된 상태에서 충전이 계속되면 차량 급발진이나 인렛 화재로 이어집니다. EVCC는 모든 위험 조건에서 100 ms(1,000,000 cycles @ 10 MHz) 이내에 S2_SWITCH(Pin 0)를 개방하고 CAN-FD 0x210 EVCC_OBC_Cmd(ObcEnable=0, MaxAcCurrent=0)를 송신해야 합니다.',
+      '인렛 NTC 온도 판정(ADC0 CH3 INLET_TEMP): Virtual MCU의 ADC0 CH3 원시값은 raw = tempC * 20 + 500 스케일입니다. 따라서 85 °C는 raw = 85 * 20 + 500 = 2200이며, adc_read(3) > 2200이면 인렛 과온도(> 85 °C)로 판정합니다.',
+      'VCU 기어 P 인터락 & CP 상실 차단: 0x110 VCU_Status의 GearPos가 0(P)이 아니거나 ChargePermission == 0인 경우, 또는 CP 파일럿 신호가 State A(+12V)/State E(0V)로 상실된 경우 즉시 S2_SWITCH를 OFF하고 EVCC_OBC_Cmd 0 A를 송신해야 합니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'EVCC 안전 인터락 감시 흐름 (100 ms 차단)',
+        code: [
+          'stateDiagram-v2',
+          '  [*] --> SafeIdle',
+          '  SafeIdle : 대기 (S2 OFF, OBC 0A)',
+          '  Charging : 충전 허용 (Gear P & Temp <= 85°C & CP 유효)',
+          '  EmergencyCut : 비상 차단 (S2 OFF, OBC 0A, FAULT_LED ON)',
+          '  SafeIdle --> Charging : Gear==P & Permission==1 & Temp<=85°C & CP 유효',
+          '  Charging --> EmergencyCut : Gear!=P / Temp>85°C / CP 상실 (<=100ms)',
+          '  EmergencyCut --> SafeIdle : 정상 복구 조건 (과온도 제외)',
+        ].join('\n'),
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'ADC0 CH3 인렛 온도(>85°C) 및 기어 P 판정 예시',
+        code: `uint32_t temp_adc = adc_read_ch(3u); /* raw = tempC * 20 + 500 */
+bool overtemp = (temp_adc > 2200u);   /* > 85 °C */
+bool gear_ok = (vcu.gear_pos == 0u) && vcu.charge_permission;`,
+      },
+    ],
+  },
+  {
+    id: 'evcc-ac-sequence',
+    tabId: 'iec',
+    title: '6. EVCC AC 완속 충전 통합 시퀀스 & 전류 제어',
+    unlocked: false,
+    unlockedFromStage: '5-3',
+    unlockMilestone: '5-3 스테이지 진입 시 해금',
+    summary:
+      '플러그 삽입 → 기어 P 확인 → 인렛 잠금 → S2 ON → min(CP, PP, BMS) OBC 전류 추종 → 정상 종료(OBC 0A → S2 OFF → 인렛 언락) 통합 규격입니다.',
+    keywords: ['ac', 'sequence', 'min', 'cp', 'pp', 'bms', 'inlet_lock', 's2_switch', 'evcc_obc_cmd', '5-3', 'ch5-cert'],
+    paragraphs: [
+      '정상 AC 완속 시퀀스: (1) 유효 PP 케이블 감지(13A/20A/32A/63A) 및 CP State B(+9V, 10~96% PWM) 확인 → (2) VCU Gear == P(0) & ChargePermission == 1 확인 → (3) INLET_LOCK_CMD(Pin 3)=1 구동 후 INLET_LOCK_FB(Pin 8)==1 확인 → (4) S2_SWITCH(Pin 0)=1 투입(State C +6V 전이) → (5) 0x210 EVCC_OBC_Cmd(ObcEnable=1, MaxAcCurrent=min(I_CP, I_PP, I_BMS)) 주기 송신.',
+      'CP 듀티 → 허용 전류 환산(IEC 61851-1, 0.1 A 단위): TIM0 입력 캡처로 측정한 듀티 d(%)에 대해 10% <= d <= 85% 구간은 I_CP_01A = d * 6 (예: 25.0% → 150 = 15.0 A, 53.3% → 320 = 32.0 A), 85% < d <= 96% 구간은 I_CP_01A = (d - 64) * 25입니다. PP 케이블 정격(130/200/320/630)과 BMS MaxChargeCurrent_01A 중 최솟값 min(I_CP, I_PP, I_BMS)을 OBC 지령 전류로 사용하며, 충전 중 CP 듀티·PP·BMS 변경 시 즉시 반영합니다.',
+      '정상 종료 시퀀스: VCU ChargePermission=0 또는 CP가 State A(+12V)/듀티 0%로 종료되면 (1) EVCC_OBC_Cmd(ObcEnable=0, MaxAcCurrent=0) 송신 → (2) S2_SWITCH(Pin 0)=0 개방 → (3) INLET_LOCK_CMD(Pin 3)=0 언락 순서로 안전하게 종료합니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'EVCC AC 완속 충전 통합 상태 전이도',
+        code: [
+          'stateDiagram-v2',
+          '  [*] --> Unplugged',
+          '  Unplugged : 대기 (State A, LOCK_CMD=0, S2=0, OBC 0A)',
+          '  Locking : 인렛 잠금 대기 (Gear P & PP 유효 -> LOCK_CMD=1)',
+          '  Charging : AC 충전 중 (LOCK_FB=1, S2=1, OBC=min(CP,PP,BMS))',
+          '  Stopping : 정상 종료 (OBC 0A -> S2=0 -> LOCK_CMD=0)',
+          '  FaultLatch : 안전 차단 / 폴트 래치 (S2=0, OBC 0A, FAULT_LED=1)',
+          '  Unplugged --> Locking : PP 유효 & CP 10~96% & Gear P',
+          '  Locking --> Charging : INLET_LOCK_FB == 1',
+          '  Charging --> Stopping : Permission==0 / CP 상실',
+          '  Stopping --> Unplugged : 언락 완료',
+          '  Locking --> FaultLatch : 잠금 구속(Stall) / 과온도 / E2E 폴트',
+          '  Charging --> FaultLatch : Gear!=P / 과온도 / E2E 폴트 / WDT',
+        ].join('\n'),
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'min(CP, PP, BMS) 허용 전류 계산 (0.1 A 단위)',
+        code: `uint16_t limit = i_cp_01a;
+if (i_pp_01a < limit) limit = i_pp_01a;
+if (bms.max_charge_current_01a < limit) limit = bms.max_charge_current_01a;`,
       },
     ],
   },
@@ -3209,13 +3294,13 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     ].join('\n'),
     briefing: {
       context:
-        '선택 보너스 B3에서는 기존 EVSE 상태 머신(src/main.c)을 건드리지 않고, 실시간 전류·NTC 온도 센서 IIR 필터 모듈(src/b3_filter_lab.c)의 실행 사이클을 데드라인 이내로 줄입니다. B3는 Ch 4 인증(ch4-cert)의 필수 선행 조건 및 누적 회귀 대상에서 제외됩니다.',
+        '선택 보너스 B3에서는 기존 EVCC 제어 루프(src/main.c)를 건드리지 않고, 인렛 NTC 온도·OBC 전류 센서 IIR 필터 모듈(src/b3_filter_lab.c)의 실행 사이클을 데드라인 이내로 줄입니다. B3는 Ch 4 인증(ch4-cert)의 필수 선행 조건 및 누적 회귀 대상에서 제외됩니다.',
       summary:
         'Makefile의 CFLAGS(-march=rv32im vs -march=rv32imf, -Wdouble-promotion)와 .o 심볼 테이블(Soft-Float 배지)을 확인하며 ① FPU OFF Soft-Float 한계와 ② FPU ON 상태에서도 리터럴 타입에 따른 double 암묵적 승격 함정을 해결해 Verify를 통과하세요.',
       constraints: [
         'Makefile에 build/src/b3_filter_lab.o 빌드·링크 규칙이 포함되어야 하며, Verify는 Makefile에서 추출한 CFLAGS로 전용 사이클 계측 하네스를 실행합니다.',
-        '64샘플 실시간 센서 필터 루프가 사이클 예산(30,000 cycles) 이내로 완료되고 전류·온도 수렴 정확도를 만족해야 합니다.',
-        '기존 src/main.c의 EVSE 안전 보호 코드는 수정하지 않아도 됩니다.',
+        '64샘플 실시간 센서 필터 루프가 사이클 예산(30,000 cycles) 이내로 완료되고 전류·인렛 온도 수렴 정확도를 만족해야 합니다.',
+        '기존 src/main.c의 EVCC CAN-FD/안전 보호 코드는 수정하지 않아도 됩니다.',
       ],
     },
     checklist: [
@@ -3374,124 +3459,250 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
   '5-1': {
     id: '5-1',
     chapterId: 'ch5',
-    title: '5-1. 통합 EVSE 상태 머신 & 2단계 Fault Latch',
+    title: '5-1. EVCC 안전 인터락 (인렛 과온도 · 기어 P · 100 ms S2 차단)',
     starterFiles: {},
-    defaultManualSectionId: 'iec-fault-latch',
+    defaultManualSectionId: 'evcc-safety-interlocks',
     intro: {
-      headline: '통합 EVSE 상태 머신과 2단계 래치',
-      oneLiner: '일시 오류 복구와 치명적 결함 영구 잠금을 구분하는 통합 EVSE 상태 머신을 완성합니다.',
+      headline: 'EVCC 안전 인터락 및 100 ms 비상 차단',
+      oneLiner: '인렛 과온도(> 85 °C), VCU 기어 P 이탈, CP 상실 시 100 ms 이내에 S2 스위치를 개방하고 OBC 0 A를 지령합니다.',
       bullets: [
-        'State A ↔ B ↔ C ↔ E ↔ F 통합 상태 전이 및 정상 충전 주기 구현',
-        '1단계 일시 오류(D1 단락·비규격 PP·+3V)는 State A(+12V) 복귀 시 해제',
-        '2단계 치명적 결함(융착·RCD·과전류·과온도)은 전원 리셋 전까지 영구 State F 유지',
+        'ADC0 CH3(INLET_TEMP) > 2200(> 85 °C) 감지 시 즉시 S2_SWITCH OFF 및 OBC 0 A 지령',
+        'CAN-FD 0x110 VCU_Status GearPos != 0(P) 또는 ChargePermission == 0 시 충전 차단',
+        'CP 파일럿 상실(State A/E) 감지 시 100 ms(1,000,000 cycles) 이내 S2 개방 및 0x210 ObcEnable=0 송신',
       ],
-      goal: '복구 가능 오류와 영구 안전 잠금을 명확히 분리한 최종 상태 머신을 완성하세요.',
+      goal: '차량 주행 기어 이탈과 인렛 과열로부터 100 ms 이내에 S2와 OBC를 안전 차단하세요.',
     },
     functionStub: [
-      '// 5-1: State A <-> B <-> C <-> E <-> F 통합 EVSE 상태 머신을 완성하세요.',
-      '// 1단계 일시 오류(D1 단락, 비규격 PP, +3V)는 State A(+12V) 복귀 시 해제되어 재충전을 허용합니다.',
-      '// 2단계 치명적 결함(릴레이 융착, RCD 트립, 과전류/과온도)은 케이블 분리/재연결(A->B->C)에도',
-      '// 영구 State F(-12V, TIM0 DC_LOW)를 유지하며 하드웨어 전원 리셋으로만 해제됩니다.',
+      '// 5-1: EVCC 안전 인터락 (인렛 과온도 > 85 °C, VCU 기어 P 이탈, CP 상실 시 100 ms 내 S2 개방 및 OBC 0A)',
+      '// 1) ADC0 CH3(INLET_TEMP): raw = tempC * 20 + 500 -> > 2200 이면 과온도(> 85 °C)',
+      '// 2) 0x110 VCU_Status: GearPos == 0(P) && ChargePermission == 1 이어야 충전 허용',
+      '// 3) 위험 조건 발생 시 100 ms 이내 S2_SWITCH(Pin 0) OFF, FAULT_LED(Pin 2) ON, 0x210 ObcEnable=0 송신',
     ].join('\n'),
     briefing: {
       context:
-        'Ch 4에서 구축한 개별 안전 보호 모듈(100 ms 차단·릴레이 융착, EXTI RCD, 과전류·과온도, WDT)을 하나의 일관된 IEC 61851-1 EVSE 상태 머신(State A ↔ B ↔ C ↔ E ↔ F)으로 통합할 차례입니다.',
+        'Ch 4에서 CAN-FD DBC와 AUTOSAR E2E Profile 5를 완성했습니다. 이제 Ch 5에서는 실제 차량 EVCC가 충전 중 반드시 지켜야 할 물리 안전 인터락(인렛 NTC 과온도 > 85 °C, VCU 기어 P 이탈, CP 상실)을 구현해 100 ms 이내 비상 차단을 보장합니다.',
       summary:
-        '단일 정식 ELF에서 1단계 일시 오류(State A 복귀 시 해제·재충전 허용)와 2단계 치명적 결함(영구 State F -12V 래치, 전원 리셋 전까지 재충전 불허)을 엄격히 구분해 동작시키세요.',
+        '단일 정식 ELF에서 인렛 온도(ADC0 CH3 > 85 °C), VCU 기어 P 상태(0x110 GearPos == 0), CP 파일럿 유효성을 감시해 이상 시 100 ms 이내에 S2_SWITCH를 개방하고 E2E 서명된 0x210 EVCC_OBC_Cmd(ObcEnable=0, 0 A)를 송신하세요.',
       constraints: [
-        '1단계 일시 오류(D1 다이오드 단락, 비규격 PP 저항, 비규격 +3V)는 즉시 컨택터를 차단하고 FAULT_LED를 켜되, State A(+12V) 및 정상 PP 복귀 시 오류를 해제해 B → C 재충전을 허용해야 합니다.',
-        '2단계 치명적 결함(릴레이 융착, EXTI RCD 트립, 과전류 > 35 A, 과온도 > 85 °C)은 즉시 코일 OFF + FAULT_LED ON + TIM0 DC_LOW(-12V State F)로 잠가야 합니다.',
-        '2단계 Fault Latch 상태에서는 케이블 분리·재연결(A → B → C)을 반복해도 재충전이 절대 허용되지 않으며, 오직 MCU 하드웨어 전원 리셋으로만 해제되어야 합니다.',
+        'ADC0 CH3(INLET_TEMP) 원시값이 2200(> 85 °C)을 초과하면 즉시 S2_SWITCH OFF, FAULT_LED ON, EVCC_OBC_Cmd(ObcEnable=0, MaxAcCurrent=0)를 출력해야 합니다.',
+        '0x110 VCU_Status의 GearPos가 0(P)이 아니거나 ChargePermission이 0이면 즉시 S2_SWITCH OFF 및 OBC 0 A를 지령해야 합니다.',
+        'CP 신호 상실(State A +12V 또는 State E 0V) 시 100 ms(1,000,000 cycles) 이내에 S2_SWITCH를 개방하고 OBC 0 A를 지령해야 합니다.',
       ],
     },
     checklist: [
-      { id: 'sm-transitions', label: 'State A ↔ B ↔ C ↔ E ↔ F 통합 상태 전이 및 정상 충전 주기 동작' },
-      { id: 'tier1-recover', label: '1단계 일시 오류(D1 단락, 비규격 PP, +3V) State A(+12V) 복귀 시 자동 해제' },
-      { id: 'tier2-latch', label: '2단계 치명적 결함(융착/RCD/과전류) A→B→C 재연결 불허 및 전원 리셋 전용 해제' },
+      { id: '5-1-overtemp', label: '인렛 과온도(> 85 °C, ADC0 CH3 > 2200) 100 ms 이내 S2 개방 & OBC 0 A' },
+      { id: '5-1-gear-p', label: 'VCU 기어 P 이탈(GearPos != 0) 시 즉시 S2 개방 & OBC 0 A' },
+      { id: '5-1-cp-loss', label: 'CP 상실(State A/E) 시 100 ms 이내 S2 개방 & OBC 0 A' },
     ],
     hints: [
       {
         tier: 1,
-        title: '1단계: 일시 오류와 영구 래치 상태 변수 분리',
+        title: '1단계: ADC0 CH3 온도 환산식 확인',
         penalty: 0,
-        manualSectionId: 'iec-fault-latch',
-        body: '1단계 일시 오류(g_transient_fault)와 2단계 영구 래치(g_permanent_fault)를 별도 상태로 관리하고, 2단계 래치가 1이면 상태 머신이 다른 상태로 전이하지 않도록 최상단에서 차단하세요.',
+        manualSectionId: 'evcc-safety-interlocks',
+        body: 'INLET_TEMP는 ADC0 CH3에 연결되어 있으며 raw = tempC * 20 + 500 스케일입니다. 85 °C는 raw = 2200이므로 2200 초과 시 과온도로 판정하세요.',
       },
       {
         tier: 2,
-        title: '2단계: State A(+12V) 복귀 시 1단계 오류 해제',
+        title: '2단계: VCU 기어 P 및 CP 상실 감시',
         penalty: 0,
-        manualSectionId: 'iec-cp-states',
-        body: 'g_permanent_fault가 0인 상태에서 CP가 State A(+12V) 및 정상 PP 범위로 돌아오면 디바운스·일시 오류 플래그와 FAULT_LED를 클리어해 다음 B → C 핸드셰이크를 허용하세요.',
+        manualSectionId: 'can-dbc-matrix',
+        body: 'E2E 검증을 통과한 0x110 VCU_Status의 gear_pos != 0 또는 !charge_permission이면 S2_SWITCH(Pin 0)를 끄고 FAULT_LED(Pin 2)를 켠 뒤 0x210(ObcEnable=0, 0 A)을 송신하세요.',
       },
       {
         tier: 3,
-        title: '3단계: 영구 State F(-12V) 출력 고정',
+        title: '3단계: 비상 차단 시 E2E 서명된 OBC 0 A 프레임 송신',
         penalty: 0,
-        manualSectionId: 'mcu-tim0',
-        body: '2단계 결함 발생 시 GPIO->BSRR로 코일을 끄고 FAULT_LED를 켠 뒤, TIM0->CR을 EN | DC_LOW(PWM_EN=0)로 고정해 매 루프에서 덮어써지지 않게 유지하세요.',
+        manualSectionId: 'e2e-profile-5',
+        body: '차단 상태 전환 시에도 0x210 EVCC_OBC_Cmd 프레임에 e2e_p5_protect()로 유효한 CRC-16과 Alive Counter를 서명해 송신해야 테스트베드가 정지 명령을 수신합니다.',
+      },
+    ],
+  },
+  '5-2': {
+    id: '5-2',
+    chapterId: 'ch5',
+    title: '5-2. WDT 안전 복구 & 2단계 Fault Latch',
+    starterFiles: {},
+    defaultManualSectionId: 'iec-fault-latch',
+    intro: {
+      headline: 'WDT 행 복구와 2단계 영구 Fault Latch',
+      oneLiner: '행(Hang) 주입 시 WDT 리셋 후 SYS->RST_SR.WDT_FLAG를 판별하고, 1단계 복구형과 2단계 영구 Fault Latch를 구분합니다.',
+      bullets: [
+        '정상 루프에서 WDT(0x5555 → PR/RLR → 0xCCCC) 활성화 및 주기적 킥(0xAAAA)',
+        '행(Hang) 리셋 후 SYS->RST_SR bit 1(WDT_FLAG) 검출 시 2단계 영구 Fault Latch 진입',
+        '1단계 일시 오류(D1 단락/+3V) State A 복귀 해제 vs 2단계(과온도/BMS 고장/융착/WDT) 전원 리셋 전용 해제',
+      ],
+      goal: '일시 오류 복구와 치명적 결함·WDT 리셋의 영구 안전 잠금을 완벽히 분리하세요.',
+    },
+    functionStub: [
+      '// 5-2: WDT 안전 복구 & 2단계 Fault Latch',
+      '// 1) 부팅 직후 SYS->RST_SR 읽고 W1C 클리어 -> bit 1(WDT_FLAG) == 1 이면 영구 Fault Latch 진입',
+      '// 2) WDT 활성화(KR=0x5555, PR=9, RLR=50000, KR=0xCCCC) 및 매 루프 KR=0xAAAA 킥',
+      '// 3) 1단계 일시 오류(D1 단락, 비규격 +3V)는 State A(+12V) 복귀 시 해제, 2단계 결함(과온도, BmsFault, 융착, WDT)은 전원 리셋 전까지 영구 잠금',
+    ].join('\n'),
+    briefing: {
+      context:
+        '5-1에서 EVCC 안전 인터락을 구축했습니다. 이제 펌웨어가 무한 루프에 빠졌을 때 워치독(WDT)으로 하드웨어 리셋 후 안전 상태로 복구하는 메커니즘과, 1단계 일시 오류(케이블 분리 시 복구) vs 2단계 치명적 결함(전원 리셋 전까지 영구 잠금)의 2단계 Fault Latch를 완성합니다.',
+      summary:
+        'WDT를 활성화·킥하여 행(Hang) 발생 시 리셋 후 SYS->RST_SR WDT_FLAG로 영구 Fault Latch에 진입하고, 1단계 일시 오류(State A 복귀 시 해제)와 2단계 치명적 결함(재연결 불허)을 정확히 구분해 동작시키세요.',
+      constraints: [
+        '부팅 시 SYS->RST_SR의 bit 1(WDT_FLAG)을 검사해 1이면 즉시 S2_SWITCH OFF, OBC 0 A, FAULT_LED ON 영구 Fault Latch로 잠가야 합니다.',
+        '1단계 일시 오류(D1 단락, 비규격 +3V)는 즉시 S2 OFF + FAULT_LED ON으로 차단하되, State A(+12V) 복귀 시 해제해 재충전을 허용해야 합니다.',
+        '2단계 치명적 결함(인렛 과온도 > 85 °C, BmsFault, DcRelayState == 2 융착, WDT 리셋)은 케이블 분리·재연결(A→B)을 반복해도 전원 리셋 전까지 재충전을 절대 불허해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: '5-2-wdt-rst', label: 'WDT 활성화·킥 및 행 리셋 후 SYS->RST_SR.WDT_FLAG 안전 잠금' },
+      { id: '5-2-tier1', label: '1단계 일시 오류(D1 단락, +3V) 케이블 분리(State A) 복귀 시 자동 해제' },
+      { id: '5-2-tier2', label: '2단계 치명적 결함(과온도/BMS 고장/융착/WDT) 재연결 불허 영구 Fault Latch' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: SYS->RST_SR WDT_FLAG 검사 순서',
+        penalty: 0,
+        manualSectionId: 'iec-fault-latch',
+        body: 'main() 최상단에서 uint32_t rst = SYS->RST_SR; SYS->RST_SR = rst; 를 실행해 W1C 클리어하고, (rst & (1u << 1)) != 0 이면 g_permanent_fault = 1로 잠그세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: WDT 설정 및 영구 래치 중 킥 유지',
+        penalty: 0,
+        manualSectionId: 'mcu-wdt',
+        body: 'WDT는 KR=0x5555 → PR=9, RLR=50000 → KR=0xCCCC로 시작하고, 영구 Fault Latch 상태에서도 루프가 살아있다면 KR=0xAAAA 킥을 계속 수행하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 1단계 vs 2단계 상태 변수 분리',
+        penalty: 0,
+        manualSectionId: 'iec-fault-latch',
+        body: 'g_tier1_fault는 State A(+12V) 및 정상 PP 복귀 시 0으로 클리어하고, g_permanent_fault가 1일 때는 어떠한 CP/PP/CAN 입력에도 S2_SWITCH=0, ObcEnable=0, FAULT_LED=1을 고정 유지하세요.',
+      },
+    ],
+  },
+  '5-3': {
+    id: '5-3',
+    chapterId: 'ch5',
+    title: '5-3. AC 완속 충전 통합 (min(CP, PP, BMS) → OBC)',
+    starterFiles: {},
+    defaultManualSectionId: 'evcc-ac-sequence',
+    intro: {
+      headline: 'EVCC AC 완속 충전 전체 시퀀스 통합',
+      oneLiner: '플러그 삽입부터 기어 P 확인, 인렛 잠금, S2 투입, min(CP, PP, BMS) OBC 전류 추종, 정상 종료 언락까지 완결합니다.',
+      bullets: [
+        '플러그 삽입(PP 유효 & CP 10~96%) → 기어 P 확인 → INLET_LOCK_CMD=1 → INLET_LOCK_FB=1 확인 → S2_SWITCH=1',
+        '충전 중 min(I_CP, I_PP, I_BMS) 계산 및 CP/PP/BMS 동적 변경 시 0x210 EVCC_OBC_Cmd 즉시 추종',
+        '정상 종료(ChargePermission=0 또는 CP 상실) 시 OBC 0 A → S2 OFF → 인렛 언락 순서 보장',
+      ],
+      goal: '인렛 물리 계층과 CAN-FD E2E 차량 버스를 하나의 AC 완속 제어 시퀀스로 통합하세요.',
+    },
+    functionStub: [
+      '// 5-3: AC 완속 충전 통합 (인렛 잠금 -> S2 ON -> min(CP, PP, BMS) OBC 전류 추종 -> 정상 종료 언락)',
+      '// 1) PP 유효 & CP 10~96% & Gear P & Permission==1 -> INLET_LOCK_CMD ON -> INLET_LOCK_FB==1 확인',
+      '// 2) 잠금 완료 후 S2_SWITCH ON & 0x210 EVCC_OBC_Cmd(ObcEnable=1, min(I_CP, I_PP, I_BMS)) 송신',
+      '// 3) 충전 중 CP 듀티 / PP 케이블 / BMS 전류 변경 시 즉시 min 값 갱신, 종료 시 OBC 0A -> S2 OFF -> 언락',
+    ].join('\n'),
+    briefing: {
+      context:
+        '이제 Ch 3의 인렛 제어(CP 듀티 측정, S2, PP/PD, 인렛 잠금), Ch 4의 CAN-FD/DBC/E2E, 그리고 5-1~5-2의 안전 보호를 하나로 엮어 완전한 EVCC AC 완속 충전 시퀀스를 구현할 차례입니다.',
+      summary:
+        '플러그 삽입 → 기어 P 확인 → 인렛 잠금(INLET_LOCK_FB=1) → S2 ON → min(CP 10~96%, PP, BMS) 기반 0x210 EVCC_OBC_Cmd 전류 추종 및 동적 변경 → 정상 종료(OBC 0 A → S2 OFF → 인렛 언락)까지 단일 펌웨어로 완수하세요.',
+      constraints: [
+        'INLET_LOCK_FB(Pin 8)가 1로 잠금 확인되기 전이나 기어 P 미충족·잠금 구속(Stall) 상태에서는 절대 S2_SWITCH를 켜거나 ObcEnable=1을 지령하지 마세요.',
+        '충전 중 허용 전류는 min(I_CP, I_PP, I_BMS) (0.1 A 단위)로 계산하며, CP 듀티·PP 케이블·BMS 최대 전류가 동적으로 바뀌면 0x210 MaxAcCurrent_01A를 즉시 갱신해야 합니다.',
+        '정상 종료(VCU ChargePermission=0 또는 CP State A) 시 반드시 OBC 0 A(ObcEnable=0) → S2_SWITCH OFF → INLET_LOCK_CMD OFF 순으로 안전하게 종료해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: '5-3-lock-s2', label: '기어 P 확인 → 인렛 잠금(FB=1) → S2 ON 시퀀스 및 구속(Stall) 차단' },
+      { id: '5-3-min-curr', label: 'min(CP 10~96%, PP, BMS) OBC 전류 계산 및 충전 중 동적 변경 추종' },
+      { id: '5-3-stop-unlock', label: '정상 종료 시 OBC 0 A → S2 OFF → 인렛 언락 순차 해제' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: CP 듀티 → 전류(0.1 A) 환산 공식',
+        penalty: 0,
+        manualSectionId: 'evcc-ac-sequence',
+        body: 'TIM0 입력 캡처로 얻은 듀티 permille(0~1000)에 대해 100~850‰(10~85%)는 (permille * 6) / 10 (0.1 A 단위), 850~960‰는 ((permille - 640) * 25) / 10 입니다.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 인렛 잠금(FB) 확인 전 S2 투입 금지',
+        penalty: 0,
+        manualSectionId: 'iec-pp-table',
+        body: 'PP 유효 및 Gear P 확인 후 INLET_LOCK_CMD(Pin 3)=1을 인가하고, GPIO->IN bit 8(INLET_LOCK_FB)이 1이 된 뒤에야 S2_SWITCH(Pin 0)=1과 ObcEnable=1을 허용하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 정상 종료 시퀀스 순서',
+        penalty: 0,
+        manualSectionId: 'evcc-ac-sequence',
+        body: '충전 종료 조건(ChargePermission=0 또는 CP State A) 감지 시 즉시 0x210(ObcEnable=0, 0 A)을 송신하고 S2_SWITCH=0, INLET_LOCK_CMD=0으로 해제하세요.',
       },
     ],
   },
   'ch5-cert': {
     id: 'ch5-cert',
     chapterId: 'ch5',
-    title: '5-2. Final Certification — AC EVSE 마스터 인증',
+    scenarioRev: 4,
+    title: '5-4. Ch 5 Certification — EVCC AC 완속 마스터 인증',
     starterFiles: {},
-    defaultManualSectionId: 'iec-fault-latch',
+    defaultManualSectionId: 'evcc-ac-sequence',
     intro: {
-      headline: 'Final EVSE 마스터 인증',
-      oneLiner: 'Ch 3~5의 모든 프로토콜·안전 보호·상태 머신 계약을 단일 정식 ELF로 증명합니다.',
+      headline: 'EVCC AC 완속 마스터 인증',
+      oneLiner: 'Ch 3~5의 인렛 제어, CAN-FD/DBC/E2E, 안전 인터락, WDT·2단계 Fault Latch, AC 완속 통합을 단일 ELF로 증명합니다.',
       bullets: [
-        '정상 충전 전 주기(A→B→C→B→A) 및 충전 중 PP 전류 제한 동적 갱신',
-        '1단계 일시 오류 State A 복구 vs 2단계 치명적 결함 영구 State F 래치',
-        '돌발 PP 개방 100 ms 차단 및 WDT 행 리셋 복구까지 회귀 없이 동시 통과',
+        '5-1/5-3: 인렛 잠금·S2 제어, min(CP, PP, BMS) 동적 전류 추종 및 정상 종료 언락',
+        '4-3/5-2: CAN-FD E2E Profile 5 결함 방어, WDT 행 리셋 복구 및 1/2단계 Fault Latch',
+        '5-1: 인렛 과온도(> 85 °C), 기어 P 이탈, CP 상실 시 100 ms 이내 S2 개방 및 OBC 0 A 차단',
       ],
-      goal: '누적된 모든 Verification Scenario를 단일 빌드로 통과해 최종 EVSE 인증을 달성하세요.',
+      goal: '모든 EVCC AC 완속 누적 검증 시나리오를 단일 코드베이스로 통과해 Chapter 5 Certification을 획득하세요.',
     },
     functionStub: [
-      '// Final EVSE Certification: Ch 3~5 전체 누적 스트레스 시나리오를 단일 정식 ELF로 통과하세요.',
-      '// - 정상 충전 전 주기(A->B->C->B->A) 및 충전 중 전류 제한 동적 변경(13A/20A/32A/63A 클램프)',
-      '// - D1 단락 후 State A 케이블 분리 복구 vs RCD/릴레이 융착 영구 State F 래치',
-      '// - 돌발 PP 개방 100 ms 차단 & WDT 행(Hang) 리셋 후 SYS->RST_SR 안전 상태 복구',
+      '// Ch 5 Certification: 단일 정식 ELF로 Ch 3~5 EVCC AC 완속 전체 시나리오를 동시 통과하세요.',
+      '// - 5-1: 인렛 과온도(>85°C), 기어 P 이탈, CP 상실 시 100 ms 이내 S2 개방 & OBC 0A',
+      '// - 5-2: WDT 행 리셋(SYS->RST_SR.WDT_FLAG) 안전 잠금 & 1단계 복구 vs 2단계 영구 Fault Latch',
+      '// - 5-3: 플러그 삽입 -> 기어 P -> 인렛 잠금 -> S2 ON -> min(CP, PP, BMS) 동적 추종 -> 정상 종료 언락',
+      '// - Ch 4 E2E: CRC 1비트 오염 폐기 및 연속 AC 동결/타임아웃 Failsafe 차단',
     ].join('\n'),
     briefing: {
       context:
-        '드디어 Charge Craft의 최종 관문인 Final EVSE Certification입니다! 지금까지 쌓아 올린 HAL, Makefile SSOT 빌드, CP/PP 프로토콜, 안전 보호, 통합 상태 머신과 2단계 Fault Latch를 단일 펌웨어로 증명하세요.',
+        '드디어 M6 EVCC AC 완속 트랙의 최종 관문인 Ch 5 Certification입니다! Ch 3(인렛 CP/PP/Lock), Ch 4(CAN-FD/DBC/E2E Profile 5), Ch 5(기어 P·과온도 인터락, WDT, 2단계 Fault Latch, AC 완속 통합)를 단일 Makefile SSOT 펌웨어로 증명하세요.',
       summary:
-        '단일 정식 ELF로 Ch 3~5의 모든 누적 시나리오와 최종 복합 스트레스 테스트(전 주기 충전, 충전 중 전류 제한 동적 변경, 1단계 복구 vs 2단계 영구 래치, PP 개방 100 ms 차단, WDT 행 복구)를 동시 통과하세요.',
+        '단일 정식 ELF로 EVCC AC 완속 전 주기(잠금·S2·min(CP, PP, BMS) 동적 추종·언락), E2E Profile 5 결함 방어, 100 ms 안전 인터락 차단, WDT 행 리셋 복구 및 2단계 Fault Latch를 회귀 없이 동시 통과하세요.',
       constraints: [
-        '충전 중(State C) 케이블/전류 제한(PP 32A ↔ 20A ↔ 13A ↔ 63A 클램프)이 변경될 때 컨택터를 끄지 않고 1 kHz CP PWM 듀티를 즉시 갱신해야 합니다.',
-        '1단계 오류(D1 단락, 비규격 PP, +3V)는 State A 복귀 시 복구되어야 하며, 2단계 결함(릴레이 융착, RCD, 과전류, 과온도)은 전원 리셋 전까지 State F(-12V)를 영구 유지해야 합니다.',
-        'Ch 3~5의 모든 이전 스테이지(3-2, 3-3, ch3-cert, 4-1, 4-2, 4-3, ch4-cert, 5-1)를 단일 빌드로 회귀 없이 동시 만족해야 합니다.',
+        'can.c, dbc_matrix.c, e2e.c 등 Ch 3~5 모듈이 Makefile에 모두 링크되어 단일 ELF로 동작해야 합니다.',
+        '1단계 일시 오류(D1 단락, +3V)는 State A 복귀 시 복구되어야 하며, 2단계 결함(과온도 > 85 °C, BMS 고장, 릴레이 융착, WDT 리셋)은 전원 리셋 전까지 영구 잠금되어야 합니다.',
+        'Ch 5 일반 스테이지(5-1, 5-2, 5-3)의 모든 요구사항을 단일 빌드로 회귀 없이 동시 만족해야 합니다.',
       ],
     },
     checklist: [
-      { id: 'final-cycle', label: '정상 충전 전 주기(A→B→C→B→A) 및 충전 중 전류 제한 동적 변경 통과' },
-      { id: 'final-two-tier', label: 'D1 단락 State A 복구 vs RCD/융착/과전류/과온도 영구 State F 래치 통과' },
-      { id: 'final-safety', label: '돌발 PP 개방 100 ms 차단 및 WDT 행 리셋 복구 포함 Ch 3~5 전 구간 통과' },
+      { id: 'ch5-cert-ac-seq', label: 'AC 완속 전 주기(잠금 → S2 → min(CP, PP, BMS) 추종 → 정상 종료 언락) 통과' },
+      { id: 'ch5-cert-e2e-safety', label: 'CAN-FD E2E 오염/동결/타임아웃 방어 및 기어 P·과온도 100 ms 차단 통과' },
+      { id: 'ch5-cert-wdt-latch', label: 'WDT 행 리셋 안전 잠금 및 1단계 복구 vs 2단계 영구 Fault Latch 통과' },
     ],
     hints: [
       {
         tier: 1,
-        title: '1단계: 충전 중 PP 변경 시 비파괴 PWM 듀티 갱신',
+        title: '1단계: 초기화 및 WDT/Fault Latch 최우선 검사',
         penalty: 0,
-        manualSectionId: 'iec-pp-table',
-        body: 'State C 충전 중에도 매 루프마다 PP ADC0 CH1을 읽어 TIM0->CCR을 재계산하되, 유효 범위 내 변경에서는 코일을 끄지 않도록 유지하세요.',
+        manualSectionId: 'iec-fault-latch',
+        body: '부팅 직후 SYS->RST_SR.WDT_FLAG를 검사해 영구 Fault Latch 여부를 결정한 뒤, CAN0·TIM0·ADC0·GPIO·WDT를 초기화하세요.',
       },
       {
         tier: 2,
-        title: '2단계: 2단계 Fault Latch와 WDT 킥의 공존',
+        title: '2단계: E2E Failsafe와 2단계 Fault Latch 공존',
         penalty: 0,
-        manualSectionId: 'mcu-sys',
-        body: '영구 폴트 래치 상태에서도 정상 제어 루프가 살아있다면 WDT->KR = 0xAAAA 킥을 계속 수행해 의도치 않은 재부팅 없이 State F(-12V)를 유지하세요.',
+        manualSectionId: 'e2e-profile-5',
+        body: 'E2E CRC 불일치 프레임은 폐기하고, 연속 AC 오류/타임아웃/Bus-Off 시 즉시 S2_SWITCH=0, ObcEnable=0, FAULT_LED=1로 전환하되 WDT 킥은 유지하세요.',
       },
       {
         tier: 3,
-        title: '3단계: 단일 Makefile SSOT 회귀 점검',
+        title: '3단계: min(CP, PP, BMS) 동적 갱신과 잠금 유지',
         penalty: 0,
-        manualSectionId: 'c-make-ssot',
-        body: 'Ch 3~5의 모든 모듈이 Makefile에 링크되어 있고, 하드웨어 초기화 순서(SYS->RST_SR 확인 → EXTI/WDT 설정 → TIM0/GPIO 초기화)가 충돌하지 않는지 확인하세요.',
+        manualSectionId: 'evcc-ac-sequence',
+        body: '충전 중 CP 듀티나 PP 케이블 정격이 변경될 때 인렛 잠금과 S2를 유지한 채 0x210 EVCC_OBC_Cmd의 MaxAcCurrent_01A만 즉시 재계산해 송신하세요.',
       },
     ],
   },
@@ -3559,11 +3770,13 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
   },
   {
     id: 'ch5',
-    title: 'Chapter 5. 통합 EVSE 펌웨어 & 최종 인증',
-    subtitle: '전체 회귀 시나리오 단일 코드베이스 동시 통과',
+    title: 'Chapter 5. EVCC 안전 보호 · AC 완속 통합 & 인증',
+    subtitle: '기어 P · 과온도 100 ms 차단, WDT · 2단계 Fault Latch 및 AC 완속 통합',
     nodes: [
-      { id: '5-1', title: '5-1. 🔒 통합 충전 상태 머신', chapterId: 'ch5', unlockMilestone: 'Ch 4 인증 시 해금', requires: ['ch4-cert'] },
-      { id: 'ch5-cert', title: 'Final EVSE Cert 🔒', chapterId: 'ch5', isCert: true, unlockMilestone: '5-1 클리어 시 해금', requires: ['5-1'] },
+      { id: '5-1', title: '5-1. 🔒 EVCC 안전 인터락 (과온도 · 기어 P)', chapterId: 'ch5', unlockMilestone: 'Ch 4 인증 시 해금', requires: ['ch4-cert'] },
+      { id: '5-2', title: '5-2. 🔒 WDT 복구 & 2단계 Fault Latch', chapterId: 'ch5', unlockMilestone: '5-1 클리어 시 해금', requires: ['5-1'] },
+      { id: '5-3', title: '5-3. 🔒 AC 완속 통합 (min → OBC)', chapterId: 'ch5', unlockMilestone: '5-2 클리어 시 해금', requires: ['5-2'] },
+      { id: 'ch5-cert', title: 'Ch 5 AC Cert 🔒', chapterId: 'ch5', isCert: true, unlockMilestone: '5-3 클리어 시 해금', requires: ['5-3'] },
     ],
   },
 ];

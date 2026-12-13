@@ -580,7 +580,8 @@ void b4_extract_unaligned(const uint8_t *rx_buf_at_offset1, B4DecodedFrame *out)
       };
     }
     case '5-1':
-      return createCh5GoldenProject({ dynamicCurrentLimit: 0 });
+    case '5-2':
+    case '5-3':
     case 'ch5-cert':
       return createCh5GoldenProject();
     default:

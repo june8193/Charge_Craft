@@ -1190,7 +1190,7 @@ describe('Stage 2-5 / Ch 2 Certification E2E', () => {
     expect(CH2_GENERAL_STAGE_IDS).toEqual(['2-1', '2-2', '2-3', '2-4']);
     expect(CH3_GENERAL_STAGE_IDS).toEqual(['3-1', '3-2', '3-3']);
     expect(CH4_GENERAL_STAGE_IDS).toEqual(['4-1', '4-2', '4-3']);
-    expect(CH5_GENERAL_STAGE_IDS).toEqual(['5-1']);
+    expect(CH5_GENERAL_STAGE_IDS).toEqual(['5-1', '5-2', '5-3']);
   });
 
   it('recheckCh1Stages passes 1-1~1-3 with <mcu.h> overlay and marks only regressed 1-2/1-3 stages as needs_reverify', async () => {
