@@ -151,12 +151,14 @@ describe('TestbedStage EVSE CP/PP & Fault Injection Controls', () => {
 
   it('displays EVCC inlet lock status, S2 switch state, PP/PD presets, and inlet lock stall fault toggle', () => {
     const onSetInletLockStall = vi.fn();
+    const onSetEvseCpPwmDuty = vi.fn();
 
     render(
       <TestbedStage
         stageId="3-3"
         snapshot={createSnapshot({
           evccInletMode: true,
+          evseCpPwmDutyPermille: 533,
           s2SwitchOn: true,
           inletLockCmdOn: true,
           inletLocked: true,
@@ -173,12 +175,16 @@ describe('TestbedStage EVSE CP/PP & Fault Injection Controls', () => {
         onChangeSpeed={vi.fn()}
         onToggleAux={vi.fn()}
         onSetInletLockStall={onSetInletLockStall}
+        onSetEvseCpPwmDuty={onSetEvseCpPwmDuty}
       />,
     );
 
     expect(screen.getByTestId('testbed-inlet-lock-badge')).toHaveTextContent('INLET: LOCKED');
     expect(screen.getByTestId('testbed-s2-state-badge')).toHaveTextContent('S2: CLOSED (C)');
     expect(screen.getByTestId('testbed-pp-preset-726')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('testbed-cp-pwm-preset-50'));
+    expect(onSetEvseCpPwmDuty).toHaveBeenCalledWith(50);
 
     const stallBtn = screen.getByTestId('testbed-inlet-stall-toggle');
     expect(stallBtn).toHaveAttribute('aria-pressed', 'false');

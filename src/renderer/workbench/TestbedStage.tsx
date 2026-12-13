@@ -46,6 +46,27 @@ const PP_CH3_VOLTAGE_PRESETS: readonly VoltagePreset[] = PP_CABLE_STATES.map((p)
   mv: p.mv,
 }));
 
+const EVSE_CP_PWM_PRESETS: readonly { label: string; dutyPermille: number | null }[] = [
+  { label: 'DC (No PWM)', dutyPermille: null },
+  { label: '5% HLC', dutyPermille: 50 },
+  { label: '16% (10A)', dutyPermille: 160 },
+  { label: '25% (15A)', dutyPermille: 250 },
+  { label: '53.3% (32A)', dutyPermille: 533 },
+];
+
+function formatInletLockBadge(snapshot: SimulationSnapshot): string {
+  if (snapshot.inletLockStalled) {
+    return 'INLET: STALL';
+  }
+  if (snapshot.inletLocked) {
+    return 'INLET: LOCKED';
+  }
+  if (snapshot.inletLockCmdOn) {
+    return 'INLET: LOCKING';
+  }
+  return 'INLET: UNLOCKED';
+}
+
 function formatStateBadge<T extends string>(
   mv: number,
   decode: (value: number) => T | null,
@@ -379,6 +400,7 @@ interface TestbedStageProps {
   onSetRcdTrip?: (tripped: boolean) => void;
   onSetRelayWelded?: (welded: boolean) => void;
   onSetInletLockStall?: (stalled: boolean) => void;
+  onSetEvseCpPwmDuty?: (dutyPermille: number | null) => void;
   onSetCurrentMa?: (ma: number) => void;
   onSetTempC?: (tempC: number) => void;
   verifyFeedback?: VerifyFeedbackState | null;
@@ -411,6 +433,7 @@ export function TestbedStage({
   onSetRcdTrip,
   onSetRelayWelded,
   onSetInletLockStall,
+  onSetEvseCpPwmDuty,
   onSetCurrentMa,
   onSetTempC,
   verifyFeedback = null,
@@ -655,19 +678,26 @@ export function TestbedStage({
                   {formatStateBadge(snapshot.ppVoltageMv, decodePpCableStateFromMv, PP_CABLE_STATES)}
                 </span>
                 <span className="cc-mono" data-testid="testbed-inlet-lock-badge">
-                  {snapshot.inletLockStalled
-                    ? 'INLET: STALL'
-                    : snapshot.inletLocked
-                      ? 'INLET: LOCKED'
-                      : snapshot.inletLockCmdOn
-                        ? 'INLET: LOCKING'
-                        : 'INLET: UNLOCKED'}
+                  {formatInletLockBadge(snapshot)}
                 </span>
                 <span className="cc-mono" data-testid="testbed-s2-state-badge">
                   {(snapshot.s2SwitchOn ?? snapshot.contactorCoilOn) ? 'S2: CLOSED (C)' : 'S2: OPEN (B)'}
                 </span>
               </div>
               <div className="cc-preset-buttons">
+                {EVSE_CP_PWM_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className={`cc-preset-btn ${
+                      (snapshot.evseCpPwmDutyPermille ?? null) === preset.dutyPermille ? 'is-active' : ''
+                    }`}
+                    data-testid={`testbed-cp-pwm-preset-${preset.dutyPermille ?? 'dc'}`}
+                    onClick={() => onSetEvseCpPwmDuty?.(preset.dutyPermille)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
                 <button
                   type="button"
                   className={`cc-preset-btn ${snapshot.inletLockStalled ? 'is-active' : ''}`}

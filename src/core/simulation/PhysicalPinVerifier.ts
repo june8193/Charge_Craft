@@ -1070,53 +1070,41 @@ const BOOLEAN_PIN_CHECKS: readonly {
   { key: 'faultLedOn', label: 'FAULT_LED' },
 ];
 
+function checkBooleanPin(
+  actual: boolean,
+  expected: boolean | undefined,
+  label: string,
+  onText = 'ON',
+  offText = 'OFF',
+): { ok: boolean; mismatch?: string } | null {
+  if (expected === undefined || actual === expected) {
+    return null;
+  }
+  return {
+    ok: false,
+    mismatch: `${label} 기대값=${expected ? onText : offText}, 실제값=${actual ? onText : offText}`,
+  };
+}
+
 function checkObservation(
   snap: SimulationSnapshot,
   observe: PhysicalPinObservation,
 ): { ok: boolean; mismatch?: string } {
   for (const pin of BOOLEAN_PIN_CHECKS) {
-    const expected = observe[pin.key];
-    if (expected !== undefined && snap[pin.key] !== expected) {
-      return {
-        ok: false,
-        mismatch: `${pin.label} 기대값=${expected ? 'ON' : 'OFF'}, 실제값=${snap[pin.key] ? 'ON' : 'OFF'}`,
-      };
+    const err = checkBooleanPin(snap[pin.key], observe[pin.key], pin.label);
+    if (err) {
+      return err;
     }
   }
-  if (observe.contactorClosed !== undefined) {
-    const actualClosed = snap.contactorClosed ?? false;
-    if (actualClosed !== observe.contactorClosed) {
-      return {
-        ok: false,
-        mismatch: `주 접점(CONTACTOR_CLOSED) 기대값=${observe.contactorClosed ? 'CLOSED' : 'OPEN'}, 실제값=${actualClosed ? 'CLOSED' : 'OPEN'}`,
-      };
-    }
-  }
-  if (observe.s2SwitchOn !== undefined) {
-    const actualS2 = snap.s2SwitchOn ?? snap.contactorCoilOn;
-    if (actualS2 !== observe.s2SwitchOn) {
-      return {
-        ok: false,
-        mismatch: `S2_SWITCH 기대값=${observe.s2SwitchOn ? 'ON' : 'OFF'}, 실제값=${actualS2 ? 'ON' : 'OFF'}`,
-      };
-    }
-  }
-  if (observe.inletLockCmdOn !== undefined) {
-    const actualCmd = snap.inletLockCmdOn ?? false;
-    if (actualCmd !== observe.inletLockCmdOn) {
-      return {
-        ok: false,
-        mismatch: `INLET_LOCK_CMD 기대값=${observe.inletLockCmdOn ? 'ON' : 'OFF'}, 실제값=${actualCmd ? 'ON' : 'OFF'}`,
-      };
-    }
-  }
-  if (observe.inletLocked !== undefined) {
-    const actualLocked = snap.inletLocked ?? false;
-    if (actualLocked !== observe.inletLocked) {
-      return {
-        ok: false,
-        mismatch: `INLET_LOCK_FB 기대값=${observe.inletLocked ? 'LOCKED' : 'UNLOCKED'}, 실제값=${actualLocked ? 'LOCKED' : 'UNLOCKED'}`,
-      };
+  const extraChecks = [
+    checkBooleanPin(snap.contactorClosed ?? false, observe.contactorClosed, '주 접점(CONTACTOR_CLOSED)', 'CLOSED', 'OPEN'),
+    checkBooleanPin(snap.s2SwitchOn ?? snap.contactorCoilOn, observe.s2SwitchOn, 'S2_SWITCH'),
+    checkBooleanPin(snap.inletLockCmdOn ?? false, observe.inletLockCmdOn, 'INLET_LOCK_CMD'),
+    checkBooleanPin(snap.inletLocked ?? false, observe.inletLocked, 'INLET_LOCK_FB', 'LOCKED', 'UNLOCKED'),
+  ];
+  for (const err of extraChecks) {
+    if (err) {
+      return err;
     }
   }
   if (observe.wdtEnabled !== undefined) {
@@ -1131,41 +1119,39 @@ function checkObservation(
   if (observe.tim0) {
     const pwmActive = (snap.tim0Cr & TIM0_CR_PWM_EN) !== 0;
     const tim0Enabled = (snap.tim0Cr & TIM0_CR_EN) !== 0;
-    if (observe.tim0.allowInputCapture && !pwmActive && tim0Enabled) {
-      return { ok: true };
-    }
-    if (observe.tim0.pwmEnabled !== undefined && pwmActive !== observe.tim0.pwmEnabled) {
-      return {
-        ok: false,
-        mismatch: `TIM0 PWM_EN 기대값=${observe.tim0.pwmEnabled ? '1' : '0'}, 실제값=${pwmActive ? '1' : '0'}`,
-      };
-    }
-    const dcLowActive = (snap.tim0Cr & TIM0_CR_DC_LOW) !== 0;
-    if (observe.tim0.dcLow !== undefined && dcLowActive !== observe.tim0.dcLow) {
-      return {
-        ok: false,
-        mismatch: `TIM0 DC_LOW 기대값=${observe.tim0.dcLow ? '1' : '0'}, 실제값=${dcLowActive ? '1' : '0'}`,
-      };
-    }
-    if (observe.tim0.frequencyHz) {
-      const enabled = (snap.tim0Cr & TIM0_CR_EN) !== 0;
-      const arr = Math.max(1, snap.tim0Arr);
-      const actualHz = enabled ? CPU_CLOCK_HZ / ((snap.tim0Psc + 1) * arr) : 0;
-      if (Math.abs(actualHz - observe.tim0.frequencyHz.target) > observe.tim0.frequencyHz.toleranceHz) {
+    if (!(observe.tim0.allowInputCapture && !pwmActive && tim0Enabled)) {
+      if (observe.tim0.pwmEnabled !== undefined && pwmActive !== observe.tim0.pwmEnabled) {
         return {
           ok: false,
-          mismatch: `TIM0 주파수 기대값=${observe.tim0.frequencyHz.target} Hz (±${observe.tim0.frequencyHz.toleranceHz}), 실제값=${actualHz.toFixed(1)} Hz`,
+          mismatch: `TIM0 PWM_EN 기대값=${observe.tim0.pwmEnabled ? '1' : '0'}, 실제값=${pwmActive ? '1' : '0'}`,
         };
       }
-    }
-    if (observe.tim0.dutyPercent) {
-      const arr = Math.max(1, snap.tim0Arr);
-      const actualDuty = (snap.tim0Ccr / arr) * 100;
-      if (Math.abs(actualDuty - observe.tim0.dutyPercent.target) > observe.tim0.dutyPercent.tolerancePercent) {
+      const dcLowActive = (snap.tim0Cr & TIM0_CR_DC_LOW) !== 0;
+      if (observe.tim0.dcLow !== undefined && dcLowActive !== observe.tim0.dcLow) {
         return {
           ok: false,
-          mismatch: `TIM0 듀티 기대값=${observe.tim0.dutyPercent.target}% (±${observe.tim0.dutyPercent.tolerancePercent}%), 실제값=${actualDuty.toFixed(1)}%`,
+          mismatch: `TIM0 DC_LOW 기대값=${observe.tim0.dcLow ? '1' : '0'}, 실제값=${dcLowActive ? '1' : '0'}`,
         };
+      }
+      if (observe.tim0.frequencyHz) {
+        const arr = Math.max(1, snap.tim0Arr);
+        const actualHz = tim0Enabled ? CPU_CLOCK_HZ / ((snap.tim0Psc + 1) * arr) : 0;
+        if (Math.abs(actualHz - observe.tim0.frequencyHz.target) > observe.tim0.frequencyHz.toleranceHz) {
+          return {
+            ok: false,
+            mismatch: `TIM0 주파수 기대값=${observe.tim0.frequencyHz.target} Hz (±${observe.tim0.frequencyHz.toleranceHz}), 실제값=${actualHz.toFixed(1)} Hz`,
+          };
+        }
+      }
+      if (observe.tim0.dutyPercent) {
+        const arr = Math.max(1, snap.tim0Arr);
+        const actualDuty = (snap.tim0Ccr / arr) * 100;
+        if (Math.abs(actualDuty - observe.tim0.dutyPercent.target) > observe.tim0.dutyPercent.tolerancePercent) {
+          return {
+            ok: false,
+            mismatch: `TIM0 듀티 기대값=${observe.tim0.dutyPercent.target}% (±${observe.tim0.dutyPercent.tolerancePercent}%), 실제값=${actualDuty.toFixed(1)}%`,
+          };
+        }
       }
     }
   }

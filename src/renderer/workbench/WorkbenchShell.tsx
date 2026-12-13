@@ -656,6 +656,21 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         setScopeFrames([]);
         setUartLog('');
         simClientRef.current?.loadElf(result.elf);
+        const activeStageId = session.getSnapshot().activeStageId;
+        const isEvccInletStage =
+          activeStageId === '3-2' ||
+          activeStageId === '3-3' ||
+          activeStageId === 'ch3-cert' ||
+          activeStageId.startsWith('4-') ||
+          activeStageId === 'ch4-cert' ||
+          activeStageId.startsWith('5-') ||
+          activeStageId === 'ch5-cert' ||
+          activeStageId === 'b3';
+        simClientRef.current?.setEvccInletMode(isEvccInletStage);
+        if (isEvccInletStage) {
+          simClientRef.current?.setCpVoltageMv(9000);
+          simClientRef.current?.setEvseCpPwmDutyPermille(533);
+        }
         simClientRef.current?.setBreakpoints([...session.getSnapshot().breakpoints]);
         return true;
       }
@@ -1960,6 +1975,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                   onSetRcdTrip={(tripped) => simClientRef.current?.setRcdTrip(tripped)}
                   onSetRelayWelded={(welded) => simClientRef.current?.setRelayWelded(welded)}
                   onSetInletLockStall={(stalled) => simClientRef.current?.setInletLockStall(stalled)}
+                  onSetEvseCpPwmDuty={(duty) => simClientRef.current?.setEvseCpPwmDutyPermille(duty)}
                   onSetCurrentMa={(ma) => simClientRef.current?.setCurrentMa(ma)}
                   onSetTempC={(tempC) => simClientRef.current?.setTempC(tempC)}
                   verifyFeedback={verifyFeedback}
