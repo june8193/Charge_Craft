@@ -52,7 +52,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     expect(gpioDocView).toHaveTextContent(/0x4000_100C/);
     expect(gpioDocView).toHaveTextContent('15:0');
     expect(gpioDocView).toHaveTextContent('31:16');
-    expect(gpioDocView).not.toHaveTextContent(/CONTACTOR_COIL|STATUS_LED|FAULT_LED|CONTACTOR_AUX/i);
+    expect(gpioDocView).not.toHaveTextContent(/S2_SWITCH|INLET_LOCK_CMD|STATUS_LED|FAULT_LED|INLET_LOCK_FB/i);
 
     // Persists open sidebar & open doc tab across remount
     unmount();
@@ -556,7 +556,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
 
     const testbedView = await screen.findByTestId('editor-doc-view-primary');
     expect(testbedView).toHaveTextContent(/1\. Testbed I\/O 및 핀 배정/);
-    expect(testbedView).toHaveTextContent(/Pin 0 \(CONTACTOR_COIL, Output\)/);
+    expect(testbedView).toHaveTextContent(/Pin 0 \(S2_SWITCH, Output\)/);
   });
 
   it('renders dynamic datasheet quick-link label and deep-link matching stage defaultManualSectionId', () => {

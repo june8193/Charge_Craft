@@ -1051,7 +1051,7 @@ const BOOLEAN_PIN_CHECKS: readonly {
   key: 'contactorCoilOn' | 'statusLedOn' | 'faultLedOn';
   label: string;
 }[] = [
-  { key: 'contactorCoilOn', label: 'CONTACTOR_COIL' },
+  { key: 'contactorCoilOn', label: 'S2_SWITCH' },
   { key: 'statusLedOn', label: 'STATUS_LED' },
   { key: 'faultLedOn', label: 'FAULT_LED' },
 ];

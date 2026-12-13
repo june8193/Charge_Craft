@@ -592,7 +592,7 @@ export function TestbedStage({
                 data-on={snapshot.contactorCoilOn}
               >
                 <span className={`cc-led-dot ${snapshot.contactorCoilOn ? 'is-amber' : 'is-off'}`} />
-                <span>CONTACTOR COIL (Pin 0)</span>
+                <span>S2 SWITCH (Pin 0)</span>
               </div>
               <div
                 className="cc-led-card cc-aux-card"
@@ -600,7 +600,7 @@ export function TestbedStage({
                 data-on={snapshot.auxInputOn}
               >
                 <span className={`cc-led-dot ${snapshot.auxInputOn ? 'is-cyan' : 'is-off'}`} />
-                <span>AUX INPUT (Pin 8)</span>
+                <span>INLET LOCK FB (Pin 8)</span>
                 <button
                   type="button"
                   className={`cc-aux-toggle ${snapshot.auxInputOn ? 'is-active' : ''}`}

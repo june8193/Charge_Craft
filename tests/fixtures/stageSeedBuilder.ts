@@ -7,7 +7,7 @@ import {
   type BuildConfiguration,
 } from '../../src/core/build/BuildConfig';
 import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
-import { SaveDirectoryStore, type SaveManifestV4 } from '../../src/core/persistence/SaveDirectoryStore';
+import { SaveDirectoryStore, type SaveManifestV5 } from '../../src/core/persistence/SaveDirectoryStore';
 import {
   createDefaultDockedWorkbenchLayout,
   createInitialDockedLayout,
@@ -40,7 +40,7 @@ export interface SeedStageResult {
   storageRoot: string;
   activeStageId: string;
   clearedStageIds: string[];
-  manifest: SaveManifestV4;
+  manifest: SaveManifestV5;
 }
 
 interface PreparedSeedState {

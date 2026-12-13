@@ -385,11 +385,11 @@ bool aux = reg_read_bit(&GPIO_IN, 8u);`,
       '소프트웨어 START 및 TIM0 TRGO 하드웨어 트리거 기반 12-bit ADC입니다. 트리거 후 약 50 cycles(5 µs) 뒤 SR.EOC가 1이 되며 EOCIE=1일 때 IRQ_CTRL ADC0 IRQ(ISR_ADC0)를 발생시킵니다. DR 읽기 시 EOC가 클리어됩니다.',
     keywords: ['adc0', 'adc', 'cr', 'sr', 'dr', 'eoc', 'eocie', 'trig_src', 'trgo', 'start', 'ch_sel', '0x4000_3000', 'cp', 'pp', 'current', 'overcurrent', 'temp', 'ntc', 'ch2', 'ch3', 'mv', '5us'],
     paragraphs: [
-      'ADC0는 0x4000_3000 베이스 주소에 매핑되며, CH0(CP 양극성), CH1(PP 단극성), CH2(충전 전류), CH3(NTC 온도) 전압을 12-bit(0~4095) 정수로 변환합니다.',
+      'ADC0는 0x4000_3000 베이스 주소에 매핑되며, CH0(CP 양극성), CH1(PP 단극성), CH2(충전 전류), CH3(INLET_TEMP, 인렛 NTC 온도) 전압을 12-bit(0~4095) 정수로 변환합니다.',
       'CH0 (CP 양극성): 0 V = 2048, 1 LSB = 8 mV → mV = ((int32_t)raw - 2048) * 8 (-16384 mV ~ +16376 mV).',
       'CH1 (PP 단극성): 0 V = 0, 1 LSB = 1 mV → mV = (int32_t)raw (0 mV ~ 4095 mV).',
       'CH2 (ADC0_CH_CURRENT, 충전 전류): 1 LSB = 20 mA → mA = raw * 20 (예: 35 A = 35,000 mA → raw = 1750, raw > 1750 시 과전류).',
-      'CH3 (ADC0_CH_TEMP, NTC 온도): 1 LSB = 1 mV, mV = temp_c * 20 + 500 (예: 25 °C = 1000 mV, 85 °C = 2200 mV → raw > 2200 시 과온도).',
+      'CH3 (INLET_TEMP, 인렛 NTC 온도): 1 LSB = 1 mV, mV = temp_c * 20 + 500 (예: 25 °C = 1000 mV, 85 °C = 2200 mV → raw > 2200 시 과온도).',
       'CP PWM 에지 정착 시간 특성: TIM0 PWM 전이 직후 약 ~5 µs(50 cycles) 동안 CP 아날로그 전압은 과도 슬루/링잉 구간을 거칩니다. 비동기 폴링이 에지 직후 5 µs 이내에 완료되면 과도기 오독이 발생합니다.',
       'TIM0 TRGO 하드웨어 트리거(CR.TRIG_SRC = 01)와 CR.EOCIE = 1을 활성화하면 소프트웨어 START 없이 TIM0 위상(Update/Compare)에 맞춰 자동 변환(50 cycles)을 시작하고 완료 시 ISR_ADC0 인터럽트로 안정 구간 전압을 캡처합니다.',
       '미할당 채널(CH >= 4) 변환 결과는 0을 반환합니다. 기본 RV32IM(FPU OFF)에서는 Soft-Float 오버헤드(사이클·Flash 증가)가 발생하므로 정수(mV) 스케일링을 권장합니다.',
@@ -860,13 +860,14 @@ int main(void) {
     tabId: 'iec',
     title: '1. Testbed I/O 및 핀 배정',
     unlocked: true,
-    summary: 'EVSE Testbed의 LED 표시등, 컨택터 코일 및 AUX 보조 접점 연동 규격입니다.',
-    keywords: ['testbed', 'led', 'contactor', 'aux', 'pin', '1-1', 'contactor_coil', 'status_led', 'fault_led', 'contactor_aux'],
+    summary: 'EVCC Testbed의 LED 표시등, S2 스위치, 인렛 잠금 액추에이터(INLET_LOCK_CMD) 및 잠금 피드백(INLET_LOCK_FB) 연동 규격입니다.',
+    keywords: ['testbed', 'led', 's2_switch', 'inlet_lock_cmd', 'inlet_lock_fb', 'pin', '1-1', 'status_led', 'fault_led'],
     paragraphs: [
-      'Pin 0 (CONTACTOR_COIL, Output): 1을 출력하면 AC 메인 컨택터 코일이 여자(ON)됩니다.',
+      'Pin 0 (S2_SWITCH, Output): 1을 출력하면 차량 인렛 CP 라인의 S2 스위치가 닫힙니다(ON, State B→C 전환용).',
       'Pin 1 (STATUS_LED, Output): 1을 출력하면 녹색 상태 LED가 점등됩니다.',
       'Pin 2 (FAULT_LED, Output): 1을 출력하면 적색 고장 LED가 점등됩니다.',
-      'Pin 8 (CONTACTOR_AUX, Input): Testbed의 Aux 토글 또는 컨택터 기계적 피드백 상태를 IN 레지스터 bit 8로 읽어올 수 있습니다.',
+      'Pin 3 (INLET_LOCK_CMD, Output): 1을 출력하면 차량 인렛 잠금 액추에이터에 잠금(Lock) 명령을 인가합니다.',
+      'Pin 8 (INLET_LOCK_FB, Input): Testbed의 인렛 잠금 피드백 스위치 또는 잠금 기구 피드백 상태를 IN 레지스터 bit 8로 읽어올 수 있습니다.',
     ],
   },
   {
@@ -1580,13 +1581,13 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       '}',
       '',
       'void gpio_set_contactor_coil(bool on) {',
-      '  // TODO: Pin 0 (CONTACTOR_COIL) 제어',
+      '  // TODO: Pin 0 (S2_SWITCH) 제어',
       '}',
     ].join('\n'),
     briefing: {
-      context: 'EVSE 충전기 전원 투입 직후, 제어 보드의 LED와 메인 컨택터 코일을 직접 구동하는 펌웨어 임무입니다.',
+      context: 'EVCC 제어기 전원 투입 직후, 제어 보드의 LED와 인렛 S2 스위치(Pin 0)를 직접 구동하는 펌웨어 임무입니다.',
       summary:
-        '아직 HAL 헤더(mcu.h)가 제공되지 않습니다. Datasheet의 GPIO 레지스터 주소(0x4000_1000)를 volatile uint32_t * 포인터로 제어하여 출력 방향을 설정하고, 인접 비트를 훼손하지 않고 LED와 컨택터 코일을 켜고 끄세요. 1-1에서 구현한 #include "bit_utils.h"(reg_set_bit, reg_clear_bit, reg_write_bit)를 직접 포함해 재사용하는 것을 권장하며, 원시 비트 연산이나 BSRR로도 통과할 수 있습니다.',
+        '아직 HAL 헤더(mcu.h)가 제공되지 않습니다. Datasheet의 GPIO 레지스터 주소(0x4000_1000)를 volatile uint32_t * 포인터로 제어하여 출력 방향을 설정하고, 인접 비트를 훼손하지 않고 LED와 S2 스위치(Pin 0)를 켜고 끄세요. 1-1에서 구현한 #include "bit_utils.h"(reg_set_bit, reg_clear_bit, reg_write_bit)를 직접 포함해 재사용하는 것을 권장하며, 원시 비트 연산이나 BSRR로도 통과할 수 있습니다.',
       constraints: [
         'mcu.h 없이 원시 MMIO 포인터(volatile uint32_t *)만 사용 (필요 시 #include "bit_utils.h" 직접 추가)',
         '다른 핀 비트를 덮어쓰지 않는 비트 마스킹(bit_utils.h 공용 함수 또는 |=, &= ~, BSRR) 필수',
@@ -1597,7 +1598,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       { id: 'dir', label: 'gpio_init_outputs(): Pin 0, 1, 2 방향(DIR)을 출력(1)으로 설정' },
       { id: 'status', label: 'gpio_set_status_led(on): Pin 1(STATUS_LED)만 ON/OFF' },
       { id: 'fault', label: 'gpio_set_fault_led(on): Pin 2(FAULT_LED)만 ON/OFF' },
-      { id: 'coil', label: 'gpio_set_contactor_coil(on): Pin 0(CONTACTOR_COIL)만 ON/OFF' },
+      { id: 'coil', label: 'gpio_set_contactor_coil(on): Pin 0(S2_SWITCH)만 ON/OFF' },
       { id: 'preserve', label: '모든 출력 변경 시 인접/상위 비트 무훼손 유지' },
     ],
     hints: [
@@ -1636,26 +1637,26 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     starterFiles: {},
     defaultManualSectionId: 'mcu-gpio',
     intro: {
-      headline: '보조 접점(AUX) 입력 읽기',
-      oneLiner: '컨택터 코일 명령뿐 아니라 실제 기계식 접점 상태를 GPIO 입력으로 확인합니다.',
+      headline: '인렛 잠금 피드백(INLET_LOCK_FB) 입력 읽기',
+      oneLiner: '출력 명령뿐 아니라 실제 인렛 잠금 피드백 상태를 GPIO 입력으로 확인합니다.',
       bullets: [
-        'GPIO->IN(0x4000_1008) 레지스터의 Pin 8(CONTACTOR_AUX) 비트 판독',
+        'GPIO->IN(0x4000_1008) 레지스터의 Pin 8(INLET_LOCK_FB) 비트 판독',
         'volatile 읽기로 실시간 LOW/HIGH 토글 변화를 캐싱 없이 반영',
         '기존 1-2 출력 함수를 유지한 채 gpio_read_aux() 추가',
       ],
-      goal: 'Testbed의 AUX 접점 토글에 즉각 반응하는 gpio_read_aux()를 구현하세요.',
+      goal: 'Testbed의 INLET_LOCK_FB 토글에 즉각 반응하는 gpio_read_aux()를 구현하세요.',
     },
     functionStub: [
       'bool gpio_read_aux(void) {',
-      '  // TODO: GPIO->IN(0x40001008) Pin 8 (CONTACTOR_AUX) 읽기',
+      '  // TODO: GPIO->IN(0x40001008) Pin 8 (INLET_LOCK_FB) 읽기',
       '  return false;',
       '}',
     ].join('\n'),
     briefing: {
       context:
-        '컨택터 코일에 전류를 인가했더라도 실제 기계식 접점이 닫혔는지 확인하지 않으면 안전을 보장할 수 없습니다. 이제 보조 접점(AUX) 입력 핀을 폴링해 접점 상태를 읽어오는 함수를 추가합니다.',
+        '액추에이터에 명령을 내렸더라도 실제 기계적 잠금 피드백이 체결되었는지 확인하지 않으면 안전을 보장할 수 없습니다. 이제 인렛 잠금 피드백(INLET_LOCK_FB) 입력 핀을 폴링해 상태를 읽어오는 함수를 추가합니다.',
       summary:
-        '기존 src/main.c의 출력 제어 코드를 유지한 채, GPIO->IN 레지스터(0x4000_1008)의 Pin 8(CONTACTOR_AUX) 입력 비트를 실시간으로 읽어 bool로 반환하는 gpio_read_aux() 함수를 구현하세요. #include "bit_utils.h"의 reg_read_bit(&GPIO_IN, 8u) 또는 직접 비트 마스킹((GPIO_IN & (1u << 8)) != 0u)을 모두 사용할 수 있습니다.',
+        '기존 src/main.c의 출력 제어 코드를 유지한 채, GPIO->IN 레지스터(0x4000_1008)의 Pin 8(INLET_LOCK_FB) 입력 비트를 실시간으로 읽어 bool로 반환하는 gpio_read_aux() 함수를 구현하세요. #include "bit_utils.h"의 reg_read_bit(&GPIO_IN, 8u) 또는 직접 비트 마스킹((GPIO_IN & (1u << 8)) != 0u)을 모두 사용할 수 있습니다.',
       constraints: [
         'mcu.h 없이 원시 MMIO 포인터(volatile uint32_t *)로 GPIO->IN(0x4000_1008) 접근',
         '매 호출마다 volatile 레지스터를 직접 읽어 실시간 LOW/HIGH 토글 반영',
@@ -1664,8 +1665,8 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     },
     checklist: [
       { id: 'in-addr', label: 'GPIO->IN(0x4000_1008) 읽기 전용 레지스터 주소 참조' },
-      { id: 'aux-pin8', label: 'gpio_read_aux(): Pin 8(CONTACTOR_AUX) 비트가 1이면 true, 0이면 false 반환' },
-      { id: 'live-track', label: 'AUX 토글(LOW ↔ HIGH) 변화 시 캐싱 없이 즉시 반영' },
+      { id: 'aux-pin8', label: 'gpio_read_aux(): Pin 8(INLET_LOCK_FB) 비트가 1이면 true, 0이면 false 반환' },
+      { id: 'live-track', label: 'INLET_LOCK_FB 토글(LOW ↔ HIGH) 변화 시 캐싱 없이 즉시 반영' },
     ],
     hints: [
       {
@@ -1673,7 +1674,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         title: '1단계: 관련 매뉴얼 섹션',
         penalty: 0,
         manualSectionId: 'mcu-gpio',
-        body: 'Datasheet → Virtual MCU Datasheet 탭의 "3. GPIO — 범용 입출력 (0x4000_1000)" 섹션에서 IN(+0x08, 주소 0x4000_1008) 레지스터와 bit 8(CONTACTOR_AUX) 정의를 확인하세요.',
+        body: 'Datasheet → Virtual MCU Datasheet 탭의 "3. GPIO — 범용 입출력 (0x4000_1000)" 섹션에서 IN(+0x08, 주소 0x4000_1008) 레지스터와 bit 8(INLET_LOCK_FB) 정의를 확인하세요.',
       },
       {
         tier: 2,

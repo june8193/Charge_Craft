@@ -204,7 +204,7 @@ describe('SaveMigrationRegistry (v1 -> v2 -> v3 -> v4)', () => {
       },
     });
 
-    expect(bundle.manifest.schemaVersion).toBe(4);
+    expect(bundle.manifest.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(bundle.manifest.id).toBe('default');
     expect(bundle.manifest.name).toBe('기본 세이브');
     // v2->v3 shifted activeStageId '1-2' -> '1-3'
@@ -268,7 +268,7 @@ describe('SaveMigrationRegistry (v1 -> v2 -> v3 -> v4)', () => {
       saveName: 'From V3',
       now: '2026-06-01T00:00:00.000Z',
     });
-    expect(fromV3.manifest.schemaVersion).toBe(4);
+    expect(fromV3.manifest.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(fromV3.playerFiles).toEqual([{ path: 'src/app.c', content: '// app', mtimeSeq: 2 }]);
   });
 });
@@ -310,7 +310,7 @@ describe('Pre-migration backups and legacy workspace.json auto-migration', () =>
     expect(listed.saves[0]).toMatchObject({
       id: 'default',
       status: 'ok',
-      schemaVersion: 4,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
       activeStageId: '1-3', // v2->v3 shifted 1-2 -> 1-3
       clearedCount: 1,
       latestCertId: 'ch1-cert',
@@ -351,7 +351,7 @@ describe('Pre-migration backups and legacy workspace.json auto-migration', () =>
     const store = new SaveDirectoryStore(storage);
     const loaded = await store.loadSave('campaign-1', { viewport: VIEWPORT });
 
-    expect(loaded.manifest.schemaVersion).toBe(4);
+    expect(loaded.manifest.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(loaded.vfs.read('src/hal.c')?.content).toBe('// hal v3');
 
     const backupKeys = await storage.listKeys('backups');
@@ -362,7 +362,7 @@ describe('Pre-migration backups and legacy workspace.json auto-migration', () =>
     const updatedManifest = JSON.parse(
       (await storage.readText('saves/campaign-1/save.json'))!,
     ) as SaveManifestV4;
-    expect(updatedManifest.schemaVersion).toBe(4);
+    expect(updatedManifest.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
   });
 });
 
@@ -398,7 +398,7 @@ describe('Quarantine: future_version protection and corrupt save isolation', () 
     // 5. Missing required fields
     await storage.writeTextAtomic(
       'saves/corrupt-fields/save.json',
-      JSON.stringify({ schemaVersion: 4, id: 'corrupt-fields', name: 'Broken' }),
+      JSON.stringify({ schemaVersion: CURRENT_SCHEMA_VERSION, id: 'corrupt-fields', name: 'Broken' }),
     );
 
     const listed = await store.listSaves({ defaultViewport: VIEWPORT });
@@ -536,7 +536,7 @@ describe('SaveMigrationRegistry & SaveDirectoryStore strict DockedWorkbenchLayou
     await storage.writeTextAtomic(
       'saves/old-v4/save.json',
       JSON.stringify({
-        schemaVersion: 4,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
         id: 'old-v4',
         name: 'Old V4 Save',
         createdAt: '2026-11-01T00:00:00.000Z',
@@ -565,5 +565,97 @@ describe('SaveMigrationRegistry & SaveDirectoryStore strict DockedWorkbenchLayou
     expect(loaded.manifest.workbenchLayout.editor.primaryPane.tabs).toEqual([
       { kind: 'file', path: 'src/app.c' },
     ]);
+  });
+
+  it('upcasts v4 to v5 preserving 0-1~ch2-cert (+b1) and snapshots while marking Ch 3+ cleared stages needs_reverify and keeping files/ SSOT intact', async () => {
+    expect(CURRENT_SCHEMA_VERSION).toBe(5);
+
+    const registry = createDefaultSaveMigrationRegistry();
+    const layout = createDefaultDockedWorkbenchLayout(VIEWPORT);
+    layout.activeStageId = '4-1';
+
+    const v4Input = {
+      schemaVersion: 4,
+      id: 'v4-evcc',
+      name: 'EVCC Upgrade Save',
+      createdAt: '2026-10-01T00:00:00.000Z',
+      updatedAt: '2026-10-10T00:00:00.000Z',
+      activeStageId: '4-1',
+      stageProgress: {
+        '0-1': { status: 'cleared', clearedAt: '2026-10-01T01:00:00.000Z', verifiedScenarioRev: 1 },
+        '1-1': { status: 'cleared', clearedAt: '2026-10-01T02:00:00.000Z', verifiedScenarioRev: 1 },
+        'ch1-cert': { status: 'cleared', clearedAt: '2026-10-02T00:00:00.000Z', verifiedScenarioRev: 1 },
+        '2-1': { status: 'cleared', clearedAt: '2026-10-03T00:00:00.000Z', verifiedScenarioRev: 1 },
+        b1: { status: 'cleared', clearedAt: '2026-10-03T01:00:00.000Z', verifiedScenarioRev: 1 },
+        'ch2-cert': { status: 'cleared', clearedAt: '2026-10-04T00:00:00.000Z', verifiedScenarioRev: 1 },
+        '3-1': { status: 'cleared', clearedAt: '2026-10-05T00:00:00.000Z', verifiedScenarioRev: 1 },
+        'ch3-cert': { status: 'cleared', clearedAt: '2026-10-06T00:00:00.000Z', verifiedScenarioRev: 1 },
+        '4-1': { status: 'not_started' },
+        '5-1': { status: 'cleared', clearedAt: '2026-10-07T00:00:00.000Z', verifiedScenarioRev: 1 },
+      },
+      milestoneSnapshots: {
+        'ch1-cert': {
+          certId: 'ch1-cert',
+          capturedAt: '2026-10-02T00:00:00.000Z',
+          filesPath: 'snapshots/ch1-cert/files',
+        },
+        'ch2-cert': {
+          certId: 'ch2-cert',
+          capturedAt: '2026-10-04T00:00:00.000Z',
+          filesPath: 'snapshots/ch2-cert/files',
+        },
+      },
+      workbenchLayout: layout,
+      domains: {
+        firmware: {
+          schemaVersion: 1,
+          fileMeta: { 'src/main.c': { mtimeSeq: 3 } },
+        },
+      },
+    };
+
+    const migrated = registry.run(v4Input, {
+      defaultViewport: VIEWPORT,
+      saveId: 'v4-evcc',
+      saveName: 'EVCC Upgrade Save',
+      now: '2026-12-13T00:00:00.000Z',
+    });
+
+    expect(migrated.manifest.schemaVersion).toBe(5);
+    expect(migrated.manifest.stageProgress['0-1']?.status).toBe('cleared');
+    expect(migrated.manifest.stageProgress['ch1-cert']?.status).toBe('cleared');
+    expect(migrated.manifest.stageProgress.b1?.status).toBe('cleared');
+    expect(migrated.manifest.stageProgress['ch2-cert']?.status).toBe('cleared');
+    expect(migrated.manifest.stageProgress['3-1']?.status).toBe('needs_reverify');
+    expect(migrated.manifest.stageProgress['ch3-cert']?.status).toBe('needs_reverify');
+    expect(migrated.manifest.stageProgress['4-1']?.status).toBe('not_started');
+    expect(migrated.manifest.stageProgress['5-1']?.status).toBe('needs_reverify');
+    expect(migrated.manifest.milestoneSnapshots['ch1-cert']).toBeDefined();
+    expect(migrated.manifest.milestoneSnapshots['ch2-cert']).toBeDefined();
+
+    // Also verify SaveDirectoryStore preserves files/ SSOT and snapshots/ on disk during v4->v5 migration
+    const storage = new InMemoryStorage();
+    const store = new SaveDirectoryStore(storage);
+    await storage.writeTextAtomic('saves/v4-evcc/save.json', JSON.stringify(v4Input));
+    await storage.writeTextAtomic('saves/v4-evcc/files/src/main.c', 'int main(void) { return 42; }\n');
+    await storage.writeTextAtomic(
+      'saves/v4-evcc/snapshots/ch2-cert/files/src/main.c',
+      'int main(void) { return 2; }\n',
+    );
+
+    const loaded = await store.loadSave('v4-evcc', { viewport: VIEWPORT });
+    expect(loaded.manifest.schemaVersion).toBe(5);
+    expect(loaded.vfs.read('src/main.c')?.content).toBe('int main(void) { return 42; }\n');
+    expect(loaded.milestoneSnapshots['ch2-cert']?.files[0]?.content).toBe(
+      'int main(void) { return 2; }\n',
+    );
+    expect(loaded.manifest.stageProgress['ch2-cert']?.status).toBe('cleared');
+    expect(loaded.manifest.stageProgress['3-1']?.status).toBe('needs_reverify');
+    expect(loaded.manifest.stageProgress['ch3-cert']?.status).toBe('needs_reverify');
+
+    const persisted = JSON.parse((await storage.readText('saves/v4-evcc/save.json'))!) as {
+      schemaVersion: number;
+    };
+    expect(persisted.schemaVersion).toBe(5);
   });
 });

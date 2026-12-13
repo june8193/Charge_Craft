@@ -515,7 +515,7 @@ describe('CurriculumRegistry', () => {
       'RMW',
       '비트 마스킹',
       'EVSE',
-      '컨택터 코일',
+      'S2 스위치',
       'HardFault',
       'Flash',
       'SRAM',
@@ -683,7 +683,7 @@ describe('CurriculumRegistry', () => {
     expect(linkedTestbed?.id).toBe('testbed-1-1');
     expect(linkedTestbed?.title).toContain('Testbed I/O 및 핀 배정');
 
-    const boardPartPattern = /CONTACTOR_COIL|STATUS_LED|FAULT_LED|CONTACTOR_AUX/i;
+    const boardPartPattern = /S2_SWITCH|INLET_LOCK_CMD|STATUS_LED|FAULT_LED|INLET_LOCK_FB/i;
     expect(gpio!.summary).not.toMatch(boardPartPattern);
     for (const paragraph of gpio!.paragraphs) {
       expect(paragraph).not.toMatch(boardPartPattern);

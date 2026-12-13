@@ -1,8 +1,12 @@
 # Charge Craft
 
-C 기본 문법을 아는 플레이어가 가상 MCU 레지스터 제어부터 시작해 C 펌웨어 모듈을 단계적으로 쌓아 올리며 AC 완속 충전기(EVSE) 펌웨어와 C 빌드 시스템을 학습하는 교육용 게임 도메인.
+C 기본 문법을 아는 플레이어가 가상 MCU 레지스터 제어부터 시작해 C 펌웨어 모듈을 단계적으로 쌓아 올리며 차량 EVCC(및 AC/DC 충전 프로토콜) 펌웨어와 C 빌드 시스템을 학습하는 교육용 게임 도메인.
 
 ## Language
+
+**EVCC (차량 제어기, Electric Vehicle Communication Controller)**:
+전기차 내부에서 충전 인렛(CP/PP·잠금 액추에이터)과 전력선 통신(PLC)을 직접 제어·감시하고, 차량 내부 CAN-FD 버스를 통해 VCU·BMS·OBC와 통신하며 충전 시퀀스와 안전 보호를 총괄하는 차량 측 제어기.
+_Avoid_: 충전기(EVSE), 배터리 셀 자체, 단순 전원 어댑터
 
 **EVSE (충전기)**:
 전기차와 전력망 사이에서 교류(AC) 전력 공급을 안전하게 중개하고 충전 상태를 제어하는 충전 설비(IEC 61851-1 완속 충전기 기준).
@@ -41,5 +45,21 @@ _Avoid_: 단일 실행 버튼, 스크립트 인터프리터
 _Avoid_: 일시 에러, 자동 재시도 대기
 
 **Reference Manual (레퍼런스 매뉴얼)**:
-플레이어가 문제를 스스로 해결하기 위해 인게임에서 열람하는 가상 MCU 데이터시트, IEC 61851-1 신호·안전 규격서, C·빌드 가이드, 기초 개념 도움말(`Concepts & Help`)을 아우르는 통합 기술 문서(UI 창 제목 `Docs & Reference Manual`, 런처 약칭 `Docs & Help`).
+플레이어가 문제를 스스로 해결하기 위해 인게임에서 열람하는 가상 MCU 데이터시트, IEC 61851-1·차량 EVCC 신호·안전 규격서, C·빌드 가이드, 기초 개념 도움말(`Concepts & Help`)을 아우르는 통합 기술 문서(UI 창 제목 `Docs & Reference Manual`, 런처 약칭 `Docs & Help`).
 _Avoid_: 튜토리얼 팝업, 정답지, 외부 위키
+
+**S2 Switch (S2 스위치)**:
+차량 인렛 CP 라인에 직렬 연결된 차량 측 스위칭 소자(`Pin 0 S2_SWITCH`). 충전 준비가 완료되었을 때 닫아(`ON`) 충전기 CP 전압을 State B(+9V)에서 State C(+6V)로 전이시켜 전력 공급을 요청하고, 과온도·고장 시 즉시 개방(`OFF`)해 충전을 차단한다.
+_Avoid_: EVSE 메인 컨택터 코일, DC 릴레이
+
+**Inlet Lock (인렛 잠금)**:
+충전 중 커넥터 이탈과 아크 방전을 방지하기 위해 차량 충전구 커넥터를 물리적으로 잠그고(`Pin 3 INLET_LOCK_CMD`) 기계적 체결 피드백(`Pin 8 INLET_LOCK_FB`)을 확인하는 액추에이터 및 센서 계통.
+_Avoid_: 단순 도어 락, 소프트웨어 플래그
+
+**CAN-FD (Controller Area Network Flexible Data-Rate)**:
+차량 내부 제어기(EVCC·VCU·BMS·OBC) 간 실시간 통신에 사용되는 최대 64바이트 페이로드와 가변 비트레이트(BRS)를 지원하는 차량용 직렬 버스(`CAN0`, ISO 11898-1:2015 DLC 0~15 매핑).
+_Avoid_: 일반 UART 시리얼, 최대 8바이트 Classical CAN 전용
+
+**AUTOSAR E2E Profile 5**:
+안전 필수 CAN-FD 프레임의 데이터 무결성과 신선도를 검증하는 종단간 보호 프로토콜. `Byte[0..1]`의 Little-Endian `CRC-16/CCITT-FALSE(0x1021)`(암묵적 16-bit `Data ID` 포함 계산)와 `Byte[2]`의 `8-bit Alive Counter`(`ΔAC` 동결·유실·타임아웃 판정)로 구성된다.
+_Avoid_: 단순 체크섬(XOR), 비암호화 서명
