@@ -34,6 +34,14 @@ export interface PhysicalPinInputState {
     mv: number;
     durationCycles: number;
   };
+  canRxFrames?: readonly {
+    id: number;
+    dlc: number;
+    fdf?: boolean;
+    brs?: boolean;
+    data: readonly number[];
+  }[];
+  canBusOff?: boolean;
 }
 
 export interface PhysicalPinTim0Expectation {
@@ -54,6 +62,14 @@ export interface PhysicalPinObservation {
   faultLedOn?: boolean;
   wdtEnabled?: boolean;
   tim0?: PhysicalPinTim0Expectation;
+  canTxExactCount?: number;
+  canTxContains?: readonly {
+    id: number;
+    dlc: number;
+    fdf?: boolean;
+    brs?: boolean;
+    dataPrefix?: readonly number[];
+  }[];
 }
 
 export interface PhysicalPinStep {
@@ -485,6 +501,119 @@ const STAGE_3_4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
 const STAGE_4_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   {
     id: 1,
+    name: 'CAN0 Heartbeat 수신(0x110, 12B) 및 CAN-FD 응답(0x210, FDF|BRS)',
+    summary: 'CAN0를 초기화하고 0x110(DLC 9 / 12B) 수신 시 0x210(DLC 9, FDF|BRS)으로 페이로드를 응답 송신하며 STATUS_LED를 점등해야 합니다.',
+    manualSectionId: 'mcu-can0',
+    steps: [
+      {
+        inputs: { powerReset: true },
+        runCycles: 20_000,
+      },
+      {
+        inputs: {
+          canRxFrames: [
+            {
+              id: 0x110,
+              dlc: 9,
+              fdf: true,
+              brs: true,
+              data: [0xa5, 0x01, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x90, 0xa0],
+            },
+          ],
+        },
+        runCycles: 20_000,
+        observe: {
+          statusLedOn: true,
+          faultLedOn: false,
+          canTxExactCount: 1,
+          canTxContains: [
+            {
+              id: 0x210,
+              dlc: 9,
+              fdf: true,
+              brs: true,
+              dataPrefix: [0xa5, 0x01],
+            },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: '4뱅크 ID 마스크 필터 — 비매칭 ID 폭주(0x300..0x309) 차단',
+    summary: '비매칭 ID 프레임 10개가 연속 유입되어도 필터로 차단해 무시하고, 유효 ID(0x110) 1건에 대해서만 0x210 응답을 송신해야 합니다.',
+    manualSectionId: 'mcu-can0',
+    steps: [
+      {
+        inputs: { powerReset: true },
+        runCycles: 20_000,
+      },
+      {
+        inputs: {
+          canRxFrames: [
+            { id: 0x300, dlc: 8, fdf: true, brs: true, data: [0xff, 0, 0, 0, 0, 0, 0, 0] },
+            { id: 0x301, dlc: 8, fdf: true, brs: true, data: [0xff, 0, 0, 0, 0, 0, 0, 0] },
+            { id: 0x302, dlc: 8, fdf: true, brs: true, data: [0xff, 0, 0, 0, 0, 0, 0, 0] },
+            { id: 0x303, dlc: 8, fdf: true, brs: true, data: [0xff, 0, 0, 0, 0, 0, 0, 0] },
+            { id: 0x304, dlc: 8, fdf: true, brs: true, data: [0xff, 0, 0, 0, 0, 0, 0, 0] },
+            { id: 0x305, dlc: 8, fdf: true, brs: true, data: [0xff, 0, 0, 0, 0, 0, 0, 0] },
+            { id: 0x306, dlc: 8, fdf: true, brs: true, data: [0xff, 0, 0, 0, 0, 0, 0, 0] },
+            { id: 0x307, dlc: 8, fdf: true, brs: true, data: [0xff, 0, 0, 0, 0, 0, 0, 0] },
+            { id: 0x308, dlc: 8, fdf: true, brs: true, data: [0xff, 0, 0, 0, 0, 0, 0, 0] },
+            { id: 0x309, dlc: 8, fdf: true, brs: true, data: [0xff, 0, 0, 0, 0, 0, 0, 0] },
+            {
+              id: 0x110,
+              dlc: 9,
+              fdf: true,
+              brs: true,
+              data: [0x55, 0x02, 0x11, 0x22, 0, 0, 0, 0, 0, 0, 0, 0],
+            },
+          ],
+        },
+        runCycles: 30_000,
+        observe: {
+          statusLedOn: true,
+          faultLedOn: false,
+          canTxExactCount: 1,
+          canTxContains: [
+            {
+              id: 0x210,
+              dlc: 9,
+              fdf: true,
+              brs: true,
+              dataPrefix: [0x55, 0x02],
+            },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: 3,
+    name: 'CAN0 Bus-Off(SR.BUS_OFF) 결함 감지 및 FAULT_LED 점등',
+    summary: 'Bus-Off 상태 진입 시 FAULT_LED를 점등하고 STATUS_LED를 소등해야 합니다.',
+    manualSectionId: 'mcu-can0',
+    steps: [
+      {
+        inputs: { powerReset: true },
+        runCycles: 20_000,
+      },
+      {
+        inputs: { canBusOff: true },
+        runCycles: 20_000,
+        observe: {
+          faultLedOn: true,
+          statusLedOn: false,
+        },
+      },
+    ],
+  },
+];
+
+const STAGE_4_1_EVSE_SAFETY_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
     name: 'S2/PP 개방 시 ~20 ms 지연 포함 100 ms 이내 주 접점 차단(t_ACoff1)',
     summary: 'EV State C→B 전환 또는 PP 단선 시 100 ms 이내에 CONTACTOR_COIL과 주 접점이 개방되어야 합니다.',
     manualSectionId: 'iec-fault-latch',
@@ -796,7 +925,7 @@ const TIER1_FAULT_RECOVERY_SCENARIO: PhysicalPinScenario = {
 };
 
 const STAGE_4_4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
-  ...STAGE_4_1_PHYSICAL_SCENARIOS,
+  ...STAGE_4_1_EVSE_SAFETY_SCENARIOS,
   ...STAGE_4_2_PHYSICAL_SCENARIOS,
   ...STAGE_4_3_PHYSICAL_SCENARIOS,
   TIER1_FAULT_RECOVERY_SCENARIO,
@@ -1059,6 +1188,20 @@ function applyPhysicalInputs(session: SimulationSession, inputs?: PhysicalPinInp
   if (inputs.glitch !== undefined) {
     session.injectCpGlitch(inputs.glitch.mv, inputs.glitch.durationCycles);
   }
+  if (inputs.canBusOff !== undefined) {
+    session.setCanBusOff(inputs.canBusOff);
+  }
+  if (inputs.canRxFrames !== undefined) {
+    for (const f of inputs.canRxFrames) {
+      session.injectCanRxFrame({
+        id: f.id,
+        dlc: f.dlc,
+        fdf: f.fdf ?? true,
+        brs: f.brs ?? true,
+        data: new Uint8Array(f.data),
+      });
+    }
+  }
 }
 
 const BOOLEAN_PIN_CHECKS: readonly {
@@ -1264,10 +1407,61 @@ function stepAndCheckExecutionStatus(
 
 const WINDOW_SAMPLE_CYCLES = 1000;
 
+function checkCanTxObservation(
+  session: SimulationSession,
+  observe: PhysicalPinObservation,
+  txBaseline: number,
+): { ok: boolean; mismatch?: string } {
+  if (observe.canTxExactCount === undefined && observe.canTxContains === undefined) {
+    return { ok: true };
+  }
+  const txFrames = session
+    .getCanFrameLog()
+    .filter((f) => f.direction === 'TX')
+    .slice(txBaseline);
+  if (observe.canTxExactCount !== undefined && txFrames.length !== observe.canTxExactCount) {
+    return {
+      ok: false,
+      mismatch: `CAN0 TX 프레임 수 기대값=${observe.canTxExactCount}, 실제값=${txFrames.length}`,
+    };
+  }
+  if (observe.canTxContains) {
+    for (const expected of observe.canTxContains) {
+      const matched = txFrames.some((f) => {
+        if (f.id !== expected.id || f.dlc !== expected.dlc) {
+          return false;
+        }
+        if (expected.fdf !== undefined && f.fdf !== expected.fdf) {
+          return false;
+        }
+        if (expected.brs !== undefined && f.brs !== expected.brs) {
+          return false;
+        }
+        if (expected.dataPrefix) {
+          for (let i = 0; i < expected.dataPrefix.length; i++) {
+            if (f.dataBytes[i] !== expected.dataPrefix[i]) {
+              return false;
+            }
+          }
+        }
+        return true;
+      });
+      if (!matched) {
+        return {
+          ok: false,
+          mismatch: `CAN0 TX 기대 프레임 미수신 (ID=0x${expected.id.toString(16).toUpperCase()}, DLC=${expected.dlc})`,
+        };
+      }
+    }
+  }
+  return { ok: true };
+}
+
 function verifyObservationOrFail(
   session: SimulationSession,
   ctx: PhysicalVerifyContext,
   observe: PhysicalPinObservation,
+  txBaseline = 0,
 ): VerificationResult | null {
   const snap = session.getSnapshot();
   const check = checkObservation(snap, observe);
@@ -1278,6 +1472,16 @@ function verifyObservationOrFail(
       `${ctx.scenario.summary} (${check.mismatch})`,
       snap,
       check.mismatch ?? `${ctx.scenario.name} 물리 핀 검증 실패`,
+    );
+  }
+  const canCheck = checkCanTxObservation(session, observe, txBaseline);
+  if (!canCheck.ok) {
+    return buildScenarioFailureResult(
+      ctx,
+      `${ctx.scenario.name} CAN-FD 검증 실패`,
+      `${ctx.scenario.summary} (${canCheck.mismatch})`,
+      snap,
+      canCheck.mismatch ?? `${ctx.scenario.name} CAN-FD 검증 실패`,
     );
   }
   return null;
@@ -1304,6 +1508,9 @@ export function runPhysicalPinTimeline(
     applyPhysicalInputs(session, scenario.initialInputs);
 
     for (const step of scenario.steps) {
+      const txBaseline = session
+        .getCanFrameLog()
+        .filter((f) => f.direction === 'TX').length;
       applyPhysicalInputs(session, step.inputs);
 
       const totalCycles = Math.max(1, step.runCycles);
@@ -1339,13 +1546,13 @@ export function runPhysicalPinTimeline(
             return earlyFailure;
           }
           remainingWindow -= sample;
-          const failure = verifyObservationOrFail(session, ctx, step.observe);
+          const failure = verifyObservationOrFail(session, ctx, step.observe, txBaseline);
           if (failure) {
             return failure;
           }
         }
       } else if (step.observe) {
-        const failure = verifyObservationOrFail(session, ctx, step.observe);
+        const failure = verifyObservationOrFail(session, ctx, step.observe, txBaseline);
         if (failure) {
           return failure;
         }

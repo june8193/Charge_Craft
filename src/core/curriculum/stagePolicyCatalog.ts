@@ -394,6 +394,7 @@ export interface StageCapabilities {
   uartMonitorUnlocked: boolean;
   analogPresetsUnlocked: boolean;
   evseFaultControlsUnlocked: boolean;
+  canMonitorUnlocked: boolean;
 }
 
 function isProgressUnlockedStatus(status?: string): boolean {
@@ -471,5 +472,6 @@ export function getStageCapabilities(input: StageCapabilitiesInput = {}): StageC
       isProgressClearedOrReverify(progress?.['1-4']?.status),
     analogPresetsUnlocked: hasReachedStage('1-5', activePolicy, progress),
     evseFaultControlsUnlocked: hasReachedStage('3-1', activePolicy, progress),
+    canMonitorUnlocked: hasReachedStage('4-1', activePolicy, progress),
   };
 }

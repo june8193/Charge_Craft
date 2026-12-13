@@ -1,6 +1,7 @@
 import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
 import type { BottomPanelTab } from '../../core/persistence/DockedWorkbenchLayout';
+import type { CanFrameLogEntry } from '../../core/simulation/SimulationSession';
 import { InlineConceptText } from './InlineConceptText';
 import { ResizeSash } from './ResizeSash';
 import { WorkbenchIcon } from './WorkbenchIcons';
@@ -25,6 +26,9 @@ interface DiagnosticsDrawerProps {
   uartMonitorUnlocked?: boolean;
   uartLog?: string;
   onClearUartLog?: () => void;
+  canMonitorUnlocked?: boolean;
+  canFrames?: readonly CanFrameLogEntry[];
+  onClearCanFrames?: () => void;
   onSelectTab: (tab: DrawerTab) => void;
   onToggleSplitWatch?: () => void;
   onChangeSplitRatio?: (ratio: number, commit: boolean) => void;
@@ -53,6 +57,9 @@ export function DiagnosticsDrawer({
   uartMonitorUnlocked = false,
   uartLog = '',
   onClearUartLog,
+  canMonitorUnlocked = false,
+  canFrames = [],
+  onClearCanFrames,
   onSelectTab,
   onToggleSplitWatch,
   onChangeSplitRatio,
@@ -172,6 +179,27 @@ export function DiagnosticsDrawer({
             >
               <WorkbenchIcon name="lock" size={12} />
               <span>UART0</span>
+            </button>
+          )}
+          {canMonitorUnlocked ? (
+            <button
+              type="button"
+              className={`cc-diag-tab ${activeTab === 'canfd' ? 'is-active' : ''}`}
+              data-testid="drawer-tab-canfd"
+              onClick={() => onSelectTab('canfd')}
+            >
+              CAN-FD / E2E
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="cc-diag-tab is-locked"
+              data-testid="drawer-tab-canfd"
+              disabled
+              title="스테이지 4-1부터 해금됩니다"
+            >
+              <WorkbenchIcon name="lock" size={12} />
+              <span>CAN-FD / E2E</span>
             </button>
           )}
         </div>
@@ -361,6 +389,67 @@ export function DiagnosticsDrawer({
             <pre className="cc-diag-pre" data-testid="uart-serial-output">
               {uartLog || '(시리얼 출력 대기 중...)'}
             </pre>
+          </div>
+        )}
+
+        {activeTab === 'canfd' && canMonitorUnlocked && (
+          <div className="cc-uart-monitor" data-testid="canfd-monitor">
+            <div className="cc-uart-toolbar">
+              <span>CAN-FD / E2E Monitor (500 kbps / 2 Mbps BRS)</span>
+              {onClearCanFrames && (
+                <button
+                  type="button"
+                  className="cc-win-btn"
+                  data-testid="canfd-clear-btn"
+                  onClick={onClearCanFrames}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            {canFrames.length === 0 ? (
+              <div className="cc-diag-empty">(CAN-FD 프레임 대기 중...)</div>
+            ) : (
+              <div className="cc-canfd-table-wrap">
+                <table className="cc-canfd-table" data-testid="canfd-frame-table">
+                  <thead>
+                    <tr>
+                      <th>Time (ms)</th>
+                      <th>Dir</th>
+                      <th>CAN ID</th>
+                      <th>DLC</th>
+                      <th>Flags</th>
+                      <th>Raw Hex Payload</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {canFrames.map((frame) => (
+                      <tr key={frame.seq}>
+                        <td>{frame.timestampMs.toFixed(2)}</td>
+                        <td>
+                          <span className={`cc-can-dir ${frame.direction === 'TX' ? 'is-tx' : 'is-rx'}`}>
+                            {frame.direction}
+                          </span>
+                        </td>
+                        <td>{`0x${frame.id.toString(16).toUpperCase().padStart(3, '0')}`}</td>
+                        <td>{`${frame.dlc} (${frame.byteLength}B)`}</td>
+                        <td>
+                          {frame.fdf ? (
+                            <>
+                              <span className="cc-can-flag">FDF</span>
+                              {frame.brs && <span className="cc-can-flag">BRS</span>}
+                            </>
+                          ) : (
+                            <span className="cc-can-flag">CAN 2.0</span>
+                          )}
+                        </td>
+                        <td className="cc-can-hex">{frame.payloadHex || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
           </>

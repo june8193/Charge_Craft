@@ -14,7 +14,7 @@ import {
   GOLDEN_TIM0_H,
 } from './ch2GoldenHal';
 import { createCh3GoldenProject } from './ch3GoldenFirmware';
-import { createCh4GoldenProject } from './ch4GoldenFirmware';
+import { createCh4Can0GoldenProject, createCh4GoldenProject } from './ch4GoldenFirmware';
 import { createCh5GoldenProject } from './ch5GoldenFirmware';
 
 export interface GoldenStageFixture {
@@ -477,15 +477,7 @@ export function buildGoldenFixtureForStage(
     case 'ch3-cert':
       return createCh3GoldenProject();
     case '4-1':
-      return createCh4GoldenProject({
-        enableExtiRcd: 0,
-        checkRelayWeld: 1,
-        checkOvercurrent: 0,
-        checkOvertemp: 0,
-        enableWdt: 0,
-        checkWdtReset: 0,
-        latchPermanentFault: 1,
-      });
+      return createCh4Can0GoldenProject();
     case '4-2':
       return createCh4GoldenProject({
         enableExtiRcd: 1,

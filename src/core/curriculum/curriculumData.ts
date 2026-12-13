@@ -890,6 +890,169 @@ int main(void) {
       },
     ],
   },
+  {
+    id: 'mcu-can0',
+    tabId: 'mcu',
+    title: '10. CAN0 — CAN-FD 64B 컨트롤러 (0x4000_8000)',
+    unlocked: false,
+    unlockedFromStage: '4-1',
+    unlockMilestone: 'Stage 4-1 진입 시 해금',
+    summary:
+      '차량 내부 제어기(VCU·BMS·OBC)와 최대 64바이트 페이로드·가변 비트레이트(BRS)로 통신하며 4뱅크 ID 마스크 필터, TX/RX FIFO, Bus-Off 감지를 제공하는 CAN-FD 컨트롤러입니다(IRQ 3 / ISR_CAN0).',
+    keywords: [
+      'can0',
+      'can-fd',
+      '64b',
+      'dlc',
+      'fdf',
+      'brs',
+      'loopback',
+      'filt',
+      'mask',
+      'fifo',
+      'bus_off',
+      'isr_can0',
+      '0x4000_8000',
+    ],
+    paragraphs: [
+      '왜 CAN-FD가 필요한가? 기존 Classical CAN(최대 8바이트)은 BMS/OBC의 다중 전압·전류·E2E CRC/Counter를 한 프레임에 담기 어렵습니다. CAN-FD는 ISO 11898-1:2015 DLC 0~15 매핑으로 최대 64B 페이로드를 전송하며, BRS(Bit Rate Switch)로 데이터 구간을 고속 전송합니다.',
+      'ISO 11898-1:2015 DLC → 바이트 길이 매핑: DLC 0..8 → 0..8B | 9 → 12B | 10 → 16B | 11 → 20B | 12 → 24B | 13 → 32B | 14 → 48B | 15 → 64B (Classical CAN FDF=0에서는 DLC > 8도 8B로 제한).',
+      '4뱅크 ID 마스크 필터(FILT0~3): (RX_ID & MASK) == (FILT_ID & MASK) 조건을 만족하는 11비트 표준 ID만 RX FIFO(최대 8프레임)에 적재합니다. 미설정 뱅크(ID=0, MASK=0)는 비활성 상태이므로, FILT0에 0x110 / MASK 0x7FF를 설정하면 비매칭 ID가 버스에서 폭주해도 CPU 인터럽트가 발생하지 않습니다.',
+      '송수신 절차: 송신은 TX_DATA[0..15]에 리틀엔디언 워드를 채우고 TX_ID를 쓴 뒤 TX_DLC(DLC | FDF | BRS)를 쓰면 TX FIFO(깊이 4)에 적재됩니다. 수신은 SR.RXNE==1 또는 ISR_CAN0(IRQ_NUM_CAN0=3)에서 RX_ID, RX_DLC, RX_DATA[0..15]를 읽은 뒤 CAN0->RX_DLC = 0u; 를 써서 RX FIFO 헤드를 팝(Pop)하고, CAN0->ISR = CAN0_ISR_RXIF 및 IRQ_CTRL->IPR = (1u << IRQ_NUM_CAN0)을 W1C 클리어합니다.',
+      'TX FIFO Full & Bus-Off: TX FIFO(4프레임)가 가득 차면 SR.TX_FULL(bit 3)이 1이 됩니다. 버스 에러 누적으로 SR.BUS_OFF(bit 2)가 1이 되면 ISR.ERRIF(bit 2)가 세트되며, FAULT_LED를 점등하거나 CR.EN을 0→1로 재초기화해 복구할 수 있습니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'CAN0 4뱅크 필터 · TX/RX FIFO & ISR_CAN0 흐름',
+        code: `flowchart LR
+  RX["CAN-FD Bus RX"] --> FILT{"FILT0..3 마스크 검사"}
+  FILT -- "불일치" --> DROP["하드웨어 폐기"]
+  FILT -- "일치" --> RXF["RX FIFO (8 Deep)"]
+  RXF -- "RXIE=1" --> ISR["IRQ 3: ISR_CAN0"]
+  TXW["TX_DATA + TX_ID + TX_DLC"] --> TXF["TX FIFO (4 Deep)"]
+  TXF -- "LOOPBACK=1" --> FILT
+  TXF -- "LOOPBACK=0" --> TXB["CAN-FD Bus TX"]`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'CAN0 초기화, ID 필터 설정 및 ISR_CAN0 수신/응답 예제',
+        code: `#include <mcu.h>
+
+static volatile uint8_t g_rx_ready = 0;
+
+void ISR_CAN0(void) {
+  if (CAN0->ISR & CAN0_ISR_RXIF) {
+    /* RX_ID / RX_DLC / RX_DATA[...] 읽기 후 RX_DLC 쓰기로 FIFO Pop */
+    g_rx_ready = 1u;
+    CAN0->ISR = CAN0_ISR_RXIF;
+  }
+  if (CAN0->ISR & CAN0_ISR_ERRIF) {
+    CAN0->ISR = CAN0_ISR_ERRIF;
+  }
+  IRQ_CTRL->IPR = (1u << IRQ_NUM_CAN0);
+}
+
+void can0_init(void) {
+  CAN0->FILT0_ID = 0x110u;
+  CAN0->FILT0_MASK = 0x7FFu; /* 0x110 정확 일치 */
+  CAN0->IER = CAN0_IER_RXIE | CAN0_IER_ERRIE;
+  CAN0->CR = CAN0_CR_EN | CAN0_CR_FDF | CAN0_CR_BRS;
+  IRQ_CTRL->IER |= (1u << IRQ_NUM_CAN0);
+  __enable_irq();
+}`,
+      },
+    ],
+    registers: [
+      {
+        name: 'CR',
+        baseAddress: '0x4000_8000',
+        offset: '+0x00',
+        address: '0x4000_8000',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'CAN0 제어 레지스터 (EN, FDF, BRS, LOOPBACK)',
+        bitfields: [
+          { bits: '31:4', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트' },
+          { bits: '3', name: 'LOOPBACK', access: 'RW', resetValue: '0', description: '내부 루프백 모드 (1=TX→필터→RX 내부 연결)' },
+          { bits: '2', name: 'BRS', access: 'RW', resetValue: '0', description: '기본 Bit Rate Switch 활성화' },
+          { bits: '1', name: 'FDF', access: 'RW', resetValue: '0', description: 'CAN-FD 프레임 포맷 기본 활성화' },
+          { bits: '0', name: 'EN', access: 'RW', resetValue: '0', description: 'CAN0 컨트롤러 활성화 (0→1 전환 시 Bus-Off 복구)' },
+        ],
+      },
+      {
+        name: 'SR',
+        baseAddress: '0x4000_8000',
+        offset: '+0x04',
+        address: '0x4000_8004',
+        access: 'R',
+        resetValue: '0x0000_0002',
+        summary: 'CAN0 상태 레지스터 (RXNE, TX_EMPTY, BUS_OFF, TX_FULL, ERR_CNT)',
+        bitfields: [
+          { bits: '23:16', name: 'ERR_CNT', access: 'R', resetValue: '0', description: '송신 에러 카운터 (0~255)' },
+          { bits: '3', name: 'TX_FULL', access: 'R', resetValue: '0', description: 'TX FIFO 가득 참 (4/4)' },
+          { bits: '2', name: 'BUS_OFF', access: 'R', resetValue: '0', description: 'Bus-Off 상태 (1=송수신 정지)' },
+          { bits: '1', name: 'TX_EMPTY', access: 'R', resetValue: '1', description: 'TX FIFO 비어 있음' },
+          { bits: '0', name: 'RXNE', access: 'R', resetValue: '0', description: 'RX FIFO에 읽을 프레임 존재 (1=Not Empty)' },
+        ],
+      },
+      {
+        name: 'IER / ISR',
+        baseAddress: '0x4000_8000',
+        offset: '+0x08 / +0x0C',
+        address: '0x4000_8008',
+        access: 'R/W1C',
+        resetValue: '0x0000_0000',
+        summary: 'CAN0 인터럽트 활성화(IER) 및 W1C 상태(ISR): bit 0=RX, bit 1=TX, bit 2=ERR/BUS_OFF',
+        bitfields: [
+          { bits: '2', name: 'ERRIE / ERRIF', access: 'R/W1C', resetValue: '0', description: 'Bus-Off / 에러 인터럽트' },
+          { bits: '1', name: 'TXIE / TXIF', access: 'R/W1C', resetValue: '0', description: 'TX FIFO 완료 인터럽트' },
+          { bits: '0', name: 'RXIE / RXIF', access: 'R/W1C', resetValue: '0', description: 'RX FIFO 수신 인터럽트' },
+        ],
+      },
+      {
+        name: 'FILT0..3_ID / MASK',
+        baseAddress: '0x4000_8000',
+        offset: '+0x14..+0x30',
+        address: '0x4000_8014',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: '4뱅크 11-bit ID 마스크 필터 (FILT0~3: +0x14/+0x18, +0x1C/+0x20, +0x24/+0x28, +0x2C/+0x30)',
+        bitfields: [
+          { bits: '31', name: 'FILT_EN', access: 'RW', resetValue: '0', description: '마스크 0 와일드카드 강제 활성화 (ID/MASK!=0이면 자동 활성)' },
+          { bits: '10:0', name: 'ID / MASK', access: 'RW', resetValue: '0', description: '11비트 표준 CAN ID 및 비교 마스크' },
+        ],
+      },
+      {
+        name: 'TX_ID / TX_DLC / TX_DATA[0..15]',
+        baseAddress: '0x4000_8000',
+        offset: '+0x40 / +0x44 / +0x48..+0x84',
+        address: '0x4000_8040',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'TX_DATA[0..15](최대 64B)와 TX_ID를 기록한 뒤 TX_DLC 쓰기로 TX FIFO에 적재합니다.',
+        bitfields: [
+          { bits: '5', name: 'BRS', access: 'RW', resetValue: '0', description: 'Bit Rate Switch (CAN0_DLC_BRS)' },
+          { bits: '4', name: 'FDF', access: 'RW', resetValue: '0', description: 'CAN-FD 프레임 (CAN0_DLC_FDF)' },
+          { bits: '3:0', name: 'DLC', access: 'RW', resetValue: '0', description: 'ISO 11898-1 DLC (0..15 → 0..64B)' },
+        ],
+      },
+      {
+        name: 'RX_ID / RX_DLC / RX_DATA[0..15]',
+        baseAddress: '0x4000_8000',
+        offset: '+0x90 / +0x94 / +0x98..+0xD4',
+        address: '0x4000_8090',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'RX FIFO 헤드 프레임 읽기. RX_DLC에 아무 값이나 쓰면 헤드 프레임을 Pop합니다.',
+        bitfields: [
+          { bits: '5', name: 'BRS', access: 'R', resetValue: '0', description: '수신 프레임 BRS 플래그' },
+          { bits: '4', name: 'FDF', access: 'R', resetValue: '0', description: '수신 프레임 FDF 플래그' },
+          { bits: '3:0', name: 'DLC', access: 'R', resetValue: '0', description: '수신 프레임 DLC (0..15)' },
+        ],
+      },
+    ],
+  },
 
   // --- Tab 2: IEC 61851-1 & Testbed Spec ---
   {
@@ -2658,62 +2821,63 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
   '4-1': {
     id: '4-1',
     chapterId: 'ch4',
-    title: '4-1. 100ms 차단 & 릴레이 융착(Fault Latch)',
+    title: '4-1. CAN0 컨트롤러 개통 & ID 마스크 필터/FIFO',
     starterFiles: {},
-    defaultManualSectionId: 'iec-fault-latch',
+    defaultManualSectionId: 'mcu-can0',
     intro: {
-      headline: '100 ms 차단과 릴레이 융착 래치',
-      oneLiner: '기계식 컨택터 지연을 고려한 100 ms 이내 차단과 릴레이 융착 영구 잠금을 구현합니다.',
+      headline: 'CAN0 CAN-FD 64B 개통 & ID 마스크 필터',
+      oneLiner: 'CAN0(0x4000_8000) 드라이버를 작성해 64B CAN-FD 송수신, 4뱅크 ID 필터, Bus-Off 감지를 구현합니다.',
       bullets: [
-        'S2/PP 개방 시 ~20 ms 접점 지연을 포함해 100 ms 이내 주 접점 차단',
-        '코일 OFF 후 기계식 지연 경과 뒤에도 AUX==1 고착 시 릴레이 융착 판정',
-        '융착 감지 시 영구 State F(-12V) Fault Latch로 전원 리셋 전까지 재충전 차단',
+        'CAN0 CR(EN|FDF|BRS), FILT0(0x110 / 0x7FF), IER(RXIE|ERRIE) 및 ISR_CAN0(IRQ 3) 개통',
+        'Heartbeat 0x110(DLC 9 / 12B) 수신 시 0x210(DLC 9 / 12B, FDF|BRS) 응답 송신',
+        '비매칭 ID 폭주 필터링 및 Bus-Off(SR.BUS_OFF) 발생 시 FAULT_LED 점등',
       ],
-      goal: '신속한 차단 타이밍과 치명적 릴레이 융착 영구 보호를 완성하세요.',
+      goal: '자율 설계한 can.h/.c 드라이버로 신뢰성 있는 CAN-FD 64B 버스 통신 기반을 구축하세요.',
     },
     functionStub: [
-      '// 4-1: ~20 ms 기계식 컨택터 지연을 감안한 100 ms 이내 차단(t_ACoff1)과 릴레이 융착 감지를 구현하세요.',
-      '// 1) S2/PP 개방 시 100 ms(1,000,000 cycles) 이내 CONTACTOR_COIL OFF 및 주 접점 차단',
-      '// 2) 코일 OFF 후 ~20 ms 경과 뒤에도 Aux(Pin 8) == 1 고착 시 릴레이 융착 판정',
-      '// 3) 치명적 결함 시 영구 State F(-12V, TIM0 DC_LOW) Fault Latch (전원 리셋 전까지 재충전 불허)',
+      '// 4-1: CAN0(0x4000_8000) CAN-FD 컨트롤러 드라이버(can.h/.c)를 작성하고 main.c에서 연결하세요.',
+      '// 1) FILT0_ID=0x110, FILT0_MASK=0x7FF 설정 및 CR(EN|FDF|BRS), IER(RXIE|ERRIE), ISR_CAN0(IRQ 3) 활성화',
+      '// 2) 0x110(DLC 9 / 12B) 수신 시 0x210(DLC 9 / 12B, FDF|BRS)으로 페이로드를 응답 송신하고 STATUS_LED ON',
+      '// 3) CAN0->SR & CAN0_SR_BUS_OFF 감지 시 FAULT_LED ON 및 STATUS_LED OFF',
     ].join('\n'),
     briefing: {
       context:
-        '기계식 컨택터는 코일 OFF 명령 후 실제 주 접점과 Aux 접점이 떨어지기까지 ~20 ms(200,000 cycles)의 물리적 지연이 발생합니다. 이 지연을 고려해 IEC 61851-1 100 ms 차단 데드라인을 지키고, 코일이 꺼졌는데도 Aux가 1로 고착된 릴레이 융착을 감지해 영구 State F로 잠그세요.',
+        'EVCC는 차량 내부 CAN-FD 버스를 통해 VCU·BMS·OBC와 통신합니다. 첫 단계로 CAN0(0x4000_8000) 주변장치의 4뱅크 ID 마스크 필터, 최대 64B(DLC 0~15) TX/RX FIFO, ISR_CAN0 인터럽트, Bus-Off 에러 감지를 처리하는 can.h/.c 드라이버를 직접 설계하세요.',
       summary:
-        'S2/PP 개방 시 ~20 ms 컨택터 지연을 포함해 100 ms 이내에 주 접점을 차단하고, 코일 OFF 후 Aux 고착 시 릴레이 융착을 감지해 영구 State F(-12V) Fault Latch를 유지하세요.',
+        'CAN0를 초기화하고 0x110 ID 마스크 필터를 설정해 Heartbeat 프레임(DLC 9 / 12B)에 0x210으로 응답하며, 비매칭 ID 폭주 필터링과 Bus-Off 결함 감지를 완결하세요.',
       constraints: [
-        'S2(State C→B) 또는 PP 단선(Open) 감지 즉시 CONTACTOR_COIL을 OFF해 100 ms 이내에 주 접점이 개방되도록 해야 합니다.',
-        '코일 OFF 후 ~20 ms 기계식 지연(최소 25~30 ms 여유) 이후에도 Aux(Pin 8)가 HIGH로 유지되면 릴레이 융착으로 판정해야 합니다.',
-        '릴레이 융착 판정 시 FAULT_LED를 점등하고 TIM0 PWM을 정지한 채 DC_LOW(-12V, State F)를 출력하며, 케이블 분리·재연결(A→B→C)에도 전원 리셋 전까지 충전을 절대 허용하지 마세요.',
+        'FILT0에 0x110 / MASK 0x7FF를 설정해 0x300 등 비매칭 ID가 RX FIFO로 유입되지 않도록 해야 합니다.',
+        '0x110 수신 시 TX_DATA[0..2]에 수신 페이로드를 채워 0x210(DLC 9, CAN0_DLC_FDF | CAN0_DLC_BRS)으로 송신하고 STATUS_LED를 점등하세요.',
+        '수신 처리 후 반드시 CAN0->RX_DLC = 0u; 로 RX FIFO 헤드를 팝(Pop)하고 W1C로 ISR/IPR을 클리어하세요.',
+        'CAN0->SR에 CAN0_SR_BUS_OFF가 세트되면 즉시 FAULT_LED를 점등하고 STATUS_LED를 소등하세요.',
       ],
     },
     checklist: [
-      { id: '4-1-100ms-trip', label: 'S2/PP 개방 시 ~20 ms 지연 포함 100 ms 이내 주 접점 차단(t_ACoff1)' },
-      { id: '4-1-aux-weld', label: '코일 OFF + 기계식 지연 후 Aux==1 고착 시 릴레이 융착 감지' },
-      { id: '4-1-fault-latch', label: '영구 State F(-12V) Fault Latch 및 A→B→C 재연결 차단' },
+      { id: '4-1-heartbeat', label: '0x110 (DLC 9 / 12B) 수신 및 0x210 (FDF|BRS) 응답 송신' },
+      { id: '4-1-filter', label: '4뱅크 ID 마스크 필터로 비매칭 ID 폭주(0x300 등) 하드웨어 차단' },
+      { id: '4-1-busoff', label: 'Bus-Off(SR.BUS_OFF) 감지 시 FAULT_LED 점등 및 STATUS_LED 차단' },
     ],
     hints: [
       {
         tier: 1,
-        title: '1단계: 기계식 지연과 릴레이 융착 판별 시점',
+        title: '1단계: CAN0 초기화 순서와 4뱅크 필터',
         penalty: 0,
-        manualSectionId: 'iec-fault-latch',
-        body: '코일을 끈 직후에는 ~20 ms 동안 Aux가 아직 1일 수 있으므로 즉시 융착으로 오판하지 말고, 코일 OFF 후 25~30 ms(250,000~300,000 cycles) 이후에도 Aux==1이면 융착으로 판정하세요.',
+        manualSectionId: 'mcu-can0',
+        body: 'CAN0->CR을 켜기 전에 FILT0_ID = 0x110u, FILT0_MASK = 0x7FFu를 설정하고, IER(RXIE|ERRIE)와 IRQ_CTRL->IER(1u << IRQ_NUM_CAN0) 및 __enable_irq()를 활성화하세요.',
       },
       {
         tier: 2,
-        title: '2단계: State F(-12V) 출력 전환',
+        title: '2단계: RX FIFO Pop과 TX_DLC 커밋',
         penalty: 0,
-        manualSectionId: 'mcu-tim0',
-        body: '영구 Fault Latch 진입 시 TIM0->CR의 PWM_EN을 끄고 DC_LOW(bit 4)를 세트해 CP를 -12V(State F)로 고정하세요.',
+        manualSectionId: 'mcu-can0',
+        body: 'RX_ID, RX_DLC, RX_DATA[0..2]를 읽은 뒤 CAN0->RX_DLC = 0u; 를 써야 다음 프레임으로 넘어갑니다. 송신 시에는 TX_DATA[0..2] → TX_ID → TX_DLC = 9u | CAN0_DLC_FDF | CAN0_DLC_BRS 순서로 쓰세요.',
       },
       {
         tier: 3,
-        title: '3단계: 영구 래치 상태 변수 설계',
+        title: '3단계: ISR_CAN0 및 Bus-Off 처리 구조',
         penalty: 0,
-        manualSectionId: 'iec-fault-latch',
-        body: '정적 변수 g_permanent_fault가 1이 되면 제어 루프 최상단에서 COIL OFF, FAULT_LED ON, TIM0 DC_LOW를 유지하고 State A 복귀 분기를 타지 않도록 조기 반환하세요.',
+        manualSectionId: 'mcu-can0',
+        body: 'ISR_CAN0에서 RXIF를 확인해 링버퍼/플래그에 복사 후 W1C 클리어하고, 메인 루프에서 (CAN0->SR & CAN0_SR_BUS_OFF) 여부를 매 사이클 점검해 FAULT_LED를 제어하세요.',
       },
     ],
   },
@@ -3145,7 +3309,7 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
     title: 'Chapter 4. 안전 보호 · 폴트 래치',
     subtitle: '100ms 차단, 릴레이 융착, EXTI RCD · 과전류/과온도 & WDT 안전 보호',
     nodes: [
-      { id: '4-1', title: '4-1. 🔒 100ms 차단 & 릴레이 융착', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
+      { id: '4-1', title: '4-1. 🔒 CAN0 개통 & ID 필터/FIFO', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
       { id: '4-2', title: '4-2. 🔒 EXTI RCD & 과전류/과온도', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
       { id: '4-3', title: '4-3. 🔒 WDT 워치독 & 리셋 복구', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
       { id: 'b3', title: '⭐ B3. 🔒 단정밀도 FPU와 double 승격의 함정', chapterId: 'ch4', unlockMilestone: '4-2 클리어 시 해금 (선택 보너스)', requires: ['4-2'] },

@@ -42,7 +42,7 @@ import {
   type EvCpState,
   type PpCableState,
 } from './EvseTestbedModel';
-import { PeripheralBus } from './Peripherals';
+import { canDlcToBytes, PeripheralBus, type CanFdFrame } from './Peripherals';
 import { Rv32imCore, type HardFaultKind } from './Rv32imCore';
 
 export type SimulationStatus = 'idle' | 'running' | 'paused' | 'halted' | 'fault';
@@ -72,6 +72,20 @@ export interface WatchVariableEntry {
   size: number;
   rawBytes: number[];
   isScalar: boolean;
+}
+
+export interface CanFrameLogEntry {
+  seq: number;
+  cycle: number;
+  timestampMs: number;
+  direction: 'RX' | 'TX';
+  id: number;
+  dlc: number;
+  byteLength: number;
+  fdf: boolean;
+  brs: boolean;
+  payloadHex: string;
+  dataBytes: number[];
 }
 
 function formatIeee754Value(val: number, precisionDigits?: number): string {
@@ -178,6 +192,17 @@ export interface SimulationSnapshot {
   wdtPr?: number;
   wdtRlr?: number;
   wdtSr?: number;
+  can0Cr?: number;
+  can0Sr?: number;
+  can0Ier?: number;
+  can0Isr?: number;
+  can0Btim?: number;
+  can0Filt0Id?: number;
+  can0Filt0Mask?: number;
+  can0TxId?: number;
+  can0TxDlc?: number;
+  can0RxId?: number;
+  can0RxDlc?: number;
   cpVoltageMv: number;
   evCpVoltageMv?: number;
   ppVoltageMv: number;
@@ -259,6 +284,9 @@ export class SimulationSession {
   private cpuHung = false;
   private uartTxBytes: number[] = [];
   private uartTxPendingCursor = 0;
+  private canFrameLog: CanFrameLogEntry[] = [];
+  private canFramePendingCursor = 0;
+  private canFrameSeq = 1;
   private readonly ringRecordInput: SnapshotRecordInput = {
     cycleCount: 0,
     pc: 0,
@@ -308,6 +336,34 @@ export class SimulationSession {
     this.peripherals.setOnContactorStateChange(() => {
       this.handleSignalChange(SNAPSHOT_REASON_AUX);
     });
+    this.peripherals.setOnCanTxFrame((frame, cycle) => {
+      this.recordCanFrame('TX', frame, cycle);
+    });
+    this.peripherals.setOnCanRxFrame((frame, cycle) => {
+      this.recordCanFrame('RX', frame, cycle);
+    });
+  }
+
+  private recordCanFrame(direction: 'RX' | 'TX', frame: CanFdFrame, cycle: number): void {
+    const byteLength = canDlcToBytes(frame.dlc, frame.fdf);
+    const bytes = Array.from(frame.data.subarray(0, byteLength));
+    const payloadHex = bytes.map((b) => (b & 0xff).toString(16).padStart(2, '0').toUpperCase()).join(' ');
+    this.canFrameLog.push({
+      seq: this.canFrameSeq++,
+      cycle,
+      timestampMs: cycle / CYCLES_PER_MS,
+      direction,
+      id: frame.id & 0x7ff,
+      dlc: frame.dlc & 0x0f,
+      byteLength,
+      fdf: frame.fdf,
+      brs: frame.brs,
+      payloadHex,
+      dataBytes: bytes,
+    });
+    if (this.canFrameLog.length > 512) {
+      this.canFrameLog.shift();
+    }
   }
 
   private handleWatchdogReset(): void {
@@ -357,6 +413,9 @@ export class SimulationSession {
     this.snapshotRing.clear();
     this.uartTxBytes = [];
     this.uartTxPendingCursor = 0;
+    this.canFrameLog = [];
+    this.canFramePendingCursor = 0;
+    this.canFrameSeq = 1;
     if (!this.loadedElf) {
       this.core.reset(FLASH_BASE);
       this.status = 'idle';
@@ -420,6 +479,32 @@ export class SimulationSession {
   setRcdTrip(tripped: boolean): void {
     this.peripherals.setRcdTrip(tripped);
     this.recordAnalogPresetChange();
+  }
+
+  injectCanRxFrame(frame: CanFdFrame): boolean {
+    return this.peripherals.injectCanRxFrame(frame);
+  }
+
+  setCanBusOff(busOff: boolean, errCnt?: number): void {
+    this.peripherals.setCanBusOff(busOff, errCnt);
+  }
+
+  getCanFrameLog(): readonly CanFrameLogEntry[] {
+    return this.canFrameLog;
+  }
+
+  clearCanFrameLog(): void {
+    this.canFrameLog = [];
+    this.canFramePendingCursor = 0;
+  }
+
+  drainCanFrameLog(): CanFrameLogEntry[] {
+    if (this.canFramePendingCursor >= this.canFrameLog.length) {
+      return [];
+    }
+    const drained = this.canFrameLog.slice(this.canFramePendingCursor);
+    this.canFramePendingCursor = this.canFrameLog.length;
+    return drained;
   }
 
   isRcdTripped(): boolean {
@@ -669,6 +754,9 @@ export class SimulationSession {
   clearUartOutput(): void {
     this.uartTxBytes = [];
     this.uartTxPendingCursor = 0;
+    this.canFrameLog = [];
+    this.canFramePendingCursor = 0;
+    this.canFrameSeq = 1;
   }
 
   drainUartTxText(): string {
@@ -952,6 +1040,7 @@ export class SimulationSession {
     const uart0 = this.peripherals.getUart0Registers();
     const adc0 = this.peripherals.getAdc0Registers();
     const irqCtrl = this.peripherals.getIrqCtrlRegisters();
+    const can0 = this.peripherals.getCan0Registers();
     const tim0 = this.peripherals.getTim0Registers();
     const exti = this.peripherals.getExtiRegisters();
     const wdt = this.peripherals.getWdtRegisters();
@@ -995,6 +1084,17 @@ export class SimulationSession {
       wdtPr: wdt.pr,
       wdtRlr: wdt.rlr,
       wdtSr: wdt.sr,
+      can0Cr: can0.cr,
+      can0Sr: can0.sr,
+      can0Ier: can0.ier,
+      can0Isr: can0.isr,
+      can0Btim: can0.btim,
+      can0Filt0Id: can0.filt0Id,
+      can0Filt0Mask: can0.filt0Mask,
+      can0TxId: can0.txId,
+      can0TxDlc: can0.txDlc,
+      can0RxId: can0.rxId,
+      can0RxDlc: can0.rxDlc,
       cpVoltageMv: this.peripherals.getCpVoltageMv(),
       evCpVoltageMv: this.peripherals.getBaseCpVoltageMv(),
       ppVoltageMv: this.peripherals.getPpVoltageMv(),

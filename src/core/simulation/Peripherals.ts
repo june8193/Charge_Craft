@@ -12,6 +12,46 @@ import {
   ADC0_CR_TRIG_SRC_TIM0_TRGO,
   ADC0_DR_OFFSET,
   ADC0_SR_OFFSET,
+  CAN0_BASE,
+  CAN0_BTIM_OFFSET,
+  CAN0_CR_EN,
+  CAN0_CR_LOOPBACK,
+  CAN0_CR_OFFSET,
+  CAN0_DLC_BRS,
+  CAN0_DLC_FDF,
+  CAN0_DLC_MASK,
+  CAN0_FILT_EN,
+  CAN0_FILT0_ID_OFFSET,
+  CAN0_FILT0_MASK_OFFSET,
+  CAN0_FILT1_ID_OFFSET,
+  CAN0_FILT1_MASK_OFFSET,
+  CAN0_FILT2_ID_OFFSET,
+  CAN0_FILT2_MASK_OFFSET,
+  CAN0_FILT3_ID_OFFSET,
+  CAN0_FILT3_MASK_OFFSET,
+  CAN0_IER_ERRIE,
+  CAN0_IER_OFFSET,
+  CAN0_IER_RXIE,
+  CAN0_IER_TXIE,
+  CAN0_ISR_ERRIF,
+  CAN0_ISR_OFFSET,
+  CAN0_ISR_RXIF,
+  CAN0_ISR_TXIF,
+  CAN0_RX_DATA_OFFSET,
+  CAN0_RX_DLC_OFFSET,
+  CAN0_RX_FIFO_CAPACITY,
+  CAN0_RX_ID_OFFSET,
+  CAN0_SR_BUS_OFF,
+  CAN0_SR_ERR_CNT_SHIFT,
+  CAN0_SR_OFFSET,
+  CAN0_SR_RXNE,
+  CAN0_SR_TX_EMPTY,
+  CAN0_SR_TX_FULL,
+  CAN0_TX_DATA_OFFSET,
+  CAN0_TX_DLC_OFFSET,
+  CAN0_TX_FIFO_CAPACITY,
+  CAN0_TX_FRAME_CYCLES,
+  CAN0_TX_ID_OFFSET,
   CONTACTOR_DELAY_CYCLES,
   CP_LOW_VOLTAGE_MV,
   CP_SETTLING_CYCLES,
@@ -40,6 +80,7 @@ import {
   IRQ_CTRL_IPR_OFFSET,
   IRQ_CTRL_PRIO0_OFFSET,
   IRQ_NUM_ADC0,
+  IRQ_NUM_CAN0,
   IRQ_NUM_EXTI,
   IRQ_NUM_TIM0,
   PERIPHERAL_WINDOW_SIZE,
@@ -1060,6 +1101,397 @@ export class WdtPeripheral implements MmioDevice {
   }
 }
 
+const CAN_FD_DLC_LENGTHS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 32, 48, 64] as const;
+
+export function canDlcToBytes(dlc: number, fdf = true): number {
+  const d = dlc & CAN0_DLC_MASK;
+  if (!fdf) {
+    return Math.min(d, 8);
+  }
+  return CAN_FD_DLC_LENGTHS[d] ?? 64;
+}
+
+export interface CanFdFrame {
+  id: number;
+  dlc: number;
+  fdf: boolean;
+  brs: boolean;
+  data: Uint8Array;
+}
+
+export interface Can0RegisterSnapshot {
+  cr: number;
+  sr: number;
+  ier: number;
+  isr: number;
+  btim: number;
+  filt0Id: number;
+  filt0Mask: number;
+  filt1Id: number;
+  filt1Mask: number;
+  filt2Id: number;
+  filt2Mask: number;
+  filt3Id: number;
+  filt3Mask: number;
+  txId: number;
+  txDlc: number;
+  rxId: number;
+  rxDlc: number;
+}
+
+export class Can0Peripheral implements MmioDevice {
+  private cr = 0;
+  private ier = 0;
+  private isr = 0;
+  private btim = 0;
+  private readonly filters: Array<{ id: number; mask: number }> = [
+    { id: 0, mask: 0 },
+    { id: 0, mask: 0 },
+    { id: 0, mask: 0 },
+    { id: 0, mask: 0 },
+  ];
+  private txId = 0;
+  private txDlc = 0;
+  private readonly txData = new Uint32Array(16);
+  private readonly txFifo: CanFdFrame[] = [];
+  private readonly rxFifo: CanFdFrame[] = [];
+  private txDrainReadyCycle: number | null = null;
+  private lastCycle = 0;
+  private busOff = false;
+  private errCnt = 0;
+  private onIrqActive?: () => void;
+  private onTxFrame?: (frame: CanFdFrame, cycle: number) => void;
+  private onRxFrame?: (frame: CanFdFrame, cycle: number) => void;
+
+  setOnIrqActive(cb?: () => void): void {
+    this.onIrqActive = cb;
+  }
+
+  setOnTxFrame(cb?: (frame: CanFdFrame, cycle: number) => void): void {
+    this.onTxFrame = cb;
+  }
+
+  setOnRxFrame(cb?: (frame: CanFdFrame, cycle: number) => void): void {
+    this.onRxFrame = cb;
+  }
+
+  reset(): void {
+    this.cr = 0;
+    this.ier = 0;
+    this.isr = 0;
+    this.btim = 0;
+    for (const f of this.filters) {
+      f.id = 0;
+      f.mask = 0;
+    }
+    this.txId = 0;
+    this.txDlc = 0;
+    this.txData.fill(0);
+    this.txFifo.length = 0;
+    this.rxFifo.length = 0;
+    this.txDrainReadyCycle = null;
+    this.lastCycle = 0;
+    this.busOff = false;
+    this.errCnt = 0;
+  }
+
+  setCycleCount(cycles: number): void {
+    this.lastCycle = cycles;
+    while (
+      this.txFifo.length > 0 &&
+      !this.busOff &&
+      (this.cr & CAN0_CR_EN) !== 0 &&
+      this.txDrainReadyCycle !== null &&
+      cycles >= this.txDrainReadyCycle
+    ) {
+      const frame = this.txFifo.shift()!;
+      if ((this.cr & CAN0_CR_LOOPBACK) !== 0) {
+        this.enqueueRxFrame(frame, cycles);
+      } else {
+        this.onTxFrame?.(frame, cycles);
+      }
+      if (this.txFifo.length > 0) {
+        this.txDrainReadyCycle += CAN0_TX_FRAME_CYCLES;
+      } else {
+        this.txDrainReadyCycle = null;
+        this.isr = (this.isr | CAN0_ISR_TXIF) >>> 0;
+        if ((this.ier & CAN0_IER_TXIE) !== 0) {
+          this.onIrqActive?.();
+        }
+      }
+    }
+  }
+
+  setBusOff(busOff: boolean, errCnt = busOff ? 255 : 0): void {
+    this.busOff = busOff;
+    this.errCnt = Math.max(0, Math.min(255, Math.trunc(errCnt)));
+    if (busOff) {
+      this.isr = (this.isr | CAN0_ISR_ERRIF) >>> 0;
+      if ((this.ier & CAN0_IER_ERRIE) !== 0) {
+        this.onIrqActive?.();
+      }
+    }
+  }
+
+  private matchesFilter(id: number): boolean {
+    const stdId = id & 0x7ff;
+    for (const f of this.filters) {
+      const active = (f.mask & CAN0_FILT_EN) !== 0 || (f.mask & 0x7ff) !== 0 || (f.id & 0x7ff) !== 0;
+      if (!active) {
+        continue;
+      }
+      const mask = f.mask & 0x7ff;
+      const filtId = f.id & 0x7ff;
+      if ((stdId & mask) === (filtId & mask)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  enqueueRxFrame(frame: CanFdFrame, cycle = this.lastCycle): boolean {
+    if ((this.cr & CAN0_CR_EN) === 0 || this.busOff) {
+      return false;
+    }
+    if (!this.matchesFilter(frame.id)) {
+      return false;
+    }
+    if (this.rxFifo.length >= CAN0_RX_FIFO_CAPACITY) {
+      return false;
+    }
+    const byteLen = canDlcToBytes(frame.dlc, frame.fdf);
+    const data = new Uint8Array(byteLen);
+    data.set(frame.data.subarray(0, byteLen));
+    const stored: CanFdFrame = {
+      id: frame.id & 0x7ff,
+      dlc: frame.dlc & CAN0_DLC_MASK,
+      fdf: frame.fdf,
+      brs: frame.brs,
+      data,
+    };
+    this.rxFifo.push(stored);
+    this.isr = (this.isr | CAN0_ISR_RXIF) >>> 0;
+    if ((this.ier & CAN0_IER_RXIE) !== 0) {
+      this.onIrqActive?.();
+    }
+    this.onRxFrame?.(stored, cycle);
+    return true;
+  }
+
+  private getStatusRegister(): number {
+    let sr = 0;
+    if (this.rxFifo.length > 0) {
+      sr |= CAN0_SR_RXNE;
+    }
+    if (this.txFifo.length === 0) {
+      sr |= CAN0_SR_TX_EMPTY;
+    }
+    if (this.busOff) {
+      sr |= CAN0_SR_BUS_OFF;
+    }
+    if (this.txFifo.length >= CAN0_TX_FIFO_CAPACITY) {
+      sr |= CAN0_SR_TX_FULL;
+    }
+    sr |= (this.errCnt & 0xff) << CAN0_SR_ERR_CNT_SHIFT;
+    return sr >>> 0;
+  }
+
+  private getHeadRxDlcReg(): number {
+    const head = this.rxFifo[0];
+    if (!head) {
+      return 0;
+    }
+    return (
+      ((head.dlc & CAN0_DLC_MASK) |
+        (head.fdf ? CAN0_DLC_FDF : 0) |
+        (head.brs ? CAN0_DLC_BRS : 0)) >>>
+      0
+    );
+  }
+
+  private getHeadRxWord(wordIdx: number): number {
+    const head = this.rxFifo[0];
+    if (!head) {
+      return 0;
+    }
+    const base = wordIdx * 4;
+    const b0 = head.data[base] ?? 0;
+    const b1 = head.data[base + 1] ?? 0;
+    const b2 = head.data[base + 2] ?? 0;
+    const b3 = head.data[base + 3] ?? 0;
+    return ((b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)) >>> 0);
+  }
+
+  getRegisterSnapshot(): Can0RegisterSnapshot {
+    return {
+      cr: this.cr >>> 0,
+      sr: this.getStatusRegister(),
+      ier: this.ier >>> 0,
+      isr: this.isr >>> 0,
+      btim: this.btim >>> 0,
+      filt0Id: this.filters[0].id >>> 0,
+      filt0Mask: this.filters[0].mask >>> 0,
+      filt1Id: this.filters[1].id >>> 0,
+      filt1Mask: this.filters[1].mask >>> 0,
+      filt2Id: this.filters[2].id >>> 0,
+      filt2Mask: this.filters[2].mask >>> 0,
+      filt3Id: this.filters[3].id >>> 0,
+      filt3Mask: this.filters[3].mask >>> 0,
+      txId: this.txId >>> 0,
+      txDlc: this.txDlc >>> 0,
+      rxId: (this.rxFifo[0]?.id ?? 0) >>> 0,
+      rxDlc: this.getHeadRxDlcReg(),
+    };
+  }
+
+  read(offset: number): MmioReadResult {
+    switch (offset) {
+      case CAN0_CR_OFFSET:
+        return { ok: true, value: this.cr >>> 0 };
+      case CAN0_SR_OFFSET:
+        return { ok: true, value: this.getStatusRegister() };
+      case CAN0_IER_OFFSET:
+        return { ok: true, value: this.ier >>> 0 };
+      case CAN0_ISR_OFFSET:
+        return { ok: true, value: this.isr >>> 0 };
+      case CAN0_BTIM_OFFSET:
+        return { ok: true, value: this.btim >>> 0 };
+      case CAN0_FILT0_ID_OFFSET:
+        return { ok: true, value: this.filters[0].id >>> 0 };
+      case CAN0_FILT0_MASK_OFFSET:
+        return { ok: true, value: this.filters[0].mask >>> 0 };
+      case CAN0_FILT1_ID_OFFSET:
+        return { ok: true, value: this.filters[1].id >>> 0 };
+      case CAN0_FILT1_MASK_OFFSET:
+        return { ok: true, value: this.filters[1].mask >>> 0 };
+      case CAN0_FILT2_ID_OFFSET:
+        return { ok: true, value: this.filters[2].id >>> 0 };
+      case CAN0_FILT2_MASK_OFFSET:
+        return { ok: true, value: this.filters[2].mask >>> 0 };
+      case CAN0_FILT3_ID_OFFSET:
+        return { ok: true, value: this.filters[3].id >>> 0 };
+      case CAN0_FILT3_MASK_OFFSET:
+        return { ok: true, value: this.filters[3].mask >>> 0 };
+      case CAN0_TX_ID_OFFSET:
+        return { ok: true, value: this.txId >>> 0 };
+      case CAN0_TX_DLC_OFFSET:
+        return { ok: true, value: this.txDlc >>> 0 };
+      case CAN0_RX_ID_OFFSET:
+        return { ok: true, value: (this.rxFifo[0]?.id ?? 0) >>> 0 };
+      case CAN0_RX_DLC_OFFSET:
+        return { ok: true, value: this.getHeadRxDlcReg() };
+      default: {
+        if (offset >= CAN0_TX_DATA_OFFSET && offset < CAN0_TX_DATA_OFFSET + 64 && (offset - CAN0_TX_DATA_OFFSET) % 4 === 0) {
+          const idx = (offset - CAN0_TX_DATA_OFFSET) >>> 2;
+          return { ok: true, value: (this.txData[idx] ?? 0) >>> 0 };
+        }
+        if (offset >= CAN0_RX_DATA_OFFSET && offset < CAN0_RX_DATA_OFFSET + 64 && (offset - CAN0_RX_DATA_OFFSET) % 4 === 0) {
+          const idx = (offset - CAN0_RX_DATA_OFFSET) >>> 2;
+          return { ok: true, value: this.getHeadRxWord(idx) };
+        }
+        return { ok: false, value: 0 };
+      }
+    }
+  }
+
+  write(offset: number, value: number): boolean {
+    const uval = value >>> 0;
+    switch (offset) {
+      case CAN0_CR_OFFSET: {
+        const wasEnabled = (this.cr & CAN0_CR_EN) !== 0;
+        this.cr = uval & 0x0f;
+        const isEnabled = (this.cr & CAN0_CR_EN) !== 0;
+        if (!wasEnabled && isEnabled) {
+          this.busOff = false;
+          this.errCnt = 0;
+        }
+        return true;
+      }
+      case CAN0_SR_OFFSET:
+        return true;
+      case CAN0_IER_OFFSET:
+        this.ier = uval & 0x07;
+        return true;
+      case CAN0_ISR_OFFSET:
+        this.isr = (this.isr & ~uval) >>> 0;
+        return true;
+      case CAN0_BTIM_OFFSET:
+        this.btim = uval;
+        return true;
+      case CAN0_FILT0_ID_OFFSET:
+        this.filters[0].id = uval;
+        return true;
+      case CAN0_FILT0_MASK_OFFSET:
+        this.filters[0].mask = uval;
+        return true;
+      case CAN0_FILT1_ID_OFFSET:
+        this.filters[1].id = uval;
+        return true;
+      case CAN0_FILT1_MASK_OFFSET:
+        this.filters[1].mask = uval;
+        return true;
+      case CAN0_FILT2_ID_OFFSET:
+        this.filters[2].id = uval;
+        return true;
+      case CAN0_FILT2_MASK_OFFSET:
+        this.filters[2].mask = uval;
+        return true;
+      case CAN0_FILT3_ID_OFFSET:
+        this.filters[3].id = uval;
+        return true;
+      case CAN0_FILT3_MASK_OFFSET:
+        this.filters[3].mask = uval;
+        return true;
+      case CAN0_TX_ID_OFFSET:
+        this.txId = uval & 0x7ff;
+        return true;
+      case CAN0_TX_DLC_OFFSET: {
+        this.txDlc = uval;
+        if ((this.cr & CAN0_CR_EN) === 0 || this.busOff) {
+          return true;
+        }
+        if (this.txFifo.length >= CAN0_TX_FIFO_CAPACITY) {
+          return true;
+        }
+        const dlc = uval & CAN0_DLC_MASK;
+        const fdf = (uval & CAN0_DLC_FDF) !== 0 || (this.cr & 0x02) !== 0;
+        const brs = (uval & CAN0_DLC_BRS) !== 0 || (this.cr & 0x04) !== 0;
+        const byteLen = canDlcToBytes(dlc, fdf);
+        const data = new Uint8Array(byteLen);
+        for (let i = 0; i < byteLen; i++) {
+          const w = this.txData[i >>> 2] ?? 0;
+          data[i] = (w >>> ((i & 3) * 8)) & 0xff;
+        }
+        this.txFifo.push({
+          id: this.txId & 0x7ff,
+          dlc,
+          fdf,
+          brs,
+          data,
+        });
+        if (this.txDrainReadyCycle === null) {
+          this.txDrainReadyCycle = this.lastCycle + CAN0_TX_FRAME_CYCLES;
+        }
+        return true;
+      }
+      case CAN0_RX_ID_OFFSET:
+      case CAN0_RX_DLC_OFFSET:
+        if (this.rxFifo.length > 0) {
+          this.rxFifo.shift();
+        }
+        return true;
+      default: {
+        if (offset >= CAN0_TX_DATA_OFFSET && offset < CAN0_TX_DATA_OFFSET + 64 && (offset - CAN0_TX_DATA_OFFSET) % 4 === 0) {
+          const idx = (offset - CAN0_TX_DATA_OFFSET) >>> 2;
+          this.txData[idx] = uval;
+          return true;
+        }
+        return false;
+      }
+    }
+  }
+}
+
 export class PeripheralBus {
   private readonly sys = new SysPeripheral();
   private readonly gpio = new GpioPeripheral();
@@ -1069,6 +1501,7 @@ export class PeripheralBus {
   private readonly tim0 = new Tim0Peripheral();
   private readonly exti = new ExtiPeripheral();
   private readonly wdt = new WdtPeripheral();
+  private readonly can0 = new Can0Peripheral();
   private onGpioWrite?: () => void;
   private onWatchdogTimeout?: () => void;
   private onContactorStateChange?: () => void;
@@ -1101,6 +1534,7 @@ export class PeripheralBus {
     this.tim0.setOnTrgo((cycle) => this.adc0.triggerFromTim0(cycle));
     this.exti.setOnIrqActive(() => this.irqCtrl.raiseIrq(IRQ_NUM_EXTI));
     this.wdt.setOnTimeout(() => this.onWatchdogTimeout?.());
+    this.can0.setOnIrqActive(() => this.irqCtrl.raiseIrq(IRQ_NUM_CAN0));
   }
 
   private notifyIfCpChanged(cycle: number): void {
@@ -1193,6 +1627,7 @@ export class PeripheralBus {
     this.tim0.reset();
     this.exti.reset();
     this.wdt.reset(wdtCycle);
+    this.can0.reset();
   }
 
   reset(): void {
@@ -1241,6 +1676,7 @@ export class PeripheralBus {
     this.tim0.setCycleCount(cycles);
     this.adc0.setCycleCount(cycles);
     this.wdt.setCycleCount(cycles);
+    this.can0.setCycleCount(cycles);
     if (this.contactorTransitionActive && cycles >= this.contactorTransitionDoneCycle) {
       this.contactorTransitionActive = false;
       this.contactorMainClosed = this.contactorTargetClosed;
@@ -1439,6 +1875,26 @@ export class PeripheralBus {
     return this.wdt.getRegisterSnapshot();
   }
 
+  injectCanRxFrame(frame: CanFdFrame): boolean {
+    return this.can0.enqueueRxFrame(frame, Math.max(0, this.lastCycleCount));
+  }
+
+  setCanBusOff(busOff: boolean, errCnt = busOff ? 255 : 0): void {
+    this.can0.setBusOff(busOff, errCnt);
+  }
+
+  setOnCanTxFrame(cb?: (frame: CanFdFrame, cycle: number) => void): void {
+    this.can0.setOnTxFrame(cb);
+  }
+
+  setOnCanRxFrame(cb?: (frame: CanFdFrame, cycle: number) => void): void {
+    this.can0.setOnRxFrame(cb);
+  }
+
+  getCan0Registers(): Can0RegisterSnapshot {
+    return this.can0.getRegisterSnapshot();
+  }
+
   getTim0Registers(): {
     cr: number;
     psc: number;
@@ -1505,6 +1961,9 @@ export class PeripheralBus {
     }
     if (uaddr >= WDT_BASE && uaddr < WDT_BASE + PERIPHERAL_WINDOW_SIZE) {
       return { device: this.wdt, offset: uaddr - WDT_BASE };
+    }
+    if (uaddr >= CAN0_BASE && uaddr < CAN0_BASE + PERIPHERAL_WINDOW_SIZE) {
+      return { device: this.can0, offset: uaddr - CAN0_BASE };
     }
     return null;
   }

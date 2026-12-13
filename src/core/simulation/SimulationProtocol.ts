@@ -1,5 +1,6 @@
 import type { ParsedElf, SourceLocation } from '../build/ElfParser';
 import type {
+  CanFrameLogEntry,
   HardFaultInfo,
   SimulationSnapshot,
   SimulationStatus,
@@ -58,6 +59,17 @@ export interface SimulationFrameDelta {
   wdtPr?: number;
   wdtRlr?: number;
   wdtSr?: number;
+  can0Cr?: number;
+  can0Sr?: number;
+  can0Ier?: number;
+  can0Isr?: number;
+  can0Btim?: number;
+  can0Filt0Id?: number;
+  can0Filt0Mask?: number;
+  can0TxId?: number;
+  can0TxDlc?: number;
+  can0RxId?: number;
+  can0RxDlc?: number;
   cpVoltageMv: number;
   evCpVoltageMv?: number;
   evseCpPwmDutyPermille?: number | null;
@@ -65,6 +77,7 @@ export interface SimulationFrameDelta {
   currentMa?: number;
   tempC?: number;
   uartTxText: string;
+  canFrames?: CanFrameLogEntry[];
   hardFault: HardFaultInfo | null;
   watchVariables: WatchVariableEntry[];
   /**
@@ -144,6 +157,7 @@ export function packSimulationFrameDelta(
   statusOverride?: SimulationStatus,
   scopeSlice?: ScopeFrameSlice,
   uartTxText = '',
+  canFrames?: CanFrameLogEntry[],
 ): SimulationFrameDelta {
   const telemetryBuffer = new ArrayBuffer(16);
   const view = new Uint32Array(telemetryBuffer);
@@ -200,6 +214,17 @@ export function packSimulationFrameDelta(
     wdtPr: (snapshot.wdtPr ?? 0) >>> 0,
     wdtRlr: (snapshot.wdtRlr ?? 0) >>> 0,
     wdtSr: (snapshot.wdtSr ?? 0) >>> 0,
+    can0Cr: (snapshot.can0Cr ?? 0) >>> 0,
+    can0Sr: (snapshot.can0Sr ?? 0) >>> 0,
+    can0Ier: (snapshot.can0Ier ?? 0) >>> 0,
+    can0Isr: (snapshot.can0Isr ?? 0) >>> 0,
+    can0Btim: (snapshot.can0Btim ?? 0) >>> 0,
+    can0Filt0Id: (snapshot.can0Filt0Id ?? 0) >>> 0,
+    can0Filt0Mask: (snapshot.can0Filt0Mask ?? 0) >>> 0,
+    can0TxId: (snapshot.can0TxId ?? 0) >>> 0,
+    can0TxDlc: (snapshot.can0TxDlc ?? 0) >>> 0,
+    can0RxId: (snapshot.can0RxId ?? 0) >>> 0,
+    can0RxDlc: (snapshot.can0RxDlc ?? 0) >>> 0,
     cpVoltageMv: snapshot.cpVoltageMv,
     evCpVoltageMv: snapshot.evCpVoltageMv ?? snapshot.cpVoltageMv,
     evseCpPwmDutyPermille: snapshot.evseCpPwmDutyPermille ?? null,
@@ -207,6 +232,7 @@ export function packSimulationFrameDelta(
     currentMa: snapshot.currentMa ?? 0,
     tempC: snapshot.tempC ?? 25,
     uartTxText,
+    canFrames,
     hardFault: snapshot.hardFault,
     watchVariables: effectiveStatus === 'running' ? [] : snapshot.watchVariables,
     telemetryBuffer,
@@ -256,6 +282,17 @@ export function unpackSimulationFrameDelta(delta: SimulationFrameDelta): Simulat
     wdtPr: (delta.wdtPr ?? 0) >>> 0,
     wdtRlr: (delta.wdtRlr ?? 0) >>> 0,
     wdtSr: (delta.wdtSr ?? 0) >>> 0,
+    can0Cr: (delta.can0Cr ?? 0) >>> 0,
+    can0Sr: (delta.can0Sr ?? 0) >>> 0,
+    can0Ier: (delta.can0Ier ?? 0) >>> 0,
+    can0Isr: (delta.can0Isr ?? 0) >>> 0,
+    can0Btim: (delta.can0Btim ?? 0) >>> 0,
+    can0Filt0Id: (delta.can0Filt0Id ?? 0) >>> 0,
+    can0Filt0Mask: (delta.can0Filt0Mask ?? 0) >>> 0,
+    can0TxId: (delta.can0TxId ?? 0) >>> 0,
+    can0TxDlc: (delta.can0TxDlc ?? 0) >>> 0,
+    can0RxId: (delta.can0RxId ?? 0) >>> 0,
+    can0RxDlc: (delta.can0RxDlc ?? 0) >>> 0,
     cpVoltageMv: delta.cpVoltageMv,
     evCpVoltageMv: delta.evCpVoltageMv ?? delta.cpVoltageMv,
     evseCpPwmDutyPermille: delta.evseCpPwmDutyPermille ?? null,

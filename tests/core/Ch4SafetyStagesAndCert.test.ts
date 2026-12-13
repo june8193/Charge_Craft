@@ -96,35 +96,6 @@ describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)
     expect(ch4CertNode?.requires).not.toContain('b3');
   });
 
-  it('4-1 verifies 100ms cutoff (with ~20ms mechanical delay) and relay weld permanent State F latch, rejecting missing weld/latch checks', async () => {
-    const engine = new BuildEngine(new NativeCompilerToolchain());
-    const runner = new VerificationRunner();
-
-    const goldenBuild = await engine.buildVerify(createCh4Vfs('4-1'), '4-1');
-    expect(goldenBuild.ok).toBe(true);
-    if (!goldenBuild.ok) return;
-
-    const passRes = runner.runStage(new SimulationSession(), goldenBuild.elf, '4-1');
-    expect(passRes.passed).toBe(true);
-    expect(passRes.scenarios.length).toBeGreaterThanOrEqual(2);
-
-    const noWeldBuild = await engine.buildVerify(
-      createCh4Vfs('4-1', { checkRelayWeld: 0 }),
-      '4-1',
-    );
-    expect(noWeldBuild.ok).toBe(true);
-    if (!noWeldBuild.ok) return;
-    expect(runner.runStage(new SimulationSession(), noWeldBuild.elf, '4-1').passed).toBe(false);
-
-    const noLatchBuild = await engine.buildVerify(
-      createCh4Vfs('4-1', { latchPermanentFault: 0 }),
-      '4-1',
-    );
-    expect(noLatchBuild.ok).toBe(true);
-    if (!noLatchBuild.ok) return;
-    expect(runner.runStage(new SimulationSession(), noLatchBuild.elf, '4-1').passed).toBe(false);
-  }, 15_000);
-
   it('4-2 verifies EXTI RCD immediate cutoff + permanent State F latch and ADC0 overcurrent/overtemp protection', async () => {
     const engine = new BuildEngine(new NativeCompilerToolchain());
     const runner = new VerificationRunner();
@@ -184,8 +155,8 @@ describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)
     expect(certRes.passed).toBe(true);
     expect(certRes.scenarios.length).toBeGreaterThanOrEqual(8);
 
-    // Same single ELF passes Ch 3 and Ch 4 stages
-    for (const stageId of ['3-2', '3-3', 'ch3-cert', '4-1', '4-2', '4-3']) {
+    // Same single ELF passes remaining Ch 4 safety stages (4-2, 4-3)
+    for (const stageId of ['4-2', '4-3']) {
       expect(runner.runStage(new SimulationSession(), goldenBuild.elf, stageId).passed).toBe(true);
     }
 

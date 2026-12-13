@@ -359,3 +359,148 @@ int main(void) {
     buildConfig,
   };
 }
+
+const GOLDEN_CAN_H = `#ifndef CAN_H
+#define CAN_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct {
+  uint16_t id;
+  uint8_t dlc;
+  bool fdf;
+  bool brs;
+  uint32_t words[16];
+} CanFdMessage;
+
+void can0_init_heartbeat_filter(uint16_t match_id, uint16_t mask);
+bool can0_pop_rx(CanFdMessage *out);
+void can0_send_fd(uint16_t id, uint8_t dlc, bool fdf, bool brs, const uint32_t *words);
+bool can0_is_bus_off(void);
+
+#endif
+`;
+
+const GOLDEN_CAN_C = `#include "can.h"
+#include <mcu.h>
+
+static volatile uint8_t g_can_rx_pending = 0u;
+static volatile uint8_t g_can_bus_off = 0u;
+
+static uint8_t dlc_to_word_count(uint8_t dlc, bool fdf) {
+  static const uint8_t kFdLens[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 32, 48, 64};
+  uint8_t d = dlc & 0x0Fu;
+  uint8_t bytes = fdf ? kFdLens[d] : (d > 8u ? 8u : d);
+  return (uint8_t)((bytes + 3u) / 4u);
+}
+
+void ISR_CAN0(void) {
+  uint32_t isr = CAN0->ISR;
+  if ((isr & CAN0_ISR_RXIF) != 0u) {
+    g_can_rx_pending = 1u;
+    CAN0->ISR = CAN0_ISR_RXIF;
+  }
+  if ((isr & CAN0_ISR_ERRIF) != 0u) {
+    g_can_bus_off = 1u;
+    CAN0->ISR = CAN0_ISR_ERRIF;
+  }
+  IRQ_CTRL->IPR = (1u << IRQ_NUM_CAN0);
+}
+
+void can0_init_heartbeat_filter(uint16_t match_id, uint16_t mask) {
+  CAN0->CR = 0u;
+  CAN0->FILT0_ID = (uint32_t)match_id & 0x7FFu;
+  CAN0->FILT0_MASK = (uint32_t)mask & 0x7FFu;
+  CAN0->IER = CAN0_IER_RXIE | CAN0_IER_ERRIE;
+  CAN0->CR = CAN0_CR_EN | CAN0_CR_FDF | CAN0_CR_BRS;
+  IRQ_CTRL->IER |= (1u << IRQ_NUM_CAN0);
+  __enable_irq();
+}
+
+bool can0_pop_rx(CanFdMessage *out) {
+  if ((CAN0->SR & CAN0_SR_RXNE) == 0u) {
+    g_can_rx_pending = 0u;
+    return false;
+  }
+  uint32_t rx_id = CAN0->RX_ID & 0x7FFu;
+  uint32_t rx_dlc = CAN0->RX_DLC;
+  uint8_t dlc = (uint8_t)(rx_dlc & CAN0_DLC_MASK);
+  bool fdf = (rx_dlc & CAN0_DLC_FDF) != 0u;
+  bool brs = (rx_dlc & CAN0_DLC_BRS) != 0u;
+  uint8_t wc = dlc_to_word_count(dlc, fdf);
+  for (uint8_t i = 0u; i < wc; i++) {
+    out->words[i] = CAN0->RX_DATA[i];
+  }
+  out->id = (uint16_t)rx_id;
+  out->dlc = dlc;
+  out->fdf = fdf;
+  out->brs = brs;
+  CAN0->RX_DLC = 0u;
+  return true;
+}
+
+void can0_send_fd(uint16_t id, uint8_t dlc, bool fdf, bool brs, const uint32_t *words) {
+  while ((CAN0->SR & CAN0_SR_TX_FULL) != 0u) {
+  }
+  uint8_t wc = dlc_to_word_count(dlc, fdf);
+  for (uint8_t i = 0u; i < wc; i++) {
+    CAN0->TX_DATA[i] = words[i];
+  }
+  CAN0->TX_ID = (uint32_t)id & 0x7FFu;
+  uint32_t dlc_reg = (uint32_t)(dlc & CAN0_DLC_MASK);
+  if (fdf) {
+    dlc_reg |= CAN0_DLC_FDF;
+  }
+  if (brs) {
+    dlc_reg |= CAN0_DLC_BRS;
+  }
+  CAN0->TX_DLC = dlc_reg;
+}
+
+bool can0_is_bus_off(void) {
+  return g_can_bus_off != 0u;
+}
+`;
+
+const GOLDEN_4_1_MAIN_C = `#include "can.h"
+#include <mcu.h>
+
+int main(void) {
+  GPIO->DIR = (1u << 1) | (1u << 2);
+  GPIO->OUT = 0u;
+  can0_init_heartbeat_filter(0x110u, 0x7FFu);
+
+  CanFdMessage msg;
+  while (1) {
+    if ((CAN0->SR & CAN0_SR_BUS_OFF) != 0u) {
+      GPIO->BSRR = (1u << 17) | (1u << 2); /* STATUS_LED OFF, FAULT_LED ON */
+      continue;
+    }
+    if (can0_pop_rx(&msg)) {
+      if (msg.id == 0x110u) {
+        can0_send_fd(0x210u, msg.dlc, true, true, msg.words);
+        GPIO->BSRR = (1u << 1) | (1u << 18); /* STATUS_LED ON, FAULT_LED OFF */
+      }
+    }
+  }
+  return 0;
+}
+`;
+
+export function createCh4Can0GoldenProject(): {
+  playerFiles: PlayerFileRecord[];
+  buildConfig: BuildConfiguration;
+} {
+  const baseFiles: PlayerFileRecord[] = [
+    { path: 'include/can.h', content: GOLDEN_CAN_H, mtimeSeq: 1 },
+    { path: 'src/can.c', content: GOLDEN_CAN_C, mtimeSeq: 2 },
+    { path: 'src/main.c', content: GOLDEN_4_1_MAIN_C, mtimeSeq: 3 },
+  ];
+  const buildConfig = createDefaultBuildConfiguration(baseFiles);
+  const makefile = createDefaultMakefile(buildConfig);
+  return {
+    playerFiles: [...baseFiles, { path: 'Makefile', content: makefile, mtimeSeq: 4 }],
+    buildConfig,
+  };
+}

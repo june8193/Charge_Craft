@@ -11,7 +11,7 @@ import {
   getStageCapabilities,
 } from '../../core/curriculum/CurriculumRegistry';
 import { getStagePolicy } from '../../core/curriculum/stagePolicyCatalog';
-import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
+import type { CanFrameLogEntry, SimulationSnapshot } from '../../core/simulation/SimulationSession';
 import {
   BOTTOM_PANEL_DEFAULT_HEIGHT,
   LEFT_SIDEBAR_DEFAULT_WIDTH,
@@ -177,6 +177,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const [openAuxCount, setOpenAuxCount] = useState(0);
   const poppedOutTabsRef = useRef<Map<string, { paneId: EditorPaneId; tab: EditorTabKind }>>(new Map());
   const [uartLog, setUartLog] = useState('');
+  const [canFrames, setCanFrames] = useState<CanFrameLogEntry[]>([]);
   const [simSpeed, setSimSpeed] = useState(1);
   const [appVersion, setAppVersion] = useState('');
   const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus>({ state: 'idle' });
@@ -277,6 +278,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     setCursorSnapshot(null);
     setScopeFrames([]);
     setUartLog('');
+    setCanFrames([]);
     setSimSnapshot(INITIAL_SIM_SNAPSHOT);
     simClientRef.current?.reset();
   }, []);
@@ -430,6 +432,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       setSimSnapshot(snapshot);
       if (delta.uartTxText) {
         setUartLog((prev) => prev + delta.uartTxText);
+      }
+      if (delta.canFrames && delta.canFrames.length > 0) {
+        setCanFrames((prev) => [...prev, ...delta.canFrames!].slice(-512));
       }
       if (delta.scopeBuffer.byteLength > 0) {
         const unpacked = unpackScopeBuffer(delta.scopeBuffer);
@@ -656,6 +661,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         setCursorSnapshot(null);
         setScopeFrames([]);
         setUartLog('');
+    setCanFrames([]);
         simClientRef.current?.loadElf(result.elf);
         const activeStageId = session.getSnapshot().activeStageId;
         const isEvccInletStage =
@@ -689,6 +695,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       lastFaultCycleRef.current = null;
       setScopeFrames([]);
       setUartLog('');
+    setCanFrames([]);
       simClientRef.current?.reset();
     }
     simClientRef.current?.run();
@@ -707,6 +714,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     setCursorSnapshot(null);
     setScopeFrames([]);
     setUartLog('');
+    setCanFrames([]);
     simClientRef.current?.reset();
   }, [session]);
 
@@ -1904,6 +1912,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                     uartMonitorUnlocked={stageCapabilities.uartMonitorUnlocked}
                     uartLog={uartLog}
                     onClearUartLog={() => setUartLog('')}
+                    canMonitorUnlocked={stageCapabilities.canMonitorUnlocked}
+                    canFrames={canFrames}
+                    onClearCanFrames={() => setCanFrames([])}
                     onSelectTab={(tab) => openBottomTab(tab)}
                     onToggleSplitWatch={() =>
                       updateLayout((prev) =>

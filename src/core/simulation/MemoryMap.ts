@@ -59,6 +59,7 @@ export const IRQ_CTRL_GIE_OFFSET = 0x0c;
 export const IRQ_NUM_TIM0 = 0;
 export const IRQ_NUM_ADC0 = 1;
 export const IRQ_NUM_EXTI = 2;
+export const IRQ_NUM_CAN0 = 3;
 export const IRQ_COUNT = 8;
 
 export const EXTI_BASE = 0x40006000;
@@ -123,3 +124,53 @@ export const PIN_CONTACTOR_AUX = 8;
 export const PIN_INLET_LOCK_FB = 8;
 export const CONTACTOR_DELAY_CYCLES = 200_000;
 export const INLET_LOCK_DELAY_CYCLES = 200_000;
+
+export const CAN0_BASE = 0x40008000;
+export const CAN0_CR_OFFSET = 0x00;
+export const CAN0_SR_OFFSET = 0x04;
+export const CAN0_IER_OFFSET = 0x08;
+export const CAN0_ISR_OFFSET = 0x0c;
+export const CAN0_BTIM_OFFSET = 0x10;
+export const CAN0_FILT0_ID_OFFSET = 0x14;
+export const CAN0_FILT0_MASK_OFFSET = 0x18;
+export const CAN0_FILT1_ID_OFFSET = 0x1c;
+export const CAN0_FILT1_MASK_OFFSET = 0x20;
+export const CAN0_FILT2_ID_OFFSET = 0x24;
+export const CAN0_FILT2_MASK_OFFSET = 0x28;
+export const CAN0_FILT3_ID_OFFSET = 0x2c;
+export const CAN0_FILT3_MASK_OFFSET = 0x30;
+export const CAN0_TX_ID_OFFSET = 0x40;
+export const CAN0_TX_DLC_OFFSET = 0x44;
+export const CAN0_TX_DATA_OFFSET = 0x48;
+export const CAN0_RX_ID_OFFSET = 0x90;
+export const CAN0_RX_DLC_OFFSET = 0x94;
+export const CAN0_RX_DATA_OFFSET = 0x98;
+
+export const CAN0_CR_EN = 1 << 0;
+export const CAN0_CR_FDF = 1 << 1;
+export const CAN0_CR_BRS = 1 << 2;
+export const CAN0_CR_LOOPBACK = 1 << 3;
+
+export const CAN0_SR_RXNE = 1 << 0;
+export const CAN0_SR_TX_EMPTY = 1 << 1;
+export const CAN0_SR_BUS_OFF = 1 << 2;
+export const CAN0_SR_TX_FULL = 1 << 3;
+export const CAN0_SR_ERR_CNT_SHIFT = 16;
+export const CAN0_SR_ERR_CNT_MASK = 0xff << CAN0_SR_ERR_CNT_SHIFT;
+
+export const CAN0_IER_RXIE = 1 << 0;
+export const CAN0_IER_TXIE = 1 << 1;
+export const CAN0_IER_ERRIE = 1 << 2;
+
+export const CAN0_ISR_RXIF = 1 << 0;
+export const CAN0_ISR_TXIF = 1 << 1;
+export const CAN0_ISR_ERRIF = 1 << 2;
+
+export const CAN0_DLC_MASK = 0x0f;
+export const CAN0_DLC_FDF = 1 << 4;
+export const CAN0_DLC_BRS = 1 << 5;
+export const CAN0_FILT_EN = 1 << 31;
+
+export const CAN0_TX_FIFO_CAPACITY = 4;
+export const CAN0_RX_FIFO_CAPACITY = 8;
+export const CAN0_TX_FRAME_CYCLES = 500;
