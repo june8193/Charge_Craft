@@ -6,7 +6,7 @@
 
 **Blocked by:** `01-dc-hv-bus-model-cablecheck-and-stage-8-1`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 가상 SECC `PreCharge` 전압 램프 및 `CurrentDemand` 출력 추종 물리 모델을 구현한다
-- [ ] `8-2` 커리큘럼·`Reference Manual`(±20V 돌입 아크 방지 규격 및 Mermaid 시퀀스도)·검증 시나리오(`|V_EVSE - V_Bat| ≤ 20V` 도달 전 `DcRelayReq=CLOSE` 조기 투입 시 즉시 `FAIL`, 매칭 후 `PowerDelivery(Start)` 및 `BMS_Status ↔ CurrentDemand` 실시간 브릿지, 프리차지 타임아웃 방어)·골든 시드를 완결한다
+- [x] 가상 SECC `PreCharge` 전압 램프 및 `CurrentDemand` 출력 추종 물리 모델을 구현한다
+- [x] `8-2` 커리큘럼·`Reference Manual`(±20V 돌입 아크 방지 규격 및 Mermaid 시퀀스도)·검증 시나리오(`|V_EVSE - V_Bat| ≤ 20V` 도달 전 `DcRelayReq=CLOSE` 조기 투입 시 즉시 `FAIL`, 매칭 후 `PowerDelivery(Start)` 및 `BMS_Status ↔ CurrentDemand` 실시간 브릿지, 프리차지 타임아웃 방어)·골든 시드를 완결한다
