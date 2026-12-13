@@ -6,8 +6,8 @@
 
 **Blocked by:** `06-ch5-evcc-safety-ac-integration-and-ch5-cert`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `npm run typecheck` 및 `npm run test:all`이 `0-1 ~ ch5-cert`(+ `B1~B4`) 전체 골든 펌웨어 회귀를 포함해 0 failures로 통과한다
-- [ ] `docs/ui-glossary.md`에 신규/변경된 UI 컴포넌트·라벨·상태(`Testbed` 인렛/S2/ECU 상태·E2E 결함 주입기, `DiagnosticsDrawer` **CAN-FD / E2E 모니터 탭**)를 누락 없이 최신화한다
-- [ ] `npm run playtest -- start --seed-stage <id>`로 신규·개정 스테이지 진입을 확인하고 `playtest-charge-craft` 스킬을 통해 6축 평가 및 인게임 자족(Zero-Outside-Knowledge) 감사 통과를 확인한다
+- [x] `npm run typecheck` 및 `npm run test:all`이 `0-1 ~ ch5-cert`(+ `B1~B4`) 전체 골든 펌웨어 회귀를 포함해 0 failures로 통과한다
+- [x] `docs/ui-glossary.md`에 신규/변경된 UI 컴포넌트·라벨·상태(`Testbed` 인렛/S2/ECU 상태·E2E 결함 주입기, `DiagnosticsDrawer` **CAN-FD / E2E 모니터 탭**)를 누락 없이 최신화한다
+- [x] `npm run playtest -- start --seed-stage <id>`로 신규·개정 스테이지 진입을 확인하고 `playtest-charge-craft` 스킬을 통해 6축 평가 및 인게임 자족(Zero-Outside-Knowledge) 감사 통과를 확인한다
