@@ -1746,7 +1746,7 @@ export class Plc0Peripheral implements MmioDevice {
   }
 
   private readWordFromQueue<T>(
-    queue: { length: number; [0]?: T; shift(): unknown },
+    queue: T[],
     cursor: number,
     getBytes: (item: T) => Uint8Array,
   ): { word: number; nextCursor: number } {
