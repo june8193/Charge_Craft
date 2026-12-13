@@ -943,4 +943,32 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     example: 'req.ev_target_voltage_v = bms.target_voltage_01v / 10u; req.ev_target_current_a = bms.max_charge_current_01a / 10u;',
     relatedManualSectionId: 'dc-precharge-currentdemand',
   },
+  {
+    id: 'concept-dc-welding-detection',
+    title: 'WeldingDetection (<5A 개방 & <60V 안전 방전)',
+    matchPatterns: ['WeldingDetection', 'SessionStop', '무부하 종료', '잔류 전압', '<60V', '<5A'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '8-3',
+    stageIds: ['8-3'],
+    shortSummary: '충전 종료 시 전류가 5A 미만으로 감쇠한 뒤 S2와 DC 릴레이를 개방하고, WeldingDetection으로 잔류 전압이 60V 미만으로 방전됨을 확인한 후에만 인렛 잠금을 해제하는 고전압 안전 절차입니다.',
+    analogy: '고압선 스위치를 끄기 전에 전류가 0에 가까운지 확인하고, 커패시터가 감전 안전 전압(60V 미만)까지 방전된 뒤에야 덮개를 여는 것과 같습니다.',
+    inGameContext:
+      'PowerDelivery(Stop) 후 I < 5A 확인 → S2 OFF & DcRelayReq=OPEN → WeldingDetectionRes < 60V 확인 후 INLET_LOCK_CMD=0 → SessionStop 순서로 종료하세요. 융착(≥60V 지속) 시 잠금 유지 및 Fault Latch에 진입합니다.',
+    example: 'if (wd_res.evse_present_voltage_v < 60u) { GPIO->BSRR = (1u << (16 + 3)); /* UNLOCK */ }',
+    relatedManualSectionId: 'dc-welding-emergency-shutdown',
+  },
+  {
+    id: 'concept-dc-emergency-shutdown',
+    title: 'DC 고전압 비상 차단 (<50ms) & 영구 Fault Latch',
+    matchPatterns: ['비상 차단', '<50ms', 'Fault Latch', '과온도', 'E2E 동결'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '8-3',
+    stageIds: ['8-3'],
+    shortSummary: 'DC 급속충전 중 CAN-FD E2E AC 동결·CRC 오류, CP 상실, 인렛 과온도(>85°C) 발생 시 50ms 이내에 S2·DC 릴레이·TCP를 차단하고 하드웨어 리셋 전까지 영구 Fault Latch를 유지하는 페일세이프입니다.',
+    analogy: '화재나 단선 감지 시 즉시 메인 차단기를 내리고 수동 복구(전원 리셋) 전까지는 재가동을 원천 봉쇄하는 비상 정지 버튼과 같습니다.',
+    inGameContext:
+      '결함 해제(온도 정상화·CAN 복구 등) 후에도 FAULT_LED ON과 S2/DcRelayReq OPEN을 하드웨어 리셋 전까지 영구 유지해야 합니다.',
+    example: 'if (fault_latched) { GPIO->BSRR = (1u << 16) | (1u << 17) | (1u << 2); }',
+    relatedManualSectionId: 'dc-welding-emergency-shutdown',
+  },
 ];

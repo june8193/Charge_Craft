@@ -375,6 +375,8 @@ export class SimulationSession {
   private seccSdpEnabled = false;
   private readonly seccV2g = new SeccV2gModel();
   private seccV2gEnabled = false;
+  private lastS2SwitchOn = false;
+  private lastInletLockCmdOn = false;
   private readonly ringRecordInput: SnapshotRecordInput = {
     cycleCount: 0,
     pc: 0,
@@ -407,6 +409,19 @@ export class SimulationSession {
 
   constructor() {
     this.peripherals.setOnGpioWrite(() => {
+      const pins = this.peripherals.getTestbedPins();
+      const s2On = Boolean(pins.s2SwitchOn);
+      const lockCmdOn = Boolean(pins.inletLockCmdOn);
+      if (this.seccV2gEnabled) {
+        if (this.lastS2SwitchOn && !s2On) {
+          this.seccV2g.evaluatePowerTeardown(true);
+        }
+        if (this.lastInletLockCmdOn && !lockCmdOn) {
+          this.seccV2g.evaluateInletUnlock();
+        }
+      }
+      this.lastS2SwitchOn = s2On;
+      this.lastInletLockCmdOn = lockCmdOn;
       this.handleSignalChange(SNAPSHOT_REASON_GPIO);
     });
     this.peripherals.setOnCpVoltageChange((cycle, cpMv, ppMv) => {
@@ -433,6 +448,9 @@ export class SimulationSession {
           const canState = this.vehicleCanBus.getState();
           if (wasRelayOpen && canState.evccBmsCmd?.dcRelayReq) {
             this.seccV2g.evaluateDcRelayClose(canState.bms.packVoltage01V / 10);
+          }
+          if (!wasRelayOpen && canState.evccBmsCmd && !canState.evccBmsCmd.dcRelayReq) {
+            this.seccV2g.evaluatePowerTeardown(true);
           }
         }
       }
@@ -661,6 +679,8 @@ export class SimulationSession {
     this.seccSlac.reset();
     this.seccSdp.reset();
     this.seccV2g.reset();
+    this.lastS2SwitchOn = false;
+    this.lastInletLockCmdOn = false;
     if (this.seccSlacEnabled) {
       this.peripherals.setPlcLinkUp(false);
     }
@@ -807,6 +827,8 @@ export class SimulationSession {
     this.seccSlac.reset();
     this.seccSdp.reset();
     this.seccV2g.reset();
+    this.lastS2SwitchOn = false;
+    this.lastInletLockCmdOn = false;
     this.peripherals.setPlcLinkUp(!enabled);
   }
 
@@ -826,6 +848,8 @@ export class SimulationSession {
     this.seccSdpEnabled = enabled;
     this.seccSdp.reset();
     this.seccV2g.reset();
+    this.lastS2SwitchOn = false;
+    this.lastInletLockCmdOn = false;
   }
 
   setSeccSdpFaults(patch: Partial<SeccSdpFaultConfig>): void {
@@ -839,6 +863,8 @@ export class SimulationSession {
   setSeccV2gEnabled(enabled: boolean): void {
     this.seccV2gEnabled = enabled;
     this.seccV2g.reset();
+    this.lastS2SwitchOn = false;
+    this.lastInletLockCmdOn = false;
   }
 
   setSeccV2gFaults(patch: Partial<SeccV2gFaultConfig>): void {
@@ -1447,6 +1473,18 @@ export class SimulationSession {
 
   private pumpSeccV2gResponses(): void {
     if (!this.seccV2gEnabled) return;
+    this.seccV2g.tick(this.core.cycleCount);
+    const seccState = this.seccV2g.getState();
+    if (
+      this.vehicleCanBusEnabled &&
+      (seccState.phase === 'CURRENT_DEMAND' ||
+        seccState.phase === 'POWER_DELIVERY_STOPPED' ||
+        seccState.phase === 'WELDING_DETECTION')
+    ) {
+      this.vehicleCanBus.setBmsStatus({
+        packCurrent01A: Math.round(seccState.dcBusCurrentA * 10),
+      });
+    }
     const due = this.seccV2g.popReadyResponses(this.core.cycleCount);
     for (const rx of due) {
       this.deliverV2gTcpRx(rx, this.core.cycleCount);

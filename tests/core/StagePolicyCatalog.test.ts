@@ -93,6 +93,14 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       buildMode: 'makefile_ssot',
       verifyKind: 'makefile',
     });
+
+    expect(getStagePolicy('8-3')).toMatchObject({
+      chapterId: 'ch8',
+      rank: 38,
+      regressionGroup: 'ch8',
+      buildMode: 'makefile_ssot',
+      verifyKind: 'makefile',
+    });
   });
 
   it('normalizes legacy aliases, whitespace, and case when resolving policies', () => {

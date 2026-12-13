@@ -32,6 +32,7 @@ import {
   getVehicleCanDataId,
   stampE2eProfile5Frame,
   type VehicleCanE2eFaultConfig,
+  type VcuStatusSignals,
 } from './VehicleCanBusModel';
 import {
   buildVerificationScenarioResults,
@@ -70,6 +71,7 @@ export interface PhysicalPinInputState {
   }[];
   canBusOff?: boolean;
   vehicleCanBusEnabled?: boolean;
+  vcuStatusPatch?: Partial<VcuStatusSignals>;
   bmsStatusPatch?: Partial<BmsStatusSignals>;
   vehicleCanE2eFaults?: VehicleCanE2eFaultConfig;
   seccSlacEnabled?: boolean;
@@ -129,6 +131,8 @@ export interface PhysicalPinObservation {
   seccV2gDcBusVoltageV?: number;
   seccV2gDcBusCurrentA?: number;
   seccV2gPrematureDcRelayClose?: boolean;
+  seccV2gHotRelayOpen?: boolean;
+  seccV2gPrematureInletUnlock?: boolean;
   bmsDcRelayState?: BmsDcRelayState;
   seccV2gIsolationStatus?: SeccIsolationStatusLabel;
   seccV2gPhase?: SeccV2gPhase;
@@ -2686,6 +2690,228 @@ const STAGE_8_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   makeCh6AcNonRegressionScenario(3, 'dc-precharge-currentdemand'),
 ];
 
+function makeCh8DcChargingStep(seccV2gFaults?: Partial<SeccV2gFaultConfig>): PhysicalPinStep {
+  return {
+    inputs: {
+      powerReset: true,
+      seccSlacEnabled: true,
+      seccSdpEnabled: true,
+      seccV2gEnabled: true,
+      ...(seccV2gFaults ? { seccV2gFaults } : {}),
+      vehicleCanBusEnabled: true,
+      bmsStatusPatch: {
+        dcRelayState: 0,
+        packVoltage01V: 3800,
+        targetVoltage01V: 4000,
+        maxChargeCurrent01A: 800,
+      },
+      evccInletMode: true,
+      evState: 'B',
+      evseCpDutyPermille: 50,
+      ppState: '32A',
+      tempC: 30,
+      diodeShort: false,
+      inletLockStall: false,
+    },
+    runCycles: 12_000_000,
+    observe: {
+      inletLocked: true,
+      s2SwitchOn: true,
+      faultLedOn: false,
+      seccV2gPhase: 'CURRENT_DEMAND',
+      seccV2gPrematureDcRelayClose: false,
+      bmsDcRelayState: 1,
+    },
+  };
+}
+
+const STAGE_8_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: '정상 무부하 종료 (<5A 개방 · WeldingDetection <60V 방전 언락 · SessionStop)',
+    summary:
+      'PowerDelivery(Stop) 후 전류가 5A 미만으로 감쇠한 뒤에 S2와 BMS 릴레이를 개방하고, WeldingDetection에서 V_bus < 60V 방전을 확인한 후에만 인렛 잠금을 해제하고 SessionStop을 완료해야 합니다.',
+    manualSectionId: 'dc-welding-emergency-shutdown',
+    steps: [
+      makeCh8DcChargingStep(),
+      {
+        inputs: {
+          vcuStatusPatch: { chargePermission: false },
+        },
+        runCycles: 4_000_000,
+        observe: {
+          s2SwitchOn: false,
+          bmsDcRelayState: 0,
+          inletLocked: false,
+          faultLedOn: false,
+          seccV2gHotRelayOpen: false,
+          seccV2gPrematureInletUnlock: false,
+          seccV2gTcpClosedCleanly: true,
+        },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: 'DC 컨택터 융착(≥60V 지속) 시 인렛 잠금 유지 및 Fault Latch',
+    summary:
+      'WeldingDetection 중 DC 컨택터 융착으로 V_bus ≥ 60V가 지속되면 인렛 잠금을 절대 해제하지 않고(LOCKED 유지) FAULT_LED를 점등하며 영구 Fault Latch로 진입해야 합니다.',
+    manualSectionId: 'dc-welding-emergency-shutdown',
+    steps: [
+      makeCh8DcChargingStep({ dcContactorWeld: true }),
+      {
+        inputs: {
+          vcuStatusPatch: { chargePermission: false },
+        },
+        runCycles: 25_000_000,
+        observe: {
+          s2SwitchOn: false,
+          bmsDcRelayState: 0,
+          inletLocked: true,
+          faultLedOn: true,
+          seccV2gPrematureInletUnlock: false,
+          seccV2gTcpClosedCleanly: true,
+        },
+      },
+    ],
+  },
+  {
+    id: 3,
+    name: '충전 중 CAN-FD E2E AC 동결 시 <50 ms 비상 차단 & 영구 Fault Latch',
+    summary:
+      'CurrentDemand 충전 중 BMS_Status(0x120) E2E Alive Counter가 동결되면 50 ms 이내에 S2·DC 릴레이·TCP를 차단하고 결함 해제 후에도 영구 Fault Latch를 유지해야 합니다.',
+    manualSectionId: 'dc-welding-emergency-shutdown',
+    steps: [
+      makeCh8DcChargingStep(),
+      {
+        inputs: {
+          vehicleCanE2eFaults: { freezeAc: true, targetCanId: 0x120 },
+        },
+        runCycles: 500_000,
+        observe: {
+          s2SwitchOn: false,
+          bmsDcRelayState: 0,
+          faultLedOn: true,
+          seccV2gTcpClosedCleanly: true,
+        },
+      },
+      {
+        inputs: {
+          vehicleCanE2eFaults: { freezeAc: false, targetCanId: 0x120 },
+        },
+        runCycles: 1_000_000,
+        observe: {
+          s2SwitchOn: false,
+          bmsDcRelayState: 0,
+          faultLedOn: true,
+        },
+      },
+    ],
+  },
+  {
+    id: 4,
+    name: '충전 중 CAN-FD E2E CRC 오류 시 <50 ms 비상 차단 & 영구 Fault Latch',
+    summary:
+      'CurrentDemand 충전 중 BMS_Status(0x120) E2E CRC 오류가 주입되면 50 ms 이내에 비상 차단하고 결함 해제 후에도 영구 Fault Latch를 유지해야 합니다.',
+    manualSectionId: 'dc-welding-emergency-shutdown',
+    steps: [
+      makeCh8DcChargingStep(),
+      {
+        inputs: {
+          vehicleCanE2eFaults: { corruptCrc: true, targetCanId: 0x120 },
+        },
+        runCycles: 500_000,
+        observe: {
+          s2SwitchOn: false,
+          bmsDcRelayState: 0,
+          faultLedOn: true,
+          seccV2gTcpClosedCleanly: true,
+        },
+      },
+      {
+        inputs: {
+          vehicleCanE2eFaults: { corruptCrc: false, targetCanId: 0x120 },
+        },
+        runCycles: 1_000_000,
+        observe: {
+          s2SwitchOn: false,
+          bmsDcRelayState: 0,
+          faultLedOn: true,
+        },
+      },
+    ],
+  },
+  {
+    id: 5,
+    name: '충전 중 CP 상실 시 <50 ms 비상 차단 & 영구 Fault Latch',
+    summary:
+      'CurrentDemand 충전 중 CP 신호가 상실(State A)되면 50 ms 이내에 비상 차단하고 CP 복구 후에도 영구 Fault Latch를 유지해야 합니다.',
+    manualSectionId: 'dc-welding-emergency-shutdown',
+    steps: [
+      makeCh8DcChargingStep(),
+      {
+        inputs: {
+          evState: 'A',
+          evseCpDutyPermille: 0,
+        },
+        runCycles: 500_000,
+        observe: {
+          s2SwitchOn: false,
+          bmsDcRelayState: 0,
+          faultLedOn: true,
+          seccV2gTcpClosedCleanly: true,
+        },
+      },
+      {
+        inputs: {
+          evState: 'B',
+          evseCpDutyPermille: 50,
+        },
+        runCycles: 1_000_000,
+        observe: {
+          s2SwitchOn: false,
+          bmsDcRelayState: 0,
+          faultLedOn: true,
+        },
+      },
+    ],
+  },
+  {
+    id: 6,
+    name: '충전 중 인렛 과온도(>85°C) 시 <50 ms 비상 차단 & 영구 Fault Latch',
+    summary:
+      'CurrentDemand 충전 중 인렛 온도가 85°C를 초과하면 50 ms 이내에 비상 차단하고 온도 정상화 후에도 영구 Fault Latch를 유지해야 합니다.',
+    manualSectionId: 'dc-welding-emergency-shutdown',
+    steps: [
+      makeCh8DcChargingStep(),
+      {
+        inputs: {
+          tempC: 92,
+        },
+        runCycles: 500_000,
+        observe: {
+          s2SwitchOn: false,
+          bmsDcRelayState: 0,
+          faultLedOn: true,
+          seccV2gTcpClosedCleanly: true,
+        },
+      },
+      {
+        inputs: {
+          tempC: 30,
+        },
+        runCycles: 1_000_000,
+        observe: {
+          s2SwitchOn: false,
+          bmsDcRelayState: 0,
+          faultLedOn: true,
+        },
+      },
+    ],
+  },
+  makeCh6AcNonRegressionScenario(7, 'dc-welding-emergency-shutdown'),
+];
+
 function makeB5BurstFrame(seq: number): { data: number[] } {
   const data = new Array<number>(60).fill(0);
   data[12] = 0x88;
@@ -2844,6 +3070,9 @@ export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalP
   if (normalized === '8-2') {
     return STAGE_8_2_PHYSICAL_SCENARIOS;
   }
+  if (normalized === '8-3') {
+    return STAGE_8_3_PHYSICAL_SCENARIOS;
+  }
   return DEFAULT_CH3_PHYSICAL_SCENARIOS;
 }
 
@@ -2905,6 +3134,9 @@ function applyPhysicalInputs(session: SimulationSession, inputs?: PhysicalPinInp
   }
   if (inputs.bmsStatusPatch !== undefined) {
     session.setVehicleBmsStatus(inputs.bmsStatusPatch);
+  }
+  if (inputs.vcuStatusPatch !== undefined) {
+    session.setVehicleVcuStatus(inputs.vcuStatusPatch);
   }
   if (inputs.vehicleCanE2eFaults !== undefined) {
     session.setVehicleCanE2eFaults(inputs.vehicleCanE2eFaults);
@@ -3122,6 +3354,24 @@ function checkObservation(
       return {
         ok: false,
         mismatch: `±20V 매칭 전 BMS DC 릴레이 조기 투입(돌입 아크) 감지=${actualPremature}, 기대값=${observe.seccV2gPrematureDcRelayClose}`,
+      };
+    }
+  }
+  if (observe.seccV2gHotRelayOpen !== undefined) {
+    const actualHotOpen = snap.seccV2gState?.hotRelayOpen ?? false;
+    if (actualHotOpen !== observe.seccV2gHotRelayOpen) {
+      return {
+        ok: false,
+        mismatch: `I≥5A 활선 개방(S2/DC 릴레이 조기 개방) 감지=${actualHotOpen}, 기대값=${observe.seccV2gHotRelayOpen}`,
+      };
+    }
+  }
+  if (observe.seccV2gPrematureInletUnlock !== undefined) {
+    const actualUnlock = snap.seccV2gState?.prematureInletUnlock ?? false;
+    if (actualUnlock !== observe.seccV2gPrematureInletUnlock) {
+      return {
+        ok: false,
+        mismatch: `V_bus≥60V 조기 인렛 언락 감지=${actualUnlock}, 기대값=${observe.seccV2gPrematureInletUnlock}`,
       };
     }
   }

@@ -2513,6 +2513,62 @@ uint16_t req_a = (uint16_t)(bms.max_charge_current_01a / 10u);`,
     ],
   },
   {
+    id: 'dc-welding-emergency-shutdown',
+    tabId: 'iec',
+    title: 'DC 무부하 종료 (<5A) · WeldingDetection (<60V) & 비상 차단 (<50ms)',
+    unlocked: false,
+    unlockedFromStage: '8-3',
+    unlockMilestone: 'Stage 8-3 진입 시 해금',
+    summary:
+      'DC 급속충전 정상 종료 시 전류 < 5A 감쇠 후 릴레이 개방, WeldingDetection(< 60V 방전 확인 후 언락), SessionStop 순서 및 충전 중 E2E·CP·과온도(< 50ms) 비상 차단과 영구 Fault Latch 규격입니다.',
+    keywords: ['weldingdetection', 'sessionstop', '<5a', '<60v', '<50ms', 'fault latch', '비상 차단', '8-3'],
+    paragraphs: [
+      '왜 <5A 무부하 개방과 <60V 방전 후 인렛 언락이 필수인가? 수십~수백 암페어가 흐르는 상태에서 S2나 DC 릴레이를 열면(활선 개방) 고에너지 직류 아크가 발생해 접점이 융착됩니다. 또한 커패시터에 60V 이상의 고전압이 남아 있을 때 커넥터 인렛 잠금을 해제하면 감전 위험이 발생합니다(IEC 61851-23 / ISO 15118-2).',
+      '정상 종료 타임라인: (1) VCU_Status.ChargePermission == 0 또는 BMS 종료 조건 시 PowerDeliveryReq(charge_progress = 1 Stop)를 송신합니다. (2) BMS_Status.PackCurrent(< 50, 즉 < 5.0 A) 또는 CurrentDemandRes(0A)로 I < 5 A 감쇠를 확인한 **뒤에만** S2 OFF 및 EVCC_BMS_Cmd.DcRelayReq = OPEN(0)을 인가합니다. (3) WeldingDetectionReq/Res를 반복하며 evse_present_voltage_v < 60 V 확인 후에만 INLET_LOCK_CMD = 0(언락) 및 SessionStopReq(charging_session = 0 Terminate) → TCP CLOSE로 종료합니다. 만약 컨택터 융착으로 V_bus ≥ 60 V가 지속(1.5 s 초과)되면 인렛 잠금을 유지(LOCKED)하고 FAULT_LED ON · 영구 Fault Latch로 진입합니다.',
+      '<50 ms 비상 차단 & 영구 Fault Latch: DC 전력 공급(PreCharge 이후) 중 CAN-FD E2E AC 동결·CRC 오류(연속 2회 이상 또는 E2E fail-safe), CP 상실(pos_mv < 4800), 인렛 과온도(INLET_TEMP > 85 °C, ADC0 CH3 > 2200)가 발생하면 **50 ms 이내**에 S2 OFF, EVCC_BMS_Cmd.DcRelayReq = OPEN(0), FAULT_LED ON, TCP CLOSE를 수행하고 하드웨어 전원 리셋 전까지 영구 Fault Latch를 유지해야 합니다.',
+      'EXI 메시지 바이트 레이아웃 (<v2g_exi.h>): PowerDeliveryReq(14B: [0]=0x80, [1]=0x80, [2..9]=SessionID, [10]=charge_progress 0=Start/1=Stop) | WeldingDetectionReq(13B: [0]=0x80, [1]=0xA0, [2..9]=SessionID, [10]=dc_ev_ready, [11]=err, [12]=soc) | WeldingDetectionRes(15B: [10]=rc, [11]=iso, [12]=status, [13..14]=evse_present_voltage_v BE) | SessionStopReq(11B: [0]=0x80, [1]=0xB0, [2..9]=SessionID, [10]=charging_session).',
+    ],
+    mermaidDiagrams: [
+      {
+        label: '8-3 정상 무부하 종료(<5A · <60V) & 비상 차단(<50ms) 시퀀스',
+        code: `sequenceDiagram
+    participant EVCC as EVCC (MCU)
+    participant SECC as SECC (PLC)
+    participant BMS as BMS (CAN-FD)
+    Note over EVCC,BMS: 정상 종료 (VCU ChargePermission=0)
+    EVCC->>SECC: PowerDeliveryReq(Stop=1)
+    SECC-->>EVCC: PowerDeliveryRes(OK)
+    Note over EVCC,BMS: I < 5A 감쇠 대기 (활선 개방 금지!)
+    EVCC->>BMS: EVCC_BMS_Cmd(DcRelayReq=OPEN) + S2 OFF
+    loop V_bus >= 60V (융착 감시)
+        EVCC->>SECC: WeldingDetectionReq
+        SECC-->>EVCC: WeldingDetectionRes(EVSEPresentV)
+    end
+    alt V_bus < 60V 정상 방전
+        Note over EVCC: INLET_LOCK_CMD = 0 (안전 언락)
+        EVCC->>SECC: SessionStopReq(Terminate=0)
+        SECC-->>EVCC: SessionStopRes(OK)
+    else V_bus >= 60V 지속 (컨택터 융착)
+        Note over EVCC: 인렛 잠금 유지 + FAULT_LED + 영구 Fault Latch
+    end`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: '무부하 개방(<5A) 및 <60V 안전 언락 판정',
+        code: `/* 1) PowerDelivery(Stop) 후 I < 5A 확인 뒤에만 개방 */
+if (bms.pack_current_01a < 50 && bms.pack_current_01a > -50) {
+  GPIO->BSRR = (1u << 16); /* S2 OFF */
+  /* EVCC_BMS_Cmd(DcRelayReq = 0 OPEN) 송신 */
+}
+/* 2) WeldingDetectionRes에서 V_bus < 60V 확인 후에만 언락 */
+if (wd_res.evse_present_voltage_v < 60u) {
+  GPIO->BSRR = (1u << (16 + 3)); /* INLET_LOCK_CMD = 0 */
+}`,
+      },
+    ],
+  },
+  {
     id: 'c-ringbuf-isr-guide',
     tabId: 'c-guide',
     title: '⭐ B5. 패킷 링버퍼 & 인터럽트 경쟁 조건(Race Condition)',
@@ -4963,6 +5019,64 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  '8-3': {
+    id: '8-3',
+    chapterId: 'ch8',
+    title: '8-3. 무부하 종료(<5A) · WeldingDetection & 비상 차단',
+    starterFiles: {},
+    functionStub: '',
+    defaultManualSectionId: 'dc-welding-emergency-shutdown',
+    intro: {
+      headline: '고전압 안전 종료: <5A 무부하 개방, WeldingDetection(<60V) & <50ms 비상 차단',
+      oneLiner: '전류 < 5A 감쇠 후 릴레이 개방, WeldingDetection < 60V 방전 확인 후 언락, 충전 중 결함 시 50ms 이내 비상 차단 및 영구 Fault Latch를 구현합니다.',
+      bullets: [
+        'PowerDelivery(Stop) 후 I < 5A 확인 전 S2·BMS 릴레이 개방 금지 (활선 개방 차단)',
+        'WeldingDetection으로 V_bus < 60V 확인 후에만 INLET_LOCK_CMD = 0 및 SessionStop 완료 (융착 시 잠금 유지)',
+        'CAN-FD E2E AC 동결·CRC 오류, CP 상실, 인렛 과온도(>85°C) 주입 시 <50ms 내 차단 및 영구 Fault Latch',
+      ],
+      goal: '정상 무부하 종료와 <50ms 고전압 비상 차단 · 영구 Fault Latch를 완결하세요.',
+    },
+    briefing: {
+      context:
+        '8-2에서 ±20V PreCharge와 CurrentDemand 실시간 충전을 구현했습니다. 이제 안전하게 충전을 끝내는 절차(I < 5A 무부하 개방 → WeldingDetection < 60V 방전 확인 후 인렛 언락 → SessionStop)와, 충전 중 치명적 결함 발생 시 50ms 이내에 전력을 차단하고 영구 Fault Latch로 잠그는 보호 로직을 완성해야 합니다.',
+      summary:
+        'PowerDelivery(Stop) 후 전류 < 5A 확인 → S2 OFF & DcRelayReq = OPEN → WeldingDetection(< 60V 방전 확인 후 언락) → SessionStop을 구현하고, 컨택터 융착(≥60V 지속) 및 E2E/CP/과온도 결함 시 <50ms 비상 차단과 영구 Fault Latch를 유지하세요.',
+      constraints: [
+        'I ≥ 5A 상태에서 S2 OFF 또는 DcRelayReq = OPEN 인가 시 활선 개방으로 즉시 FAIL',
+        'HV_BUS_VOLT ≥ 60V 상태에서 INLET_LOCK_CMD = 0 조기 언락 시 즉시 FAIL (컨택터 융착 시 잠금 유지 필수)',
+        '충전 중 CAN-FD E2E AC 동결·CRC 오류(연속 2회), CP 상실, 인렛 과온도(>85°C) 발생 시 <50ms 내 S2 OFF·릴레이 OPEN·FAULT_LED ON 및 하드웨어 리셋 전까지 영구 Fault Latch 유지',
+      ],
+    },
+    checklist: [
+      { id: '8-3-no-load-open', label: 'PowerDelivery(Stop) 후 I < 5A 감쇠 확인 뒤 S2·DC 릴레이 개방' },
+      { id: '8-3-welding-unlock', label: 'WeldingDetection V_bus < 60V 확인 후 인렛 언락 & SessionStop 완료' },
+      { id: '8-3-contactor-weld', label: 'DC 컨택터 융착(≥60V 지속) 시 인렛 잠금 유지 & Fault Latch' },
+      { id: '8-3-emergency-50ms', label: 'E2E AC 동결·CRC 오류·CP 상실·과온도 시 <50ms 차단 & 영구 Fault Latch' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 왜 <5A와 <60V를 순서대로 확인해야 하나요?',
+        penalty: 0,
+        manualSectionId: 'dc-welding-emergency-shutdown',
+        body: '고전류가 흐를 때 S2나 DC 릴레이를 열면 아크로 접점이 손상되고, 버스에 60V 이상이 남아 있을 때 인렛 잠금을 풀면 감전 위험이 생깁니다. 반드시 PowerDelivery(Stop) → I < 5A 확인 → S2/릴레이 OPEN → WeldingDetection(<60V) → 인렛 언락 → SessionStop 순서를 지키세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: <50ms 비상 차단 조건과 E2E 오류 임계치',
+        penalty: 0,
+        manualSectionId: 'dc-welding-emergency-shutdown',
+        body: 'BMS_Status(0x120)는 20ms 주기로 수신됩니다. 50ms 이내에 차단을 완료하려면 e2e_p5_check 연속 오류 2회(err_count >= 2) 시 즉시 E2E failsafe를 선언하고, CP 상실(pos_mv < 4800) 또는 인렛 과온도(ADC0 CH3 > 2200, 즉 >85°C) 감지 시 즉시 S2 OFF · DcRelayReq=0 · FAULT_LED ON · TCP CLOSE를 수행하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 영구 Fault Latch & 컨택터 융착 방어',
+        penalty: 0,
+        manualSectionId: 'dc-welding-emergency-shutdown',
+        body: 'static bool s_fault_latch = false;를 두고 비상 차단이나 컨택터 융착(WeldingDetection 중 1.5s 이상 V_bus >= 60V 지속) 시 true로 래치하세요. 래치된 뒤에는 결함이 해제되더라도 S2 OFF, DcRelayReq=0, FAULT_LED ON을 하드웨어 리셋 전까지 유지해야 합니다.',
+      },
+    ],
+  },
 };
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
@@ -5065,6 +5179,7 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
     nodes: [
       { id: '8-1', title: '8-1. 🔒 인렛 잠금 & 500V CableCheck', chapterId: 'ch8', unlockMilestone: 'Ch 7 인증 시 해금', requires: ['ch7-cert'] },
       { id: '8-2', title: '8-2. ⚡ PreCharge(±20V) & CurrentDemand', chapterId: 'ch8', unlockMilestone: '8-1 클리어 시 해금', requires: ['8-1'] },
+      { id: '8-3', title: '8-3. 🛡️ 무부하 종료(<5A) · WeldingDetection & 비상 차단', chapterId: 'ch8', unlockMilestone: '8-2 클리어 시 해금', requires: ['8-2'] },
     ],
   },
 ];

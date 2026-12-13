@@ -21,8 +21,12 @@ import {
   V2G_MSG_SERVICE_DISCOVERY_RES,
   V2G_MSG_SESSION_SETUP_REQ,
   V2G_MSG_SESSION_SETUP_RES,
+  V2G_MSG_SESSION_STOP_REQ,
+  V2G_MSG_SESSION_STOP_RES,
   V2G_MSG_SUPPORTED_APP_PROTOCOL_REQ,
   V2G_MSG_SUPPORTED_APP_PROTOCOL_RES,
+  V2G_MSG_WELDING_DETECTION_REQ,
+  V2G_MSG_WELDING_DETECTION_RES,
   V2G_PAYMENT_EIM,
   V2G_PROC_FINISHED,
   V2G_PROC_ONGOING,
@@ -355,6 +359,158 @@ describe('SeccV2gModel (ISO 15118-2 EIM Responder)', () => {
     }
     expect(secc.getState().dcBusVoltageV).toBeLessThan(360);
     expect(Math.abs(secc.getState().dcBusVoltageV - 380)).toBeGreaterThan(20);
+  });
+
+  it('decays current <5A on PowerDelivery(Stop), discharges <60V in WeldingDetection, and completes SessionStop', () => {
+    const secc = new SeccV2gModel();
+    secc.onTcpConnect(0);
+    const sapReq = wrapV2gtp(new Uint8Array([V2G_EXI_HEADER_BYTE, V2G_MSG_SUPPORTED_APP_PROTOCOL_REQ, 1, 2, 0, 1, 0, 0, 0, 1]));
+    secc.handleEvccTcpPayload(sapReq, 100);
+    const ssRes = secc.handleEvccTcpPayload(wrapV2gtp(new Uint8Array([V2G_EXI_HEADER_BYTE, V2G_MSG_SESSION_SETUP_REQ, 2, 0xcc, 0, 0, 0, 1])), 200);
+    const sid = ssRes[0]!.slice(10, 18);
+    const makeReq = (msgType: number, len: number): Uint8Array => {
+      const exi = new Uint8Array(len);
+      exi[0] = V2G_EXI_HEADER_BYTE;
+      exi[1] = msgType;
+      exi.set(sid, 2);
+      return exi;
+    };
+    secc.handleEvccTcpPayload(wrapV2gtp(makeReq(V2G_MSG_SERVICE_DISCOVERY_REQ, 12)), 300);
+    const pss = makeReq(V2G_MSG_PAYMENT_SERVICE_SEL_REQ, 13);
+    pss[10] = V2G_PAYMENT_EIM;
+    pss[12] = 1;
+    secc.handleEvccTcpPayload(wrapV2gtp(pss), 400);
+    secc.handleEvccTcpPayload(wrapV2gtp(makeReq(V2G_MSG_AUTHORIZATION_REQ, 11)), 500);
+    const cpd = makeReq(V2G_MSG_CHARGE_PARAM_DISCOVERY_REQ, 17);
+    cpd[10] = V2G_ETM_DC_EXTENDED;
+    secc.handleEvccTcpPayload(wrapV2gtp(cpd), 600);
+    const ccReq = makeReq(V2G_MSG_CABLE_CHECK_REQ, 13);
+    ccReq[10] = 1;
+    secc.handleEvccTcpPayload(wrapV2gtp(ccReq), 700);
+    secc.handleEvccTcpPayload(wrapV2gtp(ccReq), 800);
+
+    const pcReq = makeReq(V2G_MSG_PRE_CHARGE_REQ, 17);
+    pcReq[10] = 1;
+    pcReq[13] = 0x01;
+    pcReq[14] = 0x7c; // 380V
+    for (let i = 0; i < 4; i += 1) {
+      secc.handleEvccTcpPayload(wrapV2gtp(pcReq), 900 + i * 100);
+    }
+    const pdStart = makeReq(V2G_MSG_POWER_DELIVERY_REQ, 14);
+    pdStart[10] = 0; // Start
+    secc.handleEvccTcpPayload(wrapV2gtp(pdStart), 1400);
+
+    const cdReq = makeReq(V2G_MSG_CURRENT_DEMAND_REQ, 22);
+    cdReq[10] = 1;
+    cdReq[13] = 0x01;
+    cdReq[14] = 0x90; // 400V
+    cdReq[15] = 0x00;
+    cdReq[16] = 0x50; // 80A
+    secc.handleEvccTcpPayload(wrapV2gtp(cdReq), 1500);
+    expect(secc.getState().dcBusCurrentA).toBe(80);
+
+    // PowerDelivery(Stop = 1)
+    const pdStop = makeReq(V2G_MSG_POWER_DELIVERY_REQ, 14);
+    pdStop[10] = 1; // Stop
+    const pdStopRes = secc.handleEvccTcpPayload(wrapV2gtp(pdStop), 2000);
+    expect(pdStopRes[0]![9]).toBe(V2G_MSG_POWER_DELIVERY_RES);
+    expect(pdStopRes[0]![18]).toBe(V2G_RC_OK);
+    expect(secc.getState().phase).toBe('POWER_DELIVERY_STOPPED');
+    // Current should not drop to 0 instantaneously
+    expect(secc.getState().dcBusCurrentA).toBeGreaterThanOrEqual(5);
+
+    // Advance 50ms (500,000 cycles) -> current decays < 5A
+    secc.tick(2000 + 500_000);
+    expect(secc.getState().dcBusCurrentA).toBeLessThan(5);
+
+    // WeldingDetectionReq -> voltage discharges < 60V over time
+    const wdReq = makeReq(V2G_MSG_WELDING_DETECTION_REQ, 13);
+    wdReq[10] = 1;
+    const wdRes1 = secc.handleEvccTcpPayload(wrapV2gtp(wdReq), 600_000);
+    expect(wdRes1[0]![9]).toBe(V2G_MSG_WELDING_DETECTION_RES);
+    expect(wdRes1[0]![18]).toBe(V2G_RC_OK);
+    expect(secc.getState().phase).toBe('WELDING_DETECTION');
+
+    secc.tick(1_200_000); // +60ms
+    const wdRes2 = secc.handleEvccTcpPayload(wrapV2gtp(wdReq), 1_200_100);
+    const presentV = ((wdRes2[0]![21]! << 8) | wdRes2[0]![22]!) >>> 0;
+    expect(presentV).toBeLessThan(60);
+
+    // SessionStopReq
+    const stopReq = makeReq(V2G_MSG_SESSION_STOP_REQ, 11);
+    stopReq[10] = 0; // Terminate
+    const stopRes = secc.handleEvccTcpPayload(wrapV2gtp(stopReq), 1_300_000);
+    expect(stopRes[0]![9]).toBe(V2G_MSG_SESSION_STOP_RES);
+    expect(stopRes[0]![18]).toBe(V2G_RC_OK);
+    expect(secc.getState().phase).toBe('SESSION_STOPPED');
+  });
+
+  it('keeps HV bus >= 60V during WeldingDetection when dcContactorWeld is active, and flags hotRelayOpen / prematureInletUnlock', () => {
+    const secc = new SeccV2gModel();
+    secc.patchFaults({ dcContactorWeld: true });
+    secc.onTcpConnect(0);
+    const sapReq = wrapV2gtp(new Uint8Array([V2G_EXI_HEADER_BYTE, V2G_MSG_SUPPORTED_APP_PROTOCOL_REQ, 1, 2, 0, 1, 0, 0, 0, 1]));
+    secc.handleEvccTcpPayload(sapReq, 100);
+    const ssRes = secc.handleEvccTcpPayload(wrapV2gtp(new Uint8Array([V2G_EXI_HEADER_BYTE, V2G_MSG_SESSION_SETUP_REQ, 2, 0xcc, 0, 0, 0, 1])), 200);
+    const sid = ssRes[0]!.slice(10, 18);
+    const makeReq = (msgType: number, len: number): Uint8Array => {
+      const exi = new Uint8Array(len);
+      exi[0] = V2G_EXI_HEADER_BYTE;
+      exi[1] = msgType;
+      exi.set(sid, 2);
+      return exi;
+    };
+    secc.handleEvccTcpPayload(wrapV2gtp(makeReq(V2G_MSG_SERVICE_DISCOVERY_REQ, 12)), 300);
+    const pss = makeReq(V2G_MSG_PAYMENT_SERVICE_SEL_REQ, 13);
+    pss[10] = V2G_PAYMENT_EIM;
+    pss[12] = 1;
+    secc.handleEvccTcpPayload(wrapV2gtp(pss), 400);
+    secc.handleEvccTcpPayload(wrapV2gtp(makeReq(V2G_MSG_AUTHORIZATION_REQ, 11)), 500);
+    const cpd = makeReq(V2G_MSG_CHARGE_PARAM_DISCOVERY_REQ, 17);
+    cpd[10] = V2G_ETM_DC_EXTENDED;
+    secc.handleEvccTcpPayload(wrapV2gtp(cpd), 600);
+    const ccReq = makeReq(V2G_MSG_CABLE_CHECK_REQ, 13);
+    ccReq[10] = 1;
+    secc.handleEvccTcpPayload(wrapV2gtp(ccReq), 700);
+    secc.handleEvccTcpPayload(wrapV2gtp(ccReq), 800);
+    const pcReq = makeReq(V2G_MSG_PRE_CHARGE_REQ, 17);
+    pcReq[10] = 1;
+    pcReq[13] = 0x01;
+    pcReq[14] = 0x7c;
+    for (let i = 0; i < 4; i += 1) {
+      secc.handleEvccTcpPayload(wrapV2gtp(pcReq), 900 + i * 100);
+    }
+    const pdStart = makeReq(V2G_MSG_POWER_DELIVERY_REQ, 14);
+    pdStart[10] = 0;
+    secc.handleEvccTcpPayload(wrapV2gtp(pdStart), 1400);
+    const cdReq = makeReq(V2G_MSG_CURRENT_DEMAND_REQ, 22);
+    cdReq[10] = 1;
+    cdReq[13] = 0x01;
+    cdReq[14] = 0x90;
+    cdReq[15] = 0x00;
+    cdReq[16] = 0x50;
+    secc.handleEvccTcpPayload(wrapV2gtp(cdReq), 1500);
+
+    // Hot relay open while current >= 5A
+    secc.evaluatePowerTeardown(true);
+    expect(secc.getState().hotRelayOpen).toBe(true);
+
+    const pdStop = makeReq(V2G_MSG_POWER_DELIVERY_REQ, 14);
+    pdStop[10] = 1;
+    secc.handleEvccTcpPayload(wrapV2gtp(pdStop), 2000);
+    secc.tick(2000 + 500_000);
+
+    const wdReq = makeReq(V2G_MSG_WELDING_DETECTION_REQ, 13);
+    wdReq[10] = 1;
+    secc.handleEvccTcpPayload(wrapV2gtp(wdReq), 600_000);
+    secc.tick(2_000_000);
+    const wdRes = secc.handleEvccTcpPayload(wrapV2gtp(wdReq), 2_000_100);
+    const presentV = ((wdRes[0]![21]! << 8) | wdRes[0]![22]!) >>> 0;
+    expect(presentV).toBeGreaterThanOrEqual(300);
+
+    // Premature inlet unlock while V_bus >= 60V
+    secc.evaluateInletUnlock();
+    expect(secc.getState().prematureInletUnlock).toBe(true);
   });
 });
 

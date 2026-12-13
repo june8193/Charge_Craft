@@ -69,6 +69,9 @@ export type SeccV2gPhase =
   | 'PRE_CHARGE'
   | 'POWER_DELIVERY_STARTED'
   | 'CURRENT_DEMAND'
+  | 'POWER_DELIVERY_STOPPED'
+  | 'WELDING_DETECTION'
+  | 'SESSION_STOPPED'
   | 'FAILED'
   | 'CLOSED';
 
@@ -83,7 +86,9 @@ export type SeccV2gStepName =
   | 'CableCheck'
   | 'PreCharge'
   | 'PowerDelivery'
-  | 'CurrentDemand';
+  | 'CurrentDemand'
+  | 'WeldingDetection'
+  | 'SessionStop';
 
 export type SeccIsolationStatusLabel = 'INVALID' | 'VALID' | 'WARNING' | 'FAULT';
 
@@ -92,6 +97,7 @@ export interface SeccV2gFaultConfig {
   injectFailedResponseAt: SeccV2gStepName;
   insulationFault?: boolean;
   prechargeStall?: boolean;
+  dcContactorWeld?: boolean;
 }
 
 export interface SeccV2gState {
@@ -106,6 +112,8 @@ export interface SeccV2gState {
   dcBusVoltageV: number;
   dcBusCurrentA: number;
   prematureDcRelayClose: boolean;
+  hotRelayOpen: boolean;
+  prematureInletUnlock: boolean;
   isolationStatus: SeccIsolationStatusLabel;
   lastErrorCode: number | null;
   faults: SeccV2gFaultConfig;
@@ -131,6 +139,7 @@ function createDefaultFaults(): SeccV2gFaultConfig {
     injectFailedResponseAt: 'none',
     insulationFault: false,
     prechargeStall: false,
+    dcContactorWeld: false,
   };
 }
 
@@ -147,6 +156,8 @@ export function createDefaultSeccV2gState(): SeccV2gState {
     dcBusVoltageV: 0,
     dcBusCurrentA: 0,
     prematureDcRelayClose: false,
+    hotRelayOpen: false,
+    prematureInletUnlock: false,
     isolationStatus: 'INVALID',
     lastErrorCode: null,
     faults: createDefaultFaults(),
@@ -281,6 +292,9 @@ export class SeccV2gModel {
   private dcBusCurrentA = 0;
   private lastPreChargeTargetV = 0;
   private prematureDcRelayClose = false;
+  private hotRelayOpen = false;
+  private prematureInletUnlock = false;
+  private lastDynamicTickCycle = 0;
   private isolationStatus: SeccIsolationStatusLabel = 'INVALID';
   private lastErrorCode: number | null = null;
   private faults: SeccV2gFaultConfig = createDefaultFaults();
@@ -300,6 +314,9 @@ export class SeccV2gModel {
     this.dcBusCurrentA = 0;
     this.lastPreChargeTargetV = 0;
     this.prematureDcRelayClose = false;
+    this.hotRelayOpen = false;
+    this.prematureInletUnlock = false;
+    this.lastDynamicTickCycle = 0;
     this.isolationStatus = 'INVALID';
     this.lastErrorCode = null;
     this.delayedResponses.length = 0;
@@ -314,6 +331,53 @@ export class SeccV2gModel {
     if (this.phase !== 'PRE_CHARGE' || diffV > V2G_PRECHARGE_VOLTAGE_TOLERANCE_V) {
       this.prematureDcRelayClose = true;
     }
+  }
+
+  evaluatePowerTeardown(openingPowerPath: boolean): void {
+    if (!openingPowerPath) return;
+    if (
+      (this.phase === 'POWER_DELIVERY_STARTED' ||
+        this.phase === 'CURRENT_DEMAND' ||
+        this.phase === 'POWER_DELIVERY_STOPPED' ||
+        this.phase === 'WELDING_DETECTION') &&
+      this.dcBusCurrentA >= 5
+    ) {
+      this.hotRelayOpen = true;
+    }
+  }
+
+  evaluateInletUnlock(): void {
+    if (
+      (this.phase === 'PRE_CHARGE' ||
+        this.phase === 'POWER_DELIVERY_STARTED' ||
+        this.phase === 'CURRENT_DEMAND' ||
+        this.phase === 'POWER_DELIVERY_STOPPED' ||
+        this.phase === 'WELDING_DETECTION') &&
+      this.dcBusVoltageV >= 60
+    ) {
+      this.prematureInletUnlock = true;
+    }
+  }
+
+  tick(cycle: number): void {
+    const stepCycles = 10 * CYCLES_PER_MS;
+    if (cycle <= this.lastDynamicTickCycle) {
+      return;
+    }
+    const steps = Math.floor((cycle - this.lastDynamicTickCycle) / stepCycles);
+    if (steps <= 0) {
+      return;
+    }
+    if (this.phase === 'POWER_DELIVERY_STOPPED' && this.dcBusCurrentA > 0) {
+      this.dcBusCurrentA = Math.max(0, this.dcBusCurrentA - steps * 25);
+    } else if (this.phase === 'WELDING_DETECTION') {
+      if (this.faults.dcContactorWeld) {
+        this.dcBusVoltageV = Math.max(300, this.dcBusVoltageV);
+      } else if (this.dcBusVoltageV > 0) {
+        this.dcBusVoltageV = Math.max(0, this.dcBusVoltageV - steps * 80);
+      }
+    }
+    this.lastDynamicTickCycle += steps * stepCycles;
   }
 
   getState(): SeccV2gState {
@@ -332,6 +396,8 @@ export class SeccV2gModel {
       dcBusVoltageV: this.dcBusVoltageV,
       dcBusCurrentA: this.dcBusCurrentA,
       prematureDcRelayClose: this.prematureDcRelayClose,
+      hotRelayOpen: this.hotRelayOpen,
+      prematureInletUnlock: this.prematureInletUnlock,
       isolationStatus: this.isolationStatus,
       lastErrorCode: this.lastErrorCode,
       faults: { ...this.faults },
@@ -389,11 +455,12 @@ export class SeccV2gModel {
       return [];
     }
 
+    this.tick(cycle);
     const exi = payload.subarray(8);
     const msgType = exi[1]!;
     this.requestCount += 1;
 
-    const resExi = this.processExiRequest(msgType, exi);
+    const resExi = this.processExiRequest(msgType, exi, cycle);
     if (!resExi) {
       return [];
     }
@@ -412,7 +479,7 @@ export class SeccV2gModel {
     return [wrapped];
   }
 
-  private processExiRequest(msgType: number, exi: Uint8Array): Uint8Array | null {
+  private processExiRequest(msgType: number, exi: Uint8Array, cycle: number): Uint8Array | null {
     switch (msgType) {
       case V2G_MSG_SUPPORTED_APP_PROTOCOL_REQ: {
         if (exi.length < 10) return null;
@@ -626,7 +693,7 @@ export class SeccV2gModel {
         const isStart = exi[10]! === 0;
         const allowedPhases: readonly SeccV2gPhase[] = isStart
           ? ['PRE_CHARGE', 'POWER_DELIVERY_STARTED']
-          : ['POWER_DELIVERY_STARTED', 'CURRENT_DEMAND', 'PRE_CHARGE'];
+          : ['POWER_DELIVERY_STARTED', 'CURRENT_DEMAND', 'PRE_CHARGE', 'POWER_DELIVERY_STOPPED'];
         let rc = this.checkStep('PowerDelivery', allowedPhases, reqSid);
         if (
           rc === V2G_RC_OK &&
@@ -640,7 +707,8 @@ export class SeccV2gModel {
           if (isStart) {
             this.phase = 'POWER_DELIVERY_STARTED';
           } else {
-            this.dcBusCurrentA = 0;
+            this.phase = 'POWER_DELIVERY_STOPPED';
+            this.lastDynamicTickCycle = cycle;
           }
         }
         return this.buildDcPowerResponseHeader(V2G_MSG_POWER_DELIVERY_RES, 13, rc);
@@ -663,6 +731,47 @@ export class SeccV2gModel {
         out[17] = evTargetA >= 125 ? 1 : 0;
         out[18] = evTargetV >= 500 ? 1 : 0;
         out[19] = this.dcBusVoltageV * this.dcBusCurrentA >= 60_000 ? 1 : 0;
+        return out;
+      }
+
+      case V2G_MSG_WELDING_DETECTION_REQ: {
+        if (exi.length < 13) return null;
+        const reqSid = exi.subarray(2, 10);
+        const rc = this.checkStep(
+          'WeldingDetection',
+          ['POWER_DELIVERY_STOPPED', 'WELDING_DETECTION'],
+          reqSid,
+        );
+        if (rc === V2G_RC_OK) {
+          if (this.phase !== 'WELDING_DETECTION') {
+            this.phase = 'WELDING_DETECTION';
+            this.lastDynamicTickCycle = cycle;
+          }
+          if (this.faults.dcContactorWeld) {
+            this.dcBusVoltageV = Math.max(300, this.dcBusVoltageV);
+          }
+        }
+        const out = this.buildDcPowerResponseHeader(V2G_MSG_WELDING_DETECTION_RES, 15, rc);
+        putU16Be(out, 13, this.dcBusVoltageV);
+        return out;
+      }
+
+      case V2G_MSG_SESSION_STOP_REQ: {
+        if (exi.length < 11) return null;
+        const reqSid = exi.subarray(2, 10);
+        const rc = this.checkStep(
+          'SessionStop',
+          ['WELDING_DETECTION', 'POWER_DELIVERY_STOPPED', 'CHARGE_PARAMS_READY', 'CABLE_CHECK_FINISHED'],
+          reqSid,
+        );
+        if (rc === V2G_RC_OK) {
+          this.phase = 'SESSION_STOPPED';
+        }
+        const out = new Uint8Array(11);
+        out[0] = V2G_EXI_HEADER_BYTE;
+        out[1] = V2G_MSG_SESSION_STOP_RES;
+        out.set(this.sessionId, 2);
+        out[10] = rc;
         return out;
       }
 

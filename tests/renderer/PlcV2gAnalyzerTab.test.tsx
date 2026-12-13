@@ -171,6 +171,8 @@ describe('DiagnosticsDrawer PLC / V2G Packet Analyzer Tab (M7-01)', () => {
       dcBusVoltageV: 500,
       dcBusCurrentA: 0,
       prematureDcRelayClose: false,
+      hotRelayOpen: false,
+      prematureInletUnlock: false,
       isolationStatus: 'VALID',
       lastErrorCode: null,
       faults: {
@@ -207,5 +209,7 @@ describe('DiagnosticsDrawer PLC / V2G Packet Analyzer Tab (M7-01)', () => {
     expect(onSetSeccV2gFaults).toHaveBeenCalledWith({ insulationFault: true });
     fireEvent.click(screen.getByTestId('testbed-dc-precharge-stall-btn'));
     expect(onSetSeccV2gFaults).toHaveBeenCalledWith({ prechargeStall: true });
+    fireEvent.click(screen.getByTestId('testbed-dc-weld-btn'));
+    expect(onSetSeccV2gFaults).toHaveBeenCalledWith({ dcContactorWeld: true });
   });
 });

@@ -1009,6 +1009,19 @@ export function TestbedStage({
                 >
                   PreCharge Stall: {seccV2g.faults.prechargeStall ? 'ON' : 'OFF'}
                 </button>
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${seccV2g.faults.dcContactorWeld ? 'is-active' : ''}`}
+                  data-testid="testbed-dc-weld-btn"
+                  aria-pressed={Boolean(seccV2g.faults.dcContactorWeld)}
+                  onClick={() =>
+                    onSetSeccV2gFaults?.({
+                      dcContactorWeld: !seccV2g.faults.dcContactorWeld,
+                    })
+                  }
+                >
+                  Contactor Weld: {seccV2g.faults.dcContactorWeld ? 'ON' : 'OFF'}
+                </button>
               </div>
             </div>
           </div>
