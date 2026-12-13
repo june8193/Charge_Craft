@@ -815,4 +815,62 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     example: 'if (memcmp(rx_run_id, active_run_id, 8) != 0) return;',
     relatedManualSectionId: 'plc-slac-protocol',
   },
+
+  // === Ch 7 ===
+  {
+    id: 'concept-ipv6-link-local-multicast',
+    title: 'IPv6 Link-Local (fe80::/64) & 멀티캐스트 (ff02::1)',
+    matchPatterns: ['fe80::', 'ff02::1', '0x86DD', 'Link-Local'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '7-1',
+    stageIds: ['7-1'],
+    shortSummary: '별도 DHCP 서버 없이 MAC 주소(EUI-64)로 즉시 생성하는 링크 로컬 IPv6 주소(fe80::/64)와, 동일 링크의 모든 노드에 전달되는 All-Nodes 멀티캐스트 주소(ff02::1, MAC 33:33:00:00:00:01)입니다.',
+    analogy: '인터넷 공용 주소가 없어도 같은 방 안 사람들끼리 각자 이름표(fe80::)를 달고 "여기 계신 충전기 분!"(ff02::1) 하고 부르는 것과 같습니다.',
+    inGameContext:
+      '7-1 SDP Request는 출발지 fe80::/64, 목적지 ff02::1(MAC 33:33:00:00:00:01)로 UDP 15118 패킷을 전송합니다.',
+    example: '// Dst MAC: 33:33:00:00:00:01, Dst IPv6: ff02::1',
+    relatedManualSectionId: 'plc-sdp-ipv6-udp',
+  },
+  {
+    id: 'concept-ipv6-udp-checksum',
+    title: 'IPv6 UDP 가상 헤더 체크섬 (Pseudo-Header Checksum)',
+    matchPatterns: ['가상 헤더', 'Pseudo-Header', '체크섬', '15118'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '7-1',
+    stageIds: ['7-1'],
+    shortSummary: 'IPv6는 IPv4와 달리 IP 헤더 체크섬이 없는 대신, UDP/ICMPv6 체크섬 계산에 Src/Dst IPv6(32B)·Upper Length·NextHeader를 포함한 40B 가상 헤더를 반드시 포함합니다.',
+    analogy: '내용물뿐만 아니라 봉투 겉면의 보내는 사람/받는 사람 주소까지 함께 해시해 배달 오류를 원천 차단하는 방식입니다.',
+    inGameContext:
+      'IPv6 UDP 체크섬은 0x0000이 허용되지 않으므로 계산 결과가 0이면 0xFFFF를 기록해야 SECC가 패킷을 수락합니다.',
+    example: 'uint16_t csum = ipv6_udp_checksum(src_ip, dst_ip, udp, udp_len);',
+    relatedManualSectionId: 'plc-sdp-ipv6-udp',
+  },
+  {
+    id: 'concept-v2gtp-sdp',
+    title: 'V2GTP (0x01, 0xFE) & SDP (SECC Discovery Protocol)',
+    matchPatterns: ['V2GTP', '0x9000', '0x9001', 'SDP', '역버전'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '7-1',
+    stageIds: ['7-1'],
+    shortSummary: 'ISO 15118 V2G 전송 프로토콜(V2GTP)의 8바이트 공통 헤더(Version=0x01, Inverse=0xFE, PayloadType, Length)와 SECC IPv6/TCP 포트를 탐색하는 SDP(0x9000→0x9001)입니다.',
+    analogy: '충전기에게 "TCP 몇 번 포트로 접속하면 되나요?(0x9000)"라고 물어 "내 IPv6와 포트 번호(0x9001)"를 응답받는 안내 데스크 절차입니다.',
+    inGameContext:
+      '0x9001 응답 수신 시 Byte[0]==0x01 및 Byte[1]==0xFE 역버전 검사를 통과한 패킷에서만 SECC IPv6와 포트를 추출하세요.',
+    example: 'if (v2g[0] != 0x01u || v2g[1] != 0xFEu) return;',
+    relatedManualSectionId: 'plc-sdp-ipv6-udp',
+  },
+  {
+    id: 'concept-ringbuf-race-condition',
+    title: '링버퍼와 ISR 경쟁 조건 (SPSC & 임계 구역)',
+    matchPatterns: ['링버퍼', '경쟁 조건', 'Race Condition', 'SPSC', '임계 구역'],
+    category: 'C & 빌드',
+    unlockedFromStage: 'b5',
+    stageIds: ['b5'],
+    shortSummary: '인터럽트 서비스 루틴(ISR)과 메인 루프가 같은 버퍼나 카운터를 동시에 읽고 쓸 때 발생하는 데이터 손상(Lost Update)을 SPSC 인덱스 분리 또는 인터럽트 잠금으로 방지하는 기법입니다.',
+    analogy: '한 사람은 입구(head)에만 물건을 넣고 다른 사람은 출구(tail)에서만 꺼내면 서로 부딪히지 않지만, 공용 메모장(count)을 같이 고치면 숫자가 꼬이는 것과 같습니다.',
+    inGameContext:
+      '⭐ B5에서 ISR_PLC0가 64프레임 버스트를 링버퍼에 넣고 메인 루프가 꺼낼 때 유실·손상 0건을 보장해야 합니다.',
+    example: 'IRQ_CTRL->GIE = 0u; /* critical section */ IRQ_CTRL->GIE = 1u;',
+    relatedManualSectionId: 'c-ringbuf-isr-guide',
+  },
 ];

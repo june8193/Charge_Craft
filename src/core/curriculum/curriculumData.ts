@@ -12,6 +12,7 @@ import {
   STAGE_B2_STARTER_FILES,
   STAGE_B3_STARTER_FILES,
   STAGE_B4_STARTER_FILES,
+  STAGE_B5_STARTER_FILES,
 } from '../starter/starterFiles';
 
 export type ManualTabId = 'mcu' | 'iec' | 'c-guide' | 'concepts';
@@ -2142,6 +2143,101 @@ static int run_id_eq(const uint8_t *a, const uint8_t *b) {
       },
     ],
   },
+  {
+    id: 'plc-sdp-ipv6-udp',
+    tabId: 'iec',
+    title: 'IPv6 Link-Local · ICMPv6 NDP · UDP 15118 SDP & V2GTP',
+    unlocked: false,
+    unlockedFromStage: '7-1',
+    unlockMilestone: 'Stage 7-1 진입 시 해금',
+    summary:
+      'SLAC LINK_UP 이후 EVCC가 SECC의 TCP/TLS 포트와 IPv6 주소를 탐색하기 위해 사용하는 IPv6 Link-Local(fe80::/64), ICMPv6 NDP, 멀티캐스트(ff02::1) UDP 15118 SDP 및 V2GTP(0x9000→0x9001) 8B 프레이밍 규격입니다.',
+    keywords: [
+      'sdp',
+      'v2gtp',
+      'ipv6',
+      'fe80',
+      'ff02::1',
+      '0x86dd',
+      '15118',
+      '0x9000',
+      '0x9001',
+      'udp',
+      'checksum',
+      'ndp',
+      'icmpv6',
+      '7-1',
+    ],
+    paragraphs: [
+      '왜 SDP(SECC Discovery Protocol)가 필요한가? SLAC으로 L2 전력선 링크(LINK_UP)를 맺더라도 EVCC는 아직 충전기(SECC)의 L3 IPv6 주소와 L4 TCP 포트를 모릅니다. EVCC는 IPv6 All-Nodes 멀티캐스트(ff02::1, MAC 33:33:00:00:00:01)의 UDP 포트 15118로 SDP Request(V2GTP 0x9000)를 브로드캐스트해 SECC의 유니캐스트 IPv6 주소(16B)와 TCP 포트(2B)를 받아옵니다.',
+      'Ethernet II & IPv6(40B, Big-Endian, 1차 출처: RFC 8200 / RFC 2464): Ethernet II EtherType = 0x86DD (Byte[12..13]). IPv6 헤더: Byte[0..3]=0x60000000(Version=6), Byte[4..5]=PayloadLength(UDP 또는 ICMPv6 전체 길이), Byte[6]=NextHeader(UDP=17, ICMPv6=58), Byte[7]=HopLimit(64 또는 255), Byte[8..23]=Src IPv6(fe80::/64 EUI-64), Byte[24..39]=Dst IPv6(ff02::1).',
+      'UDP 헤더(8B, Big-Endian, 1차 출처: RFC 768 / RFC 8200 §8.1): Byte[0..1]=SrcPort(예: 49152), Byte[2..3]=DstPort(15118 = 0x3B0E), Byte[4..5]=UDP Length(8 + V2GTP 전체 길이), Byte[6..7]=Checksum. IPv6에서는 UDP 체크섬이 필수(0x0000 불가, 계산 결과가 0이면 0xFFFF 기록)이며, 40B IPv6 가상 헤더(SrcIP 16B + DstIP 16B + UpperLen 4B BE + Zero 3B + NextHeader 1B=17) + UDP 헤더 + 페이로드의 16-bit 1의 보수 합을 반전(~sum)해 계산합니다.',
+      'V2GTP 8바이트 헤더(Big-Endian, 1차 출처: ISO 15118-2 §7.6 / EVerest libcbv2g): Byte[0]=ProtocolVersion(0x01) | Byte[1]=InverseProtocolVersion(0xFE, 반드시 ~Byte[0]) | Byte[2..3]=PayloadType(0x9000=SDP Req, 0x9001=SDP Res, 0x8001=EXI V2G) | Byte[4..7]=PayloadLength(4B BE). 수신 시 Byte[0]==0x01 및 Byte[1]==0xFE(역버전 일치)를 반드시 검증해야 하며, 불일치 패킷은 폐기합니다.',
+      'SDP Request(2B) & SDP Response(20B): SDP Request(0x9000, Length=2): payload[0]=Security(0x10 = No TLS/EIM), payload[1]=Transport(0x00 = TCP). SDP Response(0x9001, Length=20): payload[0..15]=SECC IPv6(16B), payload[16..17]=SECC TCP Port(2B BE), payload[18]=Security(0x10), payload[19]=Transport(0x00).',
+      '발견 결과 저장 위치: 유효한 0x9001 응답에서 추출한 SECC IPv6(16B)는 4바이트 Big-Endian 워드 4개로 묶어 PLC0->TCP_PEER_IP[0..3]에 기록하고, SECC TCP 포트(2B)는 PLC0->TCP_PEER_PORT에 기록하세요. 예: fe80::... -> TCP_PEER_IP[0] = ((uint32_t)ip[0]<<24)|((uint32_t)ip[1]<<16)|((uint32_t)ip[2]<<8)|ip[3].',
+      'ICMPv6 NDP(NextHeader=58, RFC 4861) & 미응답 재시도: Neighbor Solicitation(Type=135) 송신 시 SECC가 Neighbor Advertisement(Type=136)로 MAC을 응답합니다. 또한 SDP Response가 유실되거나 역버전 오류 패킷만 수신된 경우, 250 ms(2,500,000 cycles) 타임아웃 후 SDP Request를 재전송해 복구해야 합니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'IPv6/UDP(15118) V2GTP SDP 탐색 및 재시도 흐름',
+        code: `sequenceDiagram
+  participant EVCC as EVCC (fe80::...01)
+  participant SECC as SECC (fe80::005e:ccff:fe00:0001)
+  EVCC->>SECC: UDP 15118 -> ff02::1 | V2GTP(0x01,0xFE,0x9000) [0x10,0x00]
+  Note over SECC: IPv6/UDP 체크섬 & 0x01/0xFE 검증
+  SECC-->>EVCC: UDP 15118 | V2GTP(0x01,0xFE,0x9001) [SECC IPv6 16B + Port 2B]
+  Note over EVCC: 역버전 불일치(0xFE != ~ver) 시 폐기 & 타임아웃 재전송
+  Note over EVCC: PLC0->TCP_PEER_IP[0..3], TCP_PEER_PORT 저장`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'IPv6 UDP 가상 헤더 체크섬 & V2GTP 역버전 검사',
+        code: `uint16_t ipv6_udp_checksum(const uint8_t *src_ip, const uint8_t *dst_ip,
+                           const uint8_t *udp, uint16_t udp_len) {
+  uint32_t sum = 0;
+  for (uint16_t i = 0; i < 16u; i += 2u) {
+    sum += ((uint32_t)src_ip[i] << 8) | src_ip[i + 1u];
+    sum += ((uint32_t)dst_ip[i] << 8) | dst_ip[i + 1u];
+  }
+  sum += udp_len;
+  sum += 17u; /* Next Header = UDP */
+  for (uint16_t i = 0; i + 1u < udp_len; i += 2u) {
+    sum += ((uint32_t)udp[i] << 8) | udp[i + 1u];
+  }
+  if (udp_len & 1u) sum += (uint32_t)udp[udp_len - 1u] << 8;
+  while (sum >> 16) sum = (sum & 0xFFFFu) + (sum >> 16);
+  uint16_t res = (uint16_t)(~sum & 0xFFFFu);
+  return (res == 0u) ? 0xFFFFu : res;
+}`,
+      },
+    ],
+  },
+  {
+    id: 'c-ringbuf-isr-guide',
+    tabId: 'c-guide',
+    title: '⭐ B5. 패킷 링버퍼 & 인터럽트 경쟁 조건(Race Condition)',
+    unlocked: false,
+    unlockedFromStage: 'b5',
+    unlockMilestone: 'Stage B5 진입 시 해금',
+    summary:
+      '고속 버스트 패킷 수신 시 ISR(ISR_PLC0)과 메인 루프가 링버퍼를 동시에 접근할 때 발생하는 경쟁 조건(Race Condition)을 SPSC 락프리 또는 임계 구역으로 해결하는 임베디드 동시성 가이드입니다.',
+    keywords: ['ring buffer', 'isr', 'race condition', 'volatile', 'spsc', 'critical section', 'b5'],
+    paragraphs: [
+      '왜 경쟁 조건(Race Condition)이 발생하는가? PLC0의 하드웨어 RX FIFO 깊이는 8프레임뿐입니다. 64프레임이 연속 버스트로 도착하면 메인 루프 폴링만으로는 FIFO가 넘칩니다. 따라서 ISR_PLC0에서 즉시 프레임을 꺼내 소프트웨어 링버퍼에 넣고(Producer), 메인 루프가 꺼내 처리(Consumer)해야 합니다.',
+      '공유 카운터(count++ / count--)의 함정: 메인 루프가 count = count - 1을 실행하려고 레지스터에 count를 읽은 직후 ISR_PLC0이 끼어들어 count = count + 1을 수행하면, 복귀한 메인 루프가 옛날 값에서 1을 뺀 값을 덮어써 count가 영구히 어긋납니다(Lost Update). 또한 volatile이 없으면 컴파일러가 루프 내 변수를 레지스터에 캐시해 ISR 변경을 영원히 보지 못합니다.',
+      '해결책 1 — SPSC(Single-Producer Single-Consumer) 락프리 링버퍼: 공유 count 변수를 제거하고, head는 오직 ISR만 수정하며 tail은 오직 메인 루프만 수정하도록 분리합니다(둘 다 volatile uint32_t). (head + 1) % CAP == tail이면 Full, head == tail이면 Empty로 판정하면 인터럽트 잠금 없이도 안전합니다.',
+      '해결책 2 — 임계 구역(Critical Section) 보호: 공유 변수를 수정하는 짧은 구간 앞뒤로 IRQ_CTRL->GIE = 0u / IRQ_CTRL->GIE = 1u로 인터럽트를 잠시 비활성화해 원자적(Atomic)으로 갱신합니다. 또한 ISR_PLC0에서는 반드시 PLC0->ISR = PLC0_ISR_L2_RXIF (W1C)를 기록하고 PLC0->SR & PLC0_SR_L2_RXNE가 0이 될 때까지 모두 드레인하세요.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'SPSC 링버퍼: Producer(ISR_PLC0)와 Consumer(Main) 인덱스 소유권 분리',
+        code: `flowchart LR
+  PLC["PLC0->RX_FIFO (8프레임)"] -->|"ISR_PLC0 (head만 쓰기)"| RB["링버퍼 (16슬롯, volatile head/tail)"]
+  RB -->|"메인 루프 (tail만 쓰기)"| PROC["프레임 검증 & 0x88B6 요약 보고"]`,
+      },
+    ],
+  },
 ];
 
 export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
@@ -4211,6 +4307,133 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  '7-1': {
+    id: '7-1',
+    chapterId: 'ch7',
+    scenarioRev: 1,
+    title: '7-1. IPv6/UDP SDP Client (15118)',
+    starterFiles: {},
+    defaultManualSectionId: 'plc-sdp-ipv6-udp',
+    intro: {
+      headline: 'IPv6 Link-Local + UDP(15118) + V2GTP(0x9000) SDP Client',
+      oneLiner: 'SLAC LINK_UP 이후 멀티캐스트(ff02::1) SDP Request를 송신하고 SECC의 IPv6 주소와 TCP 포트를 추출합니다.',
+      bullets: [
+        'Ethernet II(0x86DD) + IPv6(40B, fe80::/64 → ff02::1) + UDP(15118, 가상 헤더 체크섬) + V2GTP(0x01, 0xFE, 0x9000) 조립',
+        'V2GTP 0x9001 응답 검증(역버전 0x01/0xFE 및 UDP 체크섬 확인) 후 SECC IPv6(16B) · TCP 포트(2B) 추출',
+        '추출된 주소를 PLC0->TCP_PEER_IP[0..3] 및 PLC0->TCP_PEER_PORT에 저장하고 미응답 타임아웃 재시도',
+      ],
+      goal: 'SDP 탐색을 완료해 PLC0->TCP_PEER_IP와 TCP_PEER_PORT에 SECC 주소를 기록하세요.',
+    },
+    functionStub: [
+      '// 권장 모듈 분리: include/sdp.h + src/sdp.c (Makefile SRCS 등록)',
+      'void sdp_init(void);',
+      'void sdp_tick(uint32_t now_ms, int link_up);',
+      'void sdp_on_rx_frame(const uint8_t *rx, uint32_t rx_len);',
+    ].join('\n'),
+    briefing: {
+      context:
+        'Ch 6에서 SLAC으로 전력선 L2 링크(LINK_UP)를 확립했습니다. 이제 ISO 15118-2 TCP 세션을 열기 전에 충전기(SECC)의 IPv6 주소와 TCP 포트를 찾아내는 SDP(SECC Discovery Protocol) 클라이언트를 구현할 차례입니다.',
+      summary:
+        'LINK_UP 상태에서 ff02::1(MAC 33:33:00:00:00:01) UDP 15118로 V2GTP(0x01, 0xFE, 0x9000) SDP Request(Security=0x10, Transport=0x00)를 송신하고, 유효한 0x9001 응답의 SECC IPv6(16B)와 TCP 포트를 PLC0->TCP_PEER_IP[0..3] 및 PLC0->TCP_PEER_PORT에 기록하세요.',
+      constraints: [
+        'IPv6 UDP 체크섬은 40B 가상 헤더를 포함해 계산해야 하며, 0x0000은 허용되지 않습니다(0이면 0xFFFF).',
+        '수신된 V2GTP 응답은 반드시 Byte[0]==0x01 및 Byte[1]==0xFE(역버전) 일치 여부를 검사하고, 불일치 시 폐기하세요.',
+        '응답이 없거나 잘못된 역버전 패킷만 도착한 경우 250 ms 타임아웃 후 SDP Request를 재전송하세요.',
+        'CP 10~96% AC 완속 충전 비회귀를 유지하세요.',
+      ],
+    },
+    checklist: [
+      { id: '7-1-sdp-req-res', label: 'IPv6/UDP(15118)/V2GTP(0x9000→0x9001) 송수신 및 TCP_PEER_IP/PORT 저장' },
+      { id: '7-1-inv-ver-guard', label: 'V2GTP 역버전 오류(Byte[1] != 0xFE) 패킷 무시 및 정상 응답 대기' },
+      { id: '7-1-retry', label: 'SDP 응답 유실 시 타임아웃 재시도 복구 및 AC 완속 비회귀' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 프레임 레이아웃 오프셋',
+        penalty: 0,
+        manualSectionId: 'plc-sdp-ipv6-udp',
+        body: 'Ethernet II(14B, EtherType=0x86DD) + IPv6(40B, NextHeader=17) + UDP(8B, DstPort=15118) + V2GTP(8B, 0x01 0xFE 0x9000 0x00000002) + SDP(2B: 0x10, 0x00) 순서로 총 72바이트 프레임을 조립하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 역버전 & 체크섬 검증',
+        penalty: 0,
+        manualSectionId: 'plc-sdp-ipv6-udp',
+        body: '수신 프레임에서 rx[62]==0x01 && rx[63]==0xFE && ((rx[64]<<8)|rx[65])==0x9001을 확인하고, UDP 체크섬(rx[60..61]!=0)과 가상 헤더 합산 결과가 0인지 검사한 뒤 payload(offset 70..89)를 파싱하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: PLC0->TCP_PEER_IP / PORT 기록',
+        penalty: 0,
+        manualSectionId: 'plc-sdp-ipv6-udp',
+        body: 'for (int i=0; i<4; i++) PLC0->TCP_PEER_IP[i] = ((uint32_t)p[i*4]<<24)|((uint32_t)p[i*4+1]<<16)|((uint32_t)p[i*4+2]<<8)|p[i*4+3]; PLC0->TCP_PEER_PORT = ((uint32_t)p[16]<<8)|p[17];',
+      },
+    ],
+  },
+  b5: {
+    id: 'b5',
+    chapterId: 'ch7',
+    title: '⭐ B5. 패킷 링버퍼와 인터럽트 경쟁 조건',
+    initialEditorFile: 'src/b5_ringbuf_lab.c',
+    starterFiles: STAGE_B5_STARTER_FILES,
+    defaultManualSectionId: 'c-ringbuf-isr-guide',
+    intro: {
+      headline: '패킷 링버퍼와 ISR 경쟁 조건 (64프레임 버스트 무손실)',
+      oneLiner: 'ISR_PLC0과 메인 루프 간 링버퍼 경쟁 조건을 제거해 64프레임 연속 버스트에서도 유실·손상 0건을 달성합니다.',
+      bullets: [
+        'PLC0->IER |= PLC0_IER_L2_RXIE 및 IRQ_CTRL->IER로 ISR_PLC0 수신 인터럽트 개통',
+        '공유 count++ / count-- 경쟁 조건을 SPSC 락프리(volatile head/tail) 또는 임계 구역으로 제거',
+        'Ch 7 인증 및 누적 회귀에서 제외되는 선택 심화 보너스 미션',
+      ],
+      goal: '64프레임 버스트 주입 시 유실·손상 0건을 달성하고 0x88B6 요약 프레임을 송신하세요.',
+    },
+    functionStub: [
+      '#include "b5_ringbuf_lab.h"',
+      '',
+      '// 1) Makefile OBJS에 build/src/b5_ringbuf_lab.o를 포함하세요.',
+      '// 2) ISR_PLC0 핸들러와 SPSC 링버퍼로 64프레임 버스트 무손실을 달성하세요.',
+    ].join('\n'),
+    briefing: {
+      context:
+        'PLC0 하드웨어 RX FIFO는 8프레임까지만 저장할 수 있습니다. 64프레임이 연속 버스트로 들어오면 폴링만으로는 FIFO가 넘치며, ISR로 옮기더라도 공유 count 변수를 보호하지 않으면 경쟁 조건(Race Condition)으로 데이터가 손상됩니다. B5는 Ch 7 인증과 누적 회귀에서 제외되는 선택 보너스입니다.',
+      summary:
+        'src/b5_ringbuf_lab.c를 Makefile OBJS에 링크하고, ISR_PLC0에서 PLC0->RX_FIFO를 즉시 드레인해 경쟁 조건 없는 링버퍼로 64프레임을 모두 처리한 뒤 0x88B6 요약 프레임을 송신하세요.',
+      constraints: [
+        'Makefile OBJS에 build/src/b5_ringbuf_lab.o가 반드시 포함되어야 합니다.',
+        '64프레임 버스트(0x88B5) 수신 시 유실(drop_count == 0) 및 손상(corrupted == 0)이 0건이어야 합니다.',
+        '모든 64프레임 처리 후 0x88B6 요약 프레임(rx_total=64, corrupted=0, drop=0, digest)을 송신해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'b5-makefile', label: 'Makefile OBJS에 build/src/b5_ringbuf_lab.o 추가' },
+      { id: 'b5-isr-ring', label: 'ISR_PLC0 활성화 및 경쟁 조건 없는 SPSC/임계구역 링버퍼 구현' },
+      { id: 'b5-verify', label: '64프레임 버스트 유실·손상 0건 0x88B6 요약 Verify 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 왜 버스트에서 프레임이 유실되는가?',
+        penalty: 0,
+        manualSectionId: 'c-ringbuf-isr-guide',
+        body: 'PLC0 RX FIFO 깊이는 8프레임입니다. PLC0->IER |= PLC0_IER_L2_RXIE와 IRQ_CTRL->IER |= (1u << IRQ_NUM_PLC0), IRQ_CTRL->GIE = 1u를 켜고 ISR_PLC0에서 RX_FIFO를 모두 드레인해야 합니다.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 공유 count 경쟁 조건 제거',
+        penalty: 0,
+        manualSectionId: 'c-ringbuf-isr-guide',
+        body: 'count++와 count--가 인터럽트에 의해 쪼개지지 않도록 b5_ring_pop_main/push_isr 내부를 IRQ_CTRL->GIE = 0 / 1 임계 구역으로 감싸거나, count 없이 volatile head/tail SPSC 방식으로 구현하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: ISR_PLC0 구현 및 main 연동',
+        penalty: 0,
+        manualSectionId: 'c-ringbuf-isr-guide',
+        body: 'void ISR_PLC0(void) { while (PLC0->SR & PLC0_SR_L2_RXNE) { /* RX_LEN/RX_FIFO 읽기 -> b5_ring_push_isr */ } PLC0->ISR = PLC0_ISR_L2_RXIF; IRQ_CTRL->IPR = (1u << IRQ_NUM_PLC0); } main 루프에서 b5_lab_poll_and_report()를 호출하세요.',
+      },
+    ],
+  },
 };
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
@@ -4293,6 +4516,15 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
       { id: '6-2', title: '6-2. 🔒 Ethernet II & HomePlug MME(0x88E1)', chapterId: 'ch6', unlockMilestone: '6-1 클리어 시 해금', requires: ['6-1'] },
       { id: '6-3', title: '6-3. 🔒 ISO 15118-3 SLAC Initiator', chapterId: 'ch6', unlockMilestone: '6-2 클리어 시 해금', requires: ['6-2'] },
       { id: 'ch6-cert', title: 'Ch 6 SLAC Cert 🔒', chapterId: 'ch6', isCert: true, unlockMilestone: '6-3 클리어 시 해금', requires: ['6-3'] },
+    ],
+  },
+  {
+    id: 'ch7',
+    title: 'Chapter 7. IPv6/UDP SDP · ISO 15118-2 세션',
+    subtitle: 'IPv6 Link-Local, UDP 15118 SDP 탐색 및 패킷 링버퍼 동시성 심화',
+    nodes: [
+      { id: '7-1', title: '7-1. 🔒 IPv6/UDP SDP Client (15118)', chapterId: 'ch7', unlockMilestone: 'Ch 6 SLAC 인증 시 해금', requires: ['ch6-cert'] },
+      { id: 'b5', title: '⭐ B5. 🔒 패킷 링버퍼와 인터럽트 경쟁 조건', chapterId: 'ch7', unlockMilestone: 'Ch 6 SLAC 인증 시 해금 (선택 보너스)', requires: ['ch6-cert'] },
     ],
   },
 ];

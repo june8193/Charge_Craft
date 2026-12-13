@@ -193,6 +193,12 @@ export const PLC0_NMK2_OFFSET = 0x30;
 export const PLC0_NMK3_OFFSET = 0x34;
 export const PLC0_NID0_OFFSET = 0x38;
 export const PLC0_NID1_OFFSET = 0x3c;
+export const PLC0_TCP_CMD_OFFSET = 0x40;
+export const PLC0_TCP_PEER_IP0_OFFSET = 0x44;
+export const PLC0_TCP_PEER_IP1_OFFSET = 0x48;
+export const PLC0_TCP_PEER_IP2_OFFSET = 0x4c;
+export const PLC0_TCP_PEER_IP3_OFFSET = 0x50;
+export const PLC0_TCP_PEER_PORT_OFFSET = 0x54;
 
 export const PLC0_CR_EN = 1 << 0;
 export const PLC0_CR_LOOPBACK = 1 << 1;

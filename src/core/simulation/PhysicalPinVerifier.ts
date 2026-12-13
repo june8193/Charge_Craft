@@ -11,6 +11,11 @@ import {
 } from './MemoryMap';
 import { type CanFdFrame } from './Peripherals';
 import type { SeccSlacFaultConfig } from './SeccSlacModel';
+import {
+  SECC_PRIMARY_IPV6,
+  SECC_PRIMARY_TCP_PORT,
+  type SeccSdpFaultConfig,
+} from './SeccSdpModel';
 import { SimulationSession, type SimulationSnapshot } from './SimulationSession';
 import {
   corruptOneBitE2eFrame,
@@ -61,6 +66,8 @@ export interface PhysicalPinInputState {
   vehicleCanE2eFaults?: VehicleCanE2eFaultConfig;
   seccSlacEnabled?: boolean;
   seccSlacFaults?: Partial<SeccSlacFaultConfig>;
+  seccSdpEnabled?: boolean;
+  seccSdpFaults?: Partial<SeccSdpFaultConfig>;
   strictAlignment?: boolean;
 }
 
@@ -104,6 +111,9 @@ export interface PhysicalPinObservation {
   plcLinkUp?: boolean;
   seccSlacMinMatchCount?: number;
   seccSlacMinUniqueRunIdCount?: number;
+  plcTcpPeerIp?: readonly number[];
+  plcTcpPeerPort?: number;
+  seccSdpMinResponseCount?: number;
 }
 
 export interface PhysicalPinStep {
@@ -2286,6 +2296,202 @@ const STAGE_CH6_CERT_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   makeCh6AcNonRegressionScenario(4, 'plc-slac-protocol'),
 ];
 
+const SECC_PRIMARY_IPV6_WORDS: readonly number[] = [
+  ((SECC_PRIMARY_IPV6[0]! << 24) | (SECC_PRIMARY_IPV6[1]! << 16) | (SECC_PRIMARY_IPV6[2]! << 8) | SECC_PRIMARY_IPV6[3]!) >>> 0,
+  ((SECC_PRIMARY_IPV6[4]! << 24) | (SECC_PRIMARY_IPV6[5]! << 16) | (SECC_PRIMARY_IPV6[6]! << 8) | SECC_PRIMARY_IPV6[7]!) >>> 0,
+  ((SECC_PRIMARY_IPV6[8]! << 24) | (SECC_PRIMARY_IPV6[9]! << 16) | (SECC_PRIMARY_IPV6[10]! << 8) | SECC_PRIMARY_IPV6[11]!) >>> 0,
+  ((SECC_PRIMARY_IPV6[12]! << 24) | (SECC_PRIMARY_IPV6[13]! << 16) | (SECC_PRIMARY_IPV6[14]! << 8) | SECC_PRIMARY_IPV6[15]!) >>> 0,
+];
+
+const STAGE_7_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: '정상 IPv6/UDP(15118) V2GTP(0x9000→0x9001) SDP 탐색 및 주소/포트 추출',
+    summary:
+      'SLAC LINK_UP 후 ff02::1 UDP 15118로 V2GTP(0x01,0xFE,0x9000) 요청을 송신하고 0x9001 응답에서 SECC IPv6(16B)와 TCP 포트(15119)를 PLC0->TCP_PEER_IP/PORT에 저장해야 합니다.',
+    manualSectionId: 'plc-sdp-ipv6-udp',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          seccSlacEnabled: true,
+          seccSdpEnabled: true,
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 50,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 2_000_000,
+        observe: {
+          s2SwitchOn: false,
+          faultLedOn: false,
+          plcLinkUp: true,
+          seccSdpMinResponseCount: 1,
+          plcTcpPeerIp: SECC_PRIMARY_IPV6_WORDS,
+          plcTcpPeerPort: SECC_PRIMARY_TCP_PORT,
+        },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: 'V2GTP 역버전 오류(Byte[1] != 0xFE) 패킷 방어 및 타임아웃 재시도',
+    summary:
+      '잘못된 V2GTP 역버전(0x01, 0x01) 응답을 폐기하고 250 ms 타임아웃 후 재전송해 정상 0x01/0xFE 응답으로만 SECC 주소를 확정해야 합니다.',
+    manualSectionId: 'plc-sdp-ipv6-udp',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          seccSlacEnabled: true,
+          seccSdpEnabled: true,
+          seccSdpFaults: { injectBadInverseVersionOnce: true },
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 50,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 5_000_000,
+        observe: {
+          s2SwitchOn: false,
+          faultLedOn: false,
+          plcLinkUp: true,
+          seccSdpMinResponseCount: 1,
+          plcTcpPeerIp: SECC_PRIMARY_IPV6_WORDS,
+          plcTcpPeerPort: SECC_PRIMARY_TCP_PORT,
+        },
+      },
+    ],
+  },
+  {
+    id: 3,
+    name: 'SDP 응답 미응답(유실) 시 타임아웃 재시도 복구',
+    summary:
+      '첫 SDP 응답이 유실되더라도 250 ms 타임아웃 후 재요청해 SECC IPv6와 TCP 포트를 정상 추출해야 합니다.',
+    manualSectionId: 'plc-sdp-ipv6-udp',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          seccSlacEnabled: true,
+          seccSdpEnabled: true,
+          seccSdpFaults: { dropSdpResOnce: true },
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 50,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 5_000_000,
+        observe: {
+          s2SwitchOn: false,
+          faultLedOn: false,
+          plcLinkUp: true,
+          seccSdpMinResponseCount: 1,
+          plcTcpPeerIp: SECC_PRIMARY_IPV6_WORDS,
+          plcTcpPeerPort: SECC_PRIMARY_TCP_PORT,
+        },
+      },
+    ],
+  },
+  makeCh6AcNonRegressionScenario(4, 'plc-sdp-ipv6-udp'),
+];
+
+function makeB5BurstFrame(seq: number): { data: number[] } {
+  const data = new Array<number>(60).fill(0);
+  data[12] = 0x88;
+  data[13] = 0xb5;
+  data[14] = seq & 0xff;
+  data[15] = (seq ^ 0xa5) & 0xff;
+  return { data };
+}
+
+function computeB5ExpectedDigest(): number {
+  let digest = 0;
+  for (let seq = 0; seq < 64; seq += 1) {
+    digest = (digest ^ ((seq & 0xff) << ((seq & 3) * 8))) >>> 0;
+  }
+  return digest;
+}
+
+const B5_EXPECTED_DIGEST = computeB5ExpectedDigest();
+
+const STAGE_B5_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: '64프레임 버스트 ISR_PLC0 링버퍼 유실·손상 0건 검증',
+    summary:
+      '64개의 0x88B5 버스트 프레임을 연속 주입할 때 ISR_PLC0와 경쟁 조건 없는 링버퍼로 유실 0건 · 손상 0건으로 모두 처리해 0x88B6 요약 프레임을 송신해야 합니다.',
+    manualSectionId: 'c-ringbuf-isr-guide',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 50,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 100_000,
+      },
+      ...Array.from({ length: 16 }, (_, batchIdx): PhysicalPinStep => {
+        const baseSeq = batchIdx * 4;
+        const isLast = batchIdx === 15;
+        return {
+          inputs: {
+            plcRxFrames: [
+              makeB5BurstFrame(baseSeq),
+              makeB5BurstFrame(baseSeq + 1),
+              makeB5BurstFrame(baseSeq + 2),
+              makeB5BurstFrame(baseSeq + 3),
+            ],
+          },
+          runCycles: isLast ? 50_000 : 25_000,
+          ...(isLast
+            ? {
+                observe: {
+                  plcTxContains: [
+                    {
+                      etherType: 0x88b6,
+                      minLength: 60,
+                      dataSlice: {
+                        offset: 14,
+                        bytes: [
+                          64,
+                          0,
+                          0,
+                          (B5_EXPECTED_DIGEST >>> 24) & 0xff,
+                          (B5_EXPECTED_DIGEST >>> 16) & 0xff,
+                          (B5_EXPECTED_DIGEST >>> 8) & 0xff,
+                          B5_EXPECTED_DIGEST & 0xff,
+                        ],
+                      },
+                    },
+                  ],
+                },
+              }
+            : {}),
+        };
+      }),
+    ],
+  },
+];
+
 export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalPinScenario[] {
   const normalized = normalizeStageId(stageId);
   if (normalized === '3-1') {
@@ -2341,6 +2547,12 @@ export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalP
   }
   if (normalized === 'ch6-cert') {
     return STAGE_CH6_CERT_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === '7-1') {
+    return STAGE_7_1_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === 'b5') {
+    return STAGE_B5_PHYSICAL_SCENARIOS;
   }
   return DEFAULT_CH3_PHYSICAL_SCENARIOS;
 }
@@ -2409,6 +2621,12 @@ function applyPhysicalInputs(session: SimulationSession, inputs?: PhysicalPinInp
   }
   if (inputs.seccSlacFaults !== undefined) {
     session.setSeccSlacFaults(inputs.seccSlacFaults);
+  }
+  if (inputs.seccSdpEnabled !== undefined) {
+    session.setSeccSdpEnabled(inputs.seccSdpEnabled);
+  }
+  if (inputs.seccSdpFaults !== undefined) {
+    session.setSeccSdpFaults(inputs.seccSdpFaults);
   }
   if (inputs.strictAlignment !== undefined) {
     session.setStrictAlignment(inputs.strictAlignment);
@@ -2551,6 +2769,34 @@ function checkObservation(
       return {
         ok: false,
         mismatch: `SLAC 고유 RunID 매칭 수 기대값>=${observe.seccSlacMinUniqueRunIdCount}, 실제값=${actualRunIds}`,
+      };
+    }
+  }
+  if (observe.seccSdpMinResponseCount !== undefined) {
+    const actualSdpRes = snap.seccSdpState?.sdpResponseCount ?? 0;
+    if (actualSdpRes < observe.seccSdpMinResponseCount) {
+      return {
+        ok: false,
+        mismatch: `SECC SDP 0x9001 응답 수 기대값>=${observe.seccSdpMinResponseCount}, 실제값=${actualSdpRes}`,
+      };
+    }
+  }
+  if (observe.plcTcpPeerIp !== undefined) {
+    const actualIp = snap.plc0TcpPeerIp ?? [0, 0, 0, 0];
+    const match = observe.plcTcpPeerIp.every((word, idx) => (actualIp[idx] ?? 0) === (word >>> 0));
+    if (!match) {
+      return {
+        ok: false,
+        mismatch: `PLC0->TCP_PEER_IP 불일치 (기대값=${observe.plcTcpPeerIp.map(formatHex32).join(':')}, 실제값=${actualIp.map(formatHex32).join(':')})`,
+      };
+    }
+  }
+  if (observe.plcTcpPeerPort !== undefined) {
+    const actualPort = snap.plc0TcpPeerPort ?? 0;
+    if (actualPort !== observe.plcTcpPeerPort) {
+      return {
+        ok: false,
+        mismatch: `PLC0->TCP_PEER_PORT 기대값=${observe.plcTcpPeerPort}, 실제값=${actualPort}`,
       };
     }
   }

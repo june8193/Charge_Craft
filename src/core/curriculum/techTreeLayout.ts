@@ -96,10 +96,13 @@ const KNOWN_NODE_SLOTS: Record<string, { row: number; lane: number }> = {
   '6-2': { row: 22, lane: 1 },
   '6-3': { row: 23, lane: 1 },
   'ch6-cert': { row: 24, lane: 1 },
+  // Chapter 7
+  '7-1': { row: 25, lane: 1 },
+  b5: { row: 25, lane: 2 },
 };
 
 export function isBonusStageId(stageId: string): boolean {
-  return stageId === 'b1' || stageId === 'b2' || stageId === 'b3' || stageId === 'b4';
+  return stageId === 'b1' || stageId === 'b2' || stageId === 'b3' || stageId === 'b4' || stageId === 'b5';
 }
 
 function buildPcbEdgePath(

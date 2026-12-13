@@ -118,6 +118,10 @@ import {
   PLC0_SR_L2_TX_FULL,
   PLC0_SR_LINK_UP,
   PLC0_SR_OFFSET,
+  PLC0_TCP_CMD_OFFSET,
+  PLC0_TCP_PEER_IP0_OFFSET,
+  PLC0_TCP_PEER_IP3_OFFSET,
+  PLC0_TCP_PEER_PORT_OFFSET,
   PLC0_TX_FIFO_CAPACITY,
   PLC0_TX_FIFO_OFFSET,
   PLC0_TX_FRAME_CYCLES,
@@ -1530,6 +1534,8 @@ export interface Plc0RegisterSnapshot {
   nmk3: number;
   nid0: number;
   nid1: number;
+  tcpPeerIp: readonly number[];
+  tcpPeerPort: number;
 }
 
 export class Plc0Peripheral implements MmioDevice {
@@ -1540,6 +1546,9 @@ export class Plc0Peripheral implements MmioDevice {
   private macHi = PLC0_DEFAULT_MAC_HI;
   private readonly nmk = new Uint32Array(4);
   private readonly nid = new Uint32Array(2);
+  private tcpCmd = 0;
+  private readonly tcpPeerIp = new Uint32Array(4);
+  private tcpPeerPort = 0;
   private linkUp = true;
   private txTargetLen = 0;
   private txWordCursor = 0;
@@ -1573,6 +1582,9 @@ export class Plc0Peripheral implements MmioDevice {
     this.macHi = PLC0_DEFAULT_MAC_HI;
     this.nmk.fill(0);
     this.nid.fill(0);
+    this.tcpCmd = 0;
+    this.tcpPeerIp.fill(0);
+    this.tcpPeerPort = 0;
     this.linkUp = true;
     this.txTargetLen = 0;
     this.txWordCursor = 0;
@@ -1690,6 +1702,13 @@ export class Plc0Peripheral implements MmioDevice {
       nmk3: this.nmk[3]! >>> 0,
       nid0: this.nid[0]! >>> 0,
       nid1: this.nid[1]! >>> 0,
+      tcpPeerIp: [
+        this.tcpPeerIp[0]! >>> 0,
+        this.tcpPeerIp[1]! >>> 0,
+        this.tcpPeerIp[2]! >>> 0,
+        this.tcpPeerIp[3]! >>> 0,
+      ],
+      tcpPeerPort: this.tcpPeerPort >>> 0,
     };
   }
 
@@ -1719,9 +1738,20 @@ export class Plc0Peripheral implements MmioDevice {
         return { ok: true, value: this.nid[0]! >>> 0 };
       case PLC0_NID1_OFFSET:
         return { ok: true, value: this.nid[1]! >>> 0 };
+      case PLC0_TCP_CMD_OFFSET:
+        return { ok: true, value: this.tcpCmd >>> 0 };
+      case PLC0_TCP_PEER_PORT_OFFSET:
+        return { ok: true, value: this.tcpPeerPort >>> 0 };
       default:
         if (offset >= PLC0_NMK0_OFFSET && offset <= PLC0_NMK3_OFFSET && (offset - PLC0_NMK0_OFFSET) % 4 === 0) {
           return { ok: true, value: this.nmk[(offset - PLC0_NMK0_OFFSET) >>> 2]! >>> 0 };
+        }
+        if (
+          offset >= PLC0_TCP_PEER_IP0_OFFSET &&
+          offset <= PLC0_TCP_PEER_IP3_OFFSET &&
+          (offset - PLC0_TCP_PEER_IP0_OFFSET) % 4 === 0
+        ) {
+          return { ok: true, value: this.tcpPeerIp[(offset - PLC0_TCP_PEER_IP0_OFFSET) >>> 2]! >>> 0 };
         }
         return { ok: false, value: 0 };
     }
@@ -1808,9 +1838,23 @@ export class Plc0Peripheral implements MmioDevice {
       case PLC0_NID1_OFFSET:
         this.nid[1] = uval & 0x00ffffff;
         return true;
+      case PLC0_TCP_CMD_OFFSET:
+        this.tcpCmd = uval;
+        return true;
+      case PLC0_TCP_PEER_PORT_OFFSET:
+        this.tcpPeerPort = uval & 0xffff;
+        return true;
       default:
         if (offset >= PLC0_NMK0_OFFSET && offset <= PLC0_NMK3_OFFSET && (offset - PLC0_NMK0_OFFSET) % 4 === 0) {
           this.nmk[(offset - PLC0_NMK0_OFFSET) >>> 2] = uval;
+          return true;
+        }
+        if (
+          offset >= PLC0_TCP_PEER_IP0_OFFSET &&
+          offset <= PLC0_TCP_PEER_IP3_OFFSET &&
+          (offset - PLC0_TCP_PEER_IP0_OFFSET) % 4 === 0
+        ) {
+          this.tcpPeerIp[(offset - PLC0_TCP_PEER_IP0_OFFSET) >>> 2] = uval;
           return true;
         }
         return false;

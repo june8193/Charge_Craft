@@ -1011,6 +1011,9 @@ typedef struct {
   volatile uint32_t RX_FIFO;
   volatile uint32_t NMK[4];
   volatile uint32_t NID[2];
+  volatile uint32_t TCP_CMD;
+  volatile uint32_t TCP_PEER_IP[4];
+  volatile uint32_t TCP_PEER_PORT;
 } PLC0_TypeDef;
 
 #define PLC0_CR_EN          (1U << 0)

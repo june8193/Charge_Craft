@@ -12,7 +12,7 @@ export type StageCategory = 'normal' | 'bonus' | 'cert';
 export type StageOverlayTier = 'base' | 'ch1_contract' | 'ch2_contract';
 export type StageBuildMode = 'auto' | 'visual' | 'makefile_ssot';
 export type StageVerifyKind = 'harness' | 'makefile' | 'b3_fpu_makefile';
-export type RegressionGroupId = 'ch1' | 'ch2' | 'ch3' | 'ch4' | 'ch5' | 'ch6';
+export type RegressionGroupId = 'ch1' | 'ch2' | 'ch3' | 'ch4' | 'ch5' | 'ch6' | 'ch7';
 
 export interface StagePolicyDescriptor {
   id: string;
@@ -350,6 +350,25 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
     buildMode: 'makefile_ssot',
     verifyKind: 'makefile',
   }),
+  definePolicy({
+    id: '7-1',
+    chapterId: 'ch7',
+    rank: 32,
+    regressionGroup: 'ch7',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: 'b5',
+    chapterId: 'ch7',
+    rank: 33,
+    category: 'bonus',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+    requiredLinkSource: 'src/b5_ringbuf_lab.c',
+  }),
 ];
 
 const STAGE_POLICY_MAP = new Map<string, StagePolicyDescriptor>(
@@ -375,7 +394,7 @@ const DEFAULT_UNKNOWN_POLICY: StagePolicyDescriptor = {
   replaceStarterDemoMain: false,
 };
 
-const REGRESSION_GROUPS: readonly RegressionGroupId[] = ['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6'];
+const REGRESSION_GROUPS: readonly RegressionGroupId[] = ['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6', 'ch7'];
 
 const REGRESSION_STAGE_IDS_BY_GROUP: Record<RegressionGroupId, readonly string[]> = {
   ch1: [],
@@ -384,6 +403,7 @@ const REGRESSION_STAGE_IDS_BY_GROUP: Record<RegressionGroupId, readonly string[]
   ch4: [],
   ch5: [],
   ch6: [],
+  ch7: [],
 };
 for (const policy of STAGE_POLICY_LIST) {
   if (policy.regressionGroup) {

@@ -64,6 +64,11 @@ import {
   type SeccSlacFaultConfig,
   type SeccSlacState,
 } from './SeccSlacModel';
+import {
+  SeccSdpModel,
+  type SeccSdpFaultConfig,
+  type SeccSdpState,
+} from './SeccSdpModel';
 import { Rv32imCore, type HardFaultKind } from './Rv32imCore';
 
 export type SimulationStatus = 'idle' | 'running' | 'paused' | 'halted' | 'fault';
@@ -255,6 +260,8 @@ export interface SimulationSnapshot {
   plc0RxLen?: number;
   plc0Nmk0?: number;
   plc0Nid0?: number;
+  plc0TcpPeerIp?: readonly number[];
+  plc0TcpPeerPort?: number;
   cpVoltageMv: number;
   evCpVoltageMv?: number;
   ppVoltageMv: number;
@@ -277,6 +284,7 @@ export interface SimulationSnapshot {
   inletLockStalled?: boolean;
   vehicleCanState?: VehicleCanBusState;
   seccSlacState?: SeccSlacState;
+  seccSdpState?: SeccSdpState;
   hardFault: HardFaultInfo | null;
   watchVariables: WatchVariableEntry[];
 }
@@ -351,6 +359,8 @@ export class SimulationSession {
   private vehicleCanBusEnabled = false;
   private readonly seccSlac = new SeccSlacModel();
   private seccSlacEnabled = false;
+  private readonly seccSdp = new SeccSdpModel();
+  private seccSdpEnabled = false;
   private readonly ringRecordInput: SnapshotRecordInput = {
     cycleCount: 0,
     pc: 0,
@@ -417,6 +427,12 @@ export class SimulationSession {
           this.peripherals.injectPlcRxFrame(rx);
         }
         this.peripherals.setPlcLinkUp(out.linkUp);
+      }
+      if (this.seccSdpEnabled) {
+        const sdpOut = this.seccSdp.handleEvccTxFrame(frame);
+        for (const rx of sdpOut) {
+          this.peripherals.injectPlcRxFrame(rx);
+        }
       }
     });
     this.peripherals.setOnPlcRxFrame((frame, cycle) => {
@@ -547,6 +563,7 @@ export class SimulationSession {
     this.lastCanE2eState.clear();
     this.vehicleCanBus.reset();
     this.seccSlac.reset();
+    this.seccSdp.reset();
     if (this.seccSlacEnabled) {
       this.peripherals.setPlcLinkUp(false);
     }
@@ -691,6 +708,7 @@ export class SimulationSession {
   setSeccSlacEnabled(enabled: boolean): void {
     this.seccSlacEnabled = enabled;
     this.seccSlac.reset();
+    this.seccSdp.reset();
     this.peripherals.setPlcLinkUp(!enabled);
   }
 
@@ -704,6 +722,19 @@ export class SimulationSession {
 
   getSeccSlacState(): SeccSlacState {
     return this.seccSlac.getState();
+  }
+
+  setSeccSdpEnabled(enabled: boolean): void {
+    this.seccSdpEnabled = enabled;
+    this.seccSdp.reset();
+  }
+
+  setSeccSdpFaults(patch: Partial<SeccSdpFaultConfig>): void {
+    this.seccSdp.patchFaults(patch);
+  }
+
+  getSeccSdpState(): SeccSdpState {
+    return this.seccSdp.getState();
   }
 
   getPlcFrameLog(): readonly PlcFrameLogEntry[] {
@@ -1358,6 +1389,8 @@ export class SimulationSession {
       plc0RxLen: plc0.rxLen,
       plc0Nmk0: plc0.nmk0,
       plc0Nid0: plc0.nid0,
+      plc0TcpPeerIp: plc0.tcpPeerIp,
+      plc0TcpPeerPort: plc0.tcpPeerPort,
       cpVoltageMv: this.peripherals.getCpVoltageMv(),
       evCpVoltageMv: this.peripherals.getBaseCpVoltageMv(),
       ppVoltageMv: this.peripherals.getPpVoltageMv(),
@@ -1380,6 +1413,7 @@ export class SimulationSession {
       inletLockStalled: pins.inletLockStalled,
       vehicleCanState: this.vehicleCanBusEnabled ? this.vehicleCanBus.getState() : undefined,
       seccSlacState: this.seccSlacEnabled ? this.seccSlac.getState() : undefined,
+      seccSdpState: this.seccSdpEnabled ? this.seccSdp.getState() : undefined,
       hardFault: this.buildHardFaultInfo(),
       watchVariables,
     };
