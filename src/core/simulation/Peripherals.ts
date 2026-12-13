@@ -1356,22 +1356,6 @@ export class Can0Peripheral implements MmioDevice {
         return { ok: true, value: this.isr >>> 0 };
       case CAN0_BTIM_OFFSET:
         return { ok: true, value: this.btim >>> 0 };
-      case CAN0_FILT0_ID_OFFSET:
-        return { ok: true, value: this.filters[0].id >>> 0 };
-      case CAN0_FILT0_MASK_OFFSET:
-        return { ok: true, value: this.filters[0].mask >>> 0 };
-      case CAN0_FILT1_ID_OFFSET:
-        return { ok: true, value: this.filters[1].id >>> 0 };
-      case CAN0_FILT1_MASK_OFFSET:
-        return { ok: true, value: this.filters[1].mask >>> 0 };
-      case CAN0_FILT2_ID_OFFSET:
-        return { ok: true, value: this.filters[2].id >>> 0 };
-      case CAN0_FILT2_MASK_OFFSET:
-        return { ok: true, value: this.filters[2].mask >>> 0 };
-      case CAN0_FILT3_ID_OFFSET:
-        return { ok: true, value: this.filters[3].id >>> 0 };
-      case CAN0_FILT3_MASK_OFFSET:
-        return { ok: true, value: this.filters[3].mask >>> 0 };
       case CAN0_TX_ID_OFFSET:
         return { ok: true, value: this.txId >>> 0 };
       case CAN0_TX_DLC_OFFSET:
@@ -1381,6 +1365,15 @@ export class Can0Peripheral implements MmioDevice {
       case CAN0_RX_DLC_OFFSET:
         return { ok: true, value: this.getHeadRxDlcReg() };
       default: {
+        if (
+          offset >= CAN0_FILT0_ID_OFFSET &&
+          offset <= CAN0_FILT3_MASK_OFFSET &&
+          (offset - CAN0_FILT0_ID_OFFSET) % 4 === 0
+        ) {
+          const wordIdx = (offset - CAN0_FILT0_ID_OFFSET) >>> 2;
+          const bank = this.filters[wordIdx >>> 1]!;
+          return { ok: true, value: ((wordIdx & 1) === 0 ? bank.id : bank.mask) >>> 0 };
+        }
         if (offset >= CAN0_TX_DATA_OFFSET && offset < CAN0_TX_DATA_OFFSET + 64 && (offset - CAN0_TX_DATA_OFFSET) % 4 === 0) {
           const idx = (offset - CAN0_TX_DATA_OFFSET) >>> 2;
           return { ok: true, value: (this.txData[idx] ?? 0) >>> 0 };
@@ -1417,30 +1410,6 @@ export class Can0Peripheral implements MmioDevice {
         return true;
       case CAN0_BTIM_OFFSET:
         this.btim = uval;
-        return true;
-      case CAN0_FILT0_ID_OFFSET:
-        this.filters[0].id = uval;
-        return true;
-      case CAN0_FILT0_MASK_OFFSET:
-        this.filters[0].mask = uval;
-        return true;
-      case CAN0_FILT1_ID_OFFSET:
-        this.filters[1].id = uval;
-        return true;
-      case CAN0_FILT1_MASK_OFFSET:
-        this.filters[1].mask = uval;
-        return true;
-      case CAN0_FILT2_ID_OFFSET:
-        this.filters[2].id = uval;
-        return true;
-      case CAN0_FILT2_MASK_OFFSET:
-        this.filters[2].mask = uval;
-        return true;
-      case CAN0_FILT3_ID_OFFSET:
-        this.filters[3].id = uval;
-        return true;
-      case CAN0_FILT3_MASK_OFFSET:
-        this.filters[3].mask = uval;
         return true;
       case CAN0_TX_ID_OFFSET:
         this.txId = uval & 0x7ff;
@@ -1481,6 +1450,20 @@ export class Can0Peripheral implements MmioDevice {
         }
         return true;
       default: {
+        if (
+          offset >= CAN0_FILT0_ID_OFFSET &&
+          offset <= CAN0_FILT3_MASK_OFFSET &&
+          (offset - CAN0_FILT0_ID_OFFSET) % 4 === 0
+        ) {
+          const wordIdx = (offset - CAN0_FILT0_ID_OFFSET) >>> 2;
+          const bank = this.filters[wordIdx >>> 1]!;
+          if ((wordIdx & 1) === 0) {
+            bank.id = uval;
+          } else {
+            bank.mask = uval;
+          }
+          return true;
+        }
         if (offset >= CAN0_TX_DATA_OFFSET && offset < CAN0_TX_DATA_OFFSET + 64 && (offset - CAN0_TX_DATA_OFFSET) % 4 === 0) {
           const idx = (offset - CAN0_TX_DATA_OFFSET) >>> 2;
           this.txData[idx] = uval;

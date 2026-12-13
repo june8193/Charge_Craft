@@ -96,7 +96,7 @@ AI에게 UI 수정·개선 작업을 지시할 때 아래 **대표 용어**를 �
 | **전처리 미리보기 탭** | `.i Preview` | `DiagnosticsDrawer.tsx` (`activeTab === 'preprocessed'`) | 마지막 성공 빌드의 전처리(`.i`) 결과 코드 뷰 |
 | **워치 · MMIO 패널 (DebugWatchPanel)** | `Watch & MMIO`, `32-bit MMIO (SYS / GPIO / UART0 / ADC0 / TIM0 / IRQ_CTRL / EXTI / WDT / CAN0)`, `Global Variables (.symtab)` | `src/renderer/workbench/DebugWatchPanel.tsx` | 현재(또는 스냅샷 커서) 시점의 PC, 전 주변장치(`SYS`·`GPIO`·`UART0`·`ADC0`·`TIM0`·`IRQ_CTRL`·`EXTI`·`WDT`·`CAN0`) 32비트 MMIO 레지스터·비트필드(범용 GPIO 핀 `P8`/`P2`/`P1`/`P0` 등 표기), `.symtab` 전역변수(4B 스칼라 `uint`/`int`/`hex`/`float`, 8B 스칼라 `uint`/`int`/`hex`/`double`, 1B·2B 스칼라 `uint`/`int`/`hex` 순환) 표시 |
 | **UART 시리얼 모니터 탭** | `UART0` (`UART0 Serial Console`), `Clear` | `DiagnosticsDrawer.tsx` (`activeTab === 'uart0'`) | 가상 MCU `UART0` 송신 텍스트 출력 뷰 (스테이지 `1-4` 클리어 시 해금) |
-| **CAN-FD / E2E 모니터 탭** | `CAN-FD / E2E` (`CAN-FD / E2E Monitor`), `Clear`, `Time (ms)`, `Dir`, `CAN ID`, `DLC`, `Flags` (`FDF`/`BRS`), `Raw Hex Payload` | `DiagnosticsDrawer.tsx` (`activeTab === 'canfd'`, `canfd-monitor`, `canfd-frame-table`) | 가상 MCU `CAN0` 송수신 프레임(타임스탬프, `RX`/`TX` 방향, CAN ID, DLC/바이트 길이, `FDF`/`BRS` 배지, Raw Hex 페이로드) 실시간 관측 뷰 (스테이지 `4-1`부터 해금) |
+| **CAN-FD / E2E 모니터 탭** | `CAN-FD / E2E` (`CAN-FD / E2E Monitor (500 kbps / 2 Mbps BRS)`), `Clear`, `Time (ms)`, `Dir`, `CAN ID`, `DLC`, `Flags` (`FDF`/`BRS`), `Raw Hex Payload` | `DiagnosticsDrawer.tsx` (`activeTab === 'canfd'`, `canfd-monitor`, `canfd-frame-table`) | 가상 MCU `CAN0` 송수신 프레임(타임스탬프, `RX`/`TX` 방향, CAN ID, DLC/바이트 길이, `FDF`/`BRS` 배지, Raw Hex 페이로드) 실시간 관측 뷰 (스테이지 `4-1`부터 해금) |
 
 ### 도킹 문서 & 도움말 (`FloatingDatasheet` & 에디터 문서 탭)
 

@@ -754,9 +754,6 @@ export class SimulationSession {
   clearUartOutput(): void {
     this.uartTxBytes = [];
     this.uartTxPendingCursor = 0;
-    this.canFrameLog = [];
-    this.canFramePendingCursor = 0;
-    this.canFrameSeq = 1;
   }
 
   drainUartTxText(): string {

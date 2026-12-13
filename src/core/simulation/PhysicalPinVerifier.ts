@@ -591,13 +591,31 @@ const STAGE_4_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   },
   {
     id: 3,
-    name: 'CAN0 Bus-Off(SR.BUS_OFF) 결함 감지 및 FAULT_LED 점등',
-    summary: 'Bus-Off 상태 진입 시 FAULT_LED를 점등하고 STATUS_LED를 소등해야 합니다.',
+    name: 'TX FIFO Full 백프레셔 대기 및 Bus-Off(SR.BUS_OFF) 결함 감지',
+    summary: '6연속 버스트 수신 시 TX FIFO Full(4/4) 상태에서 누락 없이 6개 0x210 응답을 송신하고, Bus-Off 진입 시 FAULT_LED를 점등해야 합니다.',
     manualSectionId: 'mcu-can0',
     steps: [
       {
         inputs: { powerReset: true },
         runCycles: 20_000,
+      },
+      {
+        inputs: {
+          canRxFrames: [
+            { id: 0x110, dlc: 8, fdf: true, brs: true, data: [1, 0, 0, 0, 0, 0, 0, 0] },
+            { id: 0x110, dlc: 8, fdf: true, brs: true, data: [2, 0, 0, 0, 0, 0, 0, 0] },
+            { id: 0x110, dlc: 8, fdf: true, brs: true, data: [3, 0, 0, 0, 0, 0, 0, 0] },
+            { id: 0x110, dlc: 8, fdf: true, brs: true, data: [4, 0, 0, 0, 0, 0, 0, 0] },
+            { id: 0x110, dlc: 8, fdf: true, brs: true, data: [5, 0, 0, 0, 0, 0, 0, 0] },
+            { id: 0x110, dlc: 8, fdf: true, brs: true, data: [6, 0, 0, 0, 0, 0, 0, 0] },
+          ],
+        },
+        runCycles: 20_000,
+        observe: {
+          statusLedOn: true,
+          faultLedOn: false,
+          canTxExactCount: 6,
+        },
       },
       {
         inputs: { canBusOff: true },
