@@ -48,12 +48,13 @@ const EXPECTED_NON_TUTORIAL_STAGE_IDS = [
   '7-2',
   'ch7-cert',
   '8-1',
+  '8-2',
 ] as const;
 
 describe('StageDefinition intro contract', () => {
-  it('covers all 36 non-0-1 playable stages with non-empty headline, oneLiner, 3 bullets, and goal distinct from briefing summary', () => {
+  it('covers all 37 non-0-1 playable stages with non-empty headline, oneLiner, 3 bullets, and goal distinct from briefing summary', () => {
     const nonTutorialStageIds = Object.keys(STAGE_DEFINITIONS).filter((id) => id !== DEFAULT_STAGE_ID);
-    expect(nonTutorialStageIds).toHaveLength(36);
+    expect(nonTutorialStageIds).toHaveLength(37);
     expect(new Set(nonTutorialStageIds)).toEqual(new Set(EXPECTED_NON_TUTORIAL_STAGE_IDS));
     expect(STAGE_DEFINITIONS[DEFAULT_STAGE_ID].intro).toBeUndefined();
 

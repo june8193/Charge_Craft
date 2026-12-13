@@ -454,7 +454,11 @@ export class VehicleCanBusModel {
     if (id === VEHICLE_CAN_ID_EVCC_OBC_CMD) {
       this.state.evccObcCmd = decodeEvccObcCmdFrame(frame);
     } else if (id === VEHICLE_CAN_ID_EVCC_BMS_CMD) {
-      this.state.evccBmsCmd = decodeEvccBmsCmdFrame(frame);
+      const cmd = decodeEvccBmsCmdFrame(frame);
+      this.state.evccBmsCmd = cmd;
+      if (cmd && !this.state.bms.bmsFault && this.state.bms.dcRelayState !== 2) {
+        this.state.bms.dcRelayState = cmd.dcRelayReq ? 1 : 0;
+      }
     }
   }
 }

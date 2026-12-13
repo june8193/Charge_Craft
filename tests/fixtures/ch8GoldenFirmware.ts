@@ -305,3 +305,295 @@ void v2g_abort_session(void) {
     ],
   };
 }
+
+const GOLDEN_CH8_PRECHARGE_MAIN_C = GOLDEN_CH8_MAIN_C.replace(
+  '  uint8_t tx_ac_obc = 0u;\n  uint32_t last_tx_cycle = 0u;',
+  '  uint8_t tx_ac_obc = 0u;\n  uint8_t tx_dc_bms = 0u;\n  uint32_t last_tx_cycle = 0u;\n  uint32_t last_bms_tx_cycle = 0u;',
+).replace(
+  `      if (v2g_has_error()) {
+        GPIO->BSRR = (1u << 16) | (1u << 17) | (1u << 2);
+      } else if (v2g_is_cable_check_finished()) {
+        GPIO->BSRR = (1u << 0) | (1u << 1) | (1u << 18) | (1u << 3);
+      } else if (v2g_is_ready()) {`,
+  `      if (v2g_has_error()) {
+        GPIO->BSRR = (1u << 16) | (1u << 17) | (1u << 2);
+        if ((now - last_bms_tx_cycle) >= 200000u) {
+          last_bms_tx_cycle = now;
+          dbc_encode_evcc_bms_cmd(tx_bytes, 1u, false, 5000u, 1250u, 0u);
+          e2e_p5_protect(tx_bytes, 12u, E2E_DATA_ID_EVCC_BMS_CMD, &tx_dc_bms);
+          bytes_to_words(tx_bytes, tx_words, 3u);
+          can0_send_fd(0x220u, 9u, true, true, tx_words);
+        }
+      } else if (v2g_is_cable_check_finished()) {
+        GPIO->BSRR = (1u << 0) | (1u << 1) | (1u << 18) | (1u << 3);
+        uint16_t pack_v = (uint16_t)(bms.pack_voltage_01v / 10u);
+        uint16_t target_v = (uint16_t)(bms.target_voltage_01v / 10u);
+        uint16_t target_a = (uint16_t)(bms.max_charge_current_01a / 10u);
+        if (target_a > 125u) target_a = 125u;
+        uint8_t want_relay = 0u;
+        v2g_dc_power_tick(
+          SYS->CYCLE_LO,
+          pack_v,
+          target_v,
+          target_a,
+          (bms.dc_relay_state == 1u) ? 1u : 0u,
+          &want_relay
+        );
+        if ((now - last_bms_tx_cycle) >= 200000u || want_relay != 0u) {
+          if ((now - last_bms_tx_cycle) >= 200000u || (want_relay != 0u && bms.dc_relay_state == 0u)) {
+            last_bms_tx_cycle = now;
+            dbc_encode_evcc_bms_cmd(
+              tx_bytes,
+              1u,
+              want_relay != 0u,
+              5000u,
+              1250u,
+              (uint16_t)(v2g_get_evse_present_v() * 10u)
+            );
+            e2e_p5_protect(tx_bytes, 12u, E2E_DATA_ID_EVCC_BMS_CMD, &tx_dc_bms);
+            bytes_to_words(tx_bytes, tx_words, 3u);
+            can0_send_fd(0x220u, 9u, true, true, tx_words);
+          }
+        }
+      } else if (v2g_is_ready()) {`,
+);
+
+export function createCh8PreChargeGoldenProject(): {
+  playerFiles: PlayerFileRecord[];
+  buildConfig: BuildConfiguration;
+} {
+  const ch8CableCheck = createCh8CableCheckGoldenProject();
+  const updatedFiles = ch8CableCheck.playerFiles
+    .filter((f) => f.path !== 'Makefile')
+    .map((f) => {
+      if (f.path === 'include/v2g.h') {
+        return {
+          ...f,
+          content: f.content.replace(
+            '#endif',
+            `void v2g_dc_power_tick(
+  uint32_t now_cycles,
+  uint16_t pack_v,
+  uint16_t target_v,
+  uint16_t target_a,
+  uint8_t dc_relay_closed,
+  uint8_t *out_want_relay_close
+);
+uint16_t v2g_get_evse_present_v(void);
+
+#endif`,
+          ),
+          mtimeSeq: f.mtimeSeq + 1,
+        };
+      }
+      if (f.path === 'src/v2g.c') {
+        const withStates = f.content
+          .replace(
+            '  V2G_ST_CABLE_CHECK_DONE = 9,\n  V2G_ST_ERROR = 10\n} v2g_state_t;',
+            `  V2G_ST_CABLE_CHECK_DONE = 9,
+  V2G_ST_PRECHARGE_TX = 10,
+  V2G_ST_WAIT_PRECHARGE = 11,
+  V2G_ST_PRECHARGE_MATCHED = 12,
+  V2G_ST_WAIT_POWER_DELIVERY = 13,
+  V2G_ST_CURRENT_DEMAND = 14,
+  V2G_ST_WAIT_CURRENT_DEMAND = 15,
+  V2G_ST_ERROR = 16
+} v2g_state_t;`,
+          )
+          .replace(
+            'uint8_t v2g_is_cable_check_finished(void) {\n  return (s_v2g_state == V2G_ST_CABLE_CHECK_DONE) ? 1u : 0u;\n}',
+            'uint8_t v2g_is_cable_check_finished(void) {\n  return (s_v2g_state >= V2G_ST_CABLE_CHECK_DONE && s_v2g_state < V2G_ST_ERROR) ? 1u : 0u;\n}',
+          );
+
+        const withPreCharge = `${withStates}
+
+#define V2G_PRECHARGE_TIMEOUT_CYCLES 70000000u
+static uint32_t s_precharge_start_cycle = 0u;
+static uint8_t s_precharge_started = 0u;
+static uint16_t s_evse_present_v = 0u;
+static uint8_t s_want_relay_close = 0u;
+
+static void send_precharge_req(uint32_t now_cycles, uint16_t pack_v) {
+  uint8_t exi[32];
+  v2g_pre_charge_req_t req;
+  for (uint32_t i = 0u; i < 8u; i++) req.session_id[i] = s_session_id[i];
+  req.dc_ev_ready = 1u;
+  req.dc_ev_error_code = 0u;
+  req.ev_soc = 35u;
+  req.ev_target_voltage_v = pack_v;
+  req.ev_target_current_a = 2u;
+  int n = v2g_exi_encode_pre_charge_req(&req, exi, sizeof(exi));
+  s_v2g_state = V2G_ST_WAIT_PRECHARGE;
+  v2g_send_exi(exi, n, now_cycles);
+}
+
+static void send_power_delivery_start(uint32_t now_cycles) {
+  uint8_t exi[32];
+  v2g_power_delivery_req_t req;
+  for (uint32_t i = 0u; i < 8u; i++) req.session_id[i] = s_session_id[i];
+  req.charge_progress = 0u;
+  req.dc_ev_ready = 1u;
+  req.dc_ev_error_code = 0u;
+  req.ev_soc = 35u;
+  int n = v2g_exi_encode_power_delivery_req(&req, exi, sizeof(exi));
+  s_v2g_state = V2G_ST_WAIT_POWER_DELIVERY;
+  v2g_send_exi(exi, n, now_cycles);
+}
+
+static void send_current_demand_req(uint32_t now_cycles, uint16_t target_v, uint16_t target_a) {
+  uint8_t exi[32];
+  v2g_current_demand_req_t req;
+  for (uint32_t i = 0u; i < 8u; i++) req.session_id[i] = s_session_id[i];
+  req.dc_ev_ready = 1u;
+  req.dc_ev_error_code = 0u;
+  req.ev_soc = 36u;
+  req.ev_target_voltage_v = target_v;
+  req.ev_target_current_a = target_a;
+  req.ev_max_voltage_limit_v = 500u;
+  req.ev_max_current_limit_a = 125u;
+  req.charging_complete = 0u;
+  int n = v2g_exi_encode_current_demand_req(&req, exi, sizeof(exi));
+  s_v2g_state = V2G_ST_WAIT_CURRENT_DEMAND;
+  v2g_send_exi(exi, n, now_cycles);
+}
+
+uint16_t v2g_get_evse_present_v(void) {
+  return s_evse_present_v;
+}
+
+void v2g_dc_power_tick(
+  uint32_t now_cycles,
+  uint16_t pack_v,
+  uint16_t target_v,
+  uint16_t target_a,
+  uint8_t dc_relay_closed,
+  uint8_t *out_want_relay_close
+) {
+  if (out_want_relay_close) {
+    *out_want_relay_close = s_want_relay_close;
+  }
+  if (s_v2g_state == V2G_ST_ERROR) {
+    s_want_relay_close = 0u;
+    if (out_want_relay_close) *out_want_relay_close = 0u;
+    return;
+  }
+  if (s_v2g_state == V2G_ST_CABLE_CHECK_DONE) {
+    s_precharge_start_cycle = now_cycles;
+    s_precharge_started = 1u;
+    s_want_relay_close = 0u;
+    send_precharge_req(now_cycles, pack_v);
+    return;
+  }
+  if (s_v2g_state == V2G_ST_WAIT_PRECHARGE) {
+    if (s_precharge_started != 0u &&
+        (uint32_t)(now_cycles - s_precharge_start_cycle) >= V2G_PRECHARGE_TIMEOUT_CYCLES) {
+      s_want_relay_close = 0u;
+      if (out_want_relay_close) *out_want_relay_close = 0u;
+      v2g_close_with_error();
+      return;
+    }
+    uint8_t exi[128];
+    int exi_len = v2g_recv_exi(exi, sizeof(exi));
+    if (exi_len > 0) {
+      uint8_t mtype = 0u;
+      v2g_pre_charge_res_t res;
+      if (v2g_exi_decode_msg_type(exi, (uint32_t)exi_len, &mtype) != 0 ||
+          mtype != V2G_MSG_PRE_CHARGE_RES ||
+          v2g_exi_decode_pre_charge_res(exi, (uint32_t)exi_len, &res) != 0 ||
+          res.response_code >= V2G_RC_FAILED) {
+        s_want_relay_close = 0u;
+        v2g_close_with_error();
+        return;
+      }
+      s_evse_present_v = res.evse_present_voltage_v;
+      uint16_t diff_v = (s_evse_present_v > pack_v)
+        ? (uint16_t)(s_evse_present_v - pack_v)
+        : (uint16_t)(pack_v - s_evse_present_v);
+      if (diff_v <= 20u) {
+        s_want_relay_close = 1u;
+        if (out_want_relay_close) *out_want_relay_close = 1u;
+        s_v2g_state = V2G_ST_PRECHARGE_MATCHED;
+      } else {
+        send_precharge_req(now_cycles, pack_v);
+      }
+      return;
+    }
+    if ((uint32_t)(now_cycles - s_req_tx_cycle) >= V2G_MSG_TIMEOUT_CYCLES) {
+      s_want_relay_close = 0u;
+      v2g_close_with_error();
+    }
+    return;
+  }
+  if (s_v2g_state == V2G_ST_PRECHARGE_MATCHED) {
+    s_want_relay_close = 1u;
+    if (out_want_relay_close) *out_want_relay_close = 1u;
+    if (dc_relay_closed != 0u) {
+      send_power_delivery_start(now_cycles);
+    }
+    return;
+  }
+  if (s_v2g_state == V2G_ST_WAIT_POWER_DELIVERY) {
+    uint8_t exi[128];
+    int exi_len = v2g_recv_exi(exi, sizeof(exi));
+    if (exi_len > 0) {
+      uint8_t mtype = 0u;
+      v2g_power_delivery_res_t res;
+      if (v2g_exi_decode_msg_type(exi, (uint32_t)exi_len, &mtype) != 0 ||
+          mtype != V2G_MSG_POWER_DELIVERY_RES ||
+          v2g_exi_decode_power_delivery_res(exi, (uint32_t)exi_len, &res) != 0 ||
+          res.response_code >= V2G_RC_FAILED) {
+        s_want_relay_close = 0u;
+        v2g_close_with_error();
+        return;
+      }
+      send_current_demand_req(now_cycles, target_v, target_a);
+      return;
+    }
+    if ((uint32_t)(now_cycles - s_req_tx_cycle) >= V2G_MSG_TIMEOUT_CYCLES) {
+      s_want_relay_close = 0u;
+      v2g_close_with_error();
+    }
+    return;
+  }
+  if (s_v2g_state == V2G_ST_WAIT_CURRENT_DEMAND) {
+    uint8_t exi[128];
+    int exi_len = v2g_recv_exi(exi, sizeof(exi));
+    if (exi_len > 0) {
+      uint8_t mtype = 0u;
+      v2g_current_demand_res_t res;
+      if (v2g_exi_decode_msg_type(exi, (uint32_t)exi_len, &mtype) != 0 ||
+          mtype != V2G_MSG_CURRENT_DEMAND_RES ||
+          v2g_exi_decode_current_demand_res(exi, (uint32_t)exi_len, &res) != 0 ||
+          res.response_code >= V2G_RC_FAILED) {
+        s_want_relay_close = 0u;
+        v2g_close_with_error();
+        return;
+      }
+      s_evse_present_v = res.evse_present_voltage_v;
+      send_current_demand_req(now_cycles, target_v, target_a);
+      return;
+    }
+    if ((uint32_t)(now_cycles - s_req_tx_cycle) >= V2G_MSG_TIMEOUT_CYCLES) {
+      s_want_relay_close = 0u;
+      v2g_close_with_error();
+    }
+  }
+}
+`;
+        return { ...f, content: withPreCharge, mtimeSeq: f.mtimeSeq + 1 };
+      }
+      if (f.path === 'src/main.c') {
+        return { ...f, content: GOLDEN_CH8_PRECHARGE_MAIN_C, mtimeSeq: f.mtimeSeq + 1 };
+      }
+      return f;
+    });
+
+  const buildConfig = createDefaultBuildConfiguration(updatedFiles);
+  return {
+    buildConfig,
+    playerFiles: [
+      ...updatedFiles,
+      { path: 'Makefile', content: createDefaultMakefile(buildConfig), mtimeSeq: 50 },
+    ],
+  };
+}

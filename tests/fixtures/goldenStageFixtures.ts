@@ -29,6 +29,7 @@ import {
 } from './ch7GoldenFirmware';
 import {
   createCh8CableCheckGoldenProject,
+  createCh8PreChargeGoldenProject,
 } from './ch8GoldenFirmware';
 
 export interface GoldenStageFixture {
@@ -621,6 +622,8 @@ void b4_extract_unaligned(const uint8_t *rx_buf_at_offset1, B4DecodedFrame *out)
       return createCh7V2gGoldenProject();
     case '8-1':
       return createCh8CableCheckGoldenProject();
+    case '8-2':
+      return createCh8PreChargeGoldenProject();
     default:
       throw new Error(`No golden firmware fixture configured for stage: ${stageId}`);
   }

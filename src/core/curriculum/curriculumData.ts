@@ -2461,6 +2461,58 @@ int v2g_exi_decode_session_stop_res(const uint8_t *buf, uint32_t len, v2g_sessio
     ],
   },
   {
+    id: 'dc-precharge-currentdemand',
+    tabId: 'iec',
+    title: 'DC PreCharge (±20V) · PowerDelivery & CurrentDemand (ISO 15118-2)',
+    unlocked: false,
+    unlockedFromStage: '8-2',
+    unlockMilestone: 'Stage 8-2 진입 시 해금',
+    summary:
+      'CableCheck 완료 후 돌입 아크를 방지하기 위해 |V_EVSE - V_Bat| ≤ 20V 매칭을 기다린 뒤 EVCC_BMS_Cmd.DcRelayReq = CLOSE를 인가하고, PowerDelivery(Start) 이후 BMS_Status ↔ CurrentDemand를 실시간 브릿지하는 규격입니다.',
+    keywords: ['precharge', '±20v', 'inrush', 'dcrelayreq', 'powerdelivery', 'currentdemand', 'bms_status', '8-2'],
+    paragraphs: [
+      '왜 ±20V PreCharge 매칭 전에 BMS DC 릴레이를 닫으면 안 되는가? CableCheck 직후 DC 버스 전압과 배터리 팩 전압(BMS_Status.PackVoltage_01V / 10) 사이에는 수백 볼트 전위차가 존재합니다. 이 상태에서 DcRelayReq = CLOSE(1)를 조기 인가하면 릴레이 접점에 치명적인 돌입 아크(Inrush Arc)가 발생해 접점이 용착되거나 퓨즈가 단선됩니다.',
+      'PreCharge 루프 & 타임아웃 방어: (1) PreChargeReq에 ev_target_voltage_v = BMS.PackVoltage(V) 및 최소 전류(2A)를 담아 송신합니다. (2) PreChargeRes.evse_present_voltage_v가 |V_EVSE - V_Bat| ≤ 20 V를 만족할 때까지 DcRelayReq = 0(OPEN)을 유지하며 반복 요청합니다(V2G_EVCC_PreCharge_Timeout = 7 s). 7 s 초과 시 즉시 S2 OFF, FAULT_LED ON, TCP CLOSE로 안전 종료해야 합니다.',
+      '릴레이 투입 → PowerDelivery(Start) → CurrentDemand 브릿지: (3) |V_EVSE - V_Bat| ≤ 20 V 도달 시 CAN-FD 0x220 EVCC_BMS_Cmd(ChargeMode=1, DcRelayReq=1)를 송신하고, BMS_Status.DcRelayState == CLOSED(1) 피드백을 확인합니다. (4) PowerDeliveryReq(charge_progress = 0 Start) 완료 후 CurrentDemandReq/Res 루프에 진입해 최신 BMS_Status의 TargetVoltage(0.1V→1V)와 MaxChargeCurrent(0.1A→1A, 정격 클램핑)를 실시간으로 SECC에 전달하세요.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: '8-2 ±20V PreCharge · BMS 릴레이 투입 · CurrentDemand 시퀀스',
+        code: `sequenceDiagram
+    participant EVCC as EVCC (MCU)
+    participant SECC as SECC (PLC)
+    participant BMS as BMS (CAN-FD)
+    Note over EVCC,BMS: CableCheck 완료 후 (DcRelayReq = OPEN 유지)
+    loop |V_EVSE - V_Bat| > 20V (최대 7s)
+        EVCC->>SECC: PreChargeReq(TargetV = PackV)
+        SECC-->>EVCC: PreChargeRes(EVSEPresentV 램프)
+    end
+    Note over EVCC: |EVSEPresentV - PackV| <= 20V 달성!
+    EVCC->>BMS: 0x220 EVCC_BMS_Cmd(DcRelayReq=CLOSE)
+    BMS-->>EVCC: 0x120 BMS_Status(DcRelayState=CLOSED)
+    EVCC->>SECC: PowerDeliveryReq(Start=0)
+    SECC-->>EVCC: PowerDeliveryRes(OK)
+    loop 충전 중 실시간 브릿지
+        BMS-->>EVCC: 0x120 TargetVoltage / MaxChargeCurrent
+        EVCC->>SECC: CurrentDemandReq(TargetV, TargetA)
+        SECC-->>EVCC: CurrentDemandRes(PresentV, PresentA)
+    end`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: '±20V 매칭 판정 및 CurrentDemand 스케일 변환',
+        code: `uint16_t pack_v = (uint16_t)(bms.pack_voltage_01v / 10u);
+uint16_t diff_v = (present_v > pack_v) ? (present_v - pack_v) : (pack_v - present_v);
+if (diff_v <= 20u) {
+  /* |V_EVSE - V_Bat| <= 20V 충족 -> 이제 DcRelayReq = CLOSE(1) 허용 */
+}
+uint16_t req_v = (uint16_t)(bms.target_voltage_01v / 10u);
+uint16_t req_a = (uint16_t)(bms.max_charge_current_01a / 10u);`,
+      },
+    ],
+  },
+  {
     id: 'c-ringbuf-isr-guide',
     tabId: 'c-guide',
     title: '⭐ B5. 패킷 링버퍼 & 인터럽트 경쟁 조건(Race Condition)',
@@ -4853,6 +4905,64 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  '8-2': {
+    id: '8-2',
+    chapterId: 'ch8',
+    title: '8-2. PreCharge(±20V → 릴레이 투입) & CurrentDemand',
+    starterFiles: {},
+    functionStub: '',
+    defaultManualSectionId: 'dc-precharge-currentdemand',
+    intro: {
+      headline: 'DC 전력 투입: ±20V PreCharge 매칭 & CurrentDemand 실시간 브릿지',
+      oneLiner: '|V_EVSE - V_Bat| ≤ 20V 도달 전에는 BMS 릴레이를 열림으로 유지하고, 매칭 후 PowerDelivery(Start) 및 CurrentDemand 루프를 구동합니다.',
+      bullets: [
+        'BMS PackVoltage 기준으로 PreChargeReq를 반복 송신하며 |EVSEPresentV - V_Bat| ≤ 20V 도달 대기 (7 s 타임아웃 방어)',
+        '±20V 매칭 후에만 0x220 EVCC_BMS_Cmd.DcRelayReq = CLOSE(1) 송신 → DcRelayState == CLOSED 확인',
+        'PowerDeliveryReq(Start) 완료 후 BMS_Status 목표 전압·전류 ↔ CurrentDemandReq/Res 실시간 브릿지 (AC 완속 비회귀)',
+      ],
+      goal: '돌입 아크 없이 ±20V 매칭 후 BMS DC 릴레이를 투입하고 CurrentDemand 실시간 전력 제어를 완주하세요.',
+    },
+    briefing: {
+      context:
+        '8-1에서 500V 절연 시험(CableCheck)을 통과했습니다. 이제 충전기 DC 버스 전압을 차량 배터리 팩 전압과 ±20V 이내로 맞춘 뒤(PreCharge) BMS DC 릴레이를 투입하고, PowerDelivery(Start)를 거쳐 CurrentDemand 실시간 충전 루프로 진입해야 합니다.',
+      summary:
+        '|V_EVSE - V_Bat| ≤ 20V 충족 전에는 EVCC_BMS_Cmd.DcRelayReq를 절대 CLOSE(1)로 보내지 마세요. 매칭 완료 후 릴레이 투입 → PowerDelivery(Start) → BMS_Status ↔ CurrentDemandReq/Res 실시간 브릿지를 구현하고, 7초 프리차지 타임아웃을 방어하세요.',
+      constraints: [
+        '|EVSEPresentV - BMS.PackVoltage| > 20V 구간에서 EVCC_BMS_Cmd.DcRelayReq == 1 송신 시 돌입 아크로 즉시 FAIL',
+        'PreCharge 정체로 V2G_EVCC_PreCharge_Timeout(7 s) 초과 시 DcRelayReq=0 유지, S2 OFF, FAULT_LED ON, TCP CLOSE',
+        'CurrentDemand 루프에서 BMS_Status 목표 전압·전류 변경을 실시간 반영하고 CP 10~96% AC 완속 비회귀 유지',
+      ],
+    },
+    checklist: [
+      { id: '8-2-precharge-wait', label: '|V_EVSE - V_Bat| ≤ 20V 도달 전 DcRelayReq = OPEN 유지' },
+      { id: '8-2-relay-power', label: '±20V 매칭 후 DcRelayReq = CLOSE → PowerDelivery(Start) 완료' },
+      { id: '8-2-current-demand', label: 'BMS_Status ↔ CurrentDemandReq/Res 실시간 목표 전압·전류 브릿지' },
+      { id: '8-2-timeout-ac', label: '7 s PreCharge 타임아웃 안전 차단 및 AC 완속 비회귀 유지' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 왜 ±20V를 기다린 뒤에 릴레이를 닫아야 하나요?',
+        penalty: 0,
+        manualSectionId: 'dc-precharge-currentdemand',
+        body: '배터리 팩(예: 380V)과 DC 버스(0V→램프) 사이에 20V 초과의 전위차가 있을 때 릴레이를 닫으면 돌입 아크가 발생합니다. PreChargeRes.evse_present_voltage_v가 |V_EVSE - PackV| <= 20이 될 때까지 DcRelayReq = 0을 유지하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: PreCharge → DcRelayReq=CLOSE → PowerDelivery(Start) 순서',
+        penalty: 0,
+        manualSectionId: 'dc-precharge-currentdemand',
+        body: '±20V 매칭 시 0x220 EVCC_BMS_Cmd(ChargeMode=1, DcRelayReq=1)를 송신하고 bms.dc_relay_state == 1u가 되면 v2g_exi_encode_power_delivery_req(charge_progress=0)을 보내세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: CurrentDemand 브릿지 & 7초 타임아웃',
+        penalty: 0,
+        manualSectionId: 'dc-precharge-currentdemand',
+        body: 'PreCharge 진입 시각(SYS->CYCLE_LO)으로부터 70,000,000 사이클(7s) 내에 ±20V 매칭이 안 되면 v2g_abort_session() + S2 OFF + FAULT_LED ON으로 차단하세요. PowerDelivery(Start) 이후에는 매 루프 bms.target_voltage_01v / 10u, bms.max_charge_current_01a / 10u를 CurrentDemandReq에 실어 송신하세요.',
+      },
+    ],
+  },
 };
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
@@ -4954,6 +5064,7 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
     subtitle: '500V CableCheck, ±20V PreCharge, CurrentDemand, <60V 방전 언락 & 최종 인증',
     nodes: [
       { id: '8-1', title: '8-1. 🔒 인렛 잠금 & 500V CableCheck', chapterId: 'ch8', unlockMilestone: 'Ch 7 인증 시 해금', requires: ['ch7-cert'] },
+      { id: '8-2', title: '8-2. ⚡ PreCharge(±20V) & CurrentDemand', chapterId: 'ch8', unlockMilestone: '8-1 클리어 시 해금', requires: ['8-1'] },
     ],
   },
 ];

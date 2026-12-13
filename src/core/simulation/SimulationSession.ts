@@ -51,6 +51,7 @@ import {
 import {
   computeE2eDeltaAc,
   isE2eTimedOut,
+  VEHICLE_CAN_ID_EVCC_BMS_CMD,
   VehicleCanBusModel,
   verifyE2eProfile5Frame,
   type BmsStatusSignals,
@@ -426,7 +427,19 @@ export class SimulationSession {
     this.peripherals.setOnCanTxFrame((frame, cycle) => {
       this.recordCanFrame('TX', frame, cycle);
       if (this.vehicleCanBusEnabled) {
+        const wasRelayOpen = this.vehicleCanBus.getState().bms.dcRelayState === 0;
         this.vehicleCanBus.handleEvccTxFrame(frame);
+        if (this.seccV2gEnabled && (frame.id & 0x7ff) === VEHICLE_CAN_ID_EVCC_BMS_CMD) {
+          const canState = this.vehicleCanBus.getState();
+          if (wasRelayOpen && canState.evccBmsCmd?.dcRelayReq) {
+            const v2gState = this.seccV2g.getState();
+            const packVoltV = canState.bms.packVoltage01V / 10;
+            const diffV = Math.abs(v2gState.dcBusVoltageV - packVoltV);
+            if (v2gState.phase !== 'PRE_CHARGE' || diffV > 20) {
+              this.seccV2g.markPrematureDcRelayClose();
+            }
+          }
+        }
       }
     });
     this.peripherals.setOnCanRxFrame((frame, cycle) => {

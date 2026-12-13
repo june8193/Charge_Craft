@@ -996,6 +996,19 @@ export function TestbedStage({
                 >
                   Insulation Fault: {seccV2g.faults.insulationFault ? 'ON' : 'OFF'}
                 </button>
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${seccV2g.faults.prechargeStall ? 'is-active' : ''}`}
+                  data-testid="testbed-dc-precharge-stall-btn"
+                  aria-pressed={Boolean(seccV2g.faults.prechargeStall)}
+                  onClick={() =>
+                    onSetSeccV2gFaults?.({
+                      prechargeStall: !seccV2g.faults.prechargeStall,
+                    })
+                  }
+                >
+                  PreCharge Stall: {seccV2g.faults.prechargeStall ? 'ON' : 'OFF'}
+                </button>
               </div>
             </div>
           </div>

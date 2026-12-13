@@ -398,6 +398,15 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
     buildMode: 'makefile_ssot',
     verifyKind: 'makefile',
   }),
+  definePolicy({
+    id: '8-2',
+    chapterId: 'ch8',
+    rank: 37,
+    regressionGroup: 'ch8',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
 ];
 
 const STAGE_POLICY_MAP = new Map<string, StagePolicyDescriptor>(

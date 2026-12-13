@@ -65,6 +65,9 @@ export type SeccV2gPhase =
   | 'CHARGE_PARAMS_READY'
   | 'CABLE_CHECK_ONGOING'
   | 'CABLE_CHECK_FINISHED'
+  | 'PRE_CHARGE'
+  | 'POWER_DELIVERY_STARTED'
+  | 'CURRENT_DEMAND'
   | 'FAILED'
   | 'CLOSED';
 
@@ -76,7 +79,10 @@ export type SeccV2gStepName =
   | 'PaymentServiceSelection'
   | 'Authorization'
   | 'ChargeParameterDiscovery'
-  | 'CableCheck';
+  | 'CableCheck'
+  | 'PreCharge'
+  | 'PowerDelivery'
+  | 'CurrentDemand';
 
 export type SeccIsolationStatusLabel = 'INVALID' | 'VALID' | 'WARNING' | 'FAULT';
 
@@ -84,6 +90,7 @@ export interface SeccV2gFaultConfig {
   responseDelayMs: number;
   injectFailedResponseAt: SeccV2gStepName;
   insulationFault?: boolean;
+  prechargeStall?: boolean;
 }
 
 export interface SeccV2gState {
@@ -97,6 +104,7 @@ export interface SeccV2gState {
   cableCheckFinished: boolean;
   dcBusVoltageV: number;
   dcBusCurrentA: number;
+  prematureDcRelayClose: boolean;
   isolationStatus: SeccIsolationStatusLabel;
   lastErrorCode: number | null;
   faults: SeccV2gFaultConfig;
@@ -121,6 +129,7 @@ function createDefaultFaults(): SeccV2gFaultConfig {
     responseDelayMs: 0,
     injectFailedResponseAt: 'none',
     insulationFault: false,
+    prechargeStall: false,
   };
 }
 
@@ -136,6 +145,7 @@ export function createDefaultSeccV2gState(): SeccV2gState {
     cableCheckFinished: false,
     dcBusVoltageV: 0,
     dcBusCurrentA: 0,
+    prematureDcRelayClose: false,
     isolationStatus: 'INVALID',
     lastErrorCode: null,
     faults: createDefaultFaults(),
@@ -233,6 +243,17 @@ export function decodeV2gtpSummary(payload: readonly number[] | Uint8Array): str
     const maxA = ((payload[EXI_CPD_MAX_A_OFFSET]! << 8) | payload[EXI_CPD_MAX_A_OFFSET + 1]!) >>> 0;
     return `${name} (${rc === 0 ? `OK ${maxV}V/${maxA}A` : `RC=${rc}`})`;
   }
+  if (msgType === V2G_MSG_PRE_CHARGE_RES && payload.length >= V2GTP_HEADER_BYTES + 15) {
+    const rc = payload[EXI_RES_RC_OFFSET]!;
+    const presentV = ((payload[V2GTP_HEADER_BYTES + 13]! << 8) | payload[V2GTP_HEADER_BYTES + 14]!) >>> 0;
+    return `${name} (${rc === 0 ? `OK ${presentV}V` : `RC=${rc}`})`;
+  }
+  if (msgType === V2G_MSG_CURRENT_DEMAND_RES && payload.length >= V2GTP_HEADER_BYTES + 17) {
+    const rc = payload[EXI_RES_RC_OFFSET]!;
+    const presentV = ((payload[V2GTP_HEADER_BYTES + 13]! << 8) | payload[V2GTP_HEADER_BYTES + 14]!) >>> 0;
+    const presentA = ((payload[V2GTP_HEADER_BYTES + 15]! << 8) | payload[V2GTP_HEADER_BYTES + 16]!) >>> 0;
+    return `${name} (${rc === 0 ? `OK ${presentV}V/${presentA}A` : `RC=${rc}`})`;
+  }
   if ((msgType & 0x01) === 1 && payload.length > EXI_RES_RC_OFFSET) {
     const rc = payload[EXI_RES_RC_OFFSET]!;
     return `${name} (${rc <= 2 ? 'OK' : `RC=${rc}`})`;
@@ -257,6 +278,8 @@ export class SeccV2gModel {
   private cableCheckPollCount = 0;
   private dcBusVoltageV = 0;
   private dcBusCurrentA = 0;
+  private lastPreChargeTargetV = 0;
+  private prematureDcRelayClose = false;
   private isolationStatus: SeccIsolationStatusLabel = 'INVALID';
   private lastErrorCode: number | null = null;
   private faults: SeccV2gFaultConfig = createDefaultFaults();
@@ -274,6 +297,8 @@ export class SeccV2gModel {
     this.cableCheckPollCount = 0;
     this.dcBusVoltageV = 0;
     this.dcBusCurrentA = 0;
+    this.lastPreChargeTargetV = 0;
+    this.prematureDcRelayClose = false;
     this.isolationStatus = 'INVALID';
     this.lastErrorCode = null;
     this.delayedResponses.length = 0;
@@ -281,6 +306,10 @@ export class SeccV2gModel {
 
   patchFaults(patch: Partial<SeccV2gFaultConfig>): void {
     this.faults = { ...this.faults, ...patch };
+  }
+
+  markPrematureDcRelayClose(): void {
+    this.prematureDcRelayClose = true;
   }
 
   getState(): SeccV2gState {
@@ -298,6 +327,7 @@ export class SeccV2gModel {
       cableCheckFinished: this.cableCheckFinished,
       dcBusVoltageV: this.dcBusVoltageV,
       dcBusCurrentA: this.dcBusCurrentA,
+      prematureDcRelayClose: this.prematureDcRelayClose,
       isolationStatus: this.isolationStatus,
       lastErrorCode: this.lastErrorCode,
       faults: { ...this.faults },
@@ -558,6 +588,134 @@ export class SeccV2gModel {
             : this.phase === 'CABLE_CHECK_ONGOING'
               ? V2G_EVSE_STATUS_ISOLATION_MONITORING
               : V2G_EVSE_STATUS_READY;
+        return out;
+      }
+
+      case V2G_MSG_PRE_CHARGE_REQ: {
+        if (exi.length < 17) return null;
+        const reqSid = exi.subarray(2, 10);
+        const evTargetV = getU16Be(exi, 13);
+        const allowedPhase = this.phase === 'CABLE_CHECK_FINISHED' || this.phase === 'PRE_CHARGE';
+        let rc: number;
+        if (this.faults.injectFailedResponseAt === 'PreCharge') {
+          rc = V2G_RC_FAILED;
+          this.phase = 'FAILED';
+          this.lastErrorCode = rc;
+        } else if (!allowedPhase) {
+          rc = V2G_RC_FAILED_SEQUENCE_ERROR;
+          this.phase = 'FAILED';
+          this.lastErrorCode = rc;
+        } else if (!bytesEqual(reqSid, this.sessionId)) {
+          rc = V2G_RC_FAILED_UNKNOWN_SESSION;
+          this.phase = 'FAILED';
+          this.lastErrorCode = rc;
+        } else {
+          rc = V2G_RC_OK;
+          if (this.phase === 'CABLE_CHECK_FINISHED') {
+            this.dcBusVoltageV = 0;
+            this.dcBusCurrentA = 0;
+          }
+          this.phase = 'PRE_CHARGE';
+          const clampedTargetV = Math.min(500, Math.max(0, evTargetV));
+          this.lastPreChargeTargetV = clampedTargetV;
+          const rampCeilingV = this.faults.prechargeStall
+            ? Math.min(200, Math.max(0, clampedTargetV - 100))
+            : clampedTargetV;
+          this.dcBusVoltageV = Math.min(rampCeilingV, this.dcBusVoltageV + 100);
+          this.dcBusCurrentA = 0;
+          this.isolationStatus = 'VALID';
+        }
+        const out = new Uint8Array(15);
+        out[0] = V2G_EXI_HEADER_BYTE;
+        out[1] = V2G_MSG_PRE_CHARGE_RES;
+        out.set(this.sessionId, 2);
+        out[10] = rc;
+        out[11] = this.isolationStatus === 'VALID' ? V2G_ISOLATION_VALID : V2G_ISOLATION_INVALID;
+        out[12] = rc === V2G_RC_OK ? V2G_EVSE_STATUS_READY : V2G_EVSE_STATUS_MALFUNCTION;
+        putU16Be(out, 13, this.dcBusVoltageV);
+        return out;
+      }
+
+      case V2G_MSG_POWER_DELIVERY_REQ: {
+        if (exi.length < 14) return null;
+        const reqSid = exi.subarray(2, 10);
+        const chargeProgress = exi[10]!;
+        const isStart = chargeProgress === 0;
+        const allowedPhase = isStart
+          ? this.phase === 'PRE_CHARGE' || this.phase === 'POWER_DELIVERY_STARTED'
+          : this.phase === 'POWER_DELIVERY_STARTED' || this.phase === 'CURRENT_DEMAND' || this.phase === 'PRE_CHARGE';
+        let rc: number;
+        if (this.faults.injectFailedResponseAt === 'PowerDelivery') {
+          rc = V2G_RC_FAILED;
+          this.phase = 'FAILED';
+          this.lastErrorCode = rc;
+        } else if (!allowedPhase) {
+          rc = V2G_RC_FAILED_SEQUENCE_ERROR;
+          this.phase = 'FAILED';
+          this.lastErrorCode = rc;
+        } else if (!bytesEqual(reqSid, this.sessionId)) {
+          rc = V2G_RC_FAILED_UNKNOWN_SESSION;
+          this.phase = 'FAILED';
+          this.lastErrorCode = rc;
+        } else if (isStart && Math.abs(this.dcBusVoltageV - this.lastPreChargeTargetV) > 20) {
+          rc = V2G_RC_FAILED;
+          this.phase = 'FAILED';
+          this.lastErrorCode = rc;
+        } else {
+          rc = V2G_RC_OK;
+          if (isStart) {
+            this.phase = 'POWER_DELIVERY_STARTED';
+          } else {
+            this.dcBusCurrentA = 0;
+          }
+        }
+        const out = new Uint8Array(13);
+        out[0] = V2G_EXI_HEADER_BYTE;
+        out[1] = V2G_MSG_POWER_DELIVERY_RES;
+        out.set(this.sessionId, 2);
+        out[10] = rc;
+        out[11] = this.isolationStatus === 'VALID' ? V2G_ISOLATION_VALID : V2G_ISOLATION_INVALID;
+        out[12] = rc === V2G_RC_OK ? V2G_EVSE_STATUS_READY : V2G_EVSE_STATUS_MALFUNCTION;
+        return out;
+      }
+
+      case V2G_MSG_CURRENT_DEMAND_REQ: {
+        if (exi.length < 22) return null;
+        const reqSid = exi.subarray(2, 10);
+        const evTargetV = getU16Be(exi, 13);
+        const evTargetA = getU16Be(exi, 15);
+        const allowedPhase = this.phase === 'POWER_DELIVERY_STARTED' || this.phase === 'CURRENT_DEMAND';
+        let rc: number;
+        if (this.faults.injectFailedResponseAt === 'CurrentDemand') {
+          rc = V2G_RC_FAILED;
+          this.phase = 'FAILED';
+          this.lastErrorCode = rc;
+        } else if (!allowedPhase) {
+          rc = V2G_RC_FAILED_SEQUENCE_ERROR;
+          this.phase = 'FAILED';
+          this.lastErrorCode = rc;
+        } else if (!bytesEqual(reqSid, this.sessionId)) {
+          rc = V2G_RC_FAILED_UNKNOWN_SESSION;
+          this.phase = 'FAILED';
+          this.lastErrorCode = rc;
+        } else {
+          rc = V2G_RC_OK;
+          this.phase = 'CURRENT_DEMAND';
+          this.dcBusVoltageV = Math.min(500, Math.max(0, evTargetV));
+          this.dcBusCurrentA = Math.min(125, Math.max(0, evTargetA));
+        }
+        const out = new Uint8Array(20);
+        out[0] = V2G_EXI_HEADER_BYTE;
+        out[1] = V2G_MSG_CURRENT_DEMAND_RES;
+        out.set(this.sessionId, 2);
+        out[10] = rc;
+        out[11] = this.isolationStatus === 'VALID' ? V2G_ISOLATION_VALID : V2G_ISOLATION_INVALID;
+        out[12] = rc === V2G_RC_OK ? V2G_EVSE_STATUS_READY : V2G_EVSE_STATUS_MALFUNCTION;
+        putU16Be(out, 13, this.dcBusVoltageV);
+        putU16Be(out, 15, this.dcBusCurrentA);
+        out[17] = evTargetA >= 125 ? 1 : 0;
+        out[18] = evTargetV >= 500 ? 1 : 0;
+        out[19] = this.dcBusVoltageV * this.dcBusCurrentA >= 60_000 ? 1 : 0;
         return out;
       }
 

@@ -915,4 +915,32 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     example: 'if (locked && bms.dc_relay_state == 0u) { GPIO->BSRR = (1u << 0); }',
     relatedManualSectionId: 'dc-cablecheck-500v',
   },
+  {
+    id: 'concept-dc-precharge',
+    title: 'PreCharge (±20V 매칭 & 돌입 아크 방지)',
+    matchPatterns: ['PreCharge', '돌입 아크', 'DcRelayReq', 'V2G_EVCC_PreCharge_Timeout'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '8-2',
+    stageIds: ['8-2'],
+    shortSummary: '배터리 DC 릴레이를 닫기 전에 SECC 출력 전압을 차량 배터리 팩 전압의 ±20V 이내로 맞춰 접점 돌입 아크와 용착을 방지하는 ISO 15118-2 절차입니다.',
+    analogy: '회전하는 발전기 전압을 계통 전압과 거의 똑같이 맞춘 뒤에야 메인 차단기를 투입하는 동기화 절차와 같습니다.',
+    inGameContext:
+      '|EVSEPresentV - BMS.PackVoltage| ≤ 20V가 되기 전에는 0x220 EVCC_BMS_Cmd.DcRelayReq = 0을 유지하고, 7 s 초과 시 안전 차단하세요.',
+    example: 'uint16_t diff = (pv > pack_v) ? (pv - pack_v) : (pack_v - pv); if (diff <= 20u) { /* CLOSE */ }',
+    relatedManualSectionId: 'dc-precharge-currentdemand',
+  },
+  {
+    id: 'concept-dc-current-demand',
+    title: 'PowerDelivery & CurrentDemand 실시간 브릿지',
+    matchPatterns: ['PowerDelivery', 'CurrentDemand', '실시간 브릿지'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '8-2',
+    stageIds: ['8-2'],
+    shortSummary: 'BMS 릴레이 투입 후 PowerDelivery(Start)로 전력 공급을 개시하고, CAN-FD BMS_Status 목표 전압·전류를 PLC CurrentDemandReq/Res로 실시간 중계하는 DC 급속충전 제어 루프입니다.',
+    analogy: '배터리(BMS)가 부르는 목표 전압·전류 악보를 EVCC가 충전기(SECC)에 실시간으로 통역해 연주하는 과정입니다.',
+    inGameContext:
+      'PowerDeliveryRes(OK) 수신 후 매 루프 BMS_Status의 TargetVoltage(0.1V→1V)와 MaxChargeCurrent(0.1A→1A)를 CurrentDemandReq에 반영하세요.',
+    example: 'req.ev_target_voltage_v = bms.target_voltage_01v / 10u; req.ev_target_current_a = bms.max_charge_current_01a / 10u;',
+    relatedManualSectionId: 'dc-precharge-currentdemand',
+  },
 ];

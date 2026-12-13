@@ -24,6 +24,7 @@ import {
 import { SimulationSession, type SimulationSnapshot } from './SimulationSession';
 import {
   type BmsDcRelayState,
+  type BmsStatusSignals,
   corruptOneBitE2eFrame,
   encodeBmsStatusFrame,
   encodeObcStatusFrame,
@@ -69,7 +70,7 @@ export interface PhysicalPinInputState {
   }[];
   canBusOff?: boolean;
   vehicleCanBusEnabled?: boolean;
-  bmsStatusPatch?: { dcRelayState?: BmsDcRelayState; bmsFault?: boolean };
+  bmsStatusPatch?: Partial<BmsStatusSignals>;
   vehicleCanE2eFaults?: VehicleCanE2eFaultConfig;
   seccSlacEnabled?: boolean;
   seccSlacFaults?: Partial<SeccSlacFaultConfig>;
@@ -126,6 +127,9 @@ export interface PhysicalPinObservation {
   seccV2gChargeParamsReady?: boolean;
   seccV2gCableCheckFinished?: boolean;
   seccV2gDcBusVoltageV?: number;
+  seccV2gDcBusCurrentA?: number;
+  seccV2gPrematureDcRelayClose?: boolean;
+  bmsDcRelayState?: BmsDcRelayState;
   seccV2gIsolationStatus?: SeccIsolationStatusLabel;
   seccV2gPhase?: SeccV2gPhase;
   seccV2gTcpClosedCleanly?: boolean;
@@ -2599,6 +2603,89 @@ const STAGE_8_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   makeCh6AcNonRegressionScenario(4, 'dc-cablecheck-500v'),
 ];
 
+const STAGE_8_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: '±20V PreCharge 매칭 후 BMS 릴레이 투입 → PowerDelivery(Start) → CurrentDemand 실시간 브릿지',
+    summary:
+      '|V_EVSE - V_Bat| ≤ 20V 도달 전에는 DcRelayReq=OPEN을 유지하고, 매칭 후 DcRelayReq=CLOSE → PowerDelivery(Start) → BMS_Status 목표 전압/전류 변경을 CurrentDemand로 실시간 반영해야 합니다.',
+    manualSectionId: 'dc-precharge-currentdemand',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          seccSlacEnabled: true,
+          seccSdpEnabled: true,
+          seccV2gEnabled: true,
+          vehicleCanBusEnabled: true,
+          bmsStatusPatch: {
+            dcRelayState: 0,
+            packVoltage01V: 3800,
+            targetVoltage01V: 4000,
+            maxChargeCurrent01A: 800,
+          },
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 50,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+        },
+        runCycles: 12_000_000,
+        observe: {
+          inletLocked: true,
+          s2SwitchOn: true,
+          faultLedOn: false,
+          plcLinkUp: true,
+          seccV2gPhase: 'CURRENT_DEMAND',
+          seccV2gPrematureDcRelayClose: false,
+          seccV2gDcBusVoltageV: 400,
+          seccV2gDcBusCurrentA: 80,
+          bmsDcRelayState: 1,
+        },
+      },
+      {
+        inputs: {
+          bmsStatusPatch: {
+            targetVoltage01V: 4200,
+            maxChargeCurrent01A: 1000,
+          },
+        },
+        runCycles: 2_000_000,
+        observe: {
+          s2SwitchOn: true,
+          faultLedOn: false,
+          seccV2gPhase: 'CURRENT_DEMAND',
+          seccV2gPrematureDcRelayClose: false,
+          seccV2gDcBusVoltageV: 420,
+          seccV2gDcBusCurrentA: 100,
+          bmsDcRelayState: 1,
+        },
+      },
+    ],
+  },
+  makeCh7V2gScenario({
+    id: 2,
+    name: 'PreCharge 정체 시 V2G_EVCC_PreCharge_Timeout (7 s) 안전 차단',
+    summary:
+      'SECC PreCharge 전압이 ±20V 이내로 수렴하지 않아 7 s를 초과하면 DcRelayReq=OPEN을 유지하고 S2 OFF · FAULT_LED ON · TCP CLOSE로 안전 종료해야 합니다.',
+    manualSectionId: 'dc-precharge-currentdemand',
+    runCycles: 75_000_000,
+    vehicleCanBusEnabled: true,
+    dcRelayState: 0,
+    seccV2gFaults: { prechargeStall: true },
+    observe: {
+      s2SwitchOn: false,
+      faultLedOn: true,
+      bmsDcRelayState: 0,
+      seccV2gPrematureDcRelayClose: false,
+      seccV2gTcpClosedCleanly: true,
+    },
+  }),
+  makeCh6AcNonRegressionScenario(3, 'dc-precharge-currentdemand'),
+];
+
 function makeB5BurstFrame(seq: number): { data: number[] } {
   const data = new Array<number>(60).fill(0);
   data[12] = 0x88;
@@ -2753,6 +2840,9 @@ export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalP
   }
   if (normalized === '8-1') {
     return STAGE_8_1_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === '8-2') {
+    return STAGE_8_2_PHYSICAL_SCENARIOS;
   }
   return DEFAULT_CH3_PHYSICAL_SCENARIOS;
 }
@@ -3014,6 +3104,33 @@ function checkObservation(
       return {
         ok: false,
         mismatch: `SECC DC HV 버스 전압 기대값=${observe.seccV2gDcBusVoltageV}V, 실제값=${actualVolt}V`,
+      };
+    }
+  }
+  if (observe.seccV2gDcBusCurrentA !== undefined) {
+    const actualCurr = snap.seccV2gState?.dcBusCurrentA ?? 0;
+    if (actualCurr !== observe.seccV2gDcBusCurrentA) {
+      return {
+        ok: false,
+        mismatch: `SECC DC HV 버스 전류 기대값=${observe.seccV2gDcBusCurrentA}A, 실제값=${actualCurr}A`,
+      };
+    }
+  }
+  if (observe.seccV2gPrematureDcRelayClose !== undefined) {
+    const actualPremature = snap.seccV2gState?.prematureDcRelayClose ?? false;
+    if (actualPremature !== observe.seccV2gPrematureDcRelayClose) {
+      return {
+        ok: false,
+        mismatch: `±20V 매칭 전 BMS DC 릴레이 조기 투입(돌입 아크) 감지=${actualPremature}, 기대값=${observe.seccV2gPrematureDcRelayClose}`,
+      };
+    }
+  }
+  if (observe.bmsDcRelayState !== undefined) {
+    const actualRelay = snap.vehicleCanState?.bms.dcRelayState ?? 0;
+    if (actualRelay !== observe.bmsDcRelayState) {
+      return {
+        ok: false,
+        mismatch: `BMS DcRelayState 기대값=${observe.bmsDcRelayState}, 실제값=${actualRelay}`,
       };
     }
   }

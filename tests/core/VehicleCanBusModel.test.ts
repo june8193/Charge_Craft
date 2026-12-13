@@ -340,4 +340,27 @@ describe('VehicleCanBusModel (VCU/BMS/OBC DBC Matrix)', () => {
     expect(isE2eTimedOut(101 * CYCLES_PER_MS, 0)).toBe(true);
     expect(isE2eTimedOut(100 * CYCLES_PER_MS, 0)).toBe(false);
   });
+
+  it('updates BMS_Status.DcRelayState when EVCC_BMS_Cmd.DcRelayReq is received without fault', () => {
+    const bus = new VehicleCanBusModel();
+    expect(bus.getState().bms.dcRelayState).toBe(0);
+
+    bus.handleEvccTxFrame({
+      id: VEHICLE_CAN_ID_EVCC_BMS_CMD,
+      dlc: 9,
+      fdf: true,
+      brs: true,
+      data: new Uint8Array([0, 0, 0, 0x05, 0x0e, 0xd8, 0x90, 0x01, 0xd8, 0x0e, 0, 0]),
+    });
+    expect(bus.getState().bms.dcRelayState).toBe(1);
+
+    bus.handleEvccTxFrame({
+      id: VEHICLE_CAN_ID_EVCC_BMS_CMD,
+      dlc: 9,
+      fdf: true,
+      brs: true,
+      data: new Uint8Array([0, 0, 0, 0x01, 0x0e, 0xd8, 0x90, 0x01, 0xd8, 0x0e, 0, 0]),
+    });
+    expect(bus.getState().bms.dcRelayState).toBe(0);
+  });
 });
