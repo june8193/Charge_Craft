@@ -155,4 +155,54 @@ describe('DiagnosticsDrawer PLC / V2G Packet Analyzer Tab (M7-01)', () => {
     fireEvent.click(screen.getByTestId('testbed-v2g-fail-btn'));
     expect(onSetSeccV2gFaults).toHaveBeenCalledWith({ injectFailedResponseAt: 'Authorization' });
   });
+
+  it('renders DC HV bus voltage/current telemetry and insulation fault toggle at stage 8-1', () => {
+    const onSetSeccV2gFaults = vi.fn();
+    const snap = new SimulationSession().getSnapshot();
+    snap.seccV2gState = {
+      phase: 'CABLE_CHECK_FINISHED',
+      tcpConnected: true,
+      tcpClosedCleanly: false,
+      sessionIdHex: '1511820000000001',
+      requestCount: 8,
+      responseCount: 8,
+      chargeParamsReady: true,
+      cableCheckFinished: true,
+      dcBusVoltageV: 500,
+      dcBusCurrentA: 0,
+      isolationStatus: 'VALID',
+      lastErrorCode: null,
+      faults: {
+        responseDelayMs: 0,
+        injectFailedResponseAt: 'none',
+        insulationFault: false,
+      },
+    };
+
+    render(
+      <TestbedStage
+        stageId="8-1"
+        snapshot={snap}
+        speed={1}
+        isBuilding={false}
+        isVerifying={false}
+        onRun={vi.fn()}
+        onPause={vi.fn()}
+        onReset={vi.fn()}
+        onVerify={vi.fn()}
+        onChangeSpeed={vi.fn()}
+        onToggleAux={vi.fn()}
+        onSetCpVoltage={vi.fn()}
+        onSetPpVoltage={vi.fn()}
+        onSetSeccV2gFaults={onSetSeccV2gFaults}
+      />,
+    );
+
+    expect(screen.getByTestId('testbed-dc-hv-panel')).toBeTruthy();
+    expect(screen.getByTestId('testbed-dc-hv-voltage').textContent).toContain('500 V');
+    expect(screen.getByTestId('testbed-dc-hv-current').textContent).toContain('0 A');
+    expect(screen.getByTestId('testbed-dc-iso-status').textContent).toContain('VALID');
+    fireEvent.click(screen.getByTestId('testbed-dc-iso-fault-btn'));
+    expect(onSetSeccV2gFaults).toHaveBeenCalledWith({ insulationFault: true });
+  });
 });

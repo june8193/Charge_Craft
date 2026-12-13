@@ -495,6 +495,7 @@ export function TestbedStage({
   const showVehicleCanCards = capabilities.canMonitorUnlocked;
   const showSeccSlacControls = capabilities.seccSlacControlsUnlocked;
   const showSeccV2gControls = capabilities.seccV2gControlsUnlocked;
+  const showDcHvBusControls = capabilities.dcHvBusControlsUnlocked;
   const vehicleCan = snapshot.vehicleCanState ?? createDefaultVehicleCanBusState();
   const seccSlac = snapshot.seccSlacState ?? createDefaultSeccSlacState();
   const seccV2g = snapshot.seccV2gState ?? createDefaultSeccV2gState();
@@ -956,6 +957,44 @@ export function TestbedStage({
                   }
                 >
                   Inject Auth FAILED: {seccV2g.faults.injectFailedResponseAt === 'Authorization' ? 'ON' : 'OFF'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showDcHvBusControls && (
+          <div className="cc-analog-presets" data-testid="testbed-dc-hv-panel">
+            <div className="cc-preset-group">
+              <div className="cc-preset-header">
+                <span>DC HV BUS (SECC OUTPUT)</span>
+                <span className="cc-mono" data-testid="testbed-dc-iso-status">
+                  ISO: {seccV2g.isolationStatus}
+                </span>
+              </div>
+              <div className="cc-testbed-leds" style={{ marginBottom: '6px' }}>
+                <div className="cc-led-card" data-testid="testbed-dc-hv-voltage">
+                  <span>HV BUS VOLT</span>
+                  <span className="cc-mono">{seccV2g.dcBusVoltageV} V</span>
+                </div>
+                <div className="cc-led-card" data-testid="testbed-dc-hv-current">
+                  <span>HV BUS CURR</span>
+                  <span className="cc-mono">{seccV2g.dcBusCurrentA} A</span>
+                </div>
+              </div>
+              <div className="cc-preset-buttons" data-testid="testbed-dc-hv-fault-controls">
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${seccV2g.faults.insulationFault ? 'is-active' : ''}`}
+                  data-testid="testbed-dc-iso-fault-btn"
+                  aria-pressed={Boolean(seccV2g.faults.insulationFault)}
+                  onClick={() =>
+                    onSetSeccV2gFaults?.({
+                      insulationFault: !seccV2g.faults.insulationFault,
+                    })
+                  }
+                >
+                  Insulation Fault: {seccV2g.faults.insulationFault ? 'ON' : 'OFF'}
                 </button>
               </div>
             </div>

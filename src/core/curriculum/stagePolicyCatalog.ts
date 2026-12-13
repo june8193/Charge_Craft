@@ -12,7 +12,7 @@ export type StageCategory = 'normal' | 'bonus' | 'cert';
 export type StageOverlayTier = 'base' | 'ch1_contract' | 'ch2_contract';
 export type StageBuildMode = 'auto' | 'visual' | 'makefile_ssot';
 export type StageVerifyKind = 'harness' | 'makefile' | 'b3_fpu_makefile';
-export type RegressionGroupId = 'ch1' | 'ch2' | 'ch3' | 'ch4' | 'ch5' | 'ch6' | 'ch7';
+export type RegressionGroupId = 'ch1' | 'ch2' | 'ch3' | 'ch4' | 'ch5' | 'ch6' | 'ch7' | 'ch8';
 
 export interface StagePolicyDescriptor {
   id: string;
@@ -389,6 +389,15 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
     buildMode: 'makefile_ssot',
     verifyKind: 'makefile',
   }),
+  definePolicy({
+    id: '8-1',
+    chapterId: 'ch8',
+    rank: 36,
+    regressionGroup: 'ch8',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
 ];
 
 const STAGE_POLICY_MAP = new Map<string, StagePolicyDescriptor>(
@@ -414,7 +423,7 @@ const DEFAULT_UNKNOWN_POLICY: StagePolicyDescriptor = {
   replaceStarterDemoMain: false,
 };
 
-const REGRESSION_GROUPS: readonly RegressionGroupId[] = ['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6', 'ch7'];
+const REGRESSION_GROUPS: readonly RegressionGroupId[] = ['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6', 'ch7', 'ch8'];
 
 const REGRESSION_STAGE_IDS_BY_GROUP: Record<RegressionGroupId, readonly string[]> = {
   ch1: [],
@@ -424,6 +433,7 @@ const REGRESSION_STAGE_IDS_BY_GROUP: Record<RegressionGroupId, readonly string[]
   ch5: [],
   ch6: [],
   ch7: [],
+  ch8: [],
 };
 for (const policy of STAGE_POLICY_LIST) {
   if (policy.regressionGroup) {
@@ -507,6 +517,7 @@ export interface StageCapabilities {
   seccSlacControlsUnlocked: boolean;
   seccSdpEnabled: boolean;
   seccV2gControlsUnlocked: boolean;
+  dcHvBusControlsUnlocked: boolean;
 }
 
 function isProgressUnlockedStatus(status?: string): boolean {
@@ -589,5 +600,6 @@ export function getStageCapabilities(input: StageCapabilitiesInput = {}): StageC
     seccSlacControlsUnlocked: hasReachedStage('6-3', activePolicy, progress),
     seccSdpEnabled: hasReachedStage('7-1', activePolicy, progress),
     seccV2gControlsUnlocked: hasReachedStage('7-2', activePolicy, progress),
+    dcHvBusControlsUnlocked: hasReachedStage('8-1', activePolicy, progress),
   };
 }

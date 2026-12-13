@@ -5,6 +5,8 @@ import {
   V2G_EXI_HEADER_BYTE,
   V2G_MSG_AUTHORIZATION_REQ,
   V2G_MSG_AUTHORIZATION_RES,
+  V2G_MSG_CABLE_CHECK_REQ,
+  V2G_MSG_CABLE_CHECK_RES,
   V2G_MSG_CHARGE_PARAM_DISCOVERY_REQ,
   V2G_MSG_CHARGE_PARAM_DISCOVERY_RES,
   V2G_MSG_PAYMENT_SERVICE_SEL_REQ,
@@ -16,6 +18,8 @@ import {
   V2G_MSG_SUPPORTED_APP_PROTOCOL_REQ,
   V2G_MSG_SUPPORTED_APP_PROTOCOL_RES,
   V2G_PAYMENT_EIM,
+  V2G_PROC_FINISHED,
+  V2G_PROC_ONGOING,
   V2G_RC_FAILED,
   V2G_RC_FAILED_SEQUENCE_ERROR,
   V2G_RC_OK,
@@ -149,6 +153,71 @@ describe('SeccV2gModel (ISO 15118-2 EIM Responder)', () => {
 
     // Unused import check
     expect(V2G_RC_FAILED).toBe(10);
+  });
+
+  it('executes 500V CableCheck Ongoing -> Finished and aborts on insulation fault', () => {
+    const secc = new SeccV2gModel();
+    secc.onTcpConnect(0);
+
+    // Advance through 6-step EIM handshake
+    const sapReq = wrapV2gtp(new Uint8Array([V2G_EXI_HEADER_BYTE, V2G_MSG_SUPPORTED_APP_PROTOCOL_REQ, 1, 2, 0, 1, 0, 0, 0, 1]));
+    secc.handleEvccTcpPayload(sapReq, 100);
+    const ssRes = secc.handleEvccTcpPayload(wrapV2gtp(new Uint8Array([V2G_EXI_HEADER_BYTE, V2G_MSG_SESSION_SETUP_REQ, 2, 0xcc, 0, 0, 0, 1])), 200);
+    const sid = ssRes[0]!.slice(10, 18);
+
+    const makeReq = (msgType: number, len: number): Uint8Array => {
+      const exi = new Uint8Array(len);
+      exi[0] = V2G_EXI_HEADER_BYTE;
+      exi[1] = msgType;
+      exi.set(sid, 2);
+      return exi;
+    };
+
+    secc.handleEvccTcpPayload(wrapV2gtp(makeReq(V2G_MSG_SERVICE_DISCOVERY_REQ, 12)), 300);
+    const pss = makeReq(V2G_MSG_PAYMENT_SERVICE_SEL_REQ, 13);
+    pss[10] = V2G_PAYMENT_EIM;
+    pss[12] = 1;
+    secc.handleEvccTcpPayload(wrapV2gtp(pss), 400);
+    secc.handleEvccTcpPayload(wrapV2gtp(makeReq(V2G_MSG_AUTHORIZATION_REQ, 11)), 500);
+    const cpd = makeReq(V2G_MSG_CHARGE_PARAM_DISCOVERY_REQ, 17);
+    cpd[10] = V2G_ETM_DC_EXTENDED;
+    secc.handleEvccTcpPayload(wrapV2gtp(cpd), 600);
+    expect(secc.getState().phase).toBe('CHARGE_PARAMS_READY');
+    expect(secc.getState().dcBusVoltageV).toBe(0);
+
+    // 1st CableCheckReq -> Ongoing at 500V
+    const ccReq = makeReq(V2G_MSG_CABLE_CHECK_REQ, 13);
+    ccReq[10] = 1; // dc_ev_ready
+    ccReq[12] = 35; // soc
+    const ccRes1 = secc.handleEvccTcpPayload(wrapV2gtp(ccReq), 700);
+    expect(ccRes1).toHaveLength(1);
+    expect(ccRes1[0]![9]).toBe(V2G_MSG_CABLE_CHECK_RES);
+    expect(ccRes1[0]![18]).toBe(V2G_RC_OK);
+    expect(ccRes1[0]![19]).toBe(V2G_PROC_ONGOING);
+    expect(secc.getState().phase).toBe('CABLE_CHECK_ONGOING');
+    expect(secc.getState().dcBusVoltageV).toBe(500);
+    expect(decodeV2gtpSummary(ccRes1[0]!)).toContain('CableCheckRes');
+
+    // 2nd CableCheckReq -> Finished (isolation VALID)
+    const ccRes2 = secc.handleEvccTcpPayload(wrapV2gtp(ccReq), 800);
+    expect(ccRes2).toHaveLength(1);
+    expect(ccRes2[0]![18]).toBe(V2G_RC_OK);
+    expect(ccRes2[0]![19]).toBe(V2G_PROC_FINISHED);
+    expect(ccRes2[0]![20]).toBe(1); // V2G_ISOLATION_VALID
+    expect(secc.getState().phase).toBe('CABLE_CHECK_FINISHED');
+    expect(secc.getState().cableCheckFinished).toBe(true);
+    expect(secc.getState().isolationStatus).toBe('VALID');
+    expect(secc.getState().dcBusVoltageV).toBe(500);
+
+    // Insulation fault injection -> FAILED + 0V
+    secc.patchFaults({ insulationFault: true });
+    const ccResFail = secc.handleEvccTcpPayload(wrapV2gtp(ccReq), 900);
+    expect(ccResFail).toHaveLength(1);
+    expect(ccResFail[0]![18]).toBe(V2G_RC_FAILED);
+    expect(ccResFail[0]![20]).toBe(3); // V2G_ISOLATION_FAULT
+    expect(secc.getState().phase).toBe('FAILED');
+    expect(secc.getState().isolationStatus).toBe('FAULT');
+    expect(secc.getState().dcBusVoltageV).toBe(0);
   });
 });
 

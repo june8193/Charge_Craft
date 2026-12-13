@@ -901,4 +901,18 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     example: 'int n = v2g_exi_encode_session_setup_req(&req, &frame[8], sizeof(frame) - 8u);',
     relatedManualSectionId: 'v2g-iso15118-eim',
   },
+  {
+    id: 'concept-dc-cablecheck',
+    title: 'CableCheck (500V 절연 시험 & 릴레이 인터락)',
+    matchPatterns: ['CableCheck', '절연 시험', 'DcRelayState', 'V2G_ISOLATION_VALID', 'V2G_PROC_ONGOING'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '8-1',
+    stageIds: ['8-1'],
+    shortSummary: 'DC 고전압(500V) 인가 전 인렛 잠금(INLET_LOCK_FB=1)과 배터리 릴레이 개방(DcRelayState=OPEN)을 확인한 뒤 S2를 닫아 케이블 절연 건전성을 검사하는 ISO 15118-2 단계입니다.',
+    analogy: '고압선 스위치를 올리기 전에 안전 잠금장치와 차단기 열림을 확인하고 절연 저항계로 누전 여부를 먼저 시험하는 절차입니다.',
+    inGameContext:
+      'INLET_LOCK_FB == 1과 BMS DcRelayState == 0(OPEN)을 확인한 후에만 S2(Pin 0)를 ON하고 CableCheckReq를 반복 전송하세요(Ongoing → Finished, 40 s 타임아웃).',
+    example: 'if (locked && bms.dc_relay_state == 0u) { GPIO->BSRR = (1u << 0); }',
+    relatedManualSectionId: 'dc-cablecheck-500v',
+  },
 ];

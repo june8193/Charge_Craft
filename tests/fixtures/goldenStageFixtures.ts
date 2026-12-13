@@ -27,6 +27,9 @@ import {
   createCh7GoldenProject,
   createCh7V2gGoldenProject,
 } from './ch7GoldenFirmware';
+import {
+  createCh8CableCheckGoldenProject,
+} from './ch8GoldenFirmware';
 
 export interface GoldenStageFixture {
   playerFiles: PlayerFileRecord[];
@@ -616,6 +619,8 @@ void b4_extract_unaligned(const uint8_t *rx_buf_at_offset1, B4DecodedFrame *out)
     case '7-2':
     case 'ch7-cert':
       return createCh7V2gGoldenProject();
+    case '8-1':
+      return createCh8CableCheckGoldenProject();
     default:
       throw new Error(`No golden firmware fixture configured for stage: ${stageId}`);
   }

@@ -78,7 +78,7 @@ describe('CurriculumRegistry', () => {
 
   it('provides 7-chapter tech tree with 0-1 active at top, 1-2 requiring 0-1, and legacy 1-2+ backward compatibility', () => {
     const initialTree = registry.getTechTree({});
-    expect(initialTree.chapters).toHaveLength(8);
+    expect(initialTree.chapters).toHaveLength(9);
 
     const ch0 = initialTree.chapters[0];
     expect(ch0.id).toBe('ch0');
@@ -460,7 +460,7 @@ describe('CurriculumRegistry', () => {
       b5: { status: 'cleared' },
     } as const;
     for (const tab of registry.getManualTabs().filter((t) => t.id !== 'concepts')) {
-      const sections = registry.getManualSectionsByTab(tab.id, 'ch7-cert', allBonusCleared);
+      const sections = registry.getManualSectionsByTab(tab.id, '8-1', allBonusCleared);
       expect(sections.length).toBeGreaterThan(0);
       expect(sections.every((s) => s.unlocked && !s.title.includes('🔒'))).toBe(true);
     }
@@ -540,24 +540,24 @@ describe('CurriculumRegistry', () => {
     expect(uartConceptAt14?.unlocked).toBe(true);
     expect(uartConceptAt14?.displayTitle).not.toContain('🔒');
 
-    // Ch 6 + cleared bonus stages unlocks 100% of concepts
-    const allAtCh7 = registry.getConceptEntries('ch7-cert', 'all', {
+    // Ch 8 + cleared bonus stages unlocks 100% of concepts
+    const allAtCh8 = registry.getConceptEntries('8-1', 'all', {
       b1: { status: 'cleared' },
       b2: { status: 'cleared' },
       b3: { status: 'cleared' },
       b4: { status: 'cleared' },
       b5: { status: 'cleared' },
     });
-    expect(allAtCh7.every((c) => c.unlocked && !c.displayTitle.includes('🔒'))).toBe(true);
+    expect(allAtCh8.every((c) => c.unlocked && !c.displayTitle.includes('🔒'))).toBe(true);
 
     // Every concept has 5-section fields and valid relatedManualSectionId if set
-    for (const c of allAtCh7) {
+    for (const c of allAtCh8) {
       expect(c.shortSummary.length).toBeGreaterThan(5);
       expect(c.analogy.length).toBeGreaterThan(5);
       expect(c.inGameContext.length).toBeGreaterThan(5);
       expect(c.example.length).toBeGreaterThan(5);
       if (c.relatedManualSectionId) {
-        expect(registry.resolveManualSection(c.relatedManualSectionId, 'ch7-cert')).toBeDefined();
+        expect(registry.resolveManualSection(c.relatedManualSectionId, '8-1')).toBeDefined();
       }
     }
   });

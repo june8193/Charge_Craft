@@ -12,6 +12,18 @@ export const V2G_MSG_AUTHORIZATION_REQ = 0x40;
 export const V2G_MSG_AUTHORIZATION_RES = 0x41;
 export const V2G_MSG_CHARGE_PARAM_DISCOVERY_REQ = 0x50;
 export const V2G_MSG_CHARGE_PARAM_DISCOVERY_RES = 0x51;
+export const V2G_MSG_CABLE_CHECK_REQ = 0x60;
+export const V2G_MSG_CABLE_CHECK_RES = 0x61;
+export const V2G_MSG_PRE_CHARGE_REQ = 0x70;
+export const V2G_MSG_PRE_CHARGE_RES = 0x71;
+export const V2G_MSG_POWER_DELIVERY_REQ = 0x80;
+export const V2G_MSG_POWER_DELIVERY_RES = 0x81;
+export const V2G_MSG_CURRENT_DEMAND_REQ = 0x90;
+export const V2G_MSG_CURRENT_DEMAND_RES = 0x91;
+export const V2G_MSG_WELDING_DETECTION_REQ = 0xa0;
+export const V2G_MSG_WELDING_DETECTION_RES = 0xa1;
+export const V2G_MSG_SESSION_STOP_REQ = 0xb0;
+export const V2G_MSG_SESSION_STOP_RES = 0xb1;
 
 export const V2G_RC_OK = 0;
 export const V2G_RC_OK_NEW_SESSION_ESTABLISHED = 1;
@@ -26,6 +38,18 @@ export const V2G_SAP_RC_FAILED_NO_NEG = 2;
 export const V2G_PAYMENT_EIM = 0;
 export const V2G_ETM_DC_EXTENDED = 3;
 export const V2G_PROC_FINISHED = 0;
+export const V2G_PROC_ONGOING = 1;
+
+export const V2G_ISOLATION_INVALID = 0;
+export const V2G_ISOLATION_VALID = 1;
+export const V2G_ISOLATION_WARNING = 2;
+export const V2G_ISOLATION_FAULT = 3;
+
+export const V2G_EVSE_STATUS_NOT_READY = 0;
+export const V2G_EVSE_STATUS_READY = 1;
+export const V2G_EVSE_STATUS_SHUTDOWN = 2;
+export const V2G_EVSE_STATUS_ISOLATION_MONITORING = 4;
+export const V2G_EVSE_STATUS_MALFUNCTION = 6;
 
 export const V2G_EVCC_MSG_TIMEOUT_MS = 2000;
 const CYCLES_PER_MS = 10_000;
@@ -39,6 +63,8 @@ export type SeccV2gPhase =
   | 'PAYMENT_SELECTED'
   | 'AUTHORIZED'
   | 'CHARGE_PARAMS_READY'
+  | 'CABLE_CHECK_ONGOING'
+  | 'CABLE_CHECK_FINISHED'
   | 'FAILED'
   | 'CLOSED';
 
@@ -49,11 +75,15 @@ export type SeccV2gStepName =
   | 'ServiceDiscovery'
   | 'PaymentServiceSelection'
   | 'Authorization'
-  | 'ChargeParameterDiscovery';
+  | 'ChargeParameterDiscovery'
+  | 'CableCheck';
+
+export type SeccIsolationStatusLabel = 'INVALID' | 'VALID' | 'WARNING' | 'FAULT';
 
 export interface SeccV2gFaultConfig {
   responseDelayMs: number;
   injectFailedResponseAt: SeccV2gStepName;
+  insulationFault?: boolean;
 }
 
 export interface SeccV2gState {
@@ -64,6 +94,10 @@ export interface SeccV2gState {
   requestCount: number;
   responseCount: number;
   chargeParamsReady: boolean;
+  cableCheckFinished: boolean;
+  dcBusVoltageV: number;
+  dcBusCurrentA: number;
+  isolationStatus: SeccIsolationStatusLabel;
   lastErrorCode: number | null;
   faults: SeccV2gFaultConfig;
 }
@@ -86,6 +120,7 @@ function createDefaultFaults(): SeccV2gFaultConfig {
   return {
     responseDelayMs: 0,
     injectFailedResponseAt: 'none',
+    insulationFault: false,
   };
 }
 
@@ -98,6 +133,10 @@ export function createDefaultSeccV2gState(): SeccV2gState {
     requestCount: 0,
     responseCount: 0,
     chargeParamsReady: false,
+    cableCheckFinished: false,
+    dcBusVoltageV: 0,
+    dcBusCurrentA: 0,
+    isolationStatus: 'INVALID',
     lastErrorCode: null,
     faults: createDefaultFaults(),
   };
@@ -151,6 +190,18 @@ const MSG_TYPE_NAMES: Record<number, string> = {
   [V2G_MSG_AUTHORIZATION_RES]: 'AuthorizationRes',
   [V2G_MSG_CHARGE_PARAM_DISCOVERY_REQ]: 'ChargeParameterDiscoveryReq',
   [V2G_MSG_CHARGE_PARAM_DISCOVERY_RES]: 'ChargeParameterDiscoveryRes',
+  [V2G_MSG_CABLE_CHECK_REQ]: 'CableCheckReq',
+  [V2G_MSG_CABLE_CHECK_RES]: 'CableCheckRes',
+  [V2G_MSG_PRE_CHARGE_REQ]: 'PreChargeReq',
+  [V2G_MSG_PRE_CHARGE_RES]: 'PreChargeRes',
+  [V2G_MSG_POWER_DELIVERY_REQ]: 'PowerDeliveryReq',
+  [V2G_MSG_POWER_DELIVERY_RES]: 'PowerDeliveryRes',
+  [V2G_MSG_CURRENT_DEMAND_REQ]: 'CurrentDemandReq',
+  [V2G_MSG_CURRENT_DEMAND_RES]: 'CurrentDemandRes',
+  [V2G_MSG_WELDING_DETECTION_REQ]: 'WeldingDetectionReq',
+  [V2G_MSG_WELDING_DETECTION_RES]: 'WeldingDetectionRes',
+  [V2G_MSG_SESSION_STOP_REQ]: 'SessionStopReq',
+  [V2G_MSG_SESSION_STOP_RES]: 'SessionStopRes',
 };
 
 export function decodeV2gtpSummary(payload: readonly number[] | Uint8Array): string | null {
@@ -202,6 +253,11 @@ export class SeccV2gModel {
   private requestCount = 0;
   private responseCount = 0;
   private chargeParamsReady = false;
+  private cableCheckFinished = false;
+  private cableCheckPollCount = 0;
+  private dcBusVoltageV = 0;
+  private dcBusCurrentA = 0;
+  private isolationStatus: SeccIsolationStatusLabel = 'INVALID';
   private lastErrorCode: number | null = null;
   private faults: SeccV2gFaultConfig = createDefaultFaults();
   private readonly delayedResponses: PendingDelayedResponse[] = [];
@@ -214,6 +270,11 @@ export class SeccV2gModel {
     this.requestCount = 0;
     this.responseCount = 0;
     this.chargeParamsReady = false;
+    this.cableCheckFinished = false;
+    this.cableCheckPollCount = 0;
+    this.dcBusVoltageV = 0;
+    this.dcBusCurrentA = 0;
+    this.isolationStatus = 'INVALID';
     this.lastErrorCode = null;
     this.delayedResponses.length = 0;
   }
@@ -234,6 +295,10 @@ export class SeccV2gModel {
       requestCount: this.requestCount,
       responseCount: this.responseCount,
       chargeParamsReady: this.chargeParamsReady,
+      cableCheckFinished: this.cableCheckFinished,
+      dcBusVoltageV: this.dcBusVoltageV,
+      dcBusCurrentA: this.dcBusCurrentA,
+      isolationStatus: this.isolationStatus,
       lastErrorCode: this.lastErrorCode,
       faults: { ...this.faults },
     };
@@ -434,6 +499,65 @@ export class SeccV2gModel {
         putU16Be(out, 16, 60);  // EVSEMaxPower = 60 kW
         putU16Be(out, 18, 200); // EVSEMinVoltage = 200 V
         putU16Be(out, 20, 2);   // EVSEMinCurrent = 2 A
+        return out;
+      }
+
+      case V2G_MSG_CABLE_CHECK_REQ: {
+        if (exi.length < 13) return null;
+        const reqSid = exi.subarray(2, 10);
+        const allowedPhase =
+          this.phase === 'CHARGE_PARAMS_READY' ||
+          this.phase === 'CABLE_CHECK_ONGOING' ||
+          this.phase === 'CABLE_CHECK_FINISHED';
+        let rc: number;
+        if (this.faults.insulationFault || this.faults.injectFailedResponseAt === 'CableCheck') {
+          rc = V2G_RC_FAILED;
+          this.phase = 'FAILED';
+          this.lastErrorCode = rc;
+          this.dcBusVoltageV = 0;
+          this.dcBusCurrentA = 0;
+          this.isolationStatus = 'FAULT';
+        } else if (!allowedPhase) {
+          rc = V2G_RC_FAILED_SEQUENCE_ERROR;
+          this.phase = 'FAILED';
+          this.lastErrorCode = rc;
+        } else if (!bytesEqual(reqSid, this.sessionId)) {
+          rc = V2G_RC_FAILED_UNKNOWN_SESSION;
+          this.phase = 'FAILED';
+          this.lastErrorCode = rc;
+        } else {
+          rc = V2G_RC_OK;
+          this.cableCheckPollCount += 1;
+          this.dcBusVoltageV = 500;
+          this.dcBusCurrentA = 0;
+          if (this.cableCheckPollCount >= 2 || this.phase === 'CABLE_CHECK_FINISHED') {
+            this.phase = 'CABLE_CHECK_FINISHED';
+            this.cableCheckFinished = true;
+            this.isolationStatus = 'VALID';
+          } else {
+            this.phase = 'CABLE_CHECK_ONGOING';
+            this.isolationStatus = 'INVALID';
+          }
+        }
+
+        const out = new Uint8Array(14);
+        out[0] = V2G_EXI_HEADER_BYTE;
+        out[1] = V2G_MSG_CABLE_CHECK_RES;
+        out.set(this.sessionId, 2);
+        out[10] = rc;
+        out[11] = this.phase === 'CABLE_CHECK_ONGOING' ? V2G_PROC_ONGOING : V2G_PROC_FINISHED;
+        out[12] =
+          this.isolationStatus === 'FAULT'
+            ? V2G_ISOLATION_FAULT
+            : this.isolationStatus === 'VALID'
+              ? V2G_ISOLATION_VALID
+              : V2G_ISOLATION_INVALID;
+        out[13] =
+          this.isolationStatus === 'FAULT'
+            ? V2G_EVSE_STATUS_MALFUNCTION
+            : this.phase === 'CABLE_CHECK_ONGOING'
+              ? V2G_EVSE_STATUS_ISOLATION_MONITORING
+              : V2G_EVSE_STATUS_READY;
         return out;
       }
 

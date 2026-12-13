@@ -2409,6 +2409,58 @@ int v2g_exi_decode_charge_parameter_discovery_res(const uint8_t *buf, uint32_t l
     ],
   },
   {
+    id: 'dc-cablecheck-500v',
+    tabId: 'iec',
+    title: 'DC 500V CableCheck & 절연/릴레이 인터락 (ISO 15118-2)',
+    unlocked: false,
+    unlockedFromStage: '8-1',
+    unlockMilestone: 'Stage 8-1 진입 시 해금',
+    summary:
+      'ChargeParameterDiscovery 이후 DC 500V 절연 시험(CableCheck)을 수행하기 위한 인렛 잠금·BMS 릴레이 OPEN 인터락, Ongoing → Finished 폴링, 절연 파괴(FAILED) 차단 규격 및 <v2g_exi.h> DC API입니다.',
+    keywords: ['cablecheck', '500v', 'insulation', 'isolation', 'dcrelaystate', 'inlet_lock_fb', 's2', 'v2g_exi.h', '8-1'],
+    paragraphs: [
+      '왜 CableCheck 전에 인렛 잠금과 BMS 릴레이 OPEN을 확인하는가? SECC가 케이블 절연 시험을 위해 DC 버스에 500V 고전압을 인가할 때 커넥터가 빠지면 아크 사고가 발생하며, 차량 배터리 측 DC 릴레이가 닫혀(CLOSED/WELDED) 있으면 500V 시험 전압이 배터리 팩에 직접 충돌해 위험합니다.',
+      '진입 인터락 순서: (1) V2G EIM 6단계(ChargeParameterDiscovery) 완료, (2) INLET_LOCK_CMD(Pin 3) = 1 인가 후 INLET_LOCK_FB(Pin 8) == 1 확인, (3) CAN-FD 0x120 BMS_Status의 DcRelayState == 0(OPEN) 및 BmsFault == 0 확인, (4) 위 조건 충족 시에만 S2_SWITCH(Pin 0) = ON(State C)으로 전환하고 CableCheckReq를 전송합니다.',
+      '응답 처리 & 타임아웃: SECC는 500V를 인가하며 첫 응답에서 evse_processing == V2G_PROC_ONGOING(1)을 반환하고, 절연 건전성 확인 후 V2G_PROC_FINISHED(0) + evse_isolation_status == V2G_ISOLATION_VALID(1)를 반환합니다(V2G_EVCC_CableCheck_Timeout = 40 s). 만약 DcRelayState != OPEN이거나 response_code >= V2G_RC_FAILED(또는 evse_isolation_status == V2G_ISOLATION_FAULT)가 수신되면 즉시 S2_SWITCH = OFF, FAULT_LED = ON, TCP_CMD = CLOSE로 차단해야 합니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: '8-1 인렛 잠금 · BMS 릴레이 OPEN 인터락 · 500V CableCheck 전이도',
+        code: `flowchart TD
+    CPD["ChargeParameterDiscovery 완료"] --> LOCK["INLET_LOCK_CMD=1 후 INLET_LOCK_FB==1 대기"]
+    LOCK --> RELAY{"BMS DcRelayState == OPEN?"}
+    RELAY -- "NO (CLOSED/WELDED)" --> ABORT["S2=OFF · FAULT_LED=ON · TCP CLOSE"]
+    RELAY -- "YES (OPEN)" --> S2["S2_SWITCH = ON (State C)"]
+    S2 --> CC["CableCheckReq 송신"]
+    CC --> RES{"CableCheckRes"}
+    RES -- "FAILED / ISOLATION_FAULT" --> ABORT
+    RES -- "OK + ONGOING" --> CC
+    RES -- "OK + FINISHED + VALID" --> DONE["CableCheck 완료 (500V 통과)"]`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: '<v2g_exi.h> DC 전력 단계 코덱 API (CableCheck ~ SessionStop)',
+        code: `#include <v2g_exi.h>
+
+/* CableCheck (0x60/0x61), PreCharge (0x70/0x71), PowerDelivery (0x80/0x81),
+   CurrentDemand (0x90/0x91), WeldingDetection (0xA0/0xA1), SessionStop (0xB0/0xB1) */
+int v2g_exi_encode_cable_check_req(const v2g_cable_check_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_cable_check_res(const uint8_t *buf, uint32_t len, v2g_cable_check_res_t *out);
+int v2g_exi_encode_pre_charge_req(const v2g_pre_charge_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_pre_charge_res(const uint8_t *buf, uint32_t len, v2g_pre_charge_res_t *out);
+int v2g_exi_encode_power_delivery_req(const v2g_power_delivery_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_power_delivery_res(const uint8_t *buf, uint32_t len, v2g_power_delivery_res_t *out);
+int v2g_exi_encode_current_demand_req(const v2g_current_demand_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_current_demand_res(const uint8_t *buf, uint32_t len, v2g_current_demand_res_t *out);
+int v2g_exi_encode_welding_detection_req(const v2g_welding_detection_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_welding_detection_res(const uint8_t *buf, uint32_t len, v2g_welding_detection_res_t *out);
+int v2g_exi_encode_session_stop_req(const v2g_session_stop_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_session_stop_res(const uint8_t *buf, uint32_t len, v2g_session_stop_res_t *out);`,
+      },
+    ],
+  },
+  {
     id: 'c-ringbuf-isr-guide',
     tabId: 'c-guide',
     title: '⭐ B5. 패킷 링버퍼 & 인터럽트 경쟁 조건(Race Condition)',
@@ -4743,6 +4795,64 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  '8-1': {
+    id: '8-1',
+    chapterId: 'ch8',
+    title: '8-1. 인렛 잠금 & 500V CableCheck',
+    starterFiles: {},
+    functionStub: '',
+    defaultManualSectionId: 'dc-cablecheck-500v',
+    intro: {
+      headline: 'Ch 8 입문: 인렛 잠금 · BMS 릴레이 확인 & 500V CableCheck',
+      oneLiner: 'INLET_LOCK_FB == 1과 BMS DcRelayState == OPEN을 확인한 뒤 S2를 닫아 500V 절연 시험(CableCheck)을 완수합니다.',
+      bullets: [
+        'CP 5% HLC 경로에서 ChargeParameterDiscovery 완료 후 인렛 잠금(INLET_LOCK_CMD=1) 및 피드백(INLET_LOCK_FB==1) 확인',
+        'CAN-FD 0x120 BMS_Status.DcRelayState == OPEN(0) 확인 후에만 S2_SWITCH(Pin 0) ON(State C)',
+        'CableCheckReq → Ongoing → Finished 폴링 완료, 릴레이 닫힘/절연 파괴(FAILED) 시 즉시 S2 OFF 및 TCP 안전 종료',
+      ],
+      goal: '안전 인터락(인렛 잠금 + BMS 릴레이 OPEN)을 통과한 뒤 SECC 500V CableCheck를 완료하고 결함 시 즉시 차단하세요.',
+    },
+    briefing: {
+      context:
+        'Ch 7에서 ISO 15118-2 EIM 협상(ChargeParameterDiscovery)을 마쳤습니다. 이제 고전압(500V)을 케이블에 인가해 절연 상태를 검사하는 CableCheck 단계로 진입합니다. 인렛이 잠기지 않았거나 차량 BMS 릴레이가 이미 닫혀 있다면 S2를 절대 켜서는 안 됩니다.',
+      summary:
+        'INLET_LOCK_FB == 1 및 BMS DcRelayState == OPEN(0)을 확인한 뒤 S2_SWITCH를 ON으로 전환하고, <v2g_exi.h>의 CableCheck 코덱으로 Ongoing → Finished 절연 시험을 완료하세요. BMS 릴레이가 닫혀 있거나 절연 파괴(FAILED) 응답이 오면 즉시 차단해야 합니다.',
+      constraints: [
+        'BMS DcRelayState != OPEN(0)일 때 S2_SWITCH를 절대 ON하지 말고 FAULT_LED ON + TCP CLOSE 처리',
+        'CableCheckRes에서 response_code >= V2G_RC_FAILED 또는 V2G_ISOLATION_FAULT 수신 시 즉시 S2_SWITCH OFF + FAULT_LED ON + TCP CLOSE',
+        'CP 10~96% AC 완속 충전 비회귀 유지',
+      ],
+    },
+    checklist: [
+      { id: '8-1-lock-relay', label: 'INLET_LOCK_FB == 1 & BMS DcRelayState == OPEN 확인 후 S2 ON' },
+      { id: '8-1-cablecheck', label: 'CableCheck Ongoing → Finished (500V 절연 VALID) 완료' },
+      { id: '8-1-fault-abort', label: 'BMS 릴레이 닫힘 / 절연 파괴(FAILED) 시 S2 OFF & TCP 안전 종료' },
+      { id: '8-1-ac-nonreg', label: 'AC 완속 충전 비회귀 유지' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 왜 S2를 켜기 전에 두 가지를 확인해야 하나요?',
+        penalty: 0,
+        manualSectionId: 'dc-cablecheck-500v',
+        body: 'SECC는 S2(State C)가 닫히면 CableCheck 시 500V DC를 출력합니다. INLET_LOCK_FB == 1(커넥터 이탈 방지)과 BMS DcRelayState == 0(OPEN, 배터리 팩 격리)이 모두 참일 때만 S2를 ON하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: <v2g_exi.h> CableCheck 인코딩/디코딩과 Ongoing 루프',
+        penalty: 0,
+        manualSectionId: 'dc-cablecheck-500v',
+        body: 'v2g_exi_encode_cable_check_req()로 요청을 보내고, 응답의 evse_processing == V2G_PROC_ONGOING이면 CableCheckReq를 다시 송신하세요. V2G_PROC_FINISHED && evse_isolation_status == V2G_ISOLATION_VALID면 통과입니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 릴레이 닫힘 및 절연 파괴 결함 방어',
+        penalty: 0,
+        manualSectionId: 'dc-cablecheck-500v',
+        body: 'bms.dc_relay_state != 0u이거나 CableCheckRes.response_code >= V2G_RC_FAILED 또는 evse_isolation_status == V2G_ISOLATION_FAULT이면 즉시 GPIO->BSRR = (1u << 16) | (1u << 2)로 S2 OFF + FAULT_LED ON 후 v2g_close_with_error()를 호출하세요.',
+      },
+    ],
+  },
 };
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
@@ -4836,6 +4946,14 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
       { id: 'b5', title: '⭐ B5. 🔒 패킷 링버퍼와 인터럽트 경쟁 조건', chapterId: 'ch7', unlockMilestone: 'Ch 6 SLAC 인증 시 해금 (선택 보너스)', requires: ['ch6-cert'] },
       { id: '7-2', title: '7-2. 🔒 PLC0 TCP · <v2g_exi.h> ISO 15118-2 EIM', chapterId: 'ch7', unlockMilestone: '7-1 클리어 시 해금', requires: ['7-1'] },
       { id: 'ch7-cert', title: 'Ch 7 Cert 🔒', chapterId: 'ch7', isCert: true, unlockMilestone: '7-2 클리어 시 해금', requires: ['7-2'] },
+    ],
+  },
+  {
+    id: 'ch8',
+    title: 'Chapter 8. DC 급속충전 & Final EVCC Master',
+    subtitle: '500V CableCheck, ±20V PreCharge, CurrentDemand, <60V 방전 언락 & 최종 인증',
+    nodes: [
+      { id: '8-1', title: '8-1. 🔒 인렛 잠금 & 500V CableCheck', chapterId: 'ch8', unlockMilestone: 'Ch 7 인증 시 해금', requires: ['ch7-cert'] },
     ],
   },
 ];

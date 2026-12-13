@@ -2126,7 +2126,19 @@ typedef enum {
   V2G_MSG_AUTHORIZATION_REQ          = 0x40U,
   V2G_MSG_AUTHORIZATION_RES          = 0x41U,
   V2G_MSG_CHARGE_PARAM_DISCOVERY_REQ = 0x50U,
-  V2G_MSG_CHARGE_PARAM_DISCOVERY_RES = 0x51U
+  V2G_MSG_CHARGE_PARAM_DISCOVERY_RES = 0x51U,
+  V2G_MSG_CABLE_CHECK_REQ            = 0x60U,
+  V2G_MSG_CABLE_CHECK_RES            = 0x61U,
+  V2G_MSG_PRE_CHARGE_REQ             = 0x70U,
+  V2G_MSG_PRE_CHARGE_RES             = 0x71U,
+  V2G_MSG_POWER_DELIVERY_REQ         = 0x80U,
+  V2G_MSG_POWER_DELIVERY_RES         = 0x81U,
+  V2G_MSG_CURRENT_DEMAND_REQ         = 0x90U,
+  V2G_MSG_CURRENT_DEMAND_RES         = 0x91U,
+  V2G_MSG_WELDING_DETECTION_REQ      = 0xA0U,
+  V2G_MSG_WELDING_DETECTION_RES      = 0xA1U,
+  V2G_MSG_SESSION_STOP_REQ           = 0xB0U,
+  V2G_MSG_SESSION_STOP_RES           = 0xB1U
 } v2g_msg_type_t;
 
 typedef enum {
@@ -2163,6 +2175,34 @@ typedef enum {
   V2G_PROC_FINISHED = 0U,
   V2G_PROC_ONGOING  = 1U
 } v2g_evse_processing_t;
+
+typedef enum {
+  V2G_CHARGE_PROGRESS_START       = 0U,
+  V2G_CHARGE_PROGRESS_STOP        = 1U,
+  V2G_CHARGE_PROGRESS_RENEGOTIATE = 2U
+} v2g_charge_progress_t;
+
+typedef enum {
+  V2G_ISOLATION_INVALID = 0U,
+  V2G_ISOLATION_VALID   = 1U,
+  V2G_ISOLATION_WARNING = 2U,
+  V2G_ISOLATION_FAULT   = 3U
+} v2g_isolation_level_t;
+
+typedef enum {
+  V2G_EVSE_STATUS_NOT_READY            = 0U,
+  V2G_EVSE_STATUS_READY                = 1U,
+  V2G_EVSE_STATUS_SHUTDOWN             = 2U,
+  V2G_EVSE_STATUS_UTILITY_INTERRUPT    = 3U,
+  V2G_EVSE_STATUS_ISOLATION_MONITORING = 4U,
+  V2G_EVSE_STATUS_EMERGENCY_SHUTDOWN   = 5U,
+  V2G_EVSE_STATUS_MALFUNCTION          = 6U
+} v2g_evse_status_code_t;
+
+typedef enum {
+  V2G_SESSION_TERMINATE = 0U,
+  V2G_SESSION_PAUSE     = 1U
+} v2g_charging_session_t;
 
 typedef struct {
   uint8_t protocol_count;
@@ -2579,6 +2619,426 @@ static inline int v2g_exi_decode_charge_parameter_discovery_res(
   out->evse_max_power_kw = _v2g_get_u16_be(&buf[16]);
   out->evse_min_voltage_v = _v2g_get_u16_be(&buf[18]);
   out->evse_min_current_a = _v2g_get_u16_be(&buf[20]);
+  return 0;
+}
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t dc_ev_ready;
+  uint8_t dc_ev_error_code;
+  uint8_t ev_soc;
+} v2g_cable_check_req_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t response_code;
+  uint8_t evse_processing;
+  uint8_t evse_isolation_status;
+  uint8_t evse_status_code;
+} v2g_cable_check_res_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t dc_ev_ready;
+  uint8_t dc_ev_error_code;
+  uint8_t ev_soc;
+  uint16_t ev_target_voltage_v;
+  uint16_t ev_target_current_a;
+} v2g_pre_charge_req_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t response_code;
+  uint8_t evse_isolation_status;
+  uint8_t evse_status_code;
+  uint16_t evse_present_voltage_v;
+} v2g_pre_charge_res_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t charge_progress;
+  uint8_t dc_ev_ready;
+  uint8_t dc_ev_error_code;
+  uint8_t ev_soc;
+} v2g_power_delivery_req_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t response_code;
+  uint8_t evse_isolation_status;
+  uint8_t evse_status_code;
+} v2g_power_delivery_res_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t dc_ev_ready;
+  uint8_t dc_ev_error_code;
+  uint8_t ev_soc;
+  uint16_t ev_target_voltage_v;
+  uint16_t ev_target_current_a;
+  uint16_t ev_max_voltage_limit_v;
+  uint16_t ev_max_current_limit_a;
+  uint8_t charging_complete;
+} v2g_current_demand_req_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t response_code;
+  uint8_t evse_isolation_status;
+  uint8_t evse_status_code;
+  uint16_t evse_present_voltage_v;
+  uint16_t evse_present_current_a;
+  uint8_t evse_current_limit_achieved;
+  uint8_t evse_voltage_limit_achieved;
+  uint8_t evse_power_limit_achieved;
+} v2g_current_demand_res_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t dc_ev_ready;
+  uint8_t dc_ev_error_code;
+  uint8_t ev_soc;
+} v2g_welding_detection_req_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t response_code;
+  uint8_t evse_isolation_status;
+  uint8_t evse_status_code;
+  uint16_t evse_present_voltage_v;
+} v2g_welding_detection_res_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t charging_session;
+} v2g_session_stop_req_t;
+
+typedef struct {
+  uint8_t session_id[8];
+  uint8_t response_code;
+} v2g_session_stop_res_t;
+
+static inline int v2g_exi_encode_cable_check_req(
+    const v2g_cable_check_req_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 13U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_CABLE_CHECK_REQ;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->dc_ev_ready;
+  out[11] = msg->dc_ev_error_code;
+  out[12] = msg->ev_soc;
+  return 13;
+}
+
+static inline int v2g_exi_decode_cable_check_req(
+    const uint8_t *buf, uint32_t len, v2g_cable_check_req_t *out) {
+  if (!buf || !out || len < 13U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_CABLE_CHECK_REQ) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->dc_ev_ready = buf[10];
+  out->dc_ev_error_code = buf[11];
+  out->ev_soc = buf[12];
+  return 0;
+}
+
+static inline int v2g_exi_encode_cable_check_res(
+    const v2g_cable_check_res_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 14U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_CABLE_CHECK_RES;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->response_code;
+  out[11] = msg->evse_processing;
+  out[12] = msg->evse_isolation_status;
+  out[13] = msg->evse_status_code;
+  return 14;
+}
+
+static inline int v2g_exi_decode_cable_check_res(
+    const uint8_t *buf, uint32_t len, v2g_cable_check_res_t *out) {
+  if (!buf || !out || len < 14U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_CABLE_CHECK_RES) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->response_code = buf[10];
+  out->evse_processing = buf[11];
+  out->evse_isolation_status = buf[12];
+  out->evse_status_code = buf[13];
+  return 0;
+}
+
+static inline int v2g_exi_encode_pre_charge_req(
+    const v2g_pre_charge_req_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 17U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_PRE_CHARGE_REQ;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->dc_ev_ready;
+  out[11] = msg->dc_ev_error_code;
+  out[12] = msg->ev_soc;
+  _v2g_put_u16_be(&out[13], msg->ev_target_voltage_v);
+  _v2g_put_u16_be(&out[15], msg->ev_target_current_a);
+  return 17;
+}
+
+static inline int v2g_exi_decode_pre_charge_req(
+    const uint8_t *buf, uint32_t len, v2g_pre_charge_req_t *out) {
+  if (!buf || !out || len < 17U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_PRE_CHARGE_REQ) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->dc_ev_ready = buf[10];
+  out->dc_ev_error_code = buf[11];
+  out->ev_soc = buf[12];
+  out->ev_target_voltage_v = _v2g_get_u16_be(&buf[13]);
+  out->ev_target_current_a = _v2g_get_u16_be(&buf[15]);
+  return 0;
+}
+
+static inline int v2g_exi_encode_pre_charge_res(
+    const v2g_pre_charge_res_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 15U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_PRE_CHARGE_RES;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->response_code;
+  out[11] = msg->evse_isolation_status;
+  out[12] = msg->evse_status_code;
+  _v2g_put_u16_be(&out[13], msg->evse_present_voltage_v);
+  return 15;
+}
+
+static inline int v2g_exi_decode_pre_charge_res(
+    const uint8_t *buf, uint32_t len, v2g_pre_charge_res_t *out) {
+  if (!buf || !out || len < 15U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_PRE_CHARGE_RES) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->response_code = buf[10];
+  out->evse_isolation_status = buf[11];
+  out->evse_status_code = buf[12];
+  out->evse_present_voltage_v = _v2g_get_u16_be(&buf[13]);
+  return 0;
+}
+
+static inline int v2g_exi_encode_power_delivery_req(
+    const v2g_power_delivery_req_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 14U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_POWER_DELIVERY_REQ;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->charge_progress;
+  out[11] = msg->dc_ev_ready;
+  out[12] = msg->dc_ev_error_code;
+  out[13] = msg->ev_soc;
+  return 14;
+}
+
+static inline int v2g_exi_decode_power_delivery_req(
+    const uint8_t *buf, uint32_t len, v2g_power_delivery_req_t *out) {
+  if (!buf || !out || len < 14U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_POWER_DELIVERY_REQ) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->charge_progress = buf[10];
+  out->dc_ev_ready = buf[11];
+  out->dc_ev_error_code = buf[12];
+  out->ev_soc = buf[13];
+  return 0;
+}
+
+static inline int v2g_exi_encode_power_delivery_res(
+    const v2g_power_delivery_res_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 13U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_POWER_DELIVERY_RES;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->response_code;
+  out[11] = msg->evse_isolation_status;
+  out[12] = msg->evse_status_code;
+  return 13;
+}
+
+static inline int v2g_exi_decode_power_delivery_res(
+    const uint8_t *buf, uint32_t len, v2g_power_delivery_res_t *out) {
+  if (!buf || !out || len < 13U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_POWER_DELIVERY_RES) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->response_code = buf[10];
+  out->evse_isolation_status = buf[11];
+  out->evse_status_code = buf[12];
+  return 0;
+}
+
+static inline int v2g_exi_encode_current_demand_req(
+    const v2g_current_demand_req_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 22U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_CURRENT_DEMAND_REQ;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->dc_ev_ready;
+  out[11] = msg->dc_ev_error_code;
+  out[12] = msg->ev_soc;
+  _v2g_put_u16_be(&out[13], msg->ev_target_voltage_v);
+  _v2g_put_u16_be(&out[15], msg->ev_target_current_a);
+  _v2g_put_u16_be(&out[17], msg->ev_max_voltage_limit_v);
+  _v2g_put_u16_be(&out[19], msg->ev_max_current_limit_a);
+  out[21] = msg->charging_complete;
+  return 22;
+}
+
+static inline int v2g_exi_decode_current_demand_req(
+    const uint8_t *buf, uint32_t len, v2g_current_demand_req_t *out) {
+  if (!buf || !out || len < 22U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_CURRENT_DEMAND_REQ) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->dc_ev_ready = buf[10];
+  out->dc_ev_error_code = buf[11];
+  out->ev_soc = buf[12];
+  out->ev_target_voltage_v = _v2g_get_u16_be(&buf[13]);
+  out->ev_target_current_a = _v2g_get_u16_be(&buf[15]);
+  out->ev_max_voltage_limit_v = _v2g_get_u16_be(&buf[17]);
+  out->ev_max_current_limit_a = _v2g_get_u16_be(&buf[19]);
+  out->charging_complete = buf[21];
+  return 0;
+}
+
+static inline int v2g_exi_encode_current_demand_res(
+    const v2g_current_demand_res_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 20U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_CURRENT_DEMAND_RES;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->response_code;
+  out[11] = msg->evse_isolation_status;
+  out[12] = msg->evse_status_code;
+  _v2g_put_u16_be(&out[13], msg->evse_present_voltage_v);
+  _v2g_put_u16_be(&out[15], msg->evse_present_current_a);
+  out[17] = msg->evse_current_limit_achieved;
+  out[18] = msg->evse_voltage_limit_achieved;
+  out[19] = msg->evse_power_limit_achieved;
+  return 20;
+}
+
+static inline int v2g_exi_decode_current_demand_res(
+    const uint8_t *buf, uint32_t len, v2g_current_demand_res_t *out) {
+  if (!buf || !out || len < 20U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_CURRENT_DEMAND_RES) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->response_code = buf[10];
+  out->evse_isolation_status = buf[11];
+  out->evse_status_code = buf[12];
+  out->evse_present_voltage_v = _v2g_get_u16_be(&buf[13]);
+  out->evse_present_current_a = _v2g_get_u16_be(&buf[15]);
+  out->evse_current_limit_achieved = buf[17];
+  out->evse_voltage_limit_achieved = buf[18];
+  out->evse_power_limit_achieved = buf[19];
+  return 0;
+}
+
+static inline int v2g_exi_encode_welding_detection_req(
+    const v2g_welding_detection_req_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 13U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_WELDING_DETECTION_REQ;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->dc_ev_ready;
+  out[11] = msg->dc_ev_error_code;
+  out[12] = msg->ev_soc;
+  return 13;
+}
+
+static inline int v2g_exi_decode_welding_detection_req(
+    const uint8_t *buf, uint32_t len, v2g_welding_detection_req_t *out) {
+  if (!buf || !out || len < 13U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_WELDING_DETECTION_REQ) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->dc_ev_ready = buf[10];
+  out->dc_ev_error_code = buf[11];
+  out->ev_soc = buf[12];
+  return 0;
+}
+
+static inline int v2g_exi_encode_welding_detection_res(
+    const v2g_welding_detection_res_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 15U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_WELDING_DETECTION_RES;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->response_code;
+  out[11] = msg->evse_isolation_status;
+  out[12] = msg->evse_status_code;
+  _v2g_put_u16_be(&out[13], msg->evse_present_voltage_v);
+  return 15;
+}
+
+static inline int v2g_exi_decode_welding_detection_res(
+    const uint8_t *buf, uint32_t len, v2g_welding_detection_res_t *out) {
+  if (!buf || !out || len < 15U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_WELDING_DETECTION_RES) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->response_code = buf[10];
+  out->evse_isolation_status = buf[11];
+  out->evse_status_code = buf[12];
+  out->evse_present_voltage_v = _v2g_get_u16_be(&buf[13]);
+  return 0;
+}
+
+static inline int v2g_exi_encode_session_stop_req(
+    const v2g_session_stop_req_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 11U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_SESSION_STOP_REQ;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->charging_session;
+  return 11;
+}
+
+static inline int v2g_exi_decode_session_stop_req(
+    const uint8_t *buf, uint32_t len, v2g_session_stop_req_t *out) {
+  if (!buf || !out || len < 11U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_SESSION_STOP_REQ) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->charging_session = buf[10];
+  return 0;
+}
+
+static inline int v2g_exi_encode_session_stop_res(
+    const v2g_session_stop_res_t *msg, uint8_t *out, uint32_t max_len) {
+  if (!msg || !out || max_len < 11U) return -1;
+  out[0] = V2G_EXI_HEADER_BYTE;
+  out[1] = V2G_MSG_SESSION_STOP_RES;
+  _v2g_copy_bytes(&out[2], msg->session_id, 8U);
+  out[10] = msg->response_code;
+  return 11;
+}
+
+static inline int v2g_exi_decode_session_stop_res(
+    const uint8_t *buf, uint32_t len, v2g_session_stop_res_t *out) {
+  if (!buf || !out || len < 11U || buf[0] != V2G_EXI_HEADER_BYTE ||
+      buf[1] != V2G_MSG_SESSION_STOP_RES) {
+    return -1;
+  }
+  _v2g_copy_bytes(out->session_id, &buf[2], 8U);
+  out->response_code = buf[10];
   return 0;
 }
 

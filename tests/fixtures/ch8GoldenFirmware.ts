@@ -1,0 +1,307 @@
+import {
+  createDefaultBuildConfiguration,
+  createDefaultMakefile,
+  type BuildConfiguration,
+} from '../../src/core/build/BuildConfig';
+import type { PlayerFileRecord } from '../../src/core/vfs/WorkspaceVfs';
+import { createCh7V2gGoldenProject } from './ch7GoldenFirmware';
+
+const GOLDEN_CH8_MAIN_C = `#include <stdint.h>
+#include <stdbool.h>
+#include <mcu.h>
+#include <v2g_exi.h>
+#include "can.h"
+#include "dbc_matrix.h"
+#include "e2e.h"
+#include "plc.h"
+#include "sdp.h"
+#include "v2g.h"
+
+static uint32_t read_adc_ch(uint32_t ch) {
+  ADC0->CR = (ch & 0x0Fu) | (1u << 4);
+  while ((ADC0->SR & 1u) == 0u) {}
+  return (uint32_t)(ADC0->DR & 0x0FFFu);
+}
+
+static void words_to_bytes(const uint32_t *words, uint8_t *bytes, uint8_t byte_len) {
+  for (uint8_t i = 0u; i < byte_len; i++) {
+    bytes[i] = (uint8_t)((words[i / 4u] >> ((i % 4u) * 8u)) & 0xFFu);
+  }
+}
+
+static void bytes_to_words(const uint8_t *bytes, uint32_t *words, uint8_t word_count) {
+  for (uint8_t w = 0u; w < word_count; w++) {
+    uint8_t b = (uint8_t)(w * 4u);
+    words[w] = (uint32_t)bytes[b] |
+               ((uint32_t)bytes[b + 1u] << 8) |
+               ((uint32_t)bytes[b + 2u] << 16) |
+               ((uint32_t)bytes[b + 3u] << 24);
+  }
+}
+
+static uint8_t dlc_to_bytes(uint8_t dlc) {
+  if (dlc <= 8u) return dlc;
+  if (dlc == 9u) return 12u;
+  if (dlc == 10u) return 16u;
+  return 12u;
+}
+
+static uint16_t pp_adc_to_amps_01a(uint32_t pp_mv, uint8_t *out_invalid) {
+  *out_invalid = 0u;
+  if (pp_mv >= 2800u) return 0u;
+  if (pp_mv >= 1860u && pp_mv <= 2100u) return 130u;
+  if (pp_mv >= 1200u && pp_mv <= 1440u) return 200u;
+  if (pp_mv >= 640u && pp_mv <= 820u) return 320u;
+  if (pp_mv >= 320u && pp_mv <= 470u) return 630u;
+  *out_invalid = 1u;
+  return 0u;
+}
+
+static uint16_t cp_duty_to_current_01a(uint32_t permille) {
+  if (permille < 100u || permille > 960u) return 0u;
+  if (permille <= 850u) return (uint16_t)((permille * 6u) / 10u);
+  return (uint16_t)(((permille - 640u) * 25u + 5u) / 10u);
+}
+
+int main(void) {
+  GPIO->DIR |= (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3);
+  GPIO->BSRR = (1u << 16) | (1u << 17) | (1u << 18) | (1u << 19);
+
+  TIM0->CR = 1u;
+  can0_init_heartbeat_filter(0x100u, 0x700u);
+
+  uint32_t last_duty_permille = 0u;
+  uint8_t tx_ac_obc = 0u;
+  uint32_t last_tx_cycle = 0u;
+
+  VcuStatus vcu = { 0u, true, 0u };
+  BmsStatus bms = { 3800u, 0, 4000u, 320u, 0u, false };
+  bool bms_rx_seen = false;
+  E2eRxState e2e_vcu;
+  E2eRxState e2e_bms;
+  e2e_rx_init(&e2e_vcu);
+  e2e_rx_init(&e2e_bms);
+
+  CanFdMessage msg;
+  uint8_t rx_bytes[64];
+  uint8_t tx_bytes[12];
+  uint32_t tx_words[3];
+
+  while (1) {
+    uint32_t sample_start = SYS->CYCLE_LO;
+    int32_t pos_mv = -30000;
+    while ((SYS->CYCLE_LO - sample_start) < 10500u) {
+      int32_t v = ((int32_t)read_adc_ch(0u) - 2048) * 8;
+      if (v > pos_mv) pos_mv = v;
+    }
+
+    uint32_t now = SYS->CYCLE_LO;
+    if ((TIM0->IC_SR & 1u) != 0u) {
+      uint32_t period = TIM0->IC_PERIOD;
+      uint32_t high = TIM0->IC_HIGH;
+      TIM0->IC_SR = 1u;
+      if (period > 0u) {
+        last_duty_permille = (high * 1000u + period / 2u) / period;
+      }
+    }
+
+    uint32_t pp_mv = read_adc_ch(1u);
+    uint8_t pp_invalid = 0u;
+    uint16_t pp_amps_01a = pp_adc_to_amps_01a(pp_mv, &pp_invalid);
+
+    while (can0_pop_rx(&msg)) {
+      uint8_t byte_len = dlc_to_bytes(msg.dlc);
+      words_to_bytes(msg.words, rx_bytes, byte_len);
+      if (msg.id == 0x110u) {
+        if (e2e_p5_check(rx_bytes, byte_len, E2E_DATA_ID_VCU_STATUS, now, &e2e_vcu)) {
+          dbc_decode_vcu_status(rx_bytes, &vcu);
+        }
+      } else if (msg.id == 0x120u) {
+        if (e2e_p5_check(rx_bytes, byte_len, E2E_DATA_ID_BMS_STATUS, now, &e2e_bms)) {
+          dbc_decode_bms_status(rx_bytes, &bms);
+          bms_rx_seen = true;
+        }
+      }
+    }
+
+    bool cp_state_bc = (pos_mv >= 4800 && pos_mv <= 10400);
+    bool is_hlc = (last_duty_permille >= 30u && last_duty_permille <= 70u);
+
+    if (is_hlc && cp_state_bc) {
+      /* CP 5% HLC Branch: run PLC0 L2 -> SLAC -> SDP -> V2G -> 500V CableCheck */
+      plc_hlc_tick();
+
+      if (v2g_has_error()) {
+        GPIO->BSRR = (1u << 16) | (1u << 17) | (1u << 2);
+      } else if (v2g_is_cable_check_finished()) {
+        GPIO->BSRR = (1u << 0) | (1u << 1) | (1u << 18) | (1u << 3);
+      } else if (v2g_is_ready()) {
+        GPIO->BSRR = (1u << 3); /* Command INLET_LOCK_CMD = 1 */
+        uint8_t locked = ((GPIO->IN & (1u << 8)) != 0u) ? 1u : 0u;
+        if (locked != 0u && bms_rx_seen) {
+          if (bms.dc_relay_state == 0u && !bms.bms_fault) {
+            GPIO->BSRR = (1u << 0) | (1u << 1) | (1u << 18); /* S2 ON (State C) */
+            v2g_dc_cable_check_tick(SYS->CYCLE_LO, 1u);
+          } else {
+            GPIO->BSRR = (1u << 16) | (1u << 17) | (1u << 2); /* S2 OFF + FAULT_LED */
+            v2g_abort_session();
+          }
+        }
+      } else {
+        GPIO->BSRR = (1u << 16) | (1u << 1) | (1u << 18);
+      }
+    } else {
+      if (!cp_state_bc) {
+        last_duty_permille = 0u;
+      }
+      plc_hlc_unplug();
+      /* CP 10~96% AC Slow Mode (non-regression) */
+      bool cp_ok = cp_state_bc && (last_duty_permille >= 100u && last_duty_permille <= 960u);
+      bool gear_ok = (vcu.gear_pos == 0u && vcu.charge_permission);
+      bool want_lock = cp_ok && gear_ok && (pp_amps_01a > 0u) && (pp_invalid == 0u);
+      if (want_lock) {
+        GPIO->BSRR = (1u << 3);
+      } else {
+        GPIO->BSRR = (1u << (16 + 3));
+      }
+      uint8_t locked = ((GPIO->IN & (1u << 8)) != 0u) ? 1u : 0u;
+      uint16_t cp_amps_01a = cp_duty_to_current_01a(last_duty_permille);
+      bool allow_ac = want_lock && (locked != 0u) && (cp_amps_01a > 0u);
+      if (allow_ac) {
+        GPIO->BSRR = (1u << 0) | (1u << 1) | (1u << 18);
+      } else {
+        GPIO->BSRR = (1u << 16) | (1u << 17) | (1u << 18);
+      }
+      if ((now - last_tx_cycle) >= 50000u) {
+        last_tx_cycle = now;
+        uint16_t target_curr = cp_amps_01a;
+        if (pp_amps_01a < target_curr) target_curr = pp_amps_01a;
+        if (bms.max_charge_current_01a < target_curr) target_curr = bms.max_charge_current_01a;
+        dbc_encode_evcc_obc_cmd(tx_bytes, allow_ac, allow_ac ? target_curr : 0u);
+        e2e_p5_protect(tx_bytes, 12u, E2E_DATA_ID_EVCC_OBC_CMD, &tx_ac_obc);
+        bytes_to_words(tx_bytes, tx_words, 3u);
+        can0_send_fd(0x210u, 9u, true, true, tx_words);
+      }
+    }
+  }
+  return 0;
+}
+`;
+
+export function createCh8CableCheckGoldenProject(): {
+  playerFiles: PlayerFileRecord[];
+  buildConfig: BuildConfiguration;
+} {
+  const ch7V2g = createCh7V2gGoldenProject();
+  const updatedFiles = ch7V2g.playerFiles
+    .filter((f) => f.path !== 'Makefile')
+    .map((f) => {
+      if (f.path === 'include/v2g.h') {
+        return {
+          ...f,
+          content: f.content.replace(
+            '#endif',
+            `void v2g_dc_cable_check_tick(uint32_t now_cycles, uint8_t relay_open_ok);
+uint8_t v2g_is_cable_check_finished(void);
+void v2g_abort_session(void);
+
+#endif`,
+          ),
+          mtimeSeq: f.mtimeSeq + 1,
+        };
+      }
+      if (f.path === 'src/v2g.c') {
+        const withStates = f.content
+          .replace(
+            '  V2G_ST_READY = 7,\n  V2G_ST_ERROR = 8\n} v2g_state_t;',
+            '  V2G_ST_READY = 7,\n  V2G_ST_WAIT_CABLE_CHECK = 8,\n  V2G_ST_CABLE_CHECK_DONE = 9,\n  V2G_ST_ERROR = 10\n} v2g_state_t;',
+          )
+          .replace(
+            'if (sdp_discovered == 0u || s_v2g_state == V2G_ST_READY || s_v2g_state == V2G_ST_ERROR) {',
+            'if (sdp_discovered == 0u || s_v2g_state >= V2G_ST_READY) {',
+          )
+          .replace(
+            'uint8_t v2g_is_ready(void) {\n  return (s_v2g_state == V2G_ST_READY) ? 1u : 0u;\n}',
+            'uint8_t v2g_is_ready(void) {\n  return (s_v2g_state >= V2G_ST_READY && s_v2g_state < V2G_ST_ERROR) ? 1u : 0u;\n}',
+          );
+        const withCableCheck = `${withStates}
+
+static void send_cable_check_req(uint32_t now_cycles) {
+  uint8_t exi[32];
+  v2g_cable_check_req_t req;
+  for (uint32_t i = 0u; i < 8u; i++) req.session_id[i] = s_session_id[i];
+  req.dc_ev_ready = 1u;
+  req.dc_ev_error_code = 0u;
+  req.ev_soc = 35u;
+  int n = v2g_exi_encode_cable_check_req(&req, exi, sizeof(exi));
+  s_v2g_state = V2G_ST_WAIT_CABLE_CHECK;
+  v2g_send_exi(exi, n, now_cycles);
+}
+
+void v2g_dc_cable_check_tick(uint32_t now_cycles, uint8_t relay_open_ok) {
+  if (s_v2g_state == V2G_ST_CABLE_CHECK_DONE || s_v2g_state == V2G_ST_ERROR) {
+    return;
+  }
+  if (relay_open_ok == 0u) {
+    v2g_close_with_error();
+    return;
+  }
+  if (s_v2g_state == V2G_ST_READY) {
+    send_cable_check_req(now_cycles);
+    return;
+  }
+  if (s_v2g_state == V2G_ST_WAIT_CABLE_CHECK) {
+    uint8_t exi[128];
+    int exi_len = v2g_recv_exi(exi, sizeof(exi));
+    if (exi_len > 0) {
+      uint8_t mtype = 0u;
+      v2g_cable_check_res_t res;
+      if (v2g_exi_decode_msg_type(exi, (uint32_t)exi_len, &mtype) != 0 ||
+          mtype != V2G_MSG_CABLE_CHECK_RES ||
+          v2g_exi_decode_cable_check_res(exi, (uint32_t)exi_len, &res) != 0 ||
+          res.response_code >= V2G_RC_FAILED ||
+          res.evse_isolation_status == V2G_ISOLATION_FAULT) {
+        v2g_close_with_error();
+        return;
+      }
+      if (res.evse_processing == V2G_PROC_FINISHED &&
+          res.evse_isolation_status == V2G_ISOLATION_VALID) {
+        s_v2g_state = V2G_ST_CABLE_CHECK_DONE;
+      } else {
+        send_cable_check_req(now_cycles);
+      }
+      return;
+    }
+    if ((uint32_t)(now_cycles - s_req_tx_cycle) >= V2G_MSG_TIMEOUT_CYCLES) {
+      v2g_close_with_error();
+    }
+  }
+}
+
+uint8_t v2g_is_cable_check_finished(void) {
+  return (s_v2g_state == V2G_ST_CABLE_CHECK_DONE) ? 1u : 0u;
+}
+
+void v2g_abort_session(void) {
+  if (s_v2g_state != V2G_ST_ERROR) {
+    v2g_close_with_error();
+  }
+}
+`;
+        return { ...f, content: withCableCheck, mtimeSeq: f.mtimeSeq + 1 };
+      }
+      if (f.path === 'src/main.c') {
+        return { ...f, content: GOLDEN_CH8_MAIN_C, mtimeSeq: f.mtimeSeq + 1 };
+      }
+      return f;
+    });
+
+  const buildConfig = createDefaultBuildConfiguration(updatedFiles);
+  return {
+    buildConfig,
+    playerFiles: [
+      ...updatedFiles,
+      { path: 'Makefile', content: createDefaultMakefile(buildConfig), mtimeSeq: 40 },
+    ],
+  };
+}

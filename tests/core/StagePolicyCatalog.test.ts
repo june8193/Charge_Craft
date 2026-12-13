@@ -154,6 +154,7 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       seccSlacControlsUnlocked: false,
       seccSdpEnabled: false,
       seccV2gControlsUnlocked: false,
+      dcHvBusControlsUnlocked: false,
     });
 
     // Stage 1-3: Oscilloscope unlocks
@@ -225,6 +226,7 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       seccSlacControlsUnlocked: false,
       seccSdpEnabled: false,
       seccV2gControlsUnlocked: false,
+      dcHvBusControlsUnlocked: false,
     });
   });
 
@@ -245,6 +247,7 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       seccSlacControlsUnlocked: false,
       seccSdpEnabled: false,
       seccV2gControlsUnlocked: false,
+      dcHvBusControlsUnlocked: false,
     });
   });
 

@@ -17,11 +17,13 @@ import {
   type SeccSdpFaultConfig,
 } from './SeccSdpModel';
 import {
+  type SeccIsolationStatusLabel,
   type SeccV2gFaultConfig,
   type SeccV2gPhase,
 } from './SeccV2gModel';
 import { SimulationSession, type SimulationSnapshot } from './SimulationSession';
 import {
+  type BmsDcRelayState,
   corruptOneBitE2eFrame,
   encodeBmsStatusFrame,
   encodeObcStatusFrame,
@@ -67,6 +69,7 @@ export interface PhysicalPinInputState {
   }[];
   canBusOff?: boolean;
   vehicleCanBusEnabled?: boolean;
+  bmsStatusPatch?: { dcRelayState?: BmsDcRelayState; bmsFault?: boolean };
   vehicleCanE2eFaults?: VehicleCanE2eFaultConfig;
   seccSlacEnabled?: boolean;
   seccSlacFaults?: Partial<SeccSlacFaultConfig>;
@@ -121,6 +124,9 @@ export interface PhysicalPinObservation {
   plcTcpPeerPort?: number;
   seccSdpMinResponseCount?: number;
   seccV2gChargeParamsReady?: boolean;
+  seccV2gCableCheckFinished?: boolean;
+  seccV2gDcBusVoltageV?: number;
+  seccV2gIsolationStatus?: SeccIsolationStatusLabel;
   seccV2gPhase?: SeccV2gPhase;
   seccV2gTcpClosedCleanly?: boolean;
   seccV2gMinRequestCount?: number;
@@ -2388,6 +2394,8 @@ function makeCh7V2gScenario(params: {
   summary: string;
   manualSectionId: string;
   runCycles: number;
+  vehicleCanBusEnabled?: boolean;
+  dcRelayState?: BmsDcRelayState;
   seccSlacFaults?: Partial<SeccSlacFaultConfig>;
   seccSdpFaults?: Partial<SeccSdpFaultConfig>;
   seccV2gFaults?: Partial<SeccV2gFaultConfig>;
@@ -2408,6 +2416,14 @@ function makeCh7V2gScenario(params: {
           ...(params.seccSdpFaults ? { seccSdpFaults: params.seccSdpFaults } : {}),
           seccV2gEnabled: true,
           ...(params.seccV2gFaults ? { seccV2gFaults: params.seccV2gFaults } : {}),
+          ...(params.vehicleCanBusEnabled
+            ? {
+                vehicleCanBusEnabled: true,
+                bmsStatusPatch: { dcRelayState: params.dcRelayState ?? 0 },
+              }
+            : {
+                canRxFrames: makeEvccVcuBmsFrames(0),
+              }),
           evccInletMode: true,
           evState: 'B',
           evseCpDutyPermille: 50,
@@ -2415,7 +2431,6 @@ function makeCh7V2gScenario(params: {
           tempC: 30,
           diodeShort: false,
           inletLockStall: false,
-          canRxFrames: makeEvccVcuBmsFrames(0),
         },
         runCycles: params.runCycles,
         observe: params.observe,
@@ -2525,6 +2540,63 @@ const STAGE_CH7_CERT_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
     },
   }),
   makeCh6AcNonRegressionScenario(4, 'v2g-iso15118-eim'),
+];
+
+const STAGE_8_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  makeCh7V2gScenario({
+    id: 1,
+    name: '인렛 잠금 · BMS 릴레이 OPEN 확인 후 S2 ON 및 500V CableCheck 완료',
+    summary:
+      'ChargeParameterDiscovery 완료 후 INLET_LOCK_FB==1 및 BMS DcRelayState==OPEN(0)을 확인한 뒤 S2를 닫아(State C) 500V CableCheck(Ongoing → Finished)를 완료해야 합니다.',
+    manualSectionId: 'dc-cablecheck-500v',
+    runCycles: 4_000_000,
+    vehicleCanBusEnabled: true,
+    dcRelayState: 0,
+    observe: {
+      inletLocked: true,
+      s2SwitchOn: true,
+      faultLedOn: false,
+      plcLinkUp: true,
+      seccV2gCableCheckFinished: true,
+      seccV2gDcBusVoltageV: 500,
+      seccV2gPhase: 'CABLE_CHECK_FINISHED',
+    },
+  }),
+  makeCh7V2gScenario({
+    id: 2,
+    name: 'BMS DC 릴레이 닫힘(CLOSED) 상태 시 S2 투입 차단',
+    summary:
+      'BMS_Status.DcRelayState == CLOSED(1)인 상태에서 CableCheck 단계에 도달하면 S2를 절대 켜지 않고(OFF 유지) FAULT_LED를 점등하며 TCP 소켓을 안전 종료해야 합니다.',
+    manualSectionId: 'dc-cablecheck-500v',
+    runCycles: 4_000_000,
+    vehicleCanBusEnabled: true,
+    dcRelayState: 1,
+    observe: {
+      s2SwitchOn: false,
+      faultLedOn: true,
+      seccV2gCableCheckFinished: false,
+      seccV2gTcpClosedCleanly: true,
+    },
+  }),
+  makeCh7V2gScenario({
+    id: 3,
+    name: 'SECC 500V 절연 파괴(FAILED) 응답 시 즉시 S2 개방 및 안전 종료',
+    summary:
+      'CableCheck 중 절연 파괴 결함(FAILED / V2G_ISOLATION_FAULT)이 수신되면 즉시 S2를 개방(OFF)하고 FAULT_LED를 점등하며 TCP 소켓을 닫아야 합니다.',
+    manualSectionId: 'dc-cablecheck-500v',
+    runCycles: 4_000_000,
+    vehicleCanBusEnabled: true,
+    dcRelayState: 0,
+    seccV2gFaults: { insulationFault: true },
+    observe: {
+      s2SwitchOn: false,
+      faultLedOn: true,
+      seccV2gCableCheckFinished: false,
+      seccV2gIsolationStatus: 'FAULT',
+      seccV2gTcpClosedCleanly: true,
+    },
+  }),
+  makeCh6AcNonRegressionScenario(4, 'dc-cablecheck-500v'),
 ];
 
 function makeB5BurstFrame(seq: number): { data: number[] } {
@@ -2679,6 +2751,9 @@ export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalP
   if (normalized === 'ch7-cert') {
     return STAGE_CH7_CERT_PHYSICAL_SCENARIOS;
   }
+  if (normalized === '8-1') {
+    return STAGE_8_1_PHYSICAL_SCENARIOS;
+  }
   return DEFAULT_CH3_PHYSICAL_SCENARIOS;
 }
 
@@ -2737,6 +2812,9 @@ function applyPhysicalInputs(session: SimulationSession, inputs?: PhysicalPinInp
   }
   if (inputs.vehicleCanBusEnabled !== undefined) {
     session.setVehicleCanBusEnabled(inputs.vehicleCanBusEnabled);
+  }
+  if (inputs.bmsStatusPatch !== undefined) {
+    session.setVehicleBmsStatus(inputs.bmsStatusPatch);
   }
   if (inputs.vehicleCanE2eFaults !== undefined) {
     session.setVehicleCanE2eFaults(inputs.vehicleCanE2eFaults);
@@ -2918,6 +2996,33 @@ function checkObservation(
       return {
         ok: false,
         mismatch: `SECC V2G ChargeParameterDiscovery 완료 기대값=${observe.seccV2gChargeParamsReady}, 실제값=${actualReady} (phase=${snap.seccV2gState?.phase ?? 'NONE'})`,
+      };
+    }
+  }
+  if (observe.seccV2gCableCheckFinished !== undefined) {
+    const actualFinished = snap.seccV2gState?.cableCheckFinished ?? false;
+    if (actualFinished !== observe.seccV2gCableCheckFinished) {
+      return {
+        ok: false,
+        mismatch: `SECC V2G CableCheck 완료 기대값=${observe.seccV2gCableCheckFinished}, 실제값=${actualFinished} (phase=${snap.seccV2gState?.phase ?? 'NONE'})`,
+      };
+    }
+  }
+  if (observe.seccV2gDcBusVoltageV !== undefined) {
+    const actualVolt = snap.seccV2gState?.dcBusVoltageV ?? 0;
+    if (actualVolt !== observe.seccV2gDcBusVoltageV) {
+      return {
+        ok: false,
+        mismatch: `SECC DC HV 버스 전압 기대값=${observe.seccV2gDcBusVoltageV}V, 실제값=${actualVolt}V`,
+      };
+    }
+  }
+  if (observe.seccV2gIsolationStatus !== undefined) {
+    const actualIso = snap.seccV2gState?.isolationStatus ?? 'INVALID';
+    if (actualIso !== observe.seccV2gIsolationStatus) {
+      return {
+        ok: false,
+        mismatch: `SECC 절연 감시 상태 기대값=${observe.seccV2gIsolationStatus}, 실제값=${actualIso}`,
       };
     }
   }
