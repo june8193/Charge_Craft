@@ -148,6 +148,7 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       analogPresetsUnlocked: false,
       evseFaultControlsUnlocked: false,
       canMonitorUnlocked: false,
+      plcV2gAnalyzerUnlocked: false,
     });
 
     // Stage 1-3: Oscilloscope unlocks
@@ -215,6 +216,7 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       analogPresetsUnlocked: true,
       evseFaultControlsUnlocked: true,
       canMonitorUnlocked: false,
+      plcV2gAnalyzerUnlocked: false,
     });
   });
 
@@ -231,6 +233,7 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       analogPresetsUnlocked: false,
       evseFaultControlsUnlocked: false,
       canMonitorUnlocked: false,
+      plcV2gAnalyzerUnlocked: false,
     });
   });
 

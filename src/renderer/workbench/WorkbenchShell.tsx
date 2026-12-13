@@ -11,7 +11,11 @@ import {
   getStageCapabilities,
 } from '../../core/curriculum/CurriculumRegistry';
 import { getStagePolicy } from '../../core/curriculum/stagePolicyCatalog';
-import type { CanFrameLogEntry, SimulationSnapshot } from '../../core/simulation/SimulationSession';
+import type {
+  CanFrameLogEntry,
+  PlcFrameLogEntry,
+  SimulationSnapshot,
+} from '../../core/simulation/SimulationSession';
 import {
   BOTTOM_PANEL_DEFAULT_HEIGHT,
   LEFT_SIDEBAR_DEFAULT_WIDTH,
@@ -178,6 +182,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const poppedOutTabsRef = useRef<Map<string, { paneId: EditorPaneId; tab: EditorTabKind }>>(new Map());
   const [uartLog, setUartLog] = useState('');
   const [canFrames, setCanFrames] = useState<CanFrameLogEntry[]>([]);
+  const [plcFrames, setPlcFrames] = useState<PlcFrameLogEntry[]>([]);
   const [simSpeed, setSimSpeed] = useState(1);
   const [appVersion, setAppVersion] = useState('');
   const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus>({ state: 'idle' });
@@ -279,6 +284,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     setScopeFrames([]);
     setUartLog('');
     setCanFrames([]);
+    setPlcFrames([]);
   }, []);
 
   const resetSimulationSession = useCallback(() => {
@@ -439,6 +445,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       }
       if (delta.canFrames && delta.canFrames.length > 0) {
         setCanFrames((prev) => [...prev, ...delta.canFrames!].slice(-512));
+      }
+      if (delta.plcFrames && delta.plcFrames.length > 0) {
+        setPlcFrames((prev) => [...prev, ...delta.plcFrames!].slice(-512));
       }
       if (delta.scopeBuffer.byteLength > 0) {
         const unpacked = unpackScopeBuffer(delta.scopeBuffer);
@@ -1912,6 +1921,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                     canFrames={canFrames}
                     vehicleCanState={displayedSnapshot.vehicleCanState}
                     onClearCanFrames={() => setCanFrames([])}
+                    plcV2gAnalyzerUnlocked={stageCapabilities.plcV2gAnalyzerUnlocked}
+                    plcFrames={plcFrames}
+                    onClearPlcFrames={() => setPlcFrames([])}
                     onSelectTab={(tab) => openBottomTab(tab)}
                     onToggleSplitWatch={() =>
                       updateLayout((prev) =>

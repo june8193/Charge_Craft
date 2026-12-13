@@ -731,4 +731,32 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     example: 'uint16_t cmd_a = min3(i_cp_01a, i_pp_01a, bms.max_charge_current_01a);',
     relatedManualSectionId: 'evcc-ac-sequence',
   },
+  {
+    id: 'concept-cp5-hlc',
+    title: 'CP 5% HLC (High-Level Communication)',
+    matchPatterns: ['CP 5%', 'HLC', '고수준 통신'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: '6-1',
+    stageIds: ['6-1'],
+    shortSummary: '충전기가 CP 라인에 5%(3%~7%) PWM을 인가하여 기존 아날로그 전류 제어 대신 PLC 전력선 디지털 통신(ISO 15118)을 시작하라고 알리는 신호입니다.',
+    analogy: '무전기 수신 대기 채널에서 "이제 디지털 데이터 채널로 전환하자"고 알리는 호출 신호와 같습니다.',
+    inGameContext:
+      'TIM0 입력 캡처 듀티가 30‰~70‰일 때 EVCC는 S2_SWITCH를 닫지 않고 PLC0 모뎀을 활성화해 HLC 모드로 분기합니다.',
+    example: 'if (duty_permille >= 30u && duty_permille <= 70u) { enter_hlc_mode(); }',
+    relatedManualSectionId: 'mcu-plc0',
+  },
+  {
+    id: 'concept-plc0-l2-fifo',
+    title: 'PLC0 모뎀 & L2 Ethernet FIFO',
+    matchPatterns: ['PLC0', 'L2 FIFO', 'TX_LEN', 'RX_LEN'],
+    category: '주변장치',
+    unlockedFromStage: '6-1',
+    stageIds: ['6-1'],
+    shortSummary: '아날로그 OFDM 변복조를 하드웨어로 처리하고 CPU에는 60~1518B 원시 Ethernet II 프레임 송수신 FIFO만 제공하는 가상 PLC 컨트롤러(0x4000_9000)입니다.',
+    analogy: '우체국(모뎀)이 무선 전파 처리를 맡고, 우리는 규격 봉투(60~1518B Ethernet 프레임)만 우체통(TX_FIFO)에 넣고 꺼내는(RX_FIFO) 것과 같습니다.',
+    inGameContext:
+      'PLC0->TX_LEN 설정 후 TX_FIFO에 리틀엔디언 워드를 써서 송신하고, SR.L2_RXNE 확인 후 RX_LEN·RX_FIFO로 수신 프레임을 읽습니다.',
+    example: 'PLC0->TX_LEN = 60u; for (i = 0; i < 15u; i++) PLC0->TX_FIFO = words[i];',
+    relatedManualSectionId: 'mcu-plc0',
+  },
 ];

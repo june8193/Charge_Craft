@@ -76,9 +76,9 @@ describe('CurriculumRegistry', () => {
     expect(hints[2].body).not.toContain('void tutorial_turn_on_status_led(void)');
   });
 
-  it('provides 6-chapter tech tree with 0-1 active at top, 1-2 requiring 0-1, and legacy 1-2+ backward compatibility', () => {
+  it('provides 7-chapter tech tree with 0-1 active at top, 1-2 requiring 0-1, and legacy 1-2+ backward compatibility', () => {
     const initialTree = registry.getTechTree({});
-    expect(initialTree.chapters).toHaveLength(6);
+    expect(initialTree.chapters).toHaveLength(7);
 
     const ch0 = initialTree.chapters[0];
     expect(ch0.id).toBe('ch0');
@@ -459,7 +459,7 @@ describe('CurriculumRegistry', () => {
       b4: { status: 'cleared' },
     } as const;
     for (const tab of registry.getManualTabs().filter((t) => t.id !== 'concepts')) {
-      const sections = registry.getManualSectionsByTab(tab.id, 'ch5-cert', allBonusCleared);
+      const sections = registry.getManualSectionsByTab(tab.id, '6-1', allBonusCleared);
       expect(sections.length).toBeGreaterThan(0);
       expect(sections.every((s) => s.unlocked && !s.title.includes('🔒'))).toBe(true);
     }
@@ -539,17 +539,17 @@ describe('CurriculumRegistry', () => {
     expect(uartConceptAt14?.unlocked).toBe(true);
     expect(uartConceptAt14?.displayTitle).not.toContain('🔒');
 
-    // Ch 5 + cleared bonus stages unlocks 100% of concepts
-    const allAtCh5 = registry.getConceptEntries('ch5-cert', 'all', {
+    // Ch 6 + cleared bonus stages unlocks 100% of concepts
+    const allAtCh6 = registry.getConceptEntries('6-1', 'all', {
       b1: { status: 'cleared' },
       b2: { status: 'cleared' },
       b3: { status: 'cleared' },
       b4: { status: 'cleared' },
     });
-    expect(allAtCh5.every((c) => c.unlocked && !c.displayTitle.includes('🔒'))).toBe(true);
+    expect(allAtCh6.every((c) => c.unlocked && !c.displayTitle.includes('🔒'))).toBe(true);
 
     // Every concept has 5-section fields and valid relatedManualSectionId if set
-    for (const c of allAtCh5) {
+    for (const c of allAtCh6) {
       expect(c.shortSummary.length).toBeGreaterThan(5);
       expect(c.analogy.length).toBeGreaterThan(5);
       expect(c.inGameContext.length).toBeGreaterThan(5);

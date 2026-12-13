@@ -172,13 +172,14 @@ export class SimulationLoopController {
     const snap = this.session.getSnapshot();
     const uartTxText = this.session.drainUartTxText();
     const canFrames = this.session.drainCanFrameLog();
+    const plcFrames = this.session.drainPlcFrameLog();
     let status: SimulationStatus = snap.status;
     if (this.running && snap.status !== 'fault' && snap.status !== 'halted') {
       status = 'running';
     } else if (!this.running && snap.status === 'running') {
       status = 'paused';
     }
-    return packSimulationFrameDelta(snap, status, scopeSlice, uartTxText, canFrames);
+    return packSimulationFrameDelta(snap, status, scopeSlice, uartTxText, canFrames, plcFrames);
   }
 }
 

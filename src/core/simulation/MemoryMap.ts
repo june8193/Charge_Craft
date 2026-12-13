@@ -60,6 +60,7 @@ export const IRQ_NUM_TIM0 = 0;
 export const IRQ_NUM_ADC0 = 1;
 export const IRQ_NUM_EXTI = 2;
 export const IRQ_NUM_CAN0 = 3;
+export const IRQ_NUM_PLC0 = 4;
 export const IRQ_COUNT = 8;
 
 export const EXTI_BASE = 0x40006000;
@@ -174,3 +175,47 @@ export const CAN0_FILT_EN = 1 << 31;
 export const CAN0_TX_FIFO_CAPACITY = 4;
 export const CAN0_RX_FIFO_CAPACITY = 8;
 export const CAN0_TX_FRAME_CYCLES = 500;
+
+export const PLC0_BASE = 0x40009000;
+export const PLC0_CR_OFFSET = 0x00;
+export const PLC0_SR_OFFSET = 0x04;
+export const PLC0_IER_OFFSET = 0x08;
+export const PLC0_ISR_OFFSET = 0x0c;
+export const PLC0_MAC_LO_OFFSET = 0x10;
+export const PLC0_MAC_HI_OFFSET = 0x14;
+export const PLC0_TX_LEN_OFFSET = 0x18;
+export const PLC0_TX_FIFO_OFFSET = 0x1c;
+export const PLC0_RX_LEN_OFFSET = 0x20;
+export const PLC0_RX_FIFO_OFFSET = 0x24;
+export const PLC0_NMK0_OFFSET = 0x28;
+export const PLC0_NMK1_OFFSET = 0x2c;
+export const PLC0_NMK2_OFFSET = 0x30;
+export const PLC0_NMK3_OFFSET = 0x34;
+export const PLC0_NID0_OFFSET = 0x38;
+export const PLC0_NID1_OFFSET = 0x3c;
+
+export const PLC0_CR_EN = 1 << 0;
+export const PLC0_CR_LOOPBACK = 1 << 1;
+
+export const PLC0_SR_L2_RXNE = 1 << 0;
+export const PLC0_SR_LINK_UP = 1 << 1;
+export const PLC0_SR_TCP_CONN = 1 << 2;
+export const PLC0_SR_TCP_RXNE = 1 << 3;
+export const PLC0_SR_L2_TX_EMPTY = 1 << 4;
+export const PLC0_SR_L2_TX_FULL = 1 << 5;
+
+export const PLC0_IER_L2_RXIE = 1 << 0;
+export const PLC0_IER_L2_TXIE = 1 << 1;
+export const PLC0_IER_LINK_IE = 1 << 2;
+
+export const PLC0_ISR_L2_RXIF = 1 << 0;
+export const PLC0_ISR_L2_TXIF = 1 << 1;
+export const PLC0_ISR_LINK_IF = 1 << 2;
+
+export const PLC0_MIN_FRAME_LEN = 60;
+export const PLC0_MAX_FRAME_LEN = 1518;
+export const PLC0_TX_FIFO_CAPACITY = 4;
+export const PLC0_RX_FIFO_CAPACITY = 8;
+export const PLC0_TX_FRAME_CYCLES = 500;
+export const PLC0_DEFAULT_MAC_LO = 0x00000001;
+export const PLC0_DEFAULT_MAC_HI = 0x000002cc;

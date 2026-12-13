@@ -51,6 +51,9 @@ export interface PhysicalPinInputState {
     brs?: boolean;
     data: readonly number[] | Uint8Array;
   }[];
+  plcRxFrames?: readonly {
+    data: readonly number[] | Uint8Array;
+  }[];
   canBusOff?: boolean;
   vehicleCanBusEnabled?: boolean;
   vehicleCanE2eFaults?: VehicleCanE2eFaultConfig;
@@ -84,6 +87,14 @@ export interface PhysicalPinObservation {
     dataPrefix?: readonly number[];
     dataSlice?: { offset: number; bytes: readonly number[] };
     e2eOk?: boolean;
+  }[];
+  plcTxExactCount?: number;
+  plcTxContains?: readonly {
+    length?: number;
+    minLength?: number;
+    maxLength?: number;
+    etherType?: number;
+    dataSlice?: { offset: number; bytes: readonly number[] };
   }[];
 }
 
@@ -1704,6 +1715,134 @@ const STAGE_5_4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   id: idx + 1,
 }));
 
+function makePlcL2TestFrame(length: number, marker0: number, marker1: number): { data: number[] } {
+  const data = new Array<number>(length).fill(0);
+  // Dest MAC: FF:FF:FF:FF:FF:FF, Src MAC: 02:53:45:43:43:01
+  for (let i = 0; i < 6; i++) data[i] = 0xff;
+  data[6] = 0x02;
+  data[7] = 0x53;
+  data[8] = 0x45;
+  data[9] = 0x43;
+  data[10] = 0x43;
+  data[11] = 0x01;
+  // EtherType 0x88E1 (HomePlug GreenPHY)
+  data[12] = 0x88;
+  data[13] = 0xe1;
+  data[14] = marker0 & 0xff;
+  data[15] = marker1 & 0xff;
+  data[length - 1] = (marker0 ^ marker1 ^ (length & 0xff)) & 0xff;
+  return { data };
+}
+
+const STAGE_6_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: 'CP 5% (50‰) HLC 모드 분기 — S2 OFF 유지 및 PLC0 0x88E1 송신',
+    summary:
+      '충전기 CP 5%(3%~7%) PWM 입력 시 S2_SWITCH를 닫지 않고 HLC 모드로 분기해 PLC0를 활성화하며 60B 이상 0x88E1 L2 프레임을 송신해야 합니다.',
+    manualSectionId: 'mcu-plc0',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 50,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 120_000,
+        observe: {
+          s2SwitchOn: false,
+          statusLedOn: true,
+          faultLedOn: false,
+          plcTxContains: [{ minLength: 60, maxLength: 1518, etherType: 0x88e1 }],
+        },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: 'PLC0 L2 FIFO 60B~1518B 경계 프레임 수신 및 응답 송신',
+    summary:
+      'CP 5% HLC 상태에서 최소 60B 및 최대 1518B 원시 Ethernet II(0x88E1) RX 프레임을 손실 없이 수신하고 동일 길이/마커로 응답 송신해야 합니다.',
+    manualSectionId: 'mcu-plc0',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 50,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 120_000,
+      },
+      {
+        inputs: {
+          plcRxFrames: [
+            makePlcL2TestFrame(60, 0xa1, 0x60),
+            makePlcL2TestFrame(1518, 0xb2, 0x15),
+          ],
+        },
+        runCycles: 150_000,
+        observe: {
+          s2SwitchOn: false,
+          faultLedOn: false,
+          plcTxContains: [
+            {
+              length: 60,
+              etherType: 0x88e1,
+              dataSlice: { offset: 14, bytes: [0xa1, 0x60] },
+            },
+            {
+              length: 1518,
+              etherType: 0x88e1,
+              dataSlice: { offset: 14, bytes: [0xb2, 0x15] },
+            },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: 3,
+    name: 'CP 10~96% (25% / 53.3%) AC 완속 모드 비회귀',
+    summary:
+      'CP 25% 또는 53.3% PWM 입력 시 HLC로 오분기하지 않고 기존 AC 완속 모드(인렛 잠금 및 S2_SWITCH ON, OBC 명령 송신)로 정상 진입해야 합니다.',
+    manualSectionId: 'mcu-plc0',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 250,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: 350_000,
+        observe: {
+          s2SwitchOn: true,
+          inletLocked: true,
+          faultLedOn: false,
+          canTxContains: [{ id: 0x210, dlc: 9 }],
+        },
+      },
+    ],
+  },
+];
+
 export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalPinScenario[] {
   const normalized = normalizeStageId(stageId);
   if (normalized === '3-1') {
@@ -1747,6 +1886,9 @@ export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalP
   }
   if (normalized === 'ch5-cert') {
     return STAGE_5_4_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === '6-1') {
+    return STAGE_6_1_PHYSICAL_SCENARIOS;
   }
   return DEFAULT_CH3_PHYSICAL_SCENARIOS;
 }
@@ -1820,6 +1962,13 @@ function applyPhysicalInputs(session: SimulationSession, inputs?: PhysicalPinInp
         dlc: f.dlc,
         fdf: f.fdf ?? true,
         brs: f.brs ?? true,
+        data: new Uint8Array(f.data),
+      });
+    }
+  }
+  if (inputs.plcRxFrames !== undefined) {
+    for (const f of inputs.plcRxFrames) {
+      session.injectPlcRxFrame({
         data: new Uint8Array(f.data),
       });
     }
@@ -2089,11 +2238,57 @@ function checkCanTxObservation(
   return { ok: true };
 }
 
+function checkPlcTxObservation(
+  session: SimulationSession,
+  observe: PhysicalPinObservation,
+  plcTxBaseline: number,
+): { ok: boolean; mismatch?: string } {
+  if (observe.plcTxExactCount === undefined && observe.plcTxContains === undefined) {
+    return { ok: true };
+  }
+  const txFrames = session
+    .getPlcFrameLog()
+    .filter((f) => f.direction === 'TX')
+    .slice(plcTxBaseline);
+  if (observe.plcTxExactCount !== undefined && txFrames.length !== observe.plcTxExactCount) {
+    return {
+      ok: false,
+      mismatch: `PLC0 TX 프레임 수 기대값=${observe.plcTxExactCount}, 실제값=${txFrames.length}`,
+    };
+  }
+  if (observe.plcTxContains) {
+    for (const expected of observe.plcTxContains) {
+      const matched = txFrames.some((f) => {
+        if (expected.length !== undefined && f.length !== expected.length) return false;
+        if (expected.minLength !== undefined && f.length < expected.minLength) return false;
+        if (expected.maxLength !== undefined && f.length > expected.maxLength) return false;
+        if (expected.etherType !== undefined && f.etherType !== expected.etherType) return false;
+        if (expected.dataSlice) {
+          for (let i = 0; i < expected.dataSlice.bytes.length; i++) {
+            if (f.dataBytes[expected.dataSlice.offset + i] !== expected.dataSlice.bytes[i]) {
+              return false;
+            }
+          }
+        }
+        return true;
+      });
+      if (!matched) {
+        return {
+          ok: false,
+          mismatch: `PLC0 TX 기대 프레임 미수신 (len=${expected.length ?? '*'}, etherType=0x${(expected.etherType ?? 0).toString(16).toUpperCase()})`,
+        };
+      }
+    }
+  }
+  return { ok: true };
+}
+
 function verifyObservationOrFail(
   session: SimulationSession,
   ctx: PhysicalVerifyContext,
   observe: PhysicalPinObservation,
   txBaseline = 0,
+  plcTxBaseline = 0,
 ): VerificationResult | null {
   const snap = session.getSnapshot();
   const check = checkObservation(snap, observe);
@@ -2114,6 +2309,16 @@ function verifyObservationOrFail(
       `${ctx.scenario.summary} (${canCheck.mismatch})`,
       snap,
       canCheck.mismatch ?? `${ctx.scenario.name} CAN-FD 검증 실패`,
+    );
+  }
+  const plcCheck = checkPlcTxObservation(session, observe, plcTxBaseline);
+  if (!plcCheck.ok) {
+    return buildScenarioFailureResult(
+      ctx,
+      `${ctx.scenario.name} PLC0 L2 검증 실패`,
+      `${ctx.scenario.summary} (${plcCheck.mismatch})`,
+      snap,
+      plcCheck.mismatch ?? `${ctx.scenario.name} PLC0 L2 검증 실패`,
     );
   }
   return null;
@@ -2143,6 +2348,9 @@ export function runPhysicalPinTimeline(
       applyPhysicalInputs(session, step.inputs);
       const txBaseline = session
         .getCanFrameLog()
+        .filter((f) => f.direction === 'TX').length;
+      const plcTxBaseline = session
+        .getPlcFrameLog()
         .filter((f) => f.direction === 'TX').length;
 
       const totalCycles = Math.max(1, step.runCycles);
@@ -2178,13 +2386,13 @@ export function runPhysicalPinTimeline(
             return earlyFailure;
           }
           remainingWindow -= sample;
-          const failure = verifyObservationOrFail(session, ctx, step.observe, txBaseline);
+          const failure = verifyObservationOrFail(session, ctx, step.observe, txBaseline, plcTxBaseline);
           if (failure) {
             return failure;
           }
         }
       } else if (step.observe) {
-        const failure = verifyObservationOrFail(session, ctx, step.observe, txBaseline);
+        const failure = verifyObservationOrFail(session, ctx, step.observe, txBaseline, plcTxBaseline);
         if (failure) {
           return failure;
         }

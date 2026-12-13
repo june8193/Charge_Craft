@@ -1,7 +1,7 @@
 import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
 import type { BottomPanelTab } from '../../core/persistence/DockedWorkbenchLayout';
-import type { CanFrameLogEntry } from '../../core/simulation/SimulationSession';
+import type { CanFrameLogEntry, PlcFrameLogEntry } from '../../core/simulation/SimulationSession';
 import type { VehicleCanBusState } from '../../core/simulation/VehicleCanBusModel';
 import { InlineConceptText } from './InlineConceptText';
 import { ResizeSash } from './ResizeSash';
@@ -11,6 +11,10 @@ export type DrawerTab = BottomPanelTab;
 
 function formatCanIdHex(id: number): string {
   return `0x${id.toString(16).toUpperCase().padStart(3, '0')}`;
+}
+
+function formatEtherTypeHex(etherType: number): string {
+  return `0x${(etherType & 0xffff).toString(16).toUpperCase().padStart(4, '0')}`;
 }
 
 interface DiagnosticsDrawerProps {
@@ -35,6 +39,9 @@ interface DiagnosticsDrawerProps {
   canFrames?: readonly CanFrameLogEntry[];
   vehicleCanState?: VehicleCanBusState;
   onClearCanFrames?: () => void;
+  plcV2gAnalyzerUnlocked?: boolean;
+  plcFrames?: readonly PlcFrameLogEntry[];
+  onClearPlcFrames?: () => void;
   onSelectTab: (tab: DrawerTab) => void;
   onToggleSplitWatch?: () => void;
   onChangeSplitRatio?: (ratio: number, commit: boolean) => void;
@@ -67,6 +74,9 @@ export function DiagnosticsDrawer({
   canFrames = [],
   vehicleCanState,
   onClearCanFrames,
+  plcV2gAnalyzerUnlocked = false,
+  plcFrames = [],
+  onClearPlcFrames,
   onSelectTab,
   onToggleSplitWatch,
   onChangeSplitRatio,
@@ -207,6 +217,27 @@ export function DiagnosticsDrawer({
             >
               <WorkbenchIcon name="lock" size={12} />
               <span>CAN-FD / E2E</span>
+            </button>
+          )}
+          {plcV2gAnalyzerUnlocked ? (
+            <button
+              type="button"
+              className={`cc-diag-tab ${activeTab === 'plc-v2g' ? 'is-active' : ''}`}
+              data-testid="drawer-tab-plc-v2g"
+              onClick={() => onSelectTab('plc-v2g')}
+            >
+              PLC / V2G
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="cc-diag-tab is-locked"
+              data-testid="drawer-tab-plc-v2g"
+              disabled
+              title="스테이지 6-1부터 해금됩니다"
+            >
+              <WorkbenchIcon name="lock" size={12} />
+              <span>PLC / V2G</span>
             </button>
           )}
         </div>
@@ -479,6 +510,56 @@ export function DiagnosticsDrawer({
                             '—'
                           )}
                         </td>
+                        <td className="cc-can-hex">{frame.payloadHex || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'plc-v2g' && plcV2gAnalyzerUnlocked && (
+          <div className="cc-canfd-monitor" data-testid="plc-v2g-analyzer">
+            <div className="cc-canfd-toolbar">
+              <span>PLC / V2G Packet Analyzer (HomePlug GreenPHY L2 / ISO 15118)</span>
+              {onClearPlcFrames && (
+                <button
+                  type="button"
+                  className="cc-win-btn"
+                  data-testid="plc-v2g-clear-btn"
+                  onClick={onClearPlcFrames}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            {plcFrames.length === 0 ? (
+              <div className="cc-diag-empty">(PLC / V2G 패킷 대기 중...)</div>
+            ) : (
+              <div className="cc-canfd-table-wrap">
+                <table className="cc-canfd-table" data-testid="plc-v2g-frame-table">
+                  <thead>
+                    <tr>
+                      <th>Time (ms)</th>
+                      <th>Dir</th>
+                      <th>EtherType</th>
+                      <th>Length</th>
+                      <th>Raw Hex</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {plcFrames.map((frame) => (
+                      <tr key={frame.seq}>
+                        <td>{frame.timestampMs.toFixed(2)}</td>
+                        <td>
+                          <span className={`cc-can-dir ${frame.direction === 'TX' ? 'is-tx' : 'is-rx'}`}>
+                            {frame.direction}
+                          </span>
+                        </td>
+                        <td>{formatEtherTypeHex(frame.etherType)}</td>
+                        <td>{`${frame.length}B`}</td>
                         <td className="cc-can-hex">{frame.payloadHex || '—'}</td>
                       </tr>
                     ))}

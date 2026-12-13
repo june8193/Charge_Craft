@@ -42,7 +42,12 @@ import {
   type EvCpState,
   type PpCableState,
 } from './EvseTestbedModel';
-import { canDlcToBytes, PeripheralBus, type CanFdFrame } from './Peripherals';
+import {
+  canDlcToBytes,
+  PeripheralBus,
+  type CanFdFrame,
+  type Plc0Frame,
+} from './Peripherals';
 import {
   computeE2eDeltaAc,
   isE2eTimedOut,
@@ -107,6 +112,17 @@ export interface CanFrameLogEntry {
   payloadHex: string;
   dataBytes: number[];
   e2e?: CanFrameE2eInfo;
+}
+
+export interface PlcFrameLogEntry {
+  seq: number;
+  cycle: number;
+  timestampMs: number;
+  direction: 'RX' | 'TX';
+  length: number;
+  etherType: number;
+  payloadHex: string;
+  dataBytes: number[];
 }
 
 function formatIeee754Value(val: number, precisionDigits?: number): string {
@@ -224,6 +240,16 @@ export interface SimulationSnapshot {
   can0TxDlc?: number;
   can0RxId?: number;
   can0RxDlc?: number;
+  plc0Cr?: number;
+  plc0Sr?: number;
+  plc0Ier?: number;
+  plc0Isr?: number;
+  plc0MacLo?: number;
+  plc0MacHi?: number;
+  plc0TxLen?: number;
+  plc0RxLen?: number;
+  plc0Nmk0?: number;
+  plc0Nid0?: number;
   cpVoltageMv: number;
   evCpVoltageMv?: number;
   ppVoltageMv: number;
@@ -311,6 +337,9 @@ export class SimulationSession {
   private canFrameLog: CanFrameLogEntry[] = [];
   private canFramePendingCursor = 0;
   private canFrameSeq = 1;
+  private plcFrameLog: PlcFrameLogEntry[] = [];
+  private plcFramePendingCursor = 0;
+  private plcFrameSeq = 1;
   private readonly lastCanE2eState = new Map<number, { ac: number; cycle: number }>();
   private readonly vehicleCanBus = new VehicleCanBusModel();
   private vehicleCanBusEnabled = false;
@@ -372,6 +401,32 @@ export class SimulationSession {
     this.peripherals.setOnCanRxFrame((frame, cycle) => {
       this.recordCanFrame('RX', frame, cycle);
     });
+    this.peripherals.setOnPlcTxFrame((frame, cycle) => {
+      this.recordPlcFrame('TX', frame, cycle);
+    });
+    this.peripherals.setOnPlcRxFrame((frame, cycle) => {
+      this.recordPlcFrame('RX', frame, cycle);
+    });
+  }
+
+  private recordPlcFrame(direction: 'RX' | 'TX', frame: Plc0Frame, cycle: number): void {
+    const bytes = Array.from(frame.data);
+    const etherType = bytes.length >= 14 ? ((bytes[12]! << 8) | bytes[13]!) >>> 0 : 0;
+    const payloadHex = bytes.map((b) => (b & 0xff).toString(16).padStart(2, '0').toUpperCase()).join(' ');
+    this.plcFrameLog.push({
+      seq: this.plcFrameSeq++,
+      cycle,
+      timestampMs: cycle / CYCLES_PER_MS,
+      direction,
+      length: bytes.length,
+      etherType,
+      payloadHex,
+      dataBytes: bytes,
+    });
+    if (this.plcFrameLog.length > 512) {
+      this.plcFrameLog.shift();
+      this.plcFramePendingCursor = Math.max(0, this.plcFramePendingCursor - 1);
+    }
   }
 
   private recordCanFrame(direction: 'RX' | 'TX', frame: CanFdFrame, cycle: number): void {
@@ -471,6 +526,9 @@ export class SimulationSession {
     this.canFrameLog = [];
     this.canFramePendingCursor = 0;
     this.canFrameSeq = 1;
+    this.plcFrameLog = [];
+    this.plcFramePendingCursor = 0;
+    this.plcFrameSeq = 1;
     this.lastCanE2eState.clear();
     this.vehicleCanBus.reset();
     if (!this.loadedElf) {
@@ -596,6 +654,32 @@ export class SimulationSession {
     }
     const drained = this.canFrameLog.slice(this.canFramePendingCursor);
     this.canFramePendingCursor = this.canFrameLog.length;
+    return drained;
+  }
+
+  injectPlcRxFrame(frame: Plc0Frame): boolean {
+    return this.peripherals.injectPlcRxFrame(frame);
+  }
+
+  setPlcLinkUp(up: boolean): void {
+    this.peripherals.setPlcLinkUp(up);
+  }
+
+  getPlcFrameLog(): readonly PlcFrameLogEntry[] {
+    return this.plcFrameLog;
+  }
+
+  clearPlcFrameLog(): void {
+    this.plcFrameLog = [];
+    this.plcFramePendingCursor = 0;
+  }
+
+  drainPlcFrameLog(): PlcFrameLogEntry[] {
+    if (this.plcFramePendingCursor >= this.plcFrameLog.length) {
+      return [];
+    }
+    const drained = this.plcFrameLog.slice(this.plcFramePendingCursor);
+    this.plcFramePendingCursor = this.plcFrameLog.length;
     return drained;
   }
 
@@ -1153,6 +1237,7 @@ export class SimulationSession {
     const adc0 = this.peripherals.getAdc0Registers();
     const irqCtrl = this.peripherals.getIrqCtrlRegisters();
     const can0 = this.peripherals.getCan0Registers();
+    const plc0 = this.peripherals.getPlc0Registers();
     const tim0 = this.peripherals.getTim0Registers();
     const exti = this.peripherals.getExtiRegisters();
     const wdt = this.peripherals.getWdtRegisters();
@@ -1207,6 +1292,16 @@ export class SimulationSession {
       can0TxDlc: can0.txDlc,
       can0RxId: can0.rxId,
       can0RxDlc: can0.rxDlc,
+      plc0Cr: plc0.cr,
+      plc0Sr: plc0.sr,
+      plc0Ier: plc0.ier,
+      plc0Isr: plc0.isr,
+      plc0MacLo: plc0.macLo,
+      plc0MacHi: plc0.macHi,
+      plc0TxLen: plc0.txLen,
+      plc0RxLen: plc0.rxLen,
+      plc0Nmk0: plc0.nmk0,
+      plc0Nid0: plc0.nid0,
       cpVoltageMv: this.peripherals.getCpVoltageMv(),
       evCpVoltageMv: this.peripherals.getBaseCpVoltageMv(),
       ppVoltageMv: this.peripherals.getPpVoltageMv(),

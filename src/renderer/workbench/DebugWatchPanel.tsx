@@ -307,6 +307,58 @@ const WATCHED_MMIO_REGISTERS: readonly MmioWatchSpec[] = [
       { bits: '3:0', name: 'DLC', resetValue: '0' },
     ],
   },
+  {
+    id: 'PLC0_CR',
+    label: 'PLC0->CR',
+    address: '0x4000_9000',
+    bitfields: [
+      { bits: '1', name: 'LOOPBACK', resetValue: '0' },
+      { bits: '0', name: 'EN', resetValue: '0' },
+    ],
+  },
+  {
+    id: 'PLC0_SR',
+    label: 'PLC0->SR',
+    address: '0x4000_9004',
+    bitfields: [
+      { bits: '5', name: 'TX_FULL', resetValue: '0' },
+      { bits: '4', name: 'TX_EMPTY', resetValue: '1' },
+      { bits: '1', name: 'LINK_UP', resetValue: '0' },
+      { bits: '0', name: 'L2_RXNE', resetValue: '0' },
+    ],
+  },
+  {
+    id: 'PLC0_IER',
+    label: 'PLC0->IER',
+    address: '0x4000_9008',
+    bitfields: [
+      { bits: '2', name: 'LINK_IE', resetValue: '0' },
+      { bits: '1', name: 'L2_TXIE', resetValue: '0' },
+      { bits: '0', name: 'L2_RXIE', resetValue: '0' },
+    ],
+  },
+  {
+    id: 'PLC0_ISR',
+    label: 'PLC0->ISR',
+    address: '0x4000_900C',
+    bitfields: [
+      { bits: '2', name: 'LINK_IF', resetValue: '0' },
+      { bits: '1', name: 'L2_TXIF', resetValue: '0' },
+      { bits: '0', name: 'L2_RXIF', resetValue: '0' },
+    ],
+  },
+  {
+    id: 'PLC0_TX_LEN',
+    label: 'PLC0->TX_LEN',
+    address: '0x4000_9018',
+    bitfields: [{ bits: '15:0', name: 'TX_LEN', resetValue: '0' }],
+  },
+  {
+    id: 'PLC0_RX_LEN',
+    label: 'PLC0->RX_LEN',
+    address: '0x4000_9020',
+    bitfields: [{ bits: '15:0', name: 'RX_LEN', resetValue: '0' }],
+  },
 ];
 
 const FORMAT_CYCLE_DEFAULT: readonly WatchVariableFormat[] = ['uint', 'int', 'hex'];
@@ -333,7 +385,7 @@ export function DebugWatchPanel({ snapshot }: DebugWatchPanelProps) {
     <div className="cc-watch-panel" data-testid="debug-watch-panel">
       <div className="cc-watch-section">
         <div className="cc-watch-heading">
-          <span>32-bit MMIO (SYS / GPIO / UART0 / ADC0 / TIM0 / IRQ_CTRL / EXTI / WDT / CAN0)</span>
+          <span>32-bit MMIO (SYS / GPIO / UART0 / ADC0 / TIM0 / IRQ_CTRL / EXTI / WDT / CAN0 / PLC0)</span>
           <span className="cc-mono">
             PC {formatHex32(snapshot.pc)}
             {snapshot.location ? ` · ${snapshot.location.file}:${snapshot.location.line}` : ''}

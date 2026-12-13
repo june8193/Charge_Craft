@@ -11,7 +11,7 @@ export type StageCategory = 'normal' | 'bonus' | 'cert';
 export type StageOverlayTier = 'base' | 'ch1_contract' | 'ch2_contract';
 export type StageBuildMode = 'auto' | 'visual' | 'makefile_ssot';
 export type StageVerifyKind = 'harness' | 'makefile' | 'b3_fpu_makefile';
-export type RegressionGroupId = 'ch1' | 'ch2' | 'ch3' | 'ch4' | 'ch5';
+export type RegressionGroupId = 'ch1' | 'ch2' | 'ch3' | 'ch4' | 'ch5' | 'ch6';
 
 export interface StagePolicyDescriptor {
   id: string;
@@ -311,6 +311,15 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
     buildMode: 'makefile_ssot',
     verifyKind: 'makefile',
   }),
+  definePolicy({
+    id: '6-1',
+    chapterId: 'ch6',
+    rank: 28,
+    regressionGroup: 'ch6',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
 ];
 
 const STAGE_POLICY_MAP = new Map<string, StagePolicyDescriptor>(
@@ -336,7 +345,7 @@ const DEFAULT_UNKNOWN_POLICY: StagePolicyDescriptor = {
   replaceStarterDemoMain: false,
 };
 
-const REGRESSION_GROUPS: readonly RegressionGroupId[] = ['ch1', 'ch2', 'ch3', 'ch4', 'ch5'];
+const REGRESSION_GROUPS: readonly RegressionGroupId[] = ['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6'];
 
 const REGRESSION_STAGE_IDS_BY_GROUP: Record<RegressionGroupId, readonly string[]> = {
   ch1: [],
@@ -344,6 +353,7 @@ const REGRESSION_STAGE_IDS_BY_GROUP: Record<RegressionGroupId, readonly string[]
   ch3: [],
   ch4: [],
   ch5: [],
+  ch6: [],
 };
 for (const policy of STAGE_POLICY_LIST) {
   if (policy.regressionGroup) {
@@ -423,6 +433,7 @@ export interface StageCapabilities {
   analogPresetsUnlocked: boolean;
   evseFaultControlsUnlocked: boolean;
   canMonitorUnlocked: boolean;
+  plcV2gAnalyzerUnlocked: boolean;
 }
 
 function isProgressUnlockedStatus(status?: string): boolean {
@@ -501,5 +512,6 @@ export function getStageCapabilities(input: StageCapabilitiesInput = {}): StageC
     analogPresetsUnlocked: hasReachedStage('1-5', activePolicy, progress),
     evseFaultControlsUnlocked: hasReachedStage('3-1', activePolicy, progress),
     canMonitorUnlocked: hasReachedStage('4-1', activePolicy, progress),
+    plcV2gAnalyzerUnlocked: hasReachedStage('6-1', activePolicy, progress),
   };
 }

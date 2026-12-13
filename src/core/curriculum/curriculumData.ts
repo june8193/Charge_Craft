@@ -1843,6 +1843,169 @@ uint16_t read_u16_le_safe(const uint8_t *buf) {
       },
     ],
   },
+  {
+    id: 'mcu-plc0',
+    tabId: 'mcu',
+    title: '11. PLC0 — HomePlug GreenPHY L2 모뎀 & CP 5% HLC (0x4000_9000)',
+    unlocked: false,
+    unlockedFromStage: '6-1',
+    unlockMilestone: 'Stage 6-1 진입 시 해금',
+    summary:
+      'DC 급속충전 및 ISO 15118 고수준 통신(HLC)을 위해 CP 5%(3%~7%) PWM을 감지하면 전력선 통신 모뎀 PLC0(IRQ 4 / ISR_PLC0)를 통해 60~1518B 원시 Ethernet II L2 프레임을 송수신합니다.',
+    keywords: [
+      'plc0',
+      'hlc',
+      'cp 5%',
+      'slac',
+      'ethertype',
+      '0x88e1',
+      'fifo',
+      'nmk',
+      'nid',
+      'mac',
+      'isr_plc0',
+      '0x4000_9000',
+    ],
+    paragraphs: [
+      '왜 CP 5% HLC와 PLC0가 필요한가? IEC 61851-1 AC 완속 충전(CP 10%~96%)은 PWM 듀티비만으로 전류 한계를 전달할 수 있지만, DC 급속충전·ISO 15118 디지털 통신은 목표 전압/전류, 인증, 세션 상태를 주고받기 위해 CP 5%(허용 오차 3%~7%, 30‰~70‰) PWM으로 디지털 HLC 모드를 요청합니다.',
+      'CP 듀티비 자동 분기 규칙: TIM0 입력 캡처로 측정한 CP 듀티가 3%~7%(30‰~70‰)이면 HLC 모드로 분기해 S2_SWITCH를 닫지 않고(State B 유지) PLC0를 활성화합니다. 반면 10%~96%(100‰~960‰)이면 기존 AC 완속 모드(S2_SWITCH 투입, CAN-FD OBC 제어)로 동작해야 합니다.',
+      'L2 원시 Ethernet II FIFO 송수신: PLC0는 아날로그 OFDM 변복조를 하드웨어로 처리하며 CPU에는 60~1518B 원시 Ethernet 프레임 FIFO를 제공합니다. 송신은 PLC0->TX_LEN에 길이(60~1518)를 쓴 뒤 ceil(len/4)개의 32비트 리틀엔디언 워드를 PLC0->TX_FIFO에 순서대로 쓰면 자동 전송됩니다. 수신은 SR.L2_RXNE==1 또는 ISR_PLC0(IRQ_NUM_PLC0=4)에서 PLC0->RX_LEN을 읽고 ceil(len/4)개의 워드를 PLC0->RX_FIFO에서 읽으면 헤드 프레임이 자동 팝(Pop)됩니다.',
+      'MAC / NMK / NID 설정: MAC_LO/HI(48비트 MAC), NMK[0..3](16바이트 Network Membership Key), NID[0..1](7바이트 Network ID)를 설정해 HomePlug GreenPHY 네트워크에 결합할 수 있습니다. CR.LOOPBACK(bit 1)을 켜면 외부 SECC 없이도 자체 송신 프레임이 RX FIFO로 되돌아옵니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'CP 듀티비 분기(AC 10~96% vs HLC 5%) & PLC0 L2 FIFO 흐름',
+        code: `flowchart LR
+  CP["TIM0 CP 듀티 측정"] -->|"3%..7% (HLC)"| HLC["S2=OPEN 유지 · PLC0->CR = EN"]
+  CP -->|"10%..96% (AC)"| AC["기존 AC 완속 (인렛 잠금 · S2=CLOSED)"]
+  HLC --> TX["TX_LEN(60..1518) + TX_FIFO 워드 쓰기"]
+  TX -->|"LOOPBACK=0"| BUS["PLC 전력선 L2 송신"]
+  BUSRX["PLC 전력선 L2 수신"] --> RXF["RX FIFO (8 Deep)"]
+  RXF -->|"L2_RXIE=1"| ISR["IRQ 4: ISR_PLC0"]
+  RXF -->|"RX_LEN + RX_FIFO 읽기"| APP["EVCC L2 프레임 버퍼"]`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'PLC0 초기화, L2 프레임 송신 및 ISR_PLC0 / 폴링 수신 예제',
+        code: `#include <mcu.h>
+
+void plc0_init(void) {
+  PLC0->IER = PLC0_IER_L2_RXIE;
+  PLC0->CR = PLC0_CR_EN;
+  IRQ_CTRL->IER |= (1u << IRQ_NUM_PLC0);
+}
+
+void plc0_send_frame(const uint8_t *buf, uint32_t len) {
+  if (len < 60u || len > 1518u) return;
+  PLC0->TX_LEN = len;
+  uint32_t words = (len + 3u) / 4u;
+  for (uint32_t i = 0; i < words; i++) {
+    uint32_t b0 = buf[i * 4u];
+    uint32_t b1 = (i * 4u + 1u < len) ? buf[i * 4u + 1u] : 0u;
+    uint32_t b2 = (i * 4u + 2u < len) ? buf[i * 4u + 2u] : 0u;
+    uint32_t b3 = (i * 4u + 3u < len) ? buf[i * 4u + 3u] : 0u;
+    PLC0->TX_FIFO = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
+  }
+}`,
+      },
+    ],
+    registers: [
+      {
+        name: 'CR',
+        baseAddress: '0x4000_9000',
+        offset: '+0x00',
+        address: '0x4000_9000',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'PLC0 제어 레지스터 (EN, LOOPBACK)',
+        bitfields: [
+          { bits: '31:2', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트' },
+          { bits: '1', name: 'LOOPBACK', access: 'RW', resetValue: '0', description: '내부 L2 루프백 모드 (1=TX→RX 내부 연결)' },
+          { bits: '0', name: 'EN', access: 'RW', resetValue: '0', description: 'PLC0 모뎀 활성화' },
+        ],
+      },
+      {
+        name: 'SR',
+        baseAddress: '0x4000_9000',
+        offset: '+0x04',
+        address: '0x4000_9004',
+        access: 'R',
+        resetValue: '0x0000_0010',
+        summary: 'PLC0 상태 레지스터 (L2_RXNE, LINK_UP, L2_TX_EMPTY, L2_TX_FULL)',
+        bitfields: [
+          { bits: '5', name: 'L2_TX_FULL', access: 'R', resetValue: '0', description: 'L2 TX FIFO 가득 참 (4/4)' },
+          { bits: '4', name: 'L2_TX_EMPTY', access: 'R', resetValue: '1', description: 'L2 TX FIFO 비어 있음' },
+          { bits: '3', name: 'TCP_RXNE', access: 'R', resetValue: '0', description: 'TCP RX 버퍼 수신 대기 (M7 후속)' },
+          { bits: '2', name: 'TCP_CONN', access: 'R', resetValue: '0', description: 'TCP 소켓 연결됨 (M7 후속)' },
+          { bits: '1', name: 'LINK_UP', access: 'R', resetValue: '0', description: 'PLC 링크 활성 상태 (EN=1 & 물리 링크 연결)' },
+          { bits: '0', name: 'L2_RXNE', access: 'R', resetValue: '0', description: 'L2 RX FIFO에 읽을 프레임 존재 (1=Not Empty)' },
+        ],
+      },
+      {
+        name: 'IER / ISR',
+        baseAddress: '0x4000_9000',
+        offset: '+0x08 / +0x0C',
+        address: '0x4000_9008',
+        access: 'R/W1C',
+        resetValue: '0x0000_0000',
+        summary: 'PLC0 인터럽트 허용(IER) 및 W1C 상태 플래그(ISR, IRQ 4)',
+        bitfields: [
+          { bits: '2', name: 'LINK_IE / LINK_IF', access: 'R/W1C', resetValue: '0', description: '링크 상태 변화 인터럽트' },
+          { bits: '1', name: 'L2_TXIE / L2_TXIF', access: 'R/W1C', resetValue: '0', description: 'L2 송신 완료 인터럽트' },
+          { bits: '0', name: 'L2_RXIE / L2_RXIF', access: 'R/W1C', resetValue: '0', description: 'L2 수신 완료 인터럽트' },
+        ],
+      },
+      {
+        name: 'MAC_LO / MAC_HI',
+        baseAddress: '0x4000_9000',
+        offset: '+0x10 / +0x14',
+        address: '0x4000_9010',
+        access: 'RW',
+        resetValue: '0x0000_0001 / 0x0000_02CC',
+        summary: 'EVCC PLC 48비트 MAC 주소 (MAC_LO[31:0], MAC_HI[15:0])',
+        bitfields: [
+          { bits: '31:0', name: 'MAC_LO / MAC_HI', access: 'RW', resetValue: '0x00000001 / 0x02CC', description: '로컬 MAC 주소 하위 32비트 및 상위 16비트' },
+        ],
+      },
+      {
+        name: 'TX_LEN / TX_FIFO',
+        baseAddress: '0x4000_9000',
+        offset: '+0x18 / +0x1C',
+        address: '0x4000_9018',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'L2 송신 프레임 길이(60~1518B) 및 32비트 리틀엔디언 TX FIFO 포트',
+        bitfields: [
+          { bits: '31:0', name: 'TX_LEN / TX_FIFO', access: 'RW', resetValue: '0', description: 'TX_LEN 설정 후 ceil(len/4) 워드를 TX_FIFO에 쓰면 자동 송신' },
+        ],
+      },
+      {
+        name: 'RX_LEN / RX_FIFO',
+        baseAddress: '0x4000_9000',
+        offset: '+0x20 / +0x24',
+        address: '0x4000_9020',
+        access: 'R',
+        resetValue: '0x0000_0000',
+        summary: 'L2 수신 헤드 프레임 길이(B) 및 32비트 리틀엔디언 RX FIFO 포트',
+        bitfields: [
+          { bits: '31:0', name: 'RX_LEN / RX_FIFO', access: 'R', resetValue: '0', description: 'RX_LEN 확인 후 ceil(len/4) 워드를 RX_FIFO에서 읽으면 자동 팝' },
+        ],
+      },
+      {
+        name: 'NMK[0..3] / NID[0..1]',
+        baseAddress: '0x4000_9000',
+        offset: '+0x28..+0x3C',
+        address: '0x4000_9028',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'HomePlug GreenPHY 16바이트 NMK 및 7바이트 NID 설정 레지스터',
+        bitfields: [
+          { bits: '31:0', name: 'NMK[0..3] / NID[0..1]', access: 'RW', resetValue: '0', description: 'SLAC 페어링 완료 후 SECC로부터 수신한 NMK/NID 적용' },
+        ],
+      },
+    ],
+  },
 ];
 
 export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
@@ -3660,6 +3823,70 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  '6-1': {
+    id: '6-1',
+    chapterId: 'ch6',
+    scenarioRev: 1,
+    title: '6-1. CP 5% HLC 분기 & PLC0 L2 FIFO 개통',
+    starterFiles: {},
+    defaultManualSectionId: 'mcu-plc0',
+    intro: {
+      headline: 'CP 5% HLC 모드 분기 및 PLC0 L2 FIFO 개통',
+      oneLiner: '기존 AC 완속(10~96%) 동작을 유지한 채 CP 5%(3%~7%) 입력을 HLC로 분기하고 PLC0(0x4000_9000) L2 프레임을 송수신합니다.',
+      bullets: [
+        'CP 듀티 3%~7%(30‰~70‰) 감지 시 S2_SWITCH를 열림(OFF) 유지하고 HLC 모드 진입',
+        'PLC0(0x4000_9000, ISR_PLC0) 초기화 및 60~1518B 원시 Ethernet II FIFO 송수신',
+        'CP 10%~96% 입력 시 기존 Ch 3~5 AC 완속(인렛 잠금 · S2 ON) 회귀 없이 유지',
+      ],
+      goal: 'CP 5% HLC 분기와 PLC0 60~1518B L2 송수신을 구현하고 AC 완속 비회귀를 통과하세요.',
+    },
+    functionStub: [
+      '// 권장 모듈 분리: include/plc.h + src/plc.c (Makefile SRCS 등록)',
+      'void plc_init(void);',
+      'int plc_send_l2(const uint8_t *frame, uint32_t len);',
+      'int plc_recv_l2(uint8_t *out_frame, uint32_t max_len);',
+    ].join('\n'),
+    briefing: {
+      context:
+        'Ch 5에서 AC 완속 충전을 마스터했습니다. 이제 DC 급속충전과 ISO 15118 고수준 디지털 통신(HLC)의 관문인 Chapter 6에 진입합니다. 충전기가 CP 라인에 5% PWM을 내보내면 차량 EVCC는 S2를 닫지 않고 전력선 통신 모뎀 PLC0를 깨워야 합니다.',
+      summary:
+        'TIM0 입력 캡처로 측정한 CP 듀티가 3%~7%일 때 HLC 모드로 자동 분기하여 PLC0(0x4000_9000) L2 Ethernet FIFO(60~1518B)로 프레임을 송수신하고, 10%~96%에서는 기존 AC 완속 모드가 회귀 없이 동작하도록 구현하세요.',
+      constraints: [
+        'CP 듀티 3%~7%(30‰~70‰)에서는 S2_SWITCH를 절대 닫지 말고(OFF) HLC 모드로 분기하세요.',
+        'PLC0->TX_LEN에 60~1518 범위 길이를 쓴 뒤 ceil(len/4) 워드를 PLC0->TX_FIFO에 쓰면 전송됩니다.',
+        '수신 시 PLC0->RX_LEN을 먼저 읽고 ceil(len/4) 워드를 PLC0->RX_FIFO에서 읽어 헤드를 팝하세요.',
+        '하단 PLC / V2G 패킷 분석기 탭에서 송수신된 L2 프레임의 방향, EtherType, 길이, Raw Hex를 확인할 수 있습니다.',
+      ],
+    },
+    checklist: [
+      { id: '6-1-cp5-hlc', label: 'CP 5%(3%~7%) HLC 분기 · S2 OFF 유지 · PLC0 초기화' },
+      { id: '6-1-l2-fifo', label: 'PLC0 60~1518B L2 Ethernet FIFO 송수신 경계 통과' },
+      { id: '6-1-ac-nonreg', label: 'CP 10~96% AC 완속 모드 비회귀 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: CP 듀티 분기 조건 확인',
+        penalty: 0,
+        manualSectionId: 'mcu-plc0',
+        body: 'TIM0 입력 캡처 듀티(duty_permille)가 30~70‰(3%~7%) 범위이면 HLC 모드로 판정해 S2_SWITCH를 0으로 유지하고 PLC0를 활성화하세요. 100~960‰는 기존 AC 로직을 그대로 탑니다.',
+      },
+      {
+        tier: 2,
+        title: '2단계: PLC0 TX/RX FIFO 워드 패킹 규칙',
+        penalty: 0,
+        manualSectionId: 'mcu-plc0',
+        body: 'TX는 PLC0->TX_LEN = len; 후 4바이트씩 리틀엔디언(b0 | b1<<8 | b2<<16 | b3<<24)으로 PLC0->TX_FIFO에 씁니다. RX는 (PLC0->SR & PLC0_SR_L2_RXNE) 확인 후 RX_LEN을 읽고 같은 워드 수만큼 RX_FIFO를 읽으세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: HLC 모드 L2 에코/송신 의사코드',
+        penalty: 0,
+        manualSectionId: 'mcu-plc0',
+        body: 'HLC 모드 진입 시 EtherType 0x88E1 60B 탐색 프레임을 1회 송신하고, 수신 FIFO(L2_RXNE)에 유효 프레임(60~1518B)이 들어오면 버퍼로 읽어 응답 프레임을 송신하세요.',
+      },
+    ],
+  },
 };
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
@@ -3731,6 +3958,14 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
       { id: '5-2', title: '5-2. 🔒 WDT 복구 & 2단계 Fault Latch', chapterId: 'ch5', unlockMilestone: '5-1 클리어 시 해금', requires: ['5-1'] },
       { id: '5-3', title: '5-3. 🔒 AC 완속 통합 (min → OBC)', chapterId: 'ch5', unlockMilestone: '5-2 클리어 시 해금', requires: ['5-2'] },
       { id: 'ch5-cert', title: 'Ch 5 AC Cert 🔒', chapterId: 'ch5', isCert: true, unlockMilestone: '5-3 클리어 시 해금', requires: ['5-3'] },
+    ],
+  },
+  {
+    id: 'ch6',
+    title: 'Chapter 6. CP 5% HLC · PLC0 & ISO 15118-3 SLAC',
+    subtitle: 'CP 5% HLC 분기, PLC0 L2 Ethernet FIFO, 0x88E1 MME 코덱 및 SLAC Initiator',
+    nodes: [
+      { id: '6-1', title: '6-1. 🔒 CP 5% HLC 분기 & PLC0 L2 FIFO', chapterId: 'ch6', unlockMilestone: 'Ch 5 AC 인증 시 해금', requires: ['ch5-cert'] },
     ],
   },
 ];

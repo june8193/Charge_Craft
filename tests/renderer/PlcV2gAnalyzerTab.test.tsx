@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { DiagnosticsDrawer } from '../../src/renderer/workbench/DiagnosticsDrawer';
+import type { PlcFrameLogEntry } from '../../src/core/simulation/SimulationSession';
+
+const SAMPLE_PLC_FRAMES: PlcFrameLogEntry[] = [
+  {
+    seq: 1,
+    cycle: 15_000,
+    timestampMs: 1.5,
+    direction: 'TX',
+    length: 60,
+    etherType: 0x88e1,
+    payloadHex: 'FF FF FF FF FF FF 02 CC 00 00 00 01 88 E1 01 64',
+    dataBytes: [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x02, 0xcc, 0x00, 0x00, 0x00, 0x01, 0x88, 0xe1, 0x01, 0x64],
+  },
+  {
+    seq: 2,
+    cycle: 22_500,
+    timestampMs: 2.25,
+    direction: 'RX',
+    length: 72,
+    etherType: 0x86dd,
+    payloadHex: '33 33 00 00 00 01 02 53 45 43 43 01 86 DD 60 00',
+    dataBytes: [0x33, 0x33, 0x00, 0x00, 0x00, 0x01, 0x02, 0x53, 0x45, 0x43, 0x43, 0x01, 0x86, 0xdd, 0x60, 0x00],
+  },
+];
+
+describe('DiagnosticsDrawer PLC / V2G Packet Analyzer Tab (M7-01)', () => {
+  it('locks PLC / V2G tab before Stage 6-1', () => {
+    render(
+      <DiagnosticsDrawer
+        isOpen={true}
+        activeTab="diag"
+        onSelectTab={vi.fn()}
+        onClose={vi.fn()}
+        diagnostics={[]}
+        rawLog=""
+        preprocessedSource={null}
+        scopeUnlocked={true}
+        uartMonitorUnlocked={true}
+        canMonitorUnlocked={true}
+        plcV2gAnalyzerUnlocked={false}
+        onSelectDiagnostic={vi.fn()}
+      />,
+    );
+
+    const plcTab = screen.getByTestId('drawer-tab-plc-v2g') as HTMLButtonElement;
+    expect(plcTab.disabled).toBe(true);
+    expect(plcTab.textContent).toContain('PLC / V2G');
+  });
+
+  it('renders timestamp, direction, EtherType, length, and raw hex payload when unlocked', () => {
+    const onClear = vi.fn();
+    render(
+      <DiagnosticsDrawer
+        isOpen={true}
+        activeTab="plc-v2g"
+        onSelectTab={vi.fn()}
+        onClose={vi.fn()}
+        diagnostics={[]}
+        rawLog=""
+        preprocessedSource={null}
+        scopeUnlocked={true}
+        uartMonitorUnlocked={true}
+        canMonitorUnlocked={true}
+        plcV2gAnalyzerUnlocked={true}
+        plcFrames={SAMPLE_PLC_FRAMES}
+        onClearPlcFrames={onClear}
+        onSelectDiagnostic={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('plc-v2g-analyzer')).toBeTruthy();
+    const table = screen.getByTestId('plc-v2g-frame-table');
+    expect(table.textContent).toContain('1.50');
+    expect(table.textContent).toContain('TX');
+    expect(table.textContent).toContain('0x88E1');
+    expect(table.textContent).toContain('60B');
+    expect(table.textContent).toContain('FF FF FF FF FF FF 02 CC 00 00 00 01 88 E1 01 64');
+    expect(table.textContent).toContain('2.25');
+    expect(table.textContent).toContain('RX');
+    expect(table.textContent).toContain('0x86DD');
+    expect(table.textContent).toContain('72B');
+
+    fireEvent.click(screen.getByTestId('plc-v2g-clear-btn'));
+    expect(onClear).toHaveBeenCalledTimes(1);
+  });
+});

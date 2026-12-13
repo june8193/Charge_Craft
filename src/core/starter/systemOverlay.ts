@@ -466,8 +466,8 @@ _default_isr_handler:
 .set ISR_EXTI, _default_isr_handler
 .weak ISR_CAN0
 .set ISR_CAN0, _default_isr_handler
-.weak ISR_IRQ4
-.set ISR_IRQ4, _default_isr_handler
+.weak ISR_PLC0
+.set ISR_PLC0, _default_isr_handler
 .weak ISR_IRQ5
 .set ISR_IRQ5, _default_isr_handler
 .weak ISR_IRQ6
@@ -483,7 +483,7 @@ _isr_vector_table:
   .word ISR_ADC0
   .word ISR_EXTI
   .word ISR_CAN0
-  .word ISR_IRQ4
+  .word ISR_PLC0
   .word ISR_IRQ5
   .word ISR_IRQ6
   .word ISR_IRQ7
@@ -884,11 +884,13 @@ const MCU_H = `#ifndef _CHARGECRAFT_MCU_H
 #define EXTI_BASE     0x40006000UL
 #define WDT_BASE      0x40007000UL
 #define CAN0_BASE     0x40008000UL
+#define PLC0_BASE     0x40009000UL
 
 #define IRQ_NUM_TIM0  0U
 #define IRQ_NUM_ADC0  1U
 #define IRQ_NUM_EXTI  2U
 #define IRQ_NUM_CAN0  3U
+#define IRQ_NUM_PLC0  4U
 
 typedef struct {
   volatile uint32_t RST_SR;
@@ -996,6 +998,39 @@ typedef struct {
 #define CAN0_DLC_BRS        (1U << 5)
 #define CAN0_FILT_EN        (1U << 31)
 
+typedef struct {
+  volatile uint32_t CR;
+  volatile uint32_t SR;
+  volatile uint32_t IER;
+  volatile uint32_t ISR;
+  volatile uint32_t MAC_LO;
+  volatile uint32_t MAC_HI;
+  volatile uint32_t TX_LEN;
+  volatile uint32_t TX_FIFO;
+  volatile uint32_t RX_LEN;
+  volatile uint32_t RX_FIFO;
+  volatile uint32_t NMK[4];
+  volatile uint32_t NID[2];
+} PLC0_TypeDef;
+
+#define PLC0_CR_EN          (1U << 0)
+#define PLC0_CR_LOOPBACK    (1U << 1)
+
+#define PLC0_SR_L2_RXNE     (1U << 0)
+#define PLC0_SR_LINK_UP     (1U << 1)
+#define PLC0_SR_TCP_CONN    (1U << 2)
+#define PLC0_SR_TCP_RXNE    (1U << 3)
+#define PLC0_SR_L2_TX_EMPTY (1U << 4)
+#define PLC0_SR_L2_TX_FULL  (1U << 5)
+
+#define PLC0_IER_L2_RXIE    (1U << 0)
+#define PLC0_IER_L2_TXIE    (1U << 1)
+#define PLC0_IER_LINK_IE    (1U << 2)
+
+#define PLC0_ISR_L2_RXIF    (1U << 0)
+#define PLC0_ISR_L2_TXIF    (1U << 1)
+#define PLC0_ISR_LINK_IF    (1U << 2)
+
 #define SYS      ((SYS_TypeDef *)SYS_BASE)
 #define GPIO     ((GPIO_TypeDef *)GPIO_BASE)
 #define UART0    ((UART0_TypeDef *)UART0_BASE)
@@ -1005,6 +1040,7 @@ typedef struct {
 #define EXTI     ((EXTI_TypeDef *)EXTI_BASE)
 #define WDT      ((WDT_TypeDef *)WDT_BASE)
 #define CAN0     ((CAN0_TypeDef *)CAN0_BASE)
+#define PLC0     ((PLC0_TypeDef *)PLC0_BASE)
 
 static inline void __enable_irq(void) {
   IRQ_CTRL->GIE = 1u;

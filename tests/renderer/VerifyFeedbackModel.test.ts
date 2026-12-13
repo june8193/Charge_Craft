@@ -268,6 +268,7 @@ describe('recommendNextStage', () => {
       '5-2': { status: 'cleared' },
       '5-3': { status: 'cleared' },
       'ch5-cert': { status: 'cleared' },
+      '6-1': { status: 'cleared' },
     };
     expect(recommendNextStage('2-2', progress, registry)?.id).toBe('b1');
 
