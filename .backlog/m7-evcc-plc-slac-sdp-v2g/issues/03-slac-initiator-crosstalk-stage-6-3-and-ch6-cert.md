@@ -6,7 +6,7 @@
 
 **Blocked by:** `02-ethernet-mme-codec-and-stage-6-2`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 가상 SECC SLAC 응답기와 `Testbed` 크로스톡(타 `RunID`/고감쇠 옆 충전기) 주입 컨트롤을 구현하고, `CM_SLAC_MATCH.CNF` 완료 시 `PLC0->SR.LINK_UP` 전환을 연동한다
-- [ ] `6-3` 및 `ch6-cert` 커리큘럼·`Reference Manual`(SLAC `MMTYPE` 상수, `C_EV_match_MNBC=10`, 타이머, Mermaid 시퀀스도)·검증 시나리오(크로스톡 배제, 타임아웃 재시도, 도중 플러그 분리 후 새 `RunID` 재매칭)·누적 골든 시드를 완결한다
+- [x] 가상 SECC SLAC 응답기와 `Testbed` 크로스톡(타 `RunID`/고감쇠 옆 충전기) 주입 컨트롤을 구현하고, `CM_SLAC_MATCH.CNF` 완료 시 `PLC0->SR.LINK_UP` 전환을 연동한다
+- [x] `6-3` 및 `ch6-cert` 커리큘럼·`Reference Manual`(SLAC `MMTYPE` 상수, `C_EV_match_MNBC=10`, 타이머, Mermaid 시퀀스도)·검증 시나리오(크로스톡 배제, 타임아웃 재시도, 도중 플러그 분리 후 새 `RunID` 재매칭)·누적 골든 시드를 완결한다
