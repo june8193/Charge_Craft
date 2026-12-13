@@ -14,7 +14,9 @@ import {
   ADC0_SR_OFFSET,
   CAN0_BASE,
   CAN0_BTIM_OFFSET,
+  CAN0_CR_BRS,
   CAN0_CR_EN,
+  CAN0_CR_FDF,
   CAN0_CR_LOOPBACK,
   CAN0_CR_OFFSET,
   CAN0_DLC_BRS,
@@ -22,12 +24,6 @@ import {
   CAN0_DLC_MASK,
   CAN0_FILT_EN,
   CAN0_FILT0_ID_OFFSET,
-  CAN0_FILT0_MASK_OFFSET,
-  CAN0_FILT1_ID_OFFSET,
-  CAN0_FILT1_MASK_OFFSET,
-  CAN0_FILT2_ID_OFFSET,
-  CAN0_FILT2_MASK_OFFSET,
-  CAN0_FILT3_ID_OFFSET,
   CAN0_FILT3_MASK_OFFSET,
   CAN0_IER_ERRIE,
   CAN0_IER_OFFSET,
@@ -1322,6 +1318,21 @@ export class Can0Peripheral implements MmioDevice {
     return ((b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)) >>> 0);
   }
 
+  private resolveFilterSlot(offset: number): { bank: { id: number; mask: number }; isId: boolean } | null {
+    if (
+      offset < CAN0_FILT0_ID_OFFSET ||
+      offset > CAN0_FILT3_MASK_OFFSET ||
+      (offset - CAN0_FILT0_ID_OFFSET) % 4 !== 0
+    ) {
+      return null;
+    }
+    const wordIdx = (offset - CAN0_FILT0_ID_OFFSET) >>> 2;
+    return {
+      bank: this.filters[wordIdx >>> 1]!,
+      isId: (wordIdx & 1) === 0,
+    };
+  }
+
   getRegisterSnapshot(): Can0RegisterSnapshot {
     return {
       cr: this.cr >>> 0,
@@ -1365,14 +1376,9 @@ export class Can0Peripheral implements MmioDevice {
       case CAN0_RX_DLC_OFFSET:
         return { ok: true, value: this.getHeadRxDlcReg() };
       default: {
-        if (
-          offset >= CAN0_FILT0_ID_OFFSET &&
-          offset <= CAN0_FILT3_MASK_OFFSET &&
-          (offset - CAN0_FILT0_ID_OFFSET) % 4 === 0
-        ) {
-          const wordIdx = (offset - CAN0_FILT0_ID_OFFSET) >>> 2;
-          const bank = this.filters[wordIdx >>> 1]!;
-          return { ok: true, value: ((wordIdx & 1) === 0 ? bank.id : bank.mask) >>> 0 };
+        const filtSlot = this.resolveFilterSlot(offset);
+        if (filtSlot) {
+          return { ok: true, value: (filtSlot.isId ? filtSlot.bank.id : filtSlot.bank.mask) >>> 0 };
         }
         if (offset >= CAN0_TX_DATA_OFFSET && offset < CAN0_TX_DATA_OFFSET + 64 && (offset - CAN0_TX_DATA_OFFSET) % 4 === 0) {
           const idx = (offset - CAN0_TX_DATA_OFFSET) >>> 2;
@@ -1423,8 +1429,8 @@ export class Can0Peripheral implements MmioDevice {
           return true;
         }
         const dlc = uval & CAN0_DLC_MASK;
-        const fdf = (uval & CAN0_DLC_FDF) !== 0 || (this.cr & 0x02) !== 0;
-        const brs = (uval & CAN0_DLC_BRS) !== 0 || (this.cr & 0x04) !== 0;
+        const fdf = (uval & CAN0_DLC_FDF) !== 0 || (this.cr & CAN0_CR_FDF) !== 0;
+        const brs = (uval & CAN0_DLC_BRS) !== 0 || (this.cr & CAN0_CR_BRS) !== 0;
         const byteLen = canDlcToBytes(dlc, fdf);
         const data = new Uint8Array(byteLen);
         for (let i = 0; i < byteLen; i++) {
@@ -1450,17 +1456,12 @@ export class Can0Peripheral implements MmioDevice {
         }
         return true;
       default: {
-        if (
-          offset >= CAN0_FILT0_ID_OFFSET &&
-          offset <= CAN0_FILT3_MASK_OFFSET &&
-          (offset - CAN0_FILT0_ID_OFFSET) % 4 === 0
-        ) {
-          const wordIdx = (offset - CAN0_FILT0_ID_OFFSET) >>> 2;
-          const bank = this.filters[wordIdx >>> 1]!;
-          if ((wordIdx & 1) === 0) {
-            bank.id = uval;
+        const filtSlot = this.resolveFilterSlot(offset);
+        if (filtSlot) {
+          if (filtSlot.isId) {
+            filtSlot.bank.id = uval;
           } else {
-            bank.mask = uval;
+            filtSlot.bank.mask = uval;
           }
           return true;
         }

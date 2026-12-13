@@ -273,15 +273,19 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     };
   }, [session]);
 
-  const resetSimulationSession = useCallback(() => {
+  const resetSimulationTelemetry = useCallback(() => {
     lastFaultCycleRef.current = null;
     setCursorSnapshot(null);
     setScopeFrames([]);
     setUartLog('');
     setCanFrames([]);
+  }, []);
+
+  const resetSimulationSession = useCallback(() => {
+    resetSimulationTelemetry();
     setSimSnapshot(INITIAL_SIM_SNAPSHOT);
     simClientRef.current?.reset();
-  }, []);
+  }, [resetSimulationTelemetry]);
 
   const resetSimulationAndFeedbackState = useCallback(() => {
     resetSimulationSession();
@@ -657,11 +661,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
             ? { ...prev, bottomPanel: { ...prev.bottomPanel, isOpen: false } }
             : prev,
         );
-        lastFaultCycleRef.current = null;
-        setCursorSnapshot(null);
-        setScopeFrames([]);
-        setUartLog('');
-    setCanFrames([]);
+        resetSimulationTelemetry();
         simClientRef.current?.loadElf(result.elf);
         const activeStageId = session.getSnapshot().activeStageId;
         const isEvccInletStage =
@@ -692,10 +692,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         return;
       }
     } else if (simSnapshot.status === 'fault' || simSnapshot.status === 'halted') {
-      lastFaultCycleRef.current = null;
-      setScopeFrames([]);
-      setUartLog('');
-    setCanFrames([]);
+      resetSimulationTelemetry();
       simClientRef.current?.reset();
     }
     simClientRef.current?.run();
@@ -710,13 +707,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const handleSandboxReset = useCallback(() => {
     session.invalidateVerifyRun();
-    lastFaultCycleRef.current = null;
-    setCursorSnapshot(null);
-    setScopeFrames([]);
-    setUartLog('');
-    setCanFrames([]);
+    resetSimulationTelemetry();
     simClientRef.current?.reset();
-  }, [session]);
+  }, [resetSimulationTelemetry, session]);
 
   const handleVerify = useCallback(async () => {
     setStageGoalDialogState((prev) => closeStageGoalDialog(prev));
