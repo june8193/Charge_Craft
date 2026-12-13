@@ -675,12 +675,11 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         const activeStageId = session.getSnapshot().activeStageId;
         const isEvccInletStage =
           getStagePolicy(activeStageId).rank >= getStagePolicy('3-2').rank;
-        const isVehicleCanStage =
-          getStageCapabilities({ activeStageId, stageProgress: session.getSnapshot().stageProgress }).canMonitorUnlocked;
         const stageCapabilities = getStageCapabilities({
           activeStageId,
           stageProgress: session.getSnapshot().stageProgress,
         });
+        const isVehicleCanStage = stageCapabilities.canMonitorUnlocked;
         const isSeccSlacStage = stageCapabilities.seccSlacControlsUnlocked;
         const isSeccSdpStage = stageCapabilities.seccSdpEnabled;
         const isSeccV2gStage = stageCapabilities.seccV2gControlsUnlocked;

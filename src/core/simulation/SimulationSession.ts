@@ -1273,8 +1273,9 @@ export class SimulationSession {
     }
 
     if (this.breakpointAddresses.size === 0) {
-      const hasV2gSchedule = this.seccV2gEnabled && this.seccV2g.hasPendingResponses();
-      if (!this.vehicleCanBusEnabled && !hasV2gSchedule) {
+      const v2gDelayActive =
+        this.seccV2gEnabled && this.seccV2g.getState().faults.responseDelayMs > 0;
+      if (!this.vehicleCanBusEnabled && !v2gDelayActive) {
         const outcome = this.core.step(maxCycles);
         const stopReason: StopReason =
           outcome.status === 'halted' || outcome.status === 'fault' ? outcome.status : 'none';
@@ -1296,7 +1297,9 @@ export class SimulationSession {
         const v2gDue =
           this.seccV2gEnabled && this.seccV2g.hasPendingResponses()
             ? this.seccV2g.getNextDueCycle()
-            : Number.MAX_SAFE_INTEGER;
+            : v2gDelayActive
+              ? this.core.cycleCount + CYCLES_PER_MS
+              : Number.MAX_SAFE_INTEGER;
         const nextDue = Math.min(canDue, v2gDue);
         const untilNextDue =
           nextDue === Number.MAX_SAFE_INTEGER

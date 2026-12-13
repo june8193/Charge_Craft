@@ -1745,19 +1745,24 @@ export class Plc0Peripheral implements MmioDevice {
     return sr >>> 0;
   }
 
-  private readWordFromQueue(queue: { length: number; [0]?: Uint8Array; shift(): unknown }, cursor: number): { word: number; nextCursor: number } {
+  private readWordFromQueue<T>(
+    queue: { length: number; [0]?: T; shift(): unknown },
+    cursor: number,
+    getBytes: (item: T) => Uint8Array,
+  ): { word: number; nextCursor: number } {
     const head = queue[0];
     if (!head) {
       return { word: 0, nextCursor: cursor };
     }
+    const bytes = getBytes(head);
     const byteBase = cursor * 4;
-    const b0 = head[byteBase] ?? 0;
-    const b1 = head[byteBase + 1] ?? 0;
-    const b2 = head[byteBase + 2] ?? 0;
-    const b3 = head[byteBase + 3] ?? 0;
+    const b0 = bytes[byteBase] ?? 0;
+    const b1 = bytes[byteBase + 1] ?? 0;
+    const b2 = bytes[byteBase + 2] ?? 0;
+    const b3 = bytes[byteBase + 3] ?? 0;
     const word = (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)) >>> 0;
     const nextCursor = cursor + 1;
-    if (nextCursor * 4 >= head.length) {
+    if (nextCursor * 4 >= bytes.length) {
       queue.shift();
       return { word, nextCursor: 0 };
     }
@@ -1776,28 +1781,15 @@ export class Plc0Peripheral implements MmioDevice {
   }
 
   private readTcpRxWord(): number {
-    const res = this.readWordFromQueue(this.tcpRxQueue, this.tcpRxWordCursor);
+    const res = this.readWordFromQueue(this.tcpRxQueue, this.tcpRxWordCursor, (item) => item);
     this.tcpRxWordCursor = res.nextCursor;
     return res.word;
   }
 
   private readRxWord(): number {
-    if (this.rxFifo.length === 0) {
-      return 0;
-    }
-    const head = this.rxFifo[0]!;
-    const byteBase = this.rxWordCursor * 4;
-    const b0 = head.data[byteBase] ?? 0;
-    const b1 = head.data[byteBase + 1] ?? 0;
-    const b2 = head.data[byteBase + 2] ?? 0;
-    const b3 = head.data[byteBase + 3] ?? 0;
-    const word = (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)) >>> 0;
-    this.rxWordCursor += 1;
-    if (this.rxWordCursor * 4 >= head.data.length) {
-      this.rxFifo.shift();
-      this.rxWordCursor = 0;
-    }
-    return word;
+    const res = this.readWordFromQueue(this.rxFifo, this.rxWordCursor, (item) => item.data);
+    this.rxWordCursor = res.nextCursor;
+    return res.word;
   }
 
   getRegisterSnapshot(): Plc0RegisterSnapshot {
