@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `ch2-cert` 힌트 3단계 파일명(`tim0_hal.h/c`, `cp_adc_sync.h/c`), `testbed-1-1` 제목, Ch 4 제목(`& Make` 제거), Explorer 잠긴 `Makefile` 라벨(`Ch 3 해금`) 오기가 모두 수정된다.
 - [ ] `b1`/`b2`/`b3`를 클리어하거나 활성 진입하지 않고 `2-3`/`3-2`/`4-3`에 도달했을 때 보너스 전용 매뉴얼/FPU 해금이 선형 `rank`로 자동 누수되지 않는다.

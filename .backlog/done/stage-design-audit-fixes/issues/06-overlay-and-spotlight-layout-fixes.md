@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `TechTreeOverlay`와 `BuildPipelineOverlay`를 열었을 때 상단 헤더·버튼(`.zip 백업`, `Lab & Code로 돌아가기` 등)이 `Top HUD`에 가려 잘리지 않고, 하단에 워크벤치 띠(`힌트` 등)가 비치지 않는다.
 - [ ] `Stage 0-1` `SpotlightOverlay` 4단계에서 말풍선이 `32-bit 비트 배치도` 컷아웃과 겹치지 않는다.

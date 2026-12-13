@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `3-2` 및 `ch3-cert`에서 디바운싱 없이 첫 샘플에서 즉시 폴트 차단하는 오답 펌웨어가 글리치 시나리오에서 확실히 FAIL한다.
 - [ ] 3 ms 이상 디바운싱을 구현한 정상 Ch 3 펌웨어는 `3-2` 및 `ch3-cert`를 모두 PASS한다.

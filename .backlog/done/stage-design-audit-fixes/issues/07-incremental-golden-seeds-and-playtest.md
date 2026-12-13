@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-ch1-overlay-regression-fix, 02-ch3-stage31-and-b2-integrity, 03-verification-scenario-gaps, 04-reference-manual-mermaid-and-hints, 05-curriculum-copy-unlock-and-quicklink, 06-overlay-and-spotlight-layout-fixes
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `1-3`, `1-5`, `2-4`, `3-3`, `4-2`, `4-3`, `ch5-cert` 등 모든 중간 스테이지가 직전 스테이지까지만 완료된 점진적 골든 시드를 보유해 `--seed-stage <id>` 진입 시 미해결 상태로 시작된다.
 - [ ] `npm run typecheck`, `npm run test:all`, `npm run electron:build`가 모두 0 failures로 통과한다.

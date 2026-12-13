@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `ManualSection` 데이터 모델이 선택적 Mermaid 다이어그램을 지원하며, `SectionDetailView`에서 `MermaidDiagramView`로 렌더링되고 마크다운 전체 복사 포매터에도 포함된다.
 - [ ] `iec-cp-states`, `iec-fault-latch`, `iec-evse-state-machine` 섹션에 유효한 Mermaid 상태 전이 다이어그램이 수록되어 인게임에서 정상 렌더링된다.

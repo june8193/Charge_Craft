@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `3-1` 검증 시나리오와 브리핑/힌트/체크리스트가 `Makefile` SSOT + `stale .o` 해결(`make_lab_get_duty_permille()` 기반 1 kHz PWM 및 `STATUS_LED`) 1축에 집중되며, 잠긴 IEC CP/PP `State C` 검증을 요구하지 않는다.
 - [ ] `3-1`의 `scenarioRev`가 증가되고, `3-2` ~ `ch3-cert` 정상 32A(53.3% 듀티) 펌웨어가 `3-1` 누적 회귀에서 오경보를 발생시키지 않는다.

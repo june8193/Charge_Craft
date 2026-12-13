@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `1-4`, `1-5`, `ch1-cert`에서 `<mcu.h>`를 포함한 정상 펌웨어로 Verify 실행 시 `1-1`, `1-2`, `1-3` 누적 회귀 재검사가 오류 없이 통과한다.
 - [ ] `ch1-cert` 통과 시 `VerifyClearModal`, `VerifyRegressionBanner`, `Top HUD` 어디에도 `회귀 경고: 1-1, 1-2, 1-3`이 노출되지 않는다.
