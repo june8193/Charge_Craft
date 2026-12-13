@@ -17,6 +17,10 @@ import {
   createDefaultSeccSlacState,
   type SeccSlacFaultConfig,
 } from '../../core/simulation/SeccSlacModel';
+import {
+  createDefaultSeccV2gState,
+  type SeccV2gFaultConfig,
+} from '../../core/simulation/SeccV2gModel';
 import { TestbedPcbBoard } from './TestbedPcbBoard';
 import { buildTestbedBoardViewModel } from './testbedBoardModel';
 import { VerifyRegressionBanner } from './VerifyRegressionBanner';
@@ -439,6 +443,7 @@ interface TestbedStageProps {
   onSetTempC?: (tempC: number) => void;
   onSetVehicleCanE2eFaults?: (faults: Partial<VehicleCanE2eFaultConfig>) => void;
   onSetSeccSlacFaults?: (faults: Partial<SeccSlacFaultConfig>) => void;
+  onSetSeccV2gFaults?: (faults: Partial<SeccV2gFaultConfig>) => void;
   verifyFeedback?: VerifyFeedbackState | null;
   recommendedNextStage?: NextStageRecommendation | null;
   onNavigateToStage?: (stageId: string) => void;
@@ -474,6 +479,7 @@ export function TestbedStage({
   onSetTempC,
   onSetVehicleCanE2eFaults,
   onSetSeccSlacFaults,
+  onSetSeccV2gFaults,
   verifyFeedback = null,
   recommendedNextStage = null,
   onNavigateToStage,
@@ -488,8 +494,10 @@ export function TestbedStage({
   const showEvseFaultControls = capabilities.evseFaultControlsUnlocked;
   const showVehicleCanCards = capabilities.canMonitorUnlocked;
   const showSeccSlacControls = capabilities.seccSlacControlsUnlocked;
+  const showSeccV2gControls = capabilities.seccV2gControlsUnlocked;
   const vehicleCan = snapshot.vehicleCanState ?? createDefaultVehicleCanBusState();
   const seccSlac = snapshot.seccSlacState ?? createDefaultSeccSlacState();
+  const seccV2g = snapshot.seccV2gState ?? createDefaultSeccV2gState();
   const currentMa = snapshot.currentMa ?? 0;
   const tempC = snapshot.tempC ?? 25;
   const isOvercurrent = currentMa > 32000;
@@ -907,6 +915,48 @@ export function TestbedStage({
                     </button>
                   );
                 })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showSeccV2gControls && (
+          <div className="cc-analog-presets" data-testid="testbed-secc-v2g-panel">
+            <div className="cc-preset-group">
+              <div className="cc-preset-header">
+                <span>SECC V2G (ISO 15118-2)</span>
+                <span className="cc-mono" data-testid="testbed-v2g-phase">
+                  {seccV2g.phase}
+                </span>
+              </div>
+              <div className="cc-preset-buttons" data-testid="testbed-v2g-fault-controls">
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${seccV2g.faults.responseDelayMs >= 2500 ? 'is-active' : ''}`}
+                  data-testid="testbed-v2g-delay-btn"
+                  aria-pressed={seccV2g.faults.responseDelayMs >= 2500}
+                  onClick={() =>
+                    onSetSeccV2gFaults?.({
+                      responseDelayMs: seccV2g.faults.responseDelayMs >= 2500 ? 0 : 2500,
+                    })
+                  }
+                >
+                  V2G Delay (2500ms): {seccV2g.faults.responseDelayMs >= 2500 ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${seccV2g.faults.injectFailedResponseAt === 'Authorization' ? 'is-active' : ''}`}
+                  data-testid="testbed-v2g-fail-btn"
+                  aria-pressed={seccV2g.faults.injectFailedResponseAt === 'Authorization'}
+                  onClick={() =>
+                    onSetSeccV2gFaults?.({
+                      injectFailedResponseAt:
+                        seccV2g.faults.injectFailedResponseAt === 'Authorization' ? 'none' : 'Authorization',
+                    })
+                  }
+                >
+                  Inject Auth FAILED: {seccV2g.faults.injectFailedResponseAt === 'Authorization' ? 'ON' : 'OFF'}
+                </button>
               </div>
             </div>
           </div>

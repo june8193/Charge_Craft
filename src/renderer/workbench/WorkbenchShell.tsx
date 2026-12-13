@@ -677,11 +677,18 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
           getStagePolicy(activeStageId).rank >= getStagePolicy('3-2').rank;
         const isVehicleCanStage =
           getStageCapabilities({ activeStageId, stageProgress: session.getSnapshot().stageProgress }).canMonitorUnlocked;
-        const isSeccSlacStage =
-          getStageCapabilities({ activeStageId, stageProgress: session.getSnapshot().stageProgress }).seccSlacControlsUnlocked;
+        const stageCapabilities = getStageCapabilities({
+          activeStageId,
+          stageProgress: session.getSnapshot().stageProgress,
+        });
+        const isSeccSlacStage = stageCapabilities.seccSlacControlsUnlocked;
+        const isSeccSdpStage = stageCapabilities.seccSdpEnabled;
+        const isSeccV2gStage = stageCapabilities.seccV2gControlsUnlocked;
         simClientRef.current?.setEvccInletMode(isEvccInletStage);
         simClientRef.current?.setVehicleCanBusEnabled(isVehicleCanStage);
         simClientRef.current?.setSeccSlacEnabled(isSeccSlacStage);
+        simClientRef.current?.setSeccSdpEnabled(isSeccSdpStage);
+        simClientRef.current?.setSeccV2gEnabled(isSeccV2gStage);
         if (isEvccInletStage) {
           simClientRef.current?.setCpVoltageMv(9000);
           simClientRef.current?.setEvseCpPwmDutyPermille(533);
@@ -2000,6 +2007,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                   }
                   onSetSeccSlacFaults={(faults) =>
                     simClientRef.current?.setSeccSlacFaults(faults)
+                  }
+                  onSetSeccV2gFaults={(faults) =>
+                    simClientRef.current?.setSeccV2gFaults(faults)
                   }
                   verifyFeedback={verifyFeedback}
                   recommendedNextStage={recommendedNextStage}

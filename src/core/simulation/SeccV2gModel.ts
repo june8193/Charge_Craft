@@ -54,7 +54,6 @@ export type SeccV2gStepName =
 export interface SeccV2gFaultConfig {
   responseDelayMs: number;
   injectFailedResponseAt: SeccV2gStepName;
-  dropNextResponseOnce: boolean;
 }
 
 export interface SeccV2gState {
@@ -72,11 +71,35 @@ export interface SeccV2gState {
 const DEFAULT_SESSION_ID = new Uint8Array([0x15, 0x11, 0x82, 0x00, 0x00, 0x00, 0x00, 0x01]);
 const DEFAULT_EVSE_ID = 'DE*CC*E0001';
 
+const V2GTP_VER = 0x01;
+const V2GTP_INV_VER = 0xfe;
+const V2GTP_PTYPE_EXI = 0x8001;
+const V2GTP_HEADER_BYTES = 8;
+const EXI_HEADER_OFFSET = V2GTP_HEADER_BYTES;
+const EXI_MSGTYPE_OFFSET = V2GTP_HEADER_BYTES + 1;
+const EXI_SAP_RC_OFFSET = V2GTP_HEADER_BYTES + 2;
+const EXI_RES_RC_OFFSET = V2GTP_HEADER_BYTES + 10;
+const EXI_CPD_MAX_V_OFFSET = V2GTP_HEADER_BYTES + 12;
+const EXI_CPD_MAX_A_OFFSET = V2GTP_HEADER_BYTES + 14;
+
 function createDefaultFaults(): SeccV2gFaultConfig {
   return {
     responseDelayMs: 0,
     injectFailedResponseAt: 'none',
-    dropNextResponseOnce: false,
+  };
+}
+
+export function createDefaultSeccV2gState(): SeccV2gState {
+  return {
+    phase: 'DISCONNECTED',
+    tcpConnected: false,
+    tcpClosedCleanly: false,
+    sessionIdHex: '0000000000000000',
+    requestCount: 0,
+    responseCount: 0,
+    chargeParamsReady: false,
+    lastErrorCode: null,
+    faults: createDefaultFaults(),
   };
 }
 
@@ -131,7 +154,7 @@ const MSG_TYPE_NAMES: Record<number, string> = {
 };
 
 export function decodeV2gtpSummary(payload: readonly number[] | Uint8Array): string | null {
-  if (payload.length < 8 || payload[0] !== 0x01 || payload[1] !== 0xfe) {
+  if (payload.length < V2GTP_HEADER_BYTES || payload[0] !== V2GTP_VER || payload[1] !== V2GTP_INV_VER) {
     return null;
   }
   const payloadType = ((payload[2]! << 8) | payload[3]!) >>> 0;
@@ -141,22 +164,26 @@ export function decodeV2gtpSummary(payload: readonly number[] | Uint8Array): str
   if (payloadType === 0x9001) {
     return 'V2GTP SDP Res (0x9001)';
   }
-  if (payloadType !== 0x8001 || payload.length < 10 || payload[8] !== V2G_EXI_HEADER_BYTE) {
+  if (
+    payloadType !== V2GTP_PTYPE_EXI ||
+    payload.length < EXI_MSGTYPE_OFFSET + 1 ||
+    payload[EXI_HEADER_OFFSET] !== V2G_EXI_HEADER_BYTE
+  ) {
     return `V2GTP (0x${payloadType.toString(16).toUpperCase().padStart(4, '0')})`;
   }
-  const msgType = payload[9]!;
+  const msgType = payload[EXI_MSGTYPE_OFFSET]!;
   const name = MSG_TYPE_NAMES[msgType] ?? `Msg(0x${msgType.toString(16).toUpperCase()})`;
-  if (msgType === V2G_MSG_SUPPORTED_APP_PROTOCOL_RES && payload.length >= 11) {
-    return `${name} (${payload[10] === 0 ? 'OK' : 'FAILED'})`;
+  if (msgType === V2G_MSG_SUPPORTED_APP_PROTOCOL_RES && payload.length > EXI_SAP_RC_OFFSET) {
+    return `${name} (${payload[EXI_SAP_RC_OFFSET] === 0 ? 'OK' : 'FAILED'})`;
   }
-  if (msgType === V2G_MSG_CHARGE_PARAM_DISCOVERY_RES && payload.length >= 30) {
-    const rc = payload[18]!;
-    const maxV = ((payload[20]! << 8) | payload[21]!) >>> 0;
-    const maxA = ((payload[22]! << 8) | payload[23]!) >>> 0;
+  if (msgType === V2G_MSG_CHARGE_PARAM_DISCOVERY_RES && payload.length >= EXI_CPD_MAX_A_OFFSET + 2) {
+    const rc = payload[EXI_RES_RC_OFFSET]!;
+    const maxV = ((payload[EXI_CPD_MAX_V_OFFSET]! << 8) | payload[EXI_CPD_MAX_V_OFFSET + 1]!) >>> 0;
+    const maxA = ((payload[EXI_CPD_MAX_A_OFFSET]! << 8) | payload[EXI_CPD_MAX_A_OFFSET + 1]!) >>> 0;
     return `${name} (${rc === 0 ? `OK ${maxV}V/${maxA}A` : `RC=${rc}`})`;
   }
-  if ((msgType & 0x01) === 1 && payload.length >= 19) {
-    const rc = payload[18]!;
+  if ((msgType & 0x01) === 1 && payload.length > EXI_RES_RC_OFFSET) {
+    const rc = payload[EXI_RES_RC_OFFSET]!;
     return `${name} (${rc <= 2 ? 'OK' : `RC=${rc}`})`;
   }
   return name;
@@ -230,6 +257,14 @@ export class SeccV2gModel {
     }
   }
 
+  hasPendingResponses(): boolean {
+    return this.tcpConnected && this.delayedResponses.length > 0;
+  }
+
+  getNextDueCycle(): number {
+    return this.delayedResponses[0]?.readyCycle ?? Number.MAX_SAFE_INTEGER;
+  }
+
   popReadyResponses(currentCycle: number): Uint8Array[] {
     if (!this.tcpConnected || this.delayedResponses.length === 0) {
       return [];
@@ -261,11 +296,6 @@ export class SeccV2gModel {
 
     const resExi = this.processExiRequest(msgType, exi);
     if (!resExi) {
-      return [];
-    }
-
-    if (this.faults.dropNextResponseOnce) {
-      this.faults.dropNextResponseOnce = false;
       return [];
     }
 

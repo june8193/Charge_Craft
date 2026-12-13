@@ -2,7 +2,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { DiagnosticsDrawer } from '../../src/renderer/workbench/DiagnosticsDrawer';
-import type { PlcFrameLogEntry } from '../../src/core/simulation/SimulationSession';
+import { TestbedStage } from '../../src/renderer/workbench/TestbedStage';
+import { SimulationSession, type PlcFrameLogEntry } from '../../src/core/simulation/SimulationSession';
 
 const SAMPLE_PLC_FRAMES: PlcFrameLogEntry[] = [
   {
@@ -125,5 +126,33 @@ describe('DiagnosticsDrawer PLC / V2G Packet Analyzer Tab (M7-01)', () => {
     expect(table.textContent).toContain('Summary');
     expect(table.textContent).toContain('ChargeParameterDiscoveryRes (OK 500V/125A)');
     expect(table.textContent).toContain('0x8001');
+  });
+
+  it('renders SECC V2G delay and auth-fail injection controls in TestbedStage at stage 7-2', () => {
+    const onSetSeccV2gFaults = vi.fn();
+    render(
+      <TestbedStage
+        stageId="7-2"
+        snapshot={new SimulationSession().getSnapshot()}
+        speed={1}
+        isBuilding={false}
+        isVerifying={false}
+        onRun={vi.fn()}
+        onPause={vi.fn()}
+        onReset={vi.fn()}
+        onVerify={vi.fn()}
+        onChangeSpeed={vi.fn()}
+        onToggleAux={vi.fn()}
+        onSetCpVoltage={vi.fn()}
+        onSetPpVoltage={vi.fn()}
+        onSetSeccV2gFaults={onSetSeccV2gFaults}
+      />,
+    );
+
+    expect(screen.getByTestId('testbed-secc-v2g-panel')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('testbed-v2g-delay-btn'));
+    expect(onSetSeccV2gFaults).toHaveBeenCalledWith({ responseDelayMs: 2500 });
+    fireEvent.click(screen.getByTestId('testbed-v2g-fail-btn'));
+    expect(onSetSeccV2gFaults).toHaveBeenCalledWith({ injectFailedResponseAt: 'Authorization' });
   });
 });

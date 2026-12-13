@@ -505,6 +505,8 @@ export interface StageCapabilities {
   canMonitorUnlocked: boolean;
   plcV2gAnalyzerUnlocked: boolean;
   seccSlacControlsUnlocked: boolean;
+  seccSdpEnabled: boolean;
+  seccV2gControlsUnlocked: boolean;
 }
 
 function isProgressUnlockedStatus(status?: string): boolean {
@@ -585,5 +587,7 @@ export function getStageCapabilities(input: StageCapabilitiesInput = {}): StageC
     canMonitorUnlocked: hasReachedStage('4-1', activePolicy, progress),
     plcV2gAnalyzerUnlocked: hasReachedStage('6-1', activePolicy, progress),
     seccSlacControlsUnlocked: hasReachedStage('6-3', activePolicy, progress),
+    seccSdpEnabled: hasReachedStage('7-1', activePolicy, progress),
+    seccV2gControlsUnlocked: hasReachedStage('7-2', activePolicy, progress),
   };
 }

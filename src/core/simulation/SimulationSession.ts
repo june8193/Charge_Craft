@@ -65,6 +65,8 @@ import {
   type SeccSlacState,
 } from './SeccSlacModel';
 import {
+  SECC_PRIMARY_IPV6_WORDS,
+  SECC_PRIMARY_TCP_PORT,
   SeccSdpModel,
   type SeccSdpFaultConfig,
   type SeccSdpState,
@@ -449,10 +451,15 @@ export class SimulationSession {
     this.peripherals.setOnPlcRxFrame((frame, cycle) => {
       this.recordPlcFrame('RX', frame, cycle);
     });
-    this.peripherals.setOnPlcTcpConnect((_ip, _port, cycle) => {
+    this.peripherals.setOnPlcTcpConnect((ip, port, cycle) => {
       if (this.seccV2gEnabled) {
+        const ipMatches = SECC_PRIMARY_IPV6_WORDS.every((word, idx) => (ip[idx] ?? 0) === (word >>> 0));
+        if (!ipMatches || port !== SECC_PRIMARY_TCP_PORT) {
+          return false;
+        }
         this.seccV2g.onTcpConnect(cycle);
       }
+      return true;
     });
     this.peripherals.setOnPlcTcpTxPayload((payload, cycle) => {
       this.recordPlcTcpPayload('TX', payload, cycle);
@@ -501,33 +508,15 @@ export class SimulationSession {
     return undefined;
   }
 
-  private recordPlcTcpPayload(direction: 'RX' | 'TX', payload: Uint8Array, cycle: number): void {
-    const bytes = Array.from(payload);
+  private appendPlcLogEntry(
+    direction: 'RX' | 'TX',
+    bytes: number[],
+    etherType: number,
+    cycle: number,
+    transport: 'L2' | 'TCP',
+    summary?: string,
+  ): void {
     const payloadHex = bytes.map((b) => (b & 0xff).toString(16).padStart(2, '0').toUpperCase()).join(' ');
-    const summary = decodeV2gtpSummary(bytes) ?? 'TCP V2G';
-    this.plcFrameLog.push({
-      seq: this.plcFrameSeq++,
-      cycle,
-      timestampMs: cycle / CYCLES_PER_MS,
-      direction,
-      length: bytes.length,
-      etherType: 0x8001,
-      payloadHex,
-      dataBytes: bytes,
-      transport: 'TCP',
-      summary,
-    });
-    if (this.plcFrameLog.length > 512) {
-      this.plcFrameLog.shift();
-      this.plcFramePendingCursor = Math.max(0, this.plcFramePendingCursor - 1);
-    }
-  }
-
-  private recordPlcFrame(direction: 'RX' | 'TX', frame: Plc0Frame, cycle: number): void {
-    const bytes = Array.from(frame.data);
-    const etherType = bytes.length >= 14 ? ((bytes[12]! << 8) | bytes[13]!) >>> 0 : 0;
-    const payloadHex = bytes.map((b) => (b & 0xff).toString(16).padStart(2, '0').toUpperCase()).join(' ');
-    const summary = this.summarizePlcL2Frame(etherType, bytes);
     this.plcFrameLog.push({
       seq: this.plcFrameSeq++,
       cycle,
@@ -537,13 +526,26 @@ export class SimulationSession {
       etherType,
       payloadHex,
       dataBytes: bytes,
-      transport: 'L2',
+      transport,
       ...(summary ? { summary } : {}),
     });
     if (this.plcFrameLog.length > 512) {
       this.plcFrameLog.shift();
       this.plcFramePendingCursor = Math.max(0, this.plcFramePendingCursor - 1);
     }
+  }
+
+  private recordPlcTcpPayload(direction: 'RX' | 'TX', payload: Uint8Array, cycle: number): void {
+    const bytes = Array.from(payload);
+    const summary = decodeV2gtpSummary(bytes) ?? 'TCP V2G';
+    this.appendPlcLogEntry(direction, bytes, 0x8001, cycle, 'TCP', summary);
+  }
+
+  private recordPlcFrame(direction: 'RX' | 'TX', frame: Plc0Frame, cycle: number): void {
+    const bytes = Array.from(frame.data);
+    const etherType = bytes.length >= 14 ? ((bytes[12]! << 8) | bytes[13]!) >>> 0 : 0;
+    const summary = this.summarizePlcL2Frame(etherType, bytes);
+    this.appendPlcLogEntry(direction, bytes, etherType, cycle, 'L2', summary);
   }
 
   private recordCanFrame(direction: 'RX' | 'TX', frame: CanFdFrame, cycle: number): void {
@@ -1271,7 +1273,8 @@ export class SimulationSession {
     }
 
     if (this.breakpointAddresses.size === 0) {
-      if (!this.vehicleCanBusEnabled) {
+      const hasV2gSchedule = this.seccV2gEnabled && this.seccV2g.hasPendingResponses();
+      if (!this.vehicleCanBusEnabled && !hasV2gSchedule) {
         const outcome = this.core.step(maxCycles);
         const stopReason: StopReason =
           outcome.status === 'halted' || outcome.status === 'fault' ? outcome.status : 'none';
@@ -1280,12 +1283,25 @@ export class SimulationSession {
       let totalExecuted = 0;
       let remaining = maxCycles;
       while (remaining > 0) {
-        const dueFrames = this.vehicleCanBus.collectDueTxFrames(this.core.cycleCount);
-        for (const frame of dueFrames) {
-          this.peripherals.injectCanRxFrame(frame);
+        if (this.vehicleCanBusEnabled) {
+          const dueFrames = this.vehicleCanBus.collectDueTxFrames(this.core.cycleCount);
+          for (const frame of dueFrames) {
+            this.peripherals.injectCanRxFrame(frame);
+          }
         }
-        const nextDue = this.vehicleCanBus.getNextDueCycle();
-        const untilNextDue = Math.max(1, nextDue - this.core.cycleCount);
+        this.pumpSeccV2gResponses();
+        const canDue = this.vehicleCanBusEnabled
+          ? this.vehicleCanBus.getNextDueCycle()
+          : Number.MAX_SAFE_INTEGER;
+        const v2gDue =
+          this.seccV2gEnabled && this.seccV2g.hasPendingResponses()
+            ? this.seccV2g.getNextDueCycle()
+            : Number.MAX_SAFE_INTEGER;
+        const nextDue = Math.min(canDue, v2gDue);
+        const untilNextDue =
+          nextDue === Number.MAX_SAFE_INTEGER
+            ? remaining
+            : Math.max(1, nextDue - this.core.cycleCount);
         const chunk = Math.min(remaining, untilNextDue);
         const outcome = this.core.step(chunk);
         totalExecuted += outcome.cyclesExecuted;

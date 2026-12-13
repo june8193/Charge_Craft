@@ -1581,7 +1581,7 @@ export class Plc0Peripheral implements MmioDevice {
   private onIrqActive?: () => void;
   private onTxFrame?: (frame: Plc0Frame, cycle: number) => void;
   private onRxFrame?: (frame: Plc0Frame, cycle: number) => void;
-  private onTcpConnect?: (peerIp: readonly number[], peerPort: number, cycle: number) => void;
+  private onTcpConnect?: (peerIp: readonly number[], peerPort: number, cycle: number) => boolean | void;
   private onTcpTxPayload?: (payload: Uint8Array, cycle: number) => void;
   private onTcpClose?: (cycle: number) => void;
 
@@ -1597,7 +1597,7 @@ export class Plc0Peripheral implements MmioDevice {
     this.onRxFrame = cb;
   }
 
-  setOnTcpConnect(cb?: (peerIp: readonly number[], peerPort: number, cycle: number) => void): void {
+  setOnTcpConnect(cb?: (peerIp: readonly number[], peerPort: number, cycle: number) => boolean | void): void {
     this.onTcpConnect = cb;
   }
 
@@ -1745,23 +1745,40 @@ export class Plc0Peripheral implements MmioDevice {
     return sr >>> 0;
   }
 
-  private readTcpRxWord(): number {
-    if (this.tcpRxQueue.length === 0) {
-      return 0;
+  private readWordFromQueue(queue: { length: number; [0]?: Uint8Array; shift(): unknown }, cursor: number): { word: number; nextCursor: number } {
+    const head = queue[0];
+    if (!head) {
+      return { word: 0, nextCursor: cursor };
     }
-    const head = this.tcpRxQueue[0]!;
-    const byteBase = this.tcpRxWordCursor * 4;
+    const byteBase = cursor * 4;
     const b0 = head[byteBase] ?? 0;
     const b1 = head[byteBase + 1] ?? 0;
     const b2 = head[byteBase + 2] ?? 0;
     const b3 = head[byteBase + 3] ?? 0;
     const word = (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)) >>> 0;
-    this.tcpRxWordCursor += 1;
-    if (this.tcpRxWordCursor * 4 >= head.length) {
-      this.tcpRxQueue.shift();
-      this.tcpRxWordCursor = 0;
+    const nextCursor = cursor + 1;
+    if (nextCursor * 4 >= head.length) {
+      queue.shift();
+      return { word, nextCursor: 0 };
     }
-    return word;
+    return { word, nextCursor };
+  }
+
+  private writeWordToStaging(staging: Uint8Array, wordCursor: number, targetLen: number, uval: number): number {
+    const byteBase = wordCursor * 4;
+    if (byteBase < targetLen) {
+      staging[byteBase] = uval & 0xff;
+      if (byteBase + 1 < targetLen) staging[byteBase + 1] = (uval >>> 8) & 0xff;
+      if (byteBase + 2 < targetLen) staging[byteBase + 2] = (uval >>> 16) & 0xff;
+      if (byteBase + 3 < targetLen) staging[byteBase + 3] = (uval >>> 24) & 0xff;
+    }
+    return wordCursor + 1;
+  }
+
+  private readTcpRxWord(): number {
+    const res = this.readWordFromQueue(this.tcpRxQueue, this.tcpRxWordCursor);
+    this.tcpRxWordCursor = res.nextCursor;
+    return res.word;
   }
 
   private readRxWord(): number {
@@ -1911,14 +1928,7 @@ export class Plc0Peripheral implements MmioDevice {
         if (this.txTargetLen < PLC0_MIN_FRAME_LEN || this.txTargetLen > PLC0_MAX_FRAME_LEN) {
           return true;
         }
-        const byteBase = this.txWordCursor * 4;
-        if (byteBase < this.txTargetLen) {
-          this.txStaging[byteBase] = uval & 0xff;
-          if (byteBase + 1 < this.txTargetLen) this.txStaging[byteBase + 1] = (uval >>> 8) & 0xff;
-          if (byteBase + 2 < this.txTargetLen) this.txStaging[byteBase + 2] = (uval >>> 16) & 0xff;
-          if (byteBase + 3 < this.txTargetLen) this.txStaging[byteBase + 3] = (uval >>> 24) & 0xff;
-        }
-        this.txWordCursor += 1;
+        this.txWordCursor = this.writeWordToStaging(this.txStaging, this.txWordCursor, this.txTargetLen, uval);
         if (this.txWordCursor * 4 >= this.txTargetLen) {
           if ((this.cr & PLC0_CR_EN) !== 0 && this.txFifo.length < PLC0_TX_FIFO_CAPACITY) {
             this.txFifo.push({
@@ -1951,8 +1961,10 @@ export class Plc0Peripheral implements MmioDevice {
         this.tcpCmd = uval;
         if (uval === PLC0_TCP_CMD_CONNECT) {
           if ((this.cr & PLC0_CR_EN) !== 0 && this.linkUp && this.tcpPeerPort > 0) {
-            this.tcpConnected = true;
-            this.onTcpConnect?.(Array.from(this.tcpPeerIp), this.tcpPeerPort, this.lastCycle);
+            const accepted = this.onTcpConnect?.(Array.from(this.tcpPeerIp), this.tcpPeerPort, this.lastCycle);
+            if (accepted !== false) {
+              this.tcpConnected = true;
+            }
           }
         } else if (uval === PLC0_TCP_CMD_SEND) {
           if ((this.cr & PLC0_CR_EN) !== 0 && this.linkUp && this.tcpConnected && this.tcpTxReadyPayload) {
@@ -1985,14 +1997,12 @@ export class Plc0Peripheral implements MmioDevice {
         if (this.tcpTxTargetLen < 1 || this.tcpTxTargetLen > PLC0_MAX_TCP_LEN) {
           return true;
         }
-        const byteBase = this.tcpTxWordCursor * 4;
-        if (byteBase < this.tcpTxTargetLen) {
-          this.tcpTxStaging[byteBase] = uval & 0xff;
-          if (byteBase + 1 < this.tcpTxTargetLen) this.tcpTxStaging[byteBase + 1] = (uval >>> 8) & 0xff;
-          if (byteBase + 2 < this.tcpTxTargetLen) this.tcpTxStaging[byteBase + 2] = (uval >>> 16) & 0xff;
-          if (byteBase + 3 < this.tcpTxTargetLen) this.tcpTxStaging[byteBase + 3] = (uval >>> 24) & 0xff;
-        }
-        this.tcpTxWordCursor += 1;
+        this.tcpTxWordCursor = this.writeWordToStaging(
+          this.tcpTxStaging,
+          this.tcpTxWordCursor,
+          this.tcpTxTargetLen,
+          uval,
+        );
         if (this.tcpTxWordCursor * 4 >= this.tcpTxTargetLen) {
           this.tcpTxReadyPayload = this.tcpTxStaging.slice(0, this.tcpTxTargetLen);
         }
@@ -2451,7 +2461,7 @@ export class PeripheralBus {
     return this.plc0.enqueueTcpRxPayload(payload);
   }
 
-  setOnPlcTcpConnect(cb?: (peerIp: readonly number[], peerPort: number, cycle: number) => void): void {
+  setOnPlcTcpConnect(cb?: (peerIp: readonly number[], peerPort: number, cycle: number) => boolean | void): void {
     this.plc0.setOnTcpConnect(cb);
   }
 

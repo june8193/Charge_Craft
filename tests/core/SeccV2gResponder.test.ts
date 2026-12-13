@@ -151,3 +151,42 @@ describe('SeccV2gModel (ISO 15118-2 EIM Responder)', () => {
     expect(V2G_RC_FAILED).toBe(10);
   });
 });
+
+import {
+  PLC0_BASE,
+  PLC0_CR_EN,
+  PLC0_CR_OFFSET,
+  PLC0_SR_OFFSET,
+  PLC0_SR_TCP_CONN,
+  PLC0_TCP_CMD_CONNECT,
+  PLC0_TCP_CMD_OFFSET,
+  PLC0_TCP_PEER_IP0_OFFSET,
+  PLC0_TCP_PEER_PORT_OFFSET,
+} from '../../src/core/simulation/MemoryMap';
+import { PeripheralBus } from '../../src/core/simulation/Peripherals';
+import { SECC_PRIMARY_IPV6_WORDS, SECC_PRIMARY_TCP_PORT } from '../../src/core/simulation/SeccSdpModel';
+
+describe('PLC0 TCP Connect Peer Validation', () => {
+  it('rejects TCP_CMD_CONNECT when onTcpConnect returns false on mismatched peer', () => {
+    const bus = new PeripheralBus();
+    bus.write32(PLC0_BASE + PLC0_CR_OFFSET, PLC0_CR_EN);
+    bus.setPlcLinkUp(true);
+    bus.setOnPlcTcpConnect((ip, port) => {
+      const ipMatches = SECC_PRIMARY_IPV6_WORDS.every((w, i) => (ip[i] ?? 0) === (w >>> 0));
+      return ipMatches && port === SECC_PRIMARY_TCP_PORT;
+    });
+
+    // Wrong port -> rejected
+    bus.write32(PLC0_BASE + PLC0_TCP_PEER_PORT_OFFSET, 15118);
+    bus.write32(PLC0_BASE + PLC0_TCP_CMD_OFFSET, PLC0_TCP_CMD_CONNECT);
+    expect(bus.read32(PLC0_BASE + PLC0_SR_OFFSET).value & PLC0_SR_TCP_CONN).toBe(0);
+
+    // Correct IPv6 + port -> accepted
+    for (let i = 0; i < 4; i += 1) {
+      bus.write32(PLC0_BASE + PLC0_TCP_PEER_IP0_OFFSET + i * 4, SECC_PRIMARY_IPV6_WORDS[i]!);
+    }
+    bus.write32(PLC0_BASE + PLC0_TCP_PEER_PORT_OFFSET, SECC_PRIMARY_TCP_PORT);
+    bus.write32(PLC0_BASE + PLC0_TCP_CMD_OFFSET, PLC0_TCP_CMD_CONNECT);
+    expect(bus.read32(PLC0_BASE + PLC0_SR_OFFSET).value & PLC0_SR_TCP_CONN).toBe(PLC0_SR_TCP_CONN);
+  });
+});

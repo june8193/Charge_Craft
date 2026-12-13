@@ -277,6 +277,18 @@ export class SimulationClient {
     this.transport.send({ type: 'set_secc_slac_faults', faults });
   }
 
+  setSeccSdpEnabled(enabled: boolean): void {
+    this.transport.send({ type: 'set_secc_sdp_enabled', enabled });
+  }
+
+  setSeccV2gEnabled(enabled: boolean): void {
+    this.transport.send({ type: 'set_secc_v2g_enabled', enabled });
+  }
+
+  setSeccV2gFaults(faults: Partial<import('../../core/simulation/SeccV2gModel').SeccV2gFaultConfig>): void {
+    this.transport.send({ type: 'set_secc_v2g_faults', faults });
+  }
+
   setEvseCpPwmDutyPermille(dutyPermille: number | null, periodCycles?: number): void {
     this.transport.send({ type: 'set_evse_cp_pwm_duty', dutyPermille, periodCycles });
   }

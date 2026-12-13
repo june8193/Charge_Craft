@@ -11,6 +11,7 @@ import type {
 import type { VerificationResult } from './VerificationRunner';
 import type { VehicleCanBusState, VehicleCanE2eFaultConfig } from './VehicleCanBusModel';
 import type { SeccSlacFaultConfig, SeccSlacState } from './SeccSlacModel';
+import type { SeccV2gFaultConfig } from './SeccV2gModel';
 
 export const SIMULATION_SPEED_OPTIONS = [0.1, 0.5, 1, 2, 5] as const;
 
@@ -134,6 +135,9 @@ export type SimulationWorkerCommand =
   | { type: 'set_vehicle_can_e2e_faults'; faults: Partial<VehicleCanE2eFaultConfig> }
   | { type: 'set_secc_slac_enabled'; enabled: boolean }
   | { type: 'set_secc_slac_faults'; faults: Partial<SeccSlacFaultConfig> }
+  | { type: 'set_secc_sdp_enabled'; enabled: boolean }
+  | { type: 'set_secc_v2g_enabled'; enabled: boolean }
+  | { type: 'set_secc_v2g_faults'; faults: Partial<SeccV2gFaultConfig> }
   | { type: 'set_evse_cp_pwm_duty'; dutyPermille: number | null; periodCycles?: number }
   | { type: 'set_inlet_lock_stall'; stalled: boolean }
   | { type: 'set_current_ma'; ma: number }

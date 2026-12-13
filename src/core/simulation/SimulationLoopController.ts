@@ -88,6 +88,15 @@ export class SimulationLoopController {
       case 'set_secc_slac_faults':
         this.session.setSeccSlacFaults(command.faults);
         break;
+      case 'set_secc_sdp_enabled':
+        this.session.setSeccSdpEnabled(command.enabled);
+        break;
+      case 'set_secc_v2g_enabled':
+        this.session.setSeccV2gEnabled(command.enabled);
+        break;
+      case 'set_secc_v2g_faults':
+        this.session.setSeccV2gFaults(command.faults);
+        break;
       case 'set_evse_cp_pwm_duty':
         this.session.setEvseCpPwmDutyPermille(command.dutyPermille, command.periodCycles);
         break;
