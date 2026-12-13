@@ -12,6 +12,8 @@ import { InProcessSimulationTransport, SimulationClient } from '../../src/render
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 import { InMemoryStorage } from '../../src/core/persistence/StorageBackend';
 import { createDefaultMakefile } from '../../src/core/build/BuildConfig';
+import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
+import { buildGoldenFixtureForStage } from '../fixtures/goldenStageFixtures';
 
 function createSeededPersistence(
   seededDto: WorkspaceSnapshotDto,
@@ -952,4 +954,101 @@ int main(void) { gpio_init_outputs(); while (1) { gpio_set_status_led(true); } r
 
     session.dispose();
   });
+
+  it('passes Ch 1 cumulative regression for 1-1~1-3 when verifying 1-4+ firmware with #include <mcu.h>, while still catching real regressions', async () => {
+    const registry = new CurriculumRegistry();
+    const toolchain = new NativeCompilerToolchain();
+    const bridge = createInMemoryWorkspaceBridge(toolchain);
+    const initial = await bridge.loadWorkspace({ width: 1280, height: 720 });
+    const bitUtilsHeader = buildGoldenFixtureForStage('1-1', registry).playerFiles.find(
+      (file) => file.path === 'include/bit_utils.h',
+    )!;
+    const ch1GoldenMain = buildGoldenFixtureForStage('1-5', registry).playerFiles.find(
+      (file) => file.path === 'src/main.c',
+    )!;
+    const simClient = new SimulationClient(new InProcessSimulationTransport());
+
+    const seededDto: WorkspaceSnapshotDto = {
+      ...initial,
+      hasSavedWorkspace: true,
+      layout: { ...initial.layout, activeStageId: '1-4' },
+      playerFiles: [
+        { ...bitUtilsHeader, mtimeSeq: 1 },
+        { ...ch1GoldenMain, mtimeSeq: 2 },
+      ],
+      stageProgress: {
+        '0-1': { status: 'cleared', clearedAt: '2026-01-01T00:00:00.000Z', verifiedScenarioRev: 1 },
+        '1-1': { status: 'cleared', clearedAt: '2026-01-02T00:00:00.000Z', verifiedScenarioRev: 1 },
+        '1-2': { status: 'cleared', clearedAt: '2026-01-03T00:00:00.000Z', verifiedScenarioRev: 1 },
+        '1-3': { status: 'cleared', clearedAt: '2026-01-04T00:00:00.000Z', verifiedScenarioRev: 1 },
+        '1-4': { status: 'not_started' },
+      },
+    };
+
+    const session = new WorkspaceCampaignSession({
+      persistence: createSeededPersistence(seededDto, bridge),
+      build: {
+        buildProject: bridge.buildProject,
+        buildVerify: bridge.buildVerify,
+      },
+      simulation: simClient,
+    });
+    await session.loadWorkspace();
+
+    // 1) Verify 1-4 with <#include <mcu.h>>: 1-1..1-3 must stay cleared with zero regression warnings
+    const outcome14 = await session.verifyActiveStage();
+    expect(outcome14?.status).toBe('passed');
+    if (outcome14?.status === 'passed') {
+      expect(outcome14.regressedStageIds).toEqual([]);
+    }
+    let snap = session.getSnapshot();
+    expect(snap.stageProgress['1-1']?.status).toBe('cleared');
+    expect(snap.stageProgress['1-2']?.status).toBe('cleared');
+    expect(snap.stageProgress['1-3']?.status).toBe('cleared');
+    expect(snap.verifyFeedback?.regressedStageIds).toEqual([]);
+
+    // 2) Advance to 1-5 and ch1-cert: no false regression warnings
+    session.selectStage('1-5');
+    const outcome15 = await session.verifyActiveStage();
+    expect(outcome15?.status).toBe('passed');
+    if (outcome15?.status === 'passed') {
+      expect(outcome15.regressedStageIds).toEqual([]);
+    }
+    session.selectStage('ch1-cert');
+    const outcomeCert = await session.verifyActiveStage();
+    expect(outcomeCert?.status).toBe('passed');
+    if (outcomeCert?.status === 'passed') {
+      expect(outcomeCert.regressedStageIds).toEqual([]);
+    }
+    snap = session.getSnapshot();
+    expect(snap.stageProgress['1-1']?.status).toBe('cleared');
+    expect(snap.stageProgress['1-2']?.status).toBe('cleared');
+    expect(snap.stageProgress['1-3']?.status).toBe('cleared');
+    expect(snap.stageProgress['ch1-cert']?.status).toBe('cleared');
+    expect(snap.verifyFeedback?.regressedStageIds).toEqual([]);
+
+    // 3) Inject real 1-2 & 1-3 functional regressions (clobber GPIO->OUT and break gpio_read_aux)
+    const regressedMain = ch1GoldenMain.content
+      .replace(
+        'GPIO->BSRR = on ? (1u << 1) : (1u << (16 + 1));',
+        'GPIO->OUT = on ? (1u << 1) : 0u;',
+      )
+      .replace(
+        'return (GPIO->IN & (1u << 8)) != 0u;',
+        'return false;',
+      );
+    session.selectStage('1-4');
+    session.updateFileContent('src/main.c', regressedMain);
+    const regressedOutcome = await session.verifyActiveStage();
+    expect(regressedOutcome?.status).toBe('passed');
+    if (regressedOutcome?.status === 'passed') {
+      expect(regressedOutcome.regressedStageIds).toEqual(['1-2', '1-3']);
+    }
+    snap = session.getSnapshot();
+    expect(snap.stageProgress['1-1']?.status).toBe('cleared');
+    expect(snap.stageProgress['1-2']?.status).toBe('needs_reverify');
+    expect(snap.stageProgress['1-3']?.status).toBe('needs_reverify');
+
+    session.dispose();
+  }, 30_000);
 });

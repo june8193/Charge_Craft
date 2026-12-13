@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultBuildConfiguration } from '../../src/core/build/BuildConfig';
+import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
+import { buildGoldenFixtureForStage } from '../fixtures/goldenStageFixtures';
 import { BuildEngine } from '../../src/core/build/BuildEngine';
 import {
   getSystemOverlayFilesForStage,
@@ -14,6 +16,7 @@ import {
   CH4_GENERAL_STAGE_IDS,
   CH5_GENERAL_STAGE_IDS,
   getStageVerificationScenarios,
+  recheckCh1Stages,
   recheckCh2Stages,
   recheckChapterRegression,
   VerificationRunner,
@@ -1188,6 +1191,57 @@ describe('Stage 2-5 / Ch 2 Certification E2E', () => {
     expect(CH3_GENERAL_STAGE_IDS).toEqual(['3-1', '3-2', '3-3']);
     expect(CH4_GENERAL_STAGE_IDS).toEqual(['4-1', '4-2', '4-3']);
     expect(CH5_GENERAL_STAGE_IDS).toEqual(['5-1']);
+  });
+
+  it('recheckCh1Stages passes 1-1~1-3 with <mcu.h> overlay and marks only regressed 1-2/1-3 stages as needs_reverify', async () => {
+    const engine = new BuildEngine(new NativeCompilerToolchain());
+    const bitUtilsHeader = buildGoldenFixtureForStage('1-1', new CurriculumRegistry()).playerFiles.find(
+      (file) => file.path === 'include/bit_utils.h',
+    )!;
+
+    const cleanVfs = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('1-4'),
+      playerFiles: [
+        { ...bitUtilsHeader, mtimeSeq: 1 },
+        { path: 'src/main.c', content: GOLDEN_CH1_MAIN_C, mtimeSeq: 2 },
+      ],
+    });
+    const cleanConfig = createDefaultBuildConfiguration(cleanVfs.getPlayerFiles());
+    const cleanProgress = {
+      '1-1': { status: 'cleared' as const, clearedAt: '2026-11-24T00:01:00Z' },
+      '1-2': { status: 'cleared' as const, clearedAt: '2026-11-24T00:02:00Z' },
+      '1-3': { status: 'cleared' as const, clearedAt: '2026-11-24T00:03:00Z' },
+      '1-4': { status: 'cleared' as const, clearedAt: '2026-11-24T00:04:00Z' },
+    };
+
+    const cleanRechecked = await recheckCh1Stages('1-4', cleanProgress, (stageId) =>
+      engine.buildVerify(cleanVfs, stageId, cleanConfig),
+    );
+    expect(cleanRechecked).not.toBeNull();
+    expect(cleanRechecked!['1-1']?.status).toBe('cleared');
+    expect(cleanRechecked!['1-2']?.status).toBe('cleared');
+    expect(cleanRechecked!['1-3']?.status).toBe('cleared');
+
+    const regressedMain = GOLDEN_CH1_MAIN_C
+      .replace(
+        'GPIO->BSRR = on ? (1u << 1) : (1u << (16 + 1));',
+        'GPIO->OUT = on ? (1u << 1) : 0u;',
+      )
+      .replace('return (GPIO->IN & (1u << 8)) != 0u;', 'return false;');
+    const regressedVfs = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('1-4'),
+      playerFiles: [
+        { ...bitUtilsHeader, mtimeSeq: 1 },
+        { path: 'src/main.c', content: regressedMain, mtimeSeq: 2 },
+      ],
+    });
+    const regressedRechecked = await recheckCh1Stages('1-4', cleanProgress, (stageId) =>
+      engine.buildVerify(regressedVfs, stageId, cleanConfig),
+    );
+    expect(regressedRechecked).not.toBeNull();
+    expect(regressedRechecked!['1-1']?.status).toBe('cleared');
+    expect(regressedRechecked!['1-2']?.status).toBe('needs_reverify');
+    expect(regressedRechecked!['1-3']?.status).toBe('needs_reverify');
   });
 
   it('recheckCh2Stages marks regressed cleared Ch 2 stages as needs_reverify while excluding B1', async () => {

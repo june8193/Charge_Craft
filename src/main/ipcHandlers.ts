@@ -17,7 +17,7 @@ import {
   type VerifyBuildProgressEvent,
   type WorkspaceSavePayload,
 } from './ipcContract';
-import { createWorkspaceService } from './workspaceService';
+import { buildEngineVerifyOptions, createWorkspaceService } from './workspaceService';
 
 export interface IpcMainLike {
   handle(channel: string, listener: (event: unknown, ...args: any[]) => unknown): void;
@@ -139,7 +139,7 @@ export function registerWorkspaceIpcHandlers(
         playerFiles,
         stageId,
         buildConfig,
-        emitProgress ? { onProgress: emitProgress } : undefined,
+        buildEngineVerifyOptions(emitProgress, buildOptions?.overlayStageId),
       );
     },
   );

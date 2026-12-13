@@ -701,6 +701,8 @@ export class WorkspaceCampaignSession {
     const buildConfigSnapshot = this.buildConfig;
     const buildStartedAt = Date.now();
 
+    const overlayStageId = this.resolveOverlayStageId(targetStageId);
+
     this.isVerifying = true;
     this.verifyFeedback = createVerifyBuildingState(targetStageId);
     this.diagnostics = [];
@@ -711,7 +713,7 @@ export class WorkspaceCampaignSession {
         filesSnapshot,
         targetStageId,
         buildConfigSnapshot,
-        { verifyRunId },
+        { verifyRunId, overlayStageId },
       );
       if (this.activeVerifyRunId === verifyRunId) {
         this.activeVerifyRunId = null;
@@ -918,17 +920,39 @@ export class WorkspaceCampaignSession {
     await this.persistNow();
   }
 
+  private resolveOverlayStageId(targetStageId: string): string {
+    const tree = this.registry.getTechTree(this.stageProgress, targetStageId);
+    let bestStageId = targetStageId;
+    let bestRank = getStagePolicy(targetStageId).rank;
+    for (const chapter of tree.chapters) {
+      for (const node of chapter.nodes) {
+        if (node.status === 'locked') {
+          continue;
+        }
+        const rank = getStagePolicy(node.id).rank;
+        if (rank > bestRank) {
+          bestRank = rank;
+          bestStageId = node.id;
+        }
+      }
+    }
+    return bestStageId;
+  }
+
   private async runPostVerifyRegression(
     runSeq: number,
     targetStageId: string,
     filesSnapshot: PlayerFileRecord[],
     buildConfigSnapshot: BuildConfiguration,
   ): Promise<string[] | null> {
+    const overlayStageId = this.resolveOverlayStageId(targetStageId);
     const recheckedProgress = await recheckChapterRegression(
       targetStageId,
       this.stageProgress,
       (prevStageId) =>
-        this.build!.buildVerify(filesSnapshot, prevStageId, buildConfigSnapshot),
+        this.build!.buildVerify(filesSnapshot, prevStageId, buildConfigSnapshot, {
+          overlayStageId,
+        }),
       {
         verifyElf: (elf, prevStageId) =>
           this.simulation!.verifyElfBackground(elf, prevStageId),

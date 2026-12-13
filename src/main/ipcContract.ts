@@ -158,6 +158,7 @@ export type { ListSavesResult, SaveSummary };
 
 export interface BuildVerifyOptions {
   verifyRunId?: string;
+  overlayStageId?: string;
 }
 
 export interface VerifyBuildProgressEvent {

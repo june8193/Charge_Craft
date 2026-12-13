@@ -4,6 +4,7 @@ import {
   type BuildResult,
   type EngineBuildVerifyOptions,
   type ToolchainRunner,
+  type VerifyBuildProgressPhase,
 } from '../core/build/BuildEngine';
 import type { IncrementalBuildCache } from '../core/build/MakeSubsetRunner';
 import { CurriculumRegistry, getStagePolicy } from '../core/curriculum/CurriculumRegistry';
@@ -113,6 +114,23 @@ function applyBridgeOverrides(
  * Creates an in-memory WorkspaceBridgeApi adapter for renderer and contract tests.
  * Accepts either a legacy ToolchainRunner argument or a configuration object.
  */
+export type WorkspaceServiceBuildVerifyOptions = EngineBuildVerifyOptions & {
+  overlayStageId?: string;
+};
+
+export function buildEngineVerifyOptions(
+  onProgress?: (phase: VerifyBuildProgressPhase) => void,
+  overlayStageId?: string,
+): WorkspaceServiceBuildVerifyOptions | undefined {
+  if (!onProgress && !overlayStageId) {
+    return undefined;
+  }
+  return {
+    ...(onProgress ? { onProgress } : {}),
+    ...(overlayStageId ? { overlayStageId } : {}),
+  };
+}
+
 export function createInMemoryWorkspaceBridge(
   toolchainOrOptions?: ToolchainRunner | InMemoryWorkspaceBridgeOptions,
 ): WorkspaceBridgeApi {
@@ -181,16 +199,15 @@ export function createInMemoryWorkspaceBridge(
       service.build(playerFiles, stageId, buildConfig),
     buildVerify: (playerFiles, stageId, buildConfig, options) => {
       const verifyRunId = options?.verifyRunId;
+      const onProgress = verifyRunId
+        ? (phase: VerifyBuildProgressEvent['phase']) =>
+            buildVerifyProgressBus.emit({ verifyRunId, stageId, phase })
+        : undefined;
       return service.buildVerify(
         playerFiles,
         stageId,
         buildConfig,
-        verifyRunId
-          ? {
-              onProgress: (phase) =>
-                buildVerifyProgressBus.emit({ verifyRunId, stageId, phase }),
-            }
-          : undefined,
+        buildEngineVerifyOptions(onProgress, options?.overlayStageId),
       );
     },
     onBuildVerifyProgress: (listener) => buildVerifyProgressBus.subscribe(listener),
@@ -550,10 +567,10 @@ export function createWorkspaceService(storage: StorageBackend, toolchain?: Tool
       playerFiles: PlayerFileRecord[],
       stageId: string,
       buildConfig?: BuildConfiguration,
-      options?: EngineBuildVerifyOptions,
+      options?: WorkspaceServiceBuildVerifyOptions,
     ): Promise<BuildResult> {
       const vfs = new WorkspaceVfs({
-        overlayFiles: getSystemOverlayFilesForStage(stageId),
+        overlayFiles: getSystemOverlayFilesForStage(options?.overlayStageId ?? stageId),
         playerFiles,
       });
       return buildEngine.buildVerify(vfs, stageId, buildConfig, {
