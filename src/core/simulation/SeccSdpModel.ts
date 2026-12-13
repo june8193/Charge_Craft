@@ -130,6 +130,27 @@ function writeBe32(buf: Uint8Array, offset: number, val: number): void {
   buf[offset + 3] = val & 0xff;
 }
 
+function writeEthIpv6Header(
+  buf: Uint8Array,
+  dstMac: ArrayLike<number>,
+  srcMac: ArrayLike<number>,
+  payloadLen: number,
+  nextHeader: number,
+  hopLimit: number,
+  srcIpv6: ArrayLike<number>,
+  dstIpv6: ArrayLike<number>,
+): void {
+  buf.set(dstMac, 0);
+  buf.set(srcMac, 6);
+  writeBe16(buf, 12, IPV6_ETHER_TYPE);
+  buf[14] = 0x60;
+  writeBe16(buf, 18, payloadLen);
+  buf[20] = nextHeader;
+  buf[21] = hopLimit;
+  buf.set(srcIpv6, 22);
+  buf.set(dstIpv6, 38);
+}
+
 /**
  * Virtual SECC IPv6 Link-Local + ICMPv6 NDP + UDP 15118 V2GTP SDP responder.
  */
@@ -218,16 +239,16 @@ export class SeccSdpModel {
     // Build ICMPv6 Neighbor Advertisement (24B + 8B TLLAO = 32B)
     const icmpLen = 32;
     const res = new Uint8Array(Math.max(60, 14 + IPV6_HEADER_LEN + icmpLen));
-    res.set(srcMac, 0);
-    res.set(SECC_PRIMARY_MAC, 6);
-    writeBe16(res, 12, IPV6_ETHER_TYPE);
-
-    res[14] = 0x60;
-    writeBe16(res, 18, icmpLen);
-    res[20] = IPV6_NEXT_HEADER_ICMPV6;
-    res[21] = 255;
-    res.set(SECC_PRIMARY_IPV6, 22);
-    res.set(srcIpv6, 38);
+    writeEthIpv6Header(
+      res,
+      srcMac,
+      SECC_PRIMARY_MAC,
+      icmpLen,
+      IPV6_NEXT_HEADER_ICMPV6,
+      255,
+      SECC_PRIMARY_IPV6,
+      srcIpv6,
+    );
 
     res[54] = ICMPV6_TYPE_NEIGHBOR_ADVERT;
     res[55] = 0;
@@ -342,18 +363,17 @@ export class SeccSdpModel {
     const udpLen = 8 + v2gtpLen;
     const res = new Uint8Array(Math.max(60, 14 + IPV6_HEADER_LEN + udpLen));
 
-    // Ethernet II
-    res.set(dstMac, 0);
-    res.set(SECC_PRIMARY_MAC, 6);
-    writeBe16(res, 12, IPV6_ETHER_TYPE);
-
-    // IPv6
-    res[14] = 0x60;
-    writeBe16(res, 18, udpLen);
-    res[20] = IPV6_NEXT_HEADER_UDP;
-    res[21] = 64;
-    res.set(SECC_PRIMARY_IPV6, 22);
-    res.set(dstIpv6, 38);
+    // Ethernet II + IPv6
+    writeEthIpv6Header(
+      res,
+      dstMac,
+      SECC_PRIMARY_MAC,
+      udpLen,
+      IPV6_NEXT_HEADER_UDP,
+      64,
+      SECC_PRIMARY_IPV6,
+      dstIpv6,
+    );
 
     // UDP
     writeBe16(res, 54, SDP_PORT);

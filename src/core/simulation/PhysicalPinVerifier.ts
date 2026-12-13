@@ -2303,108 +2303,72 @@ const SECC_PRIMARY_IPV6_WORDS: readonly number[] = [
   ((SECC_PRIMARY_IPV6[12]! << 24) | (SECC_PRIMARY_IPV6[13]! << 16) | (SECC_PRIMARY_IPV6[14]! << 8) | SECC_PRIMARY_IPV6[15]!) >>> 0,
 ];
 
+function makeStage71Scenario(params: {
+  id: number;
+  name: string;
+  summary: string;
+  runCycles: number;
+  seccSdpFaults?: Partial<SeccSdpFaultConfig>;
+}): PhysicalPinScenario {
+  return {
+    id: params.id,
+    name: params.name,
+    summary: params.summary,
+    manualSectionId: 'plc-sdp-ipv6-udp',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          seccSlacEnabled: true,
+          seccSdpEnabled: true,
+          ...(params.seccSdpFaults ? { seccSdpFaults: params.seccSdpFaults } : {}),
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 50,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0),
+        },
+        runCycles: params.runCycles,
+        observe: {
+          s2SwitchOn: false,
+          faultLedOn: false,
+          plcLinkUp: true,
+          seccSdpMinResponseCount: 1,
+          plcTcpPeerIp: SECC_PRIMARY_IPV6_WORDS,
+          plcTcpPeerPort: SECC_PRIMARY_TCP_PORT,
+        },
+      },
+    ],
+  };
+}
+
 const STAGE_7_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
-  {
+  makeStage71Scenario({
     id: 1,
     name: '정상 IPv6/UDP(15118) V2GTP(0x9000→0x9001) SDP 탐색 및 주소/포트 추출',
     summary:
       'SLAC LINK_UP 후 ff02::1 UDP 15118로 V2GTP(0x01,0xFE,0x9000) 요청을 송신하고 0x9001 응답에서 SECC IPv6(16B)와 TCP 포트(15119)를 PLC0->TCP_PEER_IP/PORT에 저장해야 합니다.',
-    manualSectionId: 'plc-sdp-ipv6-udp',
-    steps: [
-      {
-        inputs: {
-          powerReset: true,
-          seccSlacEnabled: true,
-          seccSdpEnabled: true,
-          evccInletMode: true,
-          evState: 'B',
-          evseCpDutyPermille: 50,
-          ppState: '32A',
-          tempC: 30,
-          diodeShort: false,
-          inletLockStall: false,
-          canRxFrames: makeEvccVcuBmsFrames(0),
-        },
-        runCycles: 2_000_000,
-        observe: {
-          s2SwitchOn: false,
-          faultLedOn: false,
-          plcLinkUp: true,
-          seccSdpMinResponseCount: 1,
-          plcTcpPeerIp: SECC_PRIMARY_IPV6_WORDS,
-          plcTcpPeerPort: SECC_PRIMARY_TCP_PORT,
-        },
-      },
-    ],
-  },
-  {
+    runCycles: 2_000_000,
+  }),
+  makeStage71Scenario({
     id: 2,
     name: 'V2GTP 역버전 오류(Byte[1] != 0xFE) 패킷 방어 및 타임아웃 재시도',
     summary:
       '잘못된 V2GTP 역버전(0x01, 0x01) 응답을 폐기하고 250 ms 타임아웃 후 재전송해 정상 0x01/0xFE 응답으로만 SECC 주소를 확정해야 합니다.',
-    manualSectionId: 'plc-sdp-ipv6-udp',
-    steps: [
-      {
-        inputs: {
-          powerReset: true,
-          seccSlacEnabled: true,
-          seccSdpEnabled: true,
-          seccSdpFaults: { injectBadInverseVersionOnce: true },
-          evccInletMode: true,
-          evState: 'B',
-          evseCpDutyPermille: 50,
-          ppState: '32A',
-          tempC: 30,
-          diodeShort: false,
-          inletLockStall: false,
-          canRxFrames: makeEvccVcuBmsFrames(0),
-        },
-        runCycles: 5_000_000,
-        observe: {
-          s2SwitchOn: false,
-          faultLedOn: false,
-          plcLinkUp: true,
-          seccSdpMinResponseCount: 1,
-          plcTcpPeerIp: SECC_PRIMARY_IPV6_WORDS,
-          plcTcpPeerPort: SECC_PRIMARY_TCP_PORT,
-        },
-      },
-    ],
-  },
-  {
+    runCycles: 5_000_000,
+    seccSdpFaults: { injectBadInverseVersionOnce: true },
+  }),
+  makeStage71Scenario({
     id: 3,
     name: 'SDP 응답 미응답(유실) 시 타임아웃 재시도 복구',
     summary:
       '첫 SDP 응답이 유실되더라도 250 ms 타임아웃 후 재요청해 SECC IPv6와 TCP 포트를 정상 추출해야 합니다.',
-    manualSectionId: 'plc-sdp-ipv6-udp',
-    steps: [
-      {
-        inputs: {
-          powerReset: true,
-          seccSlacEnabled: true,
-          seccSdpEnabled: true,
-          seccSdpFaults: { dropSdpResOnce: true },
-          evccInletMode: true,
-          evState: 'B',
-          evseCpDutyPermille: 50,
-          ppState: '32A',
-          tempC: 30,
-          diodeShort: false,
-          inletLockStall: false,
-          canRxFrames: makeEvccVcuBmsFrames(0),
-        },
-        runCycles: 5_000_000,
-        observe: {
-          s2SwitchOn: false,
-          faultLedOn: false,
-          plcLinkUp: true,
-          seccSdpMinResponseCount: 1,
-          plcTcpPeerIp: SECC_PRIMARY_IPV6_WORDS,
-          plcTcpPeerPort: SECC_PRIMARY_TCP_PORT,
-        },
-      },
-    ],
-  },
+    runCycles: 5_000_000,
+    seccSdpFaults: { dropSdpResOnce: true },
+  }),
   makeCh6AcNonRegressionScenario(4, 'plc-sdp-ipv6-udp'),
 ];
 
