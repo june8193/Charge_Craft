@@ -13,12 +13,12 @@ import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 import { createCh4GoldenProject } from '../fixtures/ch4GoldenFirmware';
 import { buildGoldenFixtureForStage } from '../fixtures/goldenStageFixtures';
 
-describe('All 36 Stages Deterministic Golden Firmware E2E Regression Suite', () => {
-  it('registers all 36 playable stages (31 main + b1~b5) and passes every single stage in one deterministic run', async () => {
+describe('All 40 Stages Deterministic Golden Firmware E2E Regression Suite', () => {
+  it('registers all 40 playable stages (35 main + b1~b5) and passes every single stage in one deterministic run', async () => {
     const registry = new CurriculumRegistry();
     const playableStages = registry.getPlayableStageIds();
 
-    expect(playableStages).toHaveLength(39);
+    expect(playableStages).toHaveLength(40);
     expect(playableStages).toContain('0-1');
     expect(playableStages).toContain('1-1');
     expect(playableStages).toContain('b1');
@@ -34,6 +34,7 @@ describe('All 36 Stages Deterministic Golden Firmware E2E Regression Suite', () 
     expect(playableStages).toContain('8-1');
     expect(playableStages).toContain('8-2');
     expect(playableStages).toContain('8-3');
+    expect(playableStages).toContain('ch8-cert');
 
     const engine = new BuildEngine(new NativeCompilerToolchain());
     const runner = new VerificationRunner();

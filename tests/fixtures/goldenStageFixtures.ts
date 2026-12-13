@@ -626,6 +626,7 @@ void b4_extract_unaligned(const uint8_t *rx_buf_at_offset1, B4DecodedFrame *out)
     case '8-2':
       return createCh8PreChargeGoldenProject();
     case '8-3':
+    case 'ch8-cert':
       return createCh8ShutdownGoldenProject();
     default:
       throw new Error(`No golden firmware fixture configured for stage: ${stageId}`);

@@ -963,12 +963,26 @@ export const CONCEPT_GLOSSARY: readonly ConceptGlossaryEntry[] = [
     matchPatterns: ['비상 차단', '<50ms', 'Fault Latch', '과온도', 'E2E 동결'],
     category: 'EVSE 도메인',
     unlockedFromStage: '8-3',
-    stageIds: ['8-3'],
+    stageIds: ['8-3', 'ch8-cert'],
     shortSummary: 'DC 급속충전 중 CAN-FD E2E AC 동결·CRC 오류, CP 상실, 인렛 과온도(>85°C) 발생 시 50ms 이내에 S2·DC 릴레이·TCP를 차단하고 하드웨어 리셋 전까지 영구 Fault Latch를 유지하는 페일세이프입니다.',
     analogy: '화재나 단선 감지 시 즉시 메인 차단기를 내리고 수동 복구(전원 리셋) 전까지는 재가동을 원천 봉쇄하는 비상 정지 버튼과 같습니다.',
     inGameContext:
       '결함 해제(온도 정상화·CAN 복구 등) 후에도 FAULT_LED ON과 S2/DcRelayReq OPEN을 하드웨어 리셋 전까지 영구 유지해야 합니다.',
     example: 'if (fault_latched) { GPIO->BSRR = (1u << 16) | (1u << 17) | (1u << 2); }',
     relatedManualSectionId: 'dc-welding-emergency-shutdown',
+  },
+  {
+    id: 'concept-evcc-master-cert',
+    title: 'EVCC 듀얼 모드 (AC 완속 + DC 급속 공존)',
+    matchPatterns: ['듀얼 모드', 'AC 완속 + DC 급속', 'ch8-cert', 'Final EVCC Master'],
+    category: 'EVSE 도메인',
+    unlockedFromStage: 'ch8-cert',
+    stageIds: ['ch8-cert'],
+    shortSummary: '단일 펌웨어 ELF가 CP PWM 듀티에 따라 10~96% AC 완속(OBC)과 5% DC 급속(PLC + BMS) 경로를 자동 분기해 공존시키는 최종 통합 아키텍처입니다.',
+    analogy: '같은 자동차 키와 운전석 계기판으로 도심 일반 도로(AC)와 고속도로(DC)를 모드 전환 없이 주행하는 하이브리드 제어기와 같습니다.',
+    inGameContext:
+      'CP 5%(30~70‰)에서는 PLC0 HLC + DC 시퀀스를, CP 10~96%에서는 plc_hlc_unplug() 후 AC OBC 시퀀스를 실행하세요.',
+    example: 'if (is_hlc && cp_state_bc) { /* DC HLC */ } else { plc_hlc_unplug(); /* AC OBC */ }',
+    relatedManualSectionId: 'evcc-master-architecture',
   },
 ];

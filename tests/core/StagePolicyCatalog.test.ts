@@ -140,9 +140,11 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       'ch5-cert',
       'ch6-cert',
       'ch7-cert',
+      'ch8-cert',
     ]);
     expect(getCertStageLabel('ch1-cert')).toBe('Ch 1 Certified');
     expect(getCertStageLabel('ch5-cert')).toBe('Final EVCC AC Certified');
+    expect(getCertStageLabel('ch8-cert')).toBe('Final EVCC Master Certified');
     expect(getCertStageLabel('unknown')).toBeUndefined();
 
     expect(getRegressionGroupStageIds('ch1')).toEqual(['1-1', '1-2', '1-3', '1-4', '1-5']);

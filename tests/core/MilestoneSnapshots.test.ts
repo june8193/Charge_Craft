@@ -13,10 +13,11 @@ import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
 
 describe('MilestoneSnapshots & SaveDirectoryStore', () => {
   it('captures read-only Chapter Certification milestone snapshots, computes line diffs, and selectively restores files', async () => {
-    expect(CERT_STAGE_IDS).toEqual(['ch1-cert', 'ch2-cert', 'ch3-cert', 'ch4-cert', 'ch5-cert', 'ch6-cert', 'ch7-cert']);
+    expect(CERT_STAGE_IDS).toEqual(['ch1-cert', 'ch2-cert', 'ch3-cert', 'ch4-cert', 'ch5-cert', 'ch6-cert', 'ch7-cert', 'ch8-cert']);
     expect(isCertStageId('ch1-cert')).toBe(true);
     expect(isCertStageId('ch3-cert')).toBe(true);
     expect(isCertStageId('ch5-cert')).toBe(true);
+    expect(isCertStageId('ch8-cert')).toBe(true);
     expect(isCertStageId('1-4')).toBe(false);
     expect(isCertStageId('b1')).toBe(false);
     expect(isCertStageId('ch9-cert')).toBe(false);

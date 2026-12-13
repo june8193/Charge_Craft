@@ -2593,6 +2593,35 @@ if (wd_res.evse_present_voltage_v < 60u) {
       },
     ],
   },
+  {
+    id: 'evcc-master-architecture',
+    tabId: 'iec',
+    title: 'EVCC 통합 아키텍처 (AC 완속 10~96% + DC 급속 5% HLC)',
+    unlocked: false,
+    unlockedFromStage: 'ch8-cert',
+    unlockMilestone: 'Stage ch8-cert 진입 시 해금',
+    summary:
+      '단일 Makefile SSOT 펌웨어에서 CP 듀티 기반 AC 완속(OBC)과 DC 급속(PLC + BMS) 분기, CAN-FD E2E, SLAC/SDP/V2G 및 <5A/<60V/<50ms 안전 불변식을 통합하는 최종 EVCC 마스터 레퍼런스입니다.',
+    keywords: ['evcc', 'master', 'ac', 'dc', 'cp 5%', '10~96%', 'e2e', 'slac', 'v2g', 'ch8-cert'],
+    paragraphs: [
+      '단일 펌웨어 AC/DC 자동 분기(ADR-0002): 모드 점퍼나 별도 빌드 없이 TIM0 입력 캡처로 측정한 CP 1 kHz PWM 듀티에 따라 자동 분기합니다. CP 10~96%(100~960‰)는 AC 완속 경로(인렛 잠금 → S2 ON → min(CP, PP, BMS) → EVCC_OBC_Cmd 0x210), CP 5%(30~70‰)는 DC 급속 HLC 경로(PLC0 SLAC → SDP → V2G EIM → CableCheck 500V → PreCharge ±20V → CurrentDemand → <5A 개방 → WeldingDetection <60V 언락 → SessionStop)로 진입합니다.',
+      '전 구간 공통 안전 불변식: (1) CAN-FD 0x110(VCU_Status)/0x120(BMS_Status)는 매 프레임 AUTOSAR E2E Profile 5(CRC-16 0x1021 + 8-bit AC + Data ID)로 검증하며, 연속 오류(err_count >= 2) 또는 타임아웃 시 즉시 전력 공급을 중단합니다. (2) DC 급속 전력 공급 중 E2E 오류, CP 상실, 인렛 과온도(>85 °C) 감지 시 50 ms 이내에 S2 OFF · DcRelayReq=OPEN · FAULT_LED ON · TCP CLOSE를 수행하고 전원 리셋 전까지 영구 Fault Latch를 유지합니다.',
+      '커넥터·고전압 인터락 요약: (1) 인렛 잠금(INLET_LOCK_FB == 1) 없이 S2를 닫지 않습니다. (2) CableCheck 전 BMS DcRelayState == OPEN을 확인합니다. (3) PreCharge에서 |V_EVSE - V_Bat| <= 20 V 도달 전까지 DcRelayReq = CLOSE를 금지합니다. (4) 정상 종료 시 I < 5 A 감쇠 후 S2/릴레이를 개방하고, WeldingDetection에서 V_bus < 60 V 방전 확인 후에만 인렛 잠금을 해제합니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'Final EVCC Master 듀얼 모드(AC 완속 / DC 급속) 통합 분기',
+        code: `flowchart TD
+    CP["TIM0 CP PWM 듀티 측정"] -->|"10~96% (AC 완속)"| AC["인렛 잠금 → S2 ON → min(CP,PP,BMS) → EVCC_OBC_Cmd"]
+    CP -->|"5% (30~70‰ DC HLC)"| HLC["PLC0 SLAC → SDP → V2G EIM"]
+    HLC --> CC["500V CableCheck (DcRelay=OPEN 확인 → S2 ON)"]
+    CC --> PC["PreCharge (|V_EVSE - V_Bat| <= 20V → DcRelay=CLOSE)"]
+    PC --> CD["PowerDelivery(Start) → CurrentDemand 실시간 브릿지"]
+    CD -->|"정상 종료"| STOP["PowerDelivery(Stop) → I < 5A 개방 → WeldingDetection(<60V 언락) → SessionStop"]
+    CD -->|"E2E 오류 / CP 상실 / >85°C"| FAULT["<50ms 차단 (S2 OFF · DcRelay=OPEN · TCP CLOSE · 영구 Fault Latch)"]`,
+      },
+    ],
+  },
 ];
 
 export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
@@ -5077,6 +5106,63 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       },
     ],
   },
+  'ch8-cert': {
+    id: 'ch8-cert',
+    chapterId: 'ch8',
+    title: 'ch8-cert. Final EVCC Master Cert (AC 완속 + DC 급속 통합 인증)',
+    starterFiles: {},
+    functionStub: '',
+    defaultManualSectionId: 'evcc-master-architecture',
+    intro: {
+      headline: 'Final EVCC Master Cert: AC 완속 + DC 급속 단일 펌웨어 통합 인증',
+      oneLiner: '단일 Makefile SSOT 펌웨어로 AC 완속 전 주기, DC 급속 전 주기, 크로스톡 SLAC, CAN-FD E2E 결함 및 <60V 언락 인터락을 동시에 통과합니다.',
+      bullets: [
+        'CP 10~96% AC 완속 전 주기(잠금 → S2 → min(CP, PP, BMS) → 정상 종료 언락) 검증',
+        'CP 5% DC 급속 전 주기(SLAC → SDP → V2G EIM → CableCheck → PreCharge ±20V → CurrentDemand → <5A 개방 → WeldingDetection <60V 언락 → SessionStop)',
+        '이웃 충전소 크로스톡 SLAC+SDP 복구, 충전 중 E2E 결함 <50ms 차단, 컨택터 융착(≥60V) 잠금 유지 & 영구 Fault Latch',
+      ],
+      goal: '단일 EVCC 마스터 펌웨어 ELF로 누적 마스터 인증 시나리오를 모두 통과해 Final EVCC Master Certified 배지를 획득하세요.',
+    },
+    briefing: {
+      context:
+        'EVCC 캠페인의 최종 관문입니다. Ch 0~2의 기초 HAL, Ch 3~5의 인렛·CAN-FD E2E·AC 완속 안전 상태 머신, Ch 6~7의 PLC0 SLAC·SDP·V2G EIM, Ch 8의 DC 급속 고전압 시퀀스가 단일 Makefile SSOT 펌웨어 안에서 충돌 없이 공존하고 모든 안전 인터락을 지켜야 합니다.',
+      summary:
+        '단일 EVCC 펌웨어로 AC 완속 전 주기, DC 급속 전 주기, 크로스톡 SLAC+SDP 복합 복구, CAN-FD E2E 결함 <50ms 비상 차단, <60V 언락 인터락(융착 방어)을 모두 통과하세요.',
+      constraints: [
+        '모드 점퍼 없이 CP 듀티(10~96% AC vs 5% DC HLC)로 자동 분기 및 언플러그 시 상태 초기화',
+        '충전 중 E2E 오류·CP 상실·과온도 시 <50ms 차단 및 하드웨어 리셋 전까지 영구 Fault Latch 유지',
+      ],
+    },
+    checklist: [
+      { id: 'ch8-cert-ac-full', label: 'AC 완속 전 주기(CP 53.3% → OBC 32A → State A 언락) 통과' },
+      { id: 'ch8-cert-dc-full', label: 'DC 급속 전 주기(SLAC→SDP→V2G→CableCheck→PreCharge→CurrentDemand→<5A/<60V 종료) 통과' },
+      { id: 'ch8-cert-crosstalk', label: '크로스톡 SLAC + SDP 유실 복합 복구 후 DC 급속 완주 통과' },
+      { id: 'ch8-cert-e2e-weld', label: 'CAN-FD E2E 결함 <50ms 차단 및 <60V 언락 인터락(융착 Fault Latch) 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: AC 완속과 DC 급속 분기 격리 점검',
+        penalty: 0,
+        manualSectionId: 'evcc-master-architecture',
+        body: 'CP 듀티 3~7%(30~70‰)에서는 PLC0 HLC 경로만 동작하고, 10~96%(100~960‰)에서는 plc_hlc_unplug()로 PLC/V2G 상태를 초기화한 뒤 AC 완속 경로(EVCC_OBC_Cmd 0x210)가 동작하는지 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: DC 고전압 단계별 인터락 재확인',
+        penalty: 0,
+        manualSectionId: 'dc-precharge-currentdemand',
+        body: 'CableCheck 전 DcRelayState==OPEN, PreCharge 중 |V_EVSE - V_Bat| <= 20V 확인 후 DcRelayReq=CLOSE, 종료 시 I < 5A 확인 후 S2/릴레이 OPEN, WeldingDetection <60V 확인 후 인렛 언락 순서를 모두 지키는지 점검하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: E2E 결함 <50ms 차단 및 영구 Fault Latch',
+        penalty: 0,
+        manualSectionId: 'dc-welding-emergency-shutdown',
+        body: 'DC 전력 공급 중 BMS_Status(0x120) E2E 오류(err_count >= 2), CP 상실, 과온도(>85°C) 또는 WeldingDetection 융착(≥60V 1.5s 지속) 발생 시 즉시 S2 OFF · DcRelayReq=0 · FAULT_LED ON · TCP CLOSE를 수행하고 전원 리셋 전까지 래치를 유지하세요.',
+      },
+    ],
+  },
 };
 
 export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
@@ -5180,6 +5266,7 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
       { id: '8-1', title: '8-1. 🔒 인렛 잠금 & 500V CableCheck', chapterId: 'ch8', unlockMilestone: 'Ch 7 인증 시 해금', requires: ['ch7-cert'] },
       { id: '8-2', title: '8-2. ⚡ PreCharge(±20V) & CurrentDemand', chapterId: 'ch8', unlockMilestone: '8-1 클리어 시 해금', requires: ['8-1'] },
       { id: '8-3', title: '8-3. 🛡️ 무부하 종료(<5A) · WeldingDetection & 비상 차단', chapterId: 'ch8', unlockMilestone: '8-2 클리어 시 해금', requires: ['8-2'] },
+      { id: 'ch8-cert', title: 'Final EVCC Master Cert 🔒', chapterId: 'ch8', isCert: true, unlockMilestone: '8-3 클리어 시 해금', requires: ['8-3'] },
     ],
   },
 ];

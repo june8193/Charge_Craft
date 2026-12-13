@@ -59,7 +59,7 @@ static uint16_t pp_adc_to_amps_01a(uint32_t pp_mv, uint8_t *out_invalid) {
 
 static uint16_t cp_duty_to_current_01a(uint32_t permille) {
   if (permille < 100u || permille > 960u) return 0u;
-  if (permille <= 850u) return (uint16_t)((permille * 6u) / 10u);
+  if (permille <= 850u) return (uint16_t)((permille * 6u + 5u) / 10u);
   return (uint16_t)(((permille - 640u) * 25u + 5u) / 10u);
 }
 

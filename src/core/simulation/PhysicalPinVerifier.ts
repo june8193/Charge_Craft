@@ -2843,6 +2843,168 @@ const STAGE_8_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   makeCh6AcNonRegressionScenario(7, 'dc-welding-emergency-shutdown'),
 ];
 
+const STAGE_CH8_CERT_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  {
+    id: 1,
+    name: 'AC 완속 전 주기 (CP 53.3% → 인렛 잠금 → S2 → min(CP, PP, BMS) → 정상 종료 언락)',
+    summary:
+      '단일 펌웨어에서 CP 53.3% AC 완속 입력 시 인렛 잠금·S2 ON·EVCC_OBC_Cmd(0x210) 32A 송신을 수행하고, CP State A 분리 시 S2 OFF 및 인렛 언락으로 정상 종료해야 합니다.',
+    manualSectionId: 'evcc-master-architecture',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 533,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+          canRxFrames: makeEvccVcuBmsFrames(0, {
+            gearPos: 0,
+            chargePermission: true,
+            maxChargeCurrent01A: 320,
+          }),
+        },
+        runCycles: 350_000,
+        observe: {
+          inletLocked: true,
+          s2SwitchOn: true,
+          faultLedOn: false,
+          canTxContains: [
+            {
+              id: 0x210,
+              dlc: 9,
+              fdf: true,
+              brs: true,
+              dataSlice: { offset: 3, bytes: [1, 0x40, 0x01] },
+              e2eOk: true,
+            },
+          ],
+        },
+      },
+      {
+        inputs: {
+          evState: 'A',
+          evseCpDutyPermille: null,
+          ppState: 'open',
+          canRxFrames: makeEvccVcuBmsFrames(1, {
+            gearPos: 0,
+            chargePermission: true,
+            maxChargeCurrent01A: 320,
+          }),
+        },
+        runCycles: 350_000,
+        observe: {
+          inletLocked: false,
+          s2SwitchOn: false,
+          faultLedOn: false,
+        },
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: 'DC 급속 전 주기 (SLAC → SDP → V2G → CableCheck → PreCharge → CurrentDemand → <5A/<60V 종료)',
+    summary:
+      'CP 5% HLC 경로로 SLAC·SDP·V2G EIM·500V CableCheck·±20V PreCharge·CurrentDemand를 완주한 뒤 PowerDelivery(Stop) → <5A 개방 → WeldingDetection(<60V 언락) → SessionStop을 정상 완료해야 합니다.',
+    manualSectionId: 'evcc-master-architecture',
+    steps: [
+      makeCh8DcChargingStep(),
+      {
+        inputs: {
+          vcuStatusPatch: { chargePermission: false },
+        },
+        runCycles: 4_000_000,
+        observe: {
+          s2SwitchOn: false,
+          bmsDcRelayState: 0,
+          inletLocked: false,
+          faultLedOn: false,
+          seccV2gHotRelayOpen: false,
+          seccV2gPrematureInletUnlock: false,
+          seccV2gTcpClosedCleanly: true,
+        },
+      },
+    ],
+  },
+  {
+    id: 3,
+    name: '크로스톡 SLAC + SDP 유실 복합 복구 후 DC 급속 CurrentDemand 진입',
+    summary:
+      '이웃 충전소 크로스톡 SLAC(48 dB)과 SDP 응답 1회 유실이 동시에 발생해도 재시도 복구 후 CableCheck·PreCharge를 거쳐 CurrentDemand에 정상 진입해야 합니다.',
+    manualSectionId: 'plc-sdp-ipv6-udp',
+    steps: [
+      {
+        inputs: {
+          powerReset: true,
+          seccSlacEnabled: true,
+          seccSlacFaults: { crosstalkEnabled: true },
+          seccSdpEnabled: true,
+          seccSdpFaults: { dropSdpResOnce: true },
+          seccV2gEnabled: true,
+          vehicleCanBusEnabled: true,
+          bmsStatusPatch: {
+            dcRelayState: 0,
+            packVoltage01V: 3800,
+            targetVoltage01V: 4000,
+            maxChargeCurrent01A: 800,
+          },
+          evccInletMode: true,
+          evState: 'B',
+          evseCpDutyPermille: 50,
+          ppState: '32A',
+          tempC: 30,
+          diodeShort: false,
+          inletLockStall: false,
+        },
+        runCycles: 16_000_000,
+        observe: {
+          inletLocked: true,
+          s2SwitchOn: true,
+          faultLedOn: false,
+          plcLinkUp: true,
+          seccV2gPhase: 'CURRENT_DEMAND',
+          seccV2gPrematureDcRelayClose: false,
+          bmsDcRelayState: 1,
+        },
+      },
+    ],
+  },
+  makeCh8EmergencyLatchScenario(
+    4,
+    '충전 중 CAN-FD E2E 결함(AC 동결) 시 <50 ms 비상 차단 & 영구 Fault Latch',
+    'CurrentDemand 충전 중 BMS_Status(0x120) E2E Alive Counter 동결 시 50 ms 이내에 S2·DC 릴레이·TCP를 차단하고 결함 해제 후에도 영구 Fault Latch를 유지해야 합니다.',
+    { vehicleCanE2eFaults: { freezeAc: true, targetCanId: 0x120 } },
+    { vehicleCanE2eFaults: { freezeAc: false, targetCanId: 0x120 } },
+  ),
+  {
+    id: 5,
+    name: '<60V 언락 인터락: DC 컨택터 융착(≥60V 지속) 시 인렛 잠금 유지 & Fault Latch',
+    summary:
+      'WeldingDetection 중 DC 컨택터 융착으로 V_bus ≥ 60V가 지속되면 인렛 잠금을 절대 해제하지 않고(LOCKED 유지) FAULT_LED를 점등하며 영구 Fault Latch로 진입해야 합니다.',
+    manualSectionId: 'dc-welding-emergency-shutdown',
+    steps: [
+      makeCh8DcChargingStep({ dcContactorWeld: true }),
+      {
+        inputs: {
+          vcuStatusPatch: { chargePermission: false },
+        },
+        runCycles: 25_000_000,
+        observe: {
+          s2SwitchOn: false,
+          bmsDcRelayState: 0,
+          inletLocked: true,
+          faultLedOn: true,
+          seccV2gPrematureInletUnlock: false,
+          seccV2gTcpClosedCleanly: true,
+        },
+      },
+    ],
+  },
+];
+
 function makeB5BurstFrame(seq: number): { data: number[] } {
   const data = new Array<number>(60).fill(0);
   data[12] = 0x88;
@@ -3003,6 +3165,9 @@ export function getDefaultPhysicalScenarios(stageId: string): readonly PhysicalP
   }
   if (normalized === '8-3') {
     return STAGE_8_3_PHYSICAL_SCENARIOS;
+  }
+  if (normalized === 'ch8-cert') {
+    return STAGE_CH8_CERT_PHYSICAL_SCENARIOS;
   }
   return DEFAULT_CH3_PHYSICAL_SCENARIOS;
 }

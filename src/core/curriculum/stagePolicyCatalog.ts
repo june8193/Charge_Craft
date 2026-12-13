@@ -416,6 +416,17 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
     buildMode: 'makefile_ssot',
     verifyKind: 'makefile',
   }),
+  definePolicy({
+    id: 'ch8-cert',
+    chapterId: 'ch8',
+    rank: 39,
+    category: 'cert',
+    certLabel: 'Final EVCC Master Certified',
+    regressionGroup: 'ch8',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
 ];
 
 const STAGE_POLICY_MAP = new Map<string, StagePolicyDescriptor>(
