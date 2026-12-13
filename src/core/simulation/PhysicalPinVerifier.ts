@@ -8,8 +8,10 @@ import {
   TIM0_CR_PWM_EN,
   WDT_SR_EN,
 } from './MemoryMap';
+import { type CanFdFrame } from './Peripherals';
 import { SimulationSession, type SimulationSnapshot } from './SimulationSession';
 import {
+  corruptOneBitE2eFrame,
   encodeBmsStatusFrame,
   encodeObcStatusFrame,
   encodeVcuStatusFrame,
@@ -728,18 +730,9 @@ const STAGE_4_1_EVSE_SAFETY_SCENARIOS: readonly PhysicalPinScenario[] = [
   },
 ];
 
-function stampDbcRxFrame(
-  frame: ReturnType<typeof encodeVcuStatusFrame>,
-  aliveCounter: number,
-) {
+function stampDbcRxFrame(frame: CanFdFrame, aliveCounter: number): CanFdFrame {
   const dataId = getVehicleCanDataId(frame.id) ?? 0;
   return stampE2eProfile5Frame(frame, aliveCounter, dataId);
-}
-
-function corruptOneBit(frame: ReturnType<typeof encodeVcuStatusFrame>) {
-  const data = new Uint8Array(frame.data);
-  data[data.length - 1] = (data[data.length - 1] ?? 0) ^ 0x01;
-  return { ...frame, data };
 }
 
 const STAGE_4_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
@@ -1294,7 +1287,7 @@ const STAGE_4_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
         inputs: {
           canRxFrames: [
             // 1-bit corrupted GearPos=3(D) frame with AC=11 -> must be discarded!
-            corruptOneBit(
+            corruptOneBitE2eFrame(
               stampDbcRxFrame(encodeVcuStatusFrame({ gearPos: 3, chargePermission: false, vehicleSpeed01Kph: 0 }), 11),
             ),
           ],

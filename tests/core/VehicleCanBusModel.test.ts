@@ -333,4 +333,32 @@ describe('VehicleCanBusModel (VCU/BMS/OBC DBC Matrix)', () => {
       freezeAc: true,
     });
   });
+
+  it('rejects E2E-invalid 0x210 EVCC_OBC_Cmd frames in handleEvccTxFrame when enforceEvccRxE2e is enabled', () => {
+    const bus = new VehicleCanBusModel();
+    bus.setEnforceEvccRxE2e(true);
+
+    const validData = new Uint8Array(12);
+    validData[3] = 0x01; // ObcEnable=1
+    validData[4] = 0xa0; // 160 = 16.0A
+    const validFrame = stampE2eProfile5Frame(
+      { id: VEHICLE_CAN_ID_EVCC_OBC_CMD, dlc: 9, fdf: true, brs: true, data: validData },
+      0,
+      0x2101,
+    );
+    bus.handleEvccTxFrame(validFrame);
+    expect(bus.getState().evccObcCmd).toEqual({ obcEnable: true, maxAcCurrent01A: 160 });
+
+    // Corrupted CRC frame with ObcEnable=0 must be rejected
+    const badData = new Uint8Array(12);
+    badData[3] = 0x00;
+    const badFrame = stampE2eProfile5Frame(
+      { id: VEHICLE_CAN_ID_EVCC_OBC_CMD, dlc: 9, fdf: true, brs: true, data: badData },
+      1,
+      0x2101,
+    );
+    badFrame.data[0] ^= 0x01;
+    bus.handleEvccTxFrame(badFrame);
+    expect(bus.getState().evccObcCmd).toEqual({ obcEnable: true, maxAcCurrent01A: 160 });
+  });
 });

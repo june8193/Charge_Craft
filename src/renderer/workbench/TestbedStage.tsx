@@ -30,6 +30,15 @@ import {
 const VCU_GEAR_LABELS = ['P', 'R', 'N', 'D'] as const;
 const BMS_RELAY_LABELS = ['OPEN', 'CLOSED', 'WELDED'] as const;
 const OBC_STATE_LABELS = ['OFF', 'READY', 'CHARGING', 'FAULT'] as const;
+const E2E_FAULT_CONTROLS: readonly {
+  key: 'corruptCrc' | 'freezeAc' | 'dropFrames';
+  label: string;
+  testId: string;
+}[] = [
+  { key: 'corruptCrc', label: 'E2E CRC Corrupt', testId: 'testbed-e2e-crc-toggle' },
+  { key: 'freezeAc', label: 'E2E AC Freeze', testId: 'testbed-e2e-ac-freeze-toggle' },
+  { key: 'dropFrames', label: 'E2E Frame Drop', testId: 'testbed-e2e-drop-toggle' },
+];
 
 function formatSignedDeci(value: number, unit: string): string {
   return `${(value / 10).toFixed(1)}${unit}`;
@@ -824,39 +833,21 @@ export function TestbedStage({
                 </div>
               </div>
               <div className="cc-preset-buttons" data-testid="testbed-e2e-fault-controls">
-                <button
-                  type="button"
-                  className={`cc-preset-btn ${vehicleCan.e2eFaults?.corruptCrc ? 'is-active' : ''}`}
-                  data-testid="testbed-e2e-crc-toggle"
-                  aria-pressed={Boolean(vehicleCan.e2eFaults?.corruptCrc)}
-                  onClick={() =>
-                    onSetVehicleCanE2eFaults?.({ corruptCrc: !vehicleCan.e2eFaults?.corruptCrc })
-                  }
-                >
-                  E2E CRC Corrupt: {vehicleCan.e2eFaults?.corruptCrc ? 'ON' : 'OFF'}
-                </button>
-                <button
-                  type="button"
-                  className={`cc-preset-btn ${vehicleCan.e2eFaults?.freezeAc ? 'is-active' : ''}`}
-                  data-testid="testbed-e2e-ac-freeze-toggle"
-                  aria-pressed={Boolean(vehicleCan.e2eFaults?.freezeAc)}
-                  onClick={() =>
-                    onSetVehicleCanE2eFaults?.({ freezeAc: !vehicleCan.e2eFaults?.freezeAc })
-                  }
-                >
-                  E2E AC Freeze: {vehicleCan.e2eFaults?.freezeAc ? 'ON' : 'OFF'}
-                </button>
-                <button
-                  type="button"
-                  className={`cc-preset-btn ${vehicleCan.e2eFaults?.dropFrames ? 'is-active' : ''}`}
-                  data-testid="testbed-e2e-drop-toggle"
-                  aria-pressed={Boolean(vehicleCan.e2eFaults?.dropFrames)}
-                  onClick={() =>
-                    onSetVehicleCanE2eFaults?.({ dropFrames: !vehicleCan.e2eFaults?.dropFrames })
-                  }
-                >
-                  E2E Frame Drop: {vehicleCan.e2eFaults?.dropFrames ? 'ON' : 'OFF'}
-                </button>
+                {E2E_FAULT_CONTROLS.map((ctrl) => {
+                  const active = Boolean(vehicleCan.e2eFaults?.[ctrl.key]);
+                  return (
+                    <button
+                      key={ctrl.key}
+                      type="button"
+                      className={`cc-preset-btn ${active ? 'is-active' : ''}`}
+                      data-testid={ctrl.testId}
+                      aria-pressed={active}
+                      onClick={() => onSetVehicleCanE2eFaults?.({ [ctrl.key]: !active })}
+                    >
+                      {ctrl.label}: {active ? 'ON' : 'OFF'}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>

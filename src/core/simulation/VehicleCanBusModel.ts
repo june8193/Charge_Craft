@@ -72,6 +72,15 @@ export interface E2eVerificationResult {
   dataId: number;
 }
 
+export function corruptOneBitE2eFrame(frame: CanFdFrame): CanFdFrame {
+  if (frame.data.length <= 3) {
+    return frame;
+  }
+  const corrupted = new Uint8Array(frame.data);
+  corrupted[corrupted.length - 1] = (corrupted[corrupted.length - 1] ?? 0) ^ 0x01;
+  return { ...frame, data: corrupted };
+}
+
 export function verifyE2eProfile5Frame(frame: CanFdFrame): E2eVerificationResult | null {
   const dataId = getVehicleCanDataId(frame.id);
   if (dataId === null || frame.data.length < 3) {
@@ -294,8 +303,10 @@ export class VehicleCanBusModel {
   private next50MsCycle = 0;
   private e2eFaults: VehicleCanE2eFaultConfig = {};
   private readonly txAliveCounters = new Map<number, number>();
+  private readonly rxAliveCounters = new Map<number, number>();
   private readonly lastTxCycleById = new Map<number, number>();
   private lastEvaluatedCycle = 0;
+  private enforceEvccRxE2e = false;
 
   reset(): void {
     this.state = createDefaultVehicleCanBusState();
@@ -303,8 +314,14 @@ export class VehicleCanBusModel {
     this.next50MsCycle = 0;
     this.e2eFaults = {};
     this.txAliveCounters.clear();
+    this.rxAliveCounters.clear();
     this.lastTxCycleById.clear();
     this.lastEvaluatedCycle = 0;
+    this.enforceEvccRxE2e = false;
+  }
+
+  setEnforceEvccRxE2e(enabled: boolean): void {
+    this.enforceEvccRxE2e = enabled;
   }
 
   getState(): VehicleCanBusState {
@@ -375,11 +392,8 @@ export class VehicleCanBusModel {
 
     const dataId = getVehicleCanDataId(canId);
     let framed = dataId !== null ? stampE2eProfile5Frame(baseFrame, nextAc, dataId) : baseFrame;
-    if (applies && this.e2eFaults.corruptCrc && framed.data.length > 3) {
-      const corrupted = new Uint8Array(framed.data);
-      // 1-bit payload corruption after CRC computation
-      corrupted[corrupted.length - 1] = (corrupted[corrupted.length - 1] ?? 0) ^ 0x01;
-      framed = { ...framed, data: corrupted };
+    if (applies && this.e2eFaults.corruptCrc) {
+      framed = corruptOneBitE2eFrame(framed);
     }
     return framed;
   }
@@ -436,6 +450,17 @@ export class VehicleCanBusModel {
 
   handleEvccTxFrame(frame: CanFdFrame): void {
     const id = frame.id & 0x7ff;
+    if (this.enforceEvccRxE2e) {
+      const verified = verifyE2eProfile5Frame(frame);
+      if (!verified || !verified.crcOk) {
+        return;
+      }
+      const prevAc = this.rxAliveCounters.get(id);
+      if (prevAc !== undefined && ((verified.aliveCounter - prevAc) & 0xff) !== 1) {
+        return;
+      }
+      this.rxAliveCounters.set(id, verified.aliveCounter);
+    }
     if (id === VEHICLE_CAN_ID_EVCC_OBC_CMD) {
       this.state.evccObcCmd = decodeEvccObcCmdFrame(frame);
     } else if (id === VEHICLE_CAN_ID_EVCC_BMS_CMD) {
