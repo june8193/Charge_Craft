@@ -29,6 +29,10 @@ UI layout, floating windows, overlays, controls, and interaction states are docu
 - **참조**: UI 수정·개선 지시를 해석할 때 먼저 `docs/ui-glossary.md`를 읽고 문서의 표준 용어(대표 용어)와 코드 매핑을 기준으로 작업합니다.
 - **자동 갱신**: `src/renderer/workbench/`에서 UI 컴포넌트·영역·화면 라벨·인터랙션 상태가 추가, 변경 또는 삭제되면 같은 작업 내에서 `docs/ui-glossary.md`도 함께 최신화합니다.
 
+### Curriculum & stage content
+
+스테이지 콘텐츠·매뉴얼·검증 시나리오를 추가하거나 수정한 뒤에는 `playtest-charge-craft` 스킬로 블라인드 인게임 자족성 검증을 완료해야 합니다.
+
 ## Windows Git Worktree 규칙
 
 - **정션(`mklink /J`) 생성 금지**: Git worktree에서 메인 레포의 `node_modules`나 `.toolchain`을 `mklink /J`(또는 `New-Item -ItemType Junction`)로 연결하지 않습니다. Windows Git의 `git worktree remove`가 정션 내부까지 재귀 삭제해 메인 레포의 파일이 전부 지워집니다.
