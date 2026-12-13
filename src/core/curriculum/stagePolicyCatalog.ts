@@ -28,6 +28,7 @@ export interface StagePolicyDescriptor {
   fpuAvailable: boolean;
   verifyKind: StageVerifyKind;
   enforceIncrementalMakefile: boolean;
+  requiredLinkSource: string | null;
   replaceStarterDemoMain: boolean;
 }
 
@@ -54,6 +55,7 @@ interface StagePolicySeed {
   fpuAvailable?: boolean;
   verifyKind?: StageVerifyKind;
   enforceIncrementalMakefile?: boolean;
+  requiredLinkSource?: string | null;
   replaceStarterDemoMain?: boolean;
 }
 
@@ -73,6 +75,7 @@ function definePolicy(seed: StagePolicySeed): StagePolicyDescriptor {
     fpuAvailable: seed.fpuAvailable ?? false,
     verifyKind: seed.verifyKind ?? 'harness',
     enforceIncrementalMakefile: seed.enforceIncrementalMakefile ?? false,
+    requiredLinkSource: seed.requiredLinkSource ?? null,
     replaceStarterDemoMain: seed.replaceStarterDemoMain ?? false,
   };
 }
@@ -184,6 +187,7 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
     overlayTier: 'ch2_contract',
     buildMode: 'makefile_ssot',
     verifyKind: 'makefile',
+    requiredLinkSource: 'src/b2_sram_lab.c',
   }),
   definePolicy({
     id: '3-2',
@@ -300,6 +304,7 @@ const DEFAULT_UNKNOWN_POLICY: StagePolicyDescriptor = {
   fpuAvailable: false,
   verifyKind: 'harness',
   enforceIncrementalMakefile: false,
+  requiredLinkSource: null,
   replaceStarterDemoMain: false,
 };
 

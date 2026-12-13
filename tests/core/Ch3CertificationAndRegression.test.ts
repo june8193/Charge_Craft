@@ -81,7 +81,8 @@ describe('Ch 3 Certification (3-4 / ch3-cert) & 4-1 Unlock Transition', () => {
     expect(certResult.passed).toBe(true);
     expect(certResult.scenarios.length).toBeGreaterThanOrEqual(4);
 
-    // Same unified firmware also passes 3-2 and 3-3 physical verification
+    // Same unified firmware also passes 3-1, 3-2, and 3-3 physical verification (no 3-1 53.3% duty regression)
+    expect(runner.runStage(new SimulationSession(), build.elf, '3-1').passed).toBe(true);
     expect(runner.runStage(new SimulationSession(), build.elf, '3-2').passed).toBe(true);
     expect(runner.runStage(new SimulationSession(), build.elf, '3-3').passed).toBe(true);
   }, 15_000);

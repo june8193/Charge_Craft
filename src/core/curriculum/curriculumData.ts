@@ -2231,6 +2231,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
   '3-1': {
     id: '3-1',
     chapterId: 'ch3',
+    scenarioRev: 2,
     title: '3-1. Makefile 첫 출항 & Stale .o 버그',
     initialEditorFile: 'include/make_lab.h',
     starterFiles: STAGE_3_1_STARTER_FILES,
@@ -2241,7 +2242,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       bullets: [
         'Makefile 레시피 선행 Tab(\\t)과 패턴 규칙(build/%.o: %.c) 점검',
         'build/src/make_lab.o: include/make_lab.h 의존성 추가로 stale .o 방지',
-        'MAKE_LAB_PWM_DUTY_PERMILLE(500u) 50% PWM 및 State C 코일 구동 검증',
+        'make_lab_get_duty_permille() 기반 TIM0 1 kHz PWM(50%) 및 STATUS_LED 점등 검증',
       ],
       goal: '헤더 변경이 즉시 재컴파일되는 Makefile SSOT를 구축해 3-2·3-3을 해금하세요.',
     },
@@ -2250,23 +2251,23 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       '',
       '// 1) include/make_lab.h의 MAKE_LAB_PWM_DUTY_PERMILLE를 500u(50% 듀티)로 갱신하고',
       '// 2) Makefile에 build/src/make_lab.o: include/make_lab.h 의존성을 추가하세요.',
-      '// 3) main()에서 TIM0 1 kHz PWM (CCR = make_lab_get_duty_permille()) 및 State C CONTACTOR_COIL을 구동하세요.',
+      '// 3) main()에서 TIM0 1 kHz PWM (CCR = make_lab_get_duty_permille()) 및 STATUS_LED를 구동하세요.',
     ].join('\n'),
     briefing: {
       context:
         'Build 4단계에 진입했습니다! 이제 루트 Makefile이 컴파일·링킹의 단일 진실의 원천(SSOT)입니다. 기존 사용자 파일을 덮어쓰지 않고 추가된 include/make_lab.h와 src/make_lab.c를 통해, .h 의존성 누락 시 .o가 Cached로 남아 발생하는 stale .o 버그를 직접 진단하고 해결하세요.',
       summary:
-        'Makefile에 패턴 규칙(build/%.o: %.c)과 헤더 의존성(build/src/make_lab.o: include/make_lab.h)을 올바르게 구성하고, 1 kHz 50% CP PWM 및 State C CONTACTOR_COIL 동작으로 Verify를 통과해 3-2와 3-3을 동시 해금하세요.',
+        'Makefile에 패턴 규칙(build/%.o: %.c)과 헤더 의존성(build/src/make_lab.o: include/make_lab.h)을 올바르게 구성하고, make_lab_get_duty_permille() 기반 1 kHz 50% PWM 및 STATUS_LED 점등으로 Verify를 통과해 3-2와 3-3을 동시 해금하세요.',
       constraints: [
         'Makefile 레시피 줄은 반드시 Tab(\\t)으로 시작해야 합니다.',
         '헤더(.h) 수정 시 해당 오브젝트(.o)가 Rebuilt되도록 Makefile에 헤더 선행 조건을 명시해야 합니다.',
-        '정식 _start -> main ELF가 TIM0 1 kHz 50% PWM(STATUS_LED ON) 및 State C CONTACTOR_COIL을 구동해야 합니다.',
+        '정식 _start -> main ELF가 TIM0 1 kHz 50% PWM(45~55% 범위) 및 STATUS_LED ON을 구동해야 합니다.',
       ],
     },
     checklist: [
       { id: 'make-tab', label: 'Makefile 문법 및 레시피 선행 Tab 규칙 준수' },
       { id: 'make-stale-o', label: 'include/make_lab.h 수정 시 build/src/make_lab.o Rebuilt 되도록 .h 의존성 추가' },
-      { id: 'verify-3-1', label: 'TIM0 1 kHz 50% PWM 및 State C 물리 핀 검증 통과 (3-2, 3-3 동시 해금)' },
+      { id: 'verify-3-1', label: 'make_lab_get_duty_permille() 기반 TIM0 1 kHz PWM 및 STATUS_LED 검증 통과 (3-2, 3-3 동시 해금)' },
     ],
     hints: [
       {

@@ -979,7 +979,10 @@ describe('Stage 2-5 Ch 2 Certification & Non-Blocking Regression Badge E2E', () 
 });
 
 function createCh2ClearedStageProgress(
-  overrides: Record<string, { status: 'cleared' | 'not_started'; clearedAt?: string }> = {},
+  overrides: Record<
+    string,
+    { status: 'cleared' | 'not_started'; clearedAt?: string; verifiedScenarioRev?: number }
+  > = {},
 ) {
   return {
     '1-2': { status: 'cleared' as const, clearedAt: '2026-11-24T00:00:00Z' },
@@ -1007,7 +1010,7 @@ describe('Stage 3-4 Ch 3 Certification & Non-Blocking Regression Badge E2E', () 
       ...initial,
       layout: { ...initial.layout, activeStageId: 'ch3-cert' },
       stageProgress: createCh2ClearedStageProgress({
-        '3-1': { status: 'cleared', clearedAt: '2026-11-24T00:10:00Z' },
+        '3-1': { status: 'cleared', clearedAt: '2026-11-24T00:10:00Z', verifiedScenarioRev: 2 },
         '3-2': { status: 'cleared', clearedAt: '2026-11-24T00:11:00Z' },
         '3-3': { status: 'cleared', clearedAt: '2026-11-24T00:12:00Z' },
       }),
@@ -1060,7 +1063,7 @@ describe('Stage 3-4 Ch 3 Certification & Non-Blocking Regression Badge E2E', () 
       ...initial,
       layout: { ...initial.layout, activeStageId: '3-3' },
       stageProgress: createCh2ClearedStageProgress({
-        '3-1': { status: 'cleared', clearedAt: '2026-11-24T00:09:30Z' },
+        '3-1': { status: 'cleared', clearedAt: '2026-11-24T00:09:30Z', verifiedScenarioRev: 2 },
         '3-2': { status: 'cleared', clearedAt: '2026-11-24T00:10:00Z' },
         '3-3': { status: 'not_started' },
       }),

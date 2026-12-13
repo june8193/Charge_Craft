@@ -160,6 +160,75 @@ describe('Ch 3 Diamond Tech Tree, 3-1 & B2 Curriculum, and Reference Manual', ()
     expect(verifyRes.passed).toBe(true);
   });
 
+  function createStage31Setup() {
+    const stage31 = registry.getStage('3-1')!;
+    const minimalMain = {
+      path: 'src/main.c',
+      content: [
+        '#include <mcu.h>',
+        '#include "make_lab.h"',
+        'int main(void) {',
+        '  GPIO->DIR = (1u << 0) | (1u << 1) | (1u << 2);',
+        '  GPIO->BSRR = (1u << 1);',
+        '  TIM0->PSC = 9u;',
+        '  TIM0->ARR = 1000u;',
+        '  TIM0->CCR = make_lab_get_duty_permille();',
+        '  TIM0->CR = (1u << 0) | (1u << 1);',
+        '  while (1) {}',
+        '  return 0;',
+        '}',
+      ].join('\n'),
+      mtimeSeq: 1,
+    };
+    const baseConfig = createDefaultBuildConfiguration([minimalMain]);
+    const injected = applyStageStarterFiles([minimalMain], baseConfig, stage31.starterFiles);
+    const ensured = ensureStage4Makefile(injected.playerFiles, '3-1', injected.buildConfig);
+    const withDep = ensured.playerFiles.map((f) =>
+      f.path === 'Makefile'
+        ? { ...f, content: `${f.content}\nbuild/src/make_lab.o: include/make_lab.h\n`, mtimeSeq: f.mtimeSeq + 1 }
+        : f,
+    );
+    return { stage31, buildConfig: injected.buildConfig, withDep };
+  }
+
+  it('3-1 focuses strictly on Makefile SSOT + 1kHz PWM/STATUS_LED without State C coil, increments scenarioRev, and rejects 25% starter duty', async () => {
+    expect(registry.getScenarioRev('3-1')).toBeGreaterThanOrEqual(2);
+
+    const { stage31, buildConfig, withDep } = createStage31Setup();
+    const stage31Text = [
+      ...(stage31.intro?.bullets ?? []),
+      stage31.functionStub,
+      stage31.briefing.summary,
+      ...stage31.briefing.constraints,
+      ...stage31.checklist.map((c) => c.label),
+    ].join('\n');
+    expect(stage31Text).not.toMatch(/State C|CONTACTOR_COIL/i);
+
+    const bridge = createInMemoryWorkspaceBridge(new NativeCompilerToolchain());
+
+    // Unedited starter make_lab.h (250u = 25% duty) must fail 3-1 verification
+    const starterBuild = await bridge.buildVerify(withDep, '3-1', buildConfig);
+    expect(starterBuild.ok).toBe(true);
+    if (starterBuild.ok) {
+      const starterVerify = new VerificationRunner().runStage(new SimulationSession(), starterBuild.elf, '3-1');
+      expect(starterVerify.passed).toBe(false);
+    }
+
+    // Updated make_lab.h (500u = 50% duty) must pass 3-1 verification without State C coil logic
+    const updatedFiles = withDep.map((f) =>
+      f.path === 'include/make_lab.h'
+        ? { ...f, content: f.content.replace('250u', '500u'), mtimeSeq: f.mtimeSeq + 1 }
+        : f,
+    );
+    const fixedBuild = await bridge.buildVerify(updatedFiles, '3-1', buildConfig);
+    expect(fixedBuild.ok).toBe(true);
+    if (!fixedBuild.ok) return;
+
+    const verifyRes = new VerificationRunner().runStage(new SimulationSession(), fixedBuild.elf, '3-1');
+    expect(verifyRes.passed).toBe(true);
+    expect(verifyRes.scenarios).toHaveLength(1);
+  });
+
   it('B2 reproduces ld.lld 64KB SRAM overflow diagnostic, exposes .elf memory map after optimization, and passes Verify', async () => {
     const stageB2 = registry.getStage('b2');
     expect(stageB2).toBeDefined();
@@ -221,6 +290,66 @@ describe('Ch 3 Diamond Tech Tree, 3-1 & B2 Curriculum, and Reference Manual', ()
     expect(okBuild.memoryMap.sections.map((s) => s.name)).toEqual(
       expect.arrayContaining(['.text', '.rodata', '.data', '.bss']),
     );
+
+    const verifyRes = new VerificationRunner().runStage(new SimulationSession(), okBuild.elf, 'b2');
+    expect(verifyRes.passed).toBe(true);
+  });
+
+  it('B2 rejects unedited Verify when entered naturally after 3-1 (existing Makefile lacks b2_sram_lab.o), then reproduces SRAM overflow once linked, and passes after optimization', async () => {
+    const stageB2 = registry.getStage('b2')!;
+
+    // 1. Player clears 3-1: Makefile is created with main.o and make_lab.o
+    const { buildConfig: cfg31, withDep } = createStage31Setup();
+    const cleared31Files = withDep.map((f) =>
+      f.path === 'include/make_lab.h'
+        ? { ...f, content: f.content.replace('250u', '500u'), mtimeSeq: f.mtimeSeq + 1 }
+        : f,
+    );
+
+    // 2. Player enters b2 naturally from Tech Tree: Makefile already exists, so b2_sram_lab.o is NOT in OBJS
+    const injB2 = applyStageStarterFiles(cleared31Files, cfg31, stageB2.starterFiles);
+    const ensB2 = ensureStage4Makefile(injB2.playerFiles, 'b2', injB2.buildConfig);
+    expect(ensB2.added).toBe(false);
+
+    const bridge = createInMemoryWorkspaceBridge(new NativeCompilerToolchain());
+
+    // Without editing Makefile or b2_sram_lab.h, Verify MUST NOT pass!
+    const uneditedBuild = await bridge.buildVerify(ensB2.playerFiles, 'b2', injB2.buildConfig);
+    expect(uneditedBuild.ok).toBe(false);
+    if (!uneditedBuild.ok) {
+      expect(uneditedBuild.failedStage).toBe('makefile');
+      expect(uneditedBuild.diagnostics[0].explanation).toContain('b2_sram_lab.o');
+    }
+
+    // 3. Player adds build/src/b2_sram_lab.o to Makefile OBJS -> observes 64KB SRAM Overflow
+    const linkedB2Files = ensB2.playerFiles.map((f) =>
+      f.path === 'Makefile'
+        ? {
+            ...f,
+            content: f.content.replace(
+              /^(OBJS\s*:?=\s*.*)$/m,
+              '$1 build/src/b2_sram_lab.o',
+            ),
+            mtimeSeq: f.mtimeSeq + 1,
+          }
+        : f,
+    );
+    const overflowBuild = await bridge.buildVerify(linkedB2Files, 'b2', injB2.buildConfig);
+    expect(overflowBuild.ok).toBe(false);
+    if (!overflowBuild.ok) {
+      expect(overflowBuild.failedStage).toBe('link');
+      expect(overflowBuild.diagnostics[0].explanation).toContain('SRAM');
+    }
+
+    // 4. Player optimizes B2_TRACE_CAP -> 256u -> Verify passes!
+    const optimizedFiles = linkedB2Files.map((f) =>
+      f.path === 'include/b2_sram_lab.h'
+        ? { ...f, content: f.content.replace('20480u', '256u'), mtimeSeq: f.mtimeSeq + 1 }
+        : f,
+    );
+    const okBuild = await bridge.buildVerify(optimizedFiles, 'b2', injB2.buildConfig);
+    expect(okBuild.ok).toBe(true);
+    if (!okBuild.ok) return;
 
     const verifyRes = new VerificationRunner().runStage(new SimulationSession(), okBuild.elf, 'b2');
     expect(verifyRes.passed).toBe(true);

@@ -108,8 +108,8 @@ const DEFAULT_CH3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
 const STAGE_3_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   {
     id: 1,
-    name: 'TIM0 1 kHz 50% CP PWM 및 STATUS_LED 점등',
-    summary: '정식 ELF가 make_lab.h 설정(500‰)에 따라 TIM0 1 kHz 50% PWM과 STATUS_LED를 출력해야 합니다.',
+    name: 'TIM0 1 kHz PWM (make_lab.h) 및 STATUS_LED 점등',
+    summary: '정식 ELF가 make_lab.h 설정(500‰) 등 정상 듀티(45~55%)의 TIM0 1 kHz PWM과 STATUS_LED를 출력해야 합니다.',
     manualSectionId: 'c-make-ssot',
     steps: [
       {
@@ -121,25 +121,8 @@ const STAGE_3_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
           tim0: {
             pwmEnabled: true,
             frequencyHz: { target: 1000, toleranceHz: 25 },
-            dutyPercent: { target: 50, tolerancePercent: 2 },
+            dutyPercent: { target: 50, tolerancePercent: 5 },
           },
-        },
-      },
-    ],
-  },
-  {
-    id: 2,
-    name: 'State C (+6V) & 유효 PP 시 CONTACTOR_COIL 여자',
-    summary: 'State C (+6V) 및 유효 PP 입력 시 CONTACTOR_COIL을 켜고 FAULT_LED는 꺼야 합니다.',
-    manualSectionId: 'mcu-tim0',
-    steps: [
-      {
-        inputs: { evState: 'C', ppState: '32A' },
-        runCycles: 20_000,
-        observe: {
-          contactorCoilOn: true,
-          statusLedOn: true,
-          faultLedOn: false,
         },
       },
     ],

@@ -773,6 +773,30 @@ export class BuildEngine {
     };
   }
 
+  private verifyRequiredLinkSource(
+    context: {
+      makefilePath: string;
+      objectSteps: readonly MakePlanStep[];
+      linkObjectPaths: readonly string[];
+    },
+    requiredSource: string,
+    stageLabel: string,
+  ): { ok: true; objStep: MakePlanStep } | { ok: false; error: BuildResult } {
+    const objStep = context.objectSteps.find((step) => step.prerequisites.includes(requiredSource));
+    if (!objStep || !context.linkObjectPaths.includes(objStep.target)) {
+      const expectedObj = requiredSource.replace(/^src\//, 'build/src/').replace(/\.c$/, '.o');
+      const moduleName = requiredSource.replace(/^.*\//, '').replace(/\.c$/, '');
+      const failure = createMakefileFailure(
+        context.makefilePath,
+        1,
+        `Missing ${moduleName} object rule or link prerequisite (${expectedObj})`,
+        `${stageLabel} Verify를 실행하려면 Makefile의 OBJS 및 빌드 규칙에 ${expectedObj} (${requiredSource})가 포함되어야 합니다.`,
+      );
+      return { ok: false, error: { ...failure, failedStage: 'makefile' } };
+    }
+    return { ok: true, objStep };
+  }
+
   /**
    * Builds the B3 cycle-benchmark verification harness using CFLAGS and module rules
    * extracted from the player's Makefile (without requiring edits to main.c).
@@ -788,7 +812,6 @@ export class BuildEngine {
     }
 
     const {
-      makefilePath,
       makefileContent,
       files,
       mtimeSeqs,
@@ -800,16 +823,15 @@ export class BuildEngine {
       effectiveConfig,
     } = prep;
 
-    const b3ObjStep = objectSteps.find((step) => step.prerequisites.includes('src/b3_filter_lab.c'));
-    if (!b3ObjStep || !linkObjectPaths.includes(b3ObjStep.target)) {
-      const failure = createMakefileFailure(
-        makefilePath,
-        1,
-        'Missing b3_filter_lab object rule or link prerequisite (build/src/b3_filter_lab.o)',
-        'B3 Verify를 실행하려면 Makefile의 OBJS 및 빌드 규칙에 build/src/b3_filter_lab.o (src/b3_filter_lab.c)가 포함되어야 합니다.',
-      );
-      return { ...failure, failedStage: 'makefile' };
+    const reqCheck = this.verifyRequiredLinkSource(
+      prep,
+      'src/b3_filter_lab.c',
+      'B3',
+    );
+    if (!reqCheck.ok) {
+      return reqCheck.error;
     }
+    const b3ObjStep = reqCheck.objStep;
 
     const { statuses } = evaluateIncrementalPlan(plan.steps, mtimeSeqs, { targets: {} });
     const targetFlags = getRv32TargetFlags(Boolean(flagOptions.useHwFpu));
@@ -859,6 +881,20 @@ export class BuildEngine {
       return this.buildB3VerifyFromMakefile(vfs, makefileOptions);
     }
     if (policy.buildMode === 'makefile_ssot') {
+      if (policy.requiredLinkSource) {
+        const prep = this.prepareMakefileBuildContext(vfs, makefileOptions);
+        if (!prep.ok) {
+          return prep.error;
+        }
+        const reqCheck = this.verifyRequiredLinkSource(
+          prep,
+          policy.requiredLinkSource,
+          policy.id.toUpperCase(),
+        );
+        if (!reqCheck.ok) {
+          return reqCheck.error;
+        }
+      }
       const res = await this.buildFromMakefile(vfs, makefileOptions);
       if (res.ok && policy.enforceIncrementalMakefile) {
         const ruleFailure = this.verifyStage31IncrementalRules(vfs);
