@@ -492,7 +492,7 @@ describe('SeccV2gModel (ISO 15118-2 EIM Responder)', () => {
     secc.handleEvccTcpPayload(wrapV2gtp(cdReq), 1500);
 
     // Hot relay open while current >= 5A
-    secc.evaluatePowerTeardown(true);
+    secc.evaluatePowerTeardown();
     expect(secc.getState().hotRelayOpen).toBe(true);
 
     const pdStop = makeReq(V2G_MSG_POWER_DELIVERY_REQ, 14);

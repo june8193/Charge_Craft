@@ -333,8 +333,7 @@ export class SeccV2gModel {
     }
   }
 
-  evaluatePowerTeardown(openingPowerPath: boolean): void {
-    if (!openingPowerPath) return;
+  evaluatePowerTeardown(): void {
     if (
       (this.phase === 'POWER_DELIVERY_STARTED' ||
         this.phase === 'CURRENT_DEMAND' ||
@@ -371,13 +370,17 @@ export class SeccV2gModel {
     if (this.phase === 'POWER_DELIVERY_STOPPED' && this.dcBusCurrentA > 0) {
       this.dcBusCurrentA = Math.max(0, this.dcBusCurrentA - steps * 25);
     } else if (this.phase === 'WELDING_DETECTION') {
-      if (this.faults.dcContactorWeld) {
-        this.dcBusVoltageV = Math.max(300, this.dcBusVoltageV);
-      } else if (this.dcBusVoltageV > 0) {
-        this.dcBusVoltageV = Math.max(0, this.dcBusVoltageV - steps * 80);
-      }
+      this.applyWeldingDetectionBus(steps);
     }
     this.lastDynamicTickCycle += steps * stepCycles;
+  }
+
+  private applyWeldingDetectionBus(steps: number): void {
+    if (this.faults.dcContactorWeld) {
+      this.dcBusVoltageV = Math.max(300, this.dcBusVoltageV);
+    } else if (steps > 0 && this.dcBusVoltageV > 0) {
+      this.dcBusVoltageV = Math.max(0, this.dcBusVoltageV - steps * 80);
+    }
   }
 
   getState(): SeccV2gState {
@@ -747,9 +750,7 @@ export class SeccV2gModel {
             this.phase = 'WELDING_DETECTION';
             this.lastDynamicTickCycle = cycle;
           }
-          if (this.faults.dcContactorWeld) {
-            this.dcBusVoltageV = Math.max(300, this.dcBusVoltageV);
-          }
+          this.applyWeldingDetectionBus(0);
         }
         const out = this.buildDcPowerResponseHeader(V2G_MSG_WELDING_DETECTION_RES, 15, rc);
         putU16Be(out, 13, this.dcBusVoltageV);

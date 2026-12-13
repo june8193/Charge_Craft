@@ -414,7 +414,7 @@ export class SimulationSession {
       const lockCmdOn = Boolean(pins.inletLockCmdOn);
       if (this.seccV2gEnabled) {
         if (this.lastS2SwitchOn && !s2On) {
-          this.seccV2g.evaluatePowerTeardown(true);
+          this.seccV2g.evaluatePowerTeardown();
         }
         if (this.lastInletLockCmdOn && !lockCmdOn) {
           this.seccV2g.evaluateInletUnlock();
@@ -450,7 +450,7 @@ export class SimulationSession {
             this.seccV2g.evaluateDcRelayClose(canState.bms.packVoltage01V / 10);
           }
           if (!wasRelayOpen && canState.evccBmsCmd && !canState.evccBmsCmd.dcRelayReq) {
-            this.seccV2g.evaluatePowerTeardown(true);
+            this.seccV2g.evaluatePowerTeardown();
           }
         }
       }
@@ -678,9 +678,7 @@ export class SimulationSession {
     this.vehicleCanBus.reset();
     this.seccSlac.reset();
     this.seccSdp.reset();
-    this.seccV2g.reset();
-    this.lastS2SwitchOn = false;
-    this.lastInletLockCmdOn = false;
+    this.resetSeccV2gState();
     if (this.seccSlacEnabled) {
       this.peripherals.setPlcLinkUp(false);
     }
@@ -826,9 +824,7 @@ export class SimulationSession {
     this.seccSlacEnabled = enabled;
     this.seccSlac.reset();
     this.seccSdp.reset();
-    this.seccV2g.reset();
-    this.lastS2SwitchOn = false;
-    this.lastInletLockCmdOn = false;
+    this.resetSeccV2gState();
     this.peripherals.setPlcLinkUp(!enabled);
   }
 
@@ -847,9 +843,7 @@ export class SimulationSession {
   setSeccSdpEnabled(enabled: boolean): void {
     this.seccSdpEnabled = enabled;
     this.seccSdp.reset();
-    this.seccV2g.reset();
-    this.lastS2SwitchOn = false;
-    this.lastInletLockCmdOn = false;
+    this.resetSeccV2gState();
   }
 
   setSeccSdpFaults(patch: Partial<SeccSdpFaultConfig>): void {
@@ -862,9 +856,7 @@ export class SimulationSession {
 
   setSeccV2gEnabled(enabled: boolean): void {
     this.seccV2gEnabled = enabled;
-    this.seccV2g.reset();
-    this.lastS2SwitchOn = false;
-    this.lastInletLockCmdOn = false;
+    this.resetSeccV2gState();
   }
 
   setSeccV2gFaults(patch: Partial<SeccV2gFaultConfig>): void {
@@ -1469,6 +1461,12 @@ export class SimulationSession {
       result.push(this.buildWatchVariableEntry(sym, Array.from(bytes)));
     }
     return result;
+  }
+
+  private resetSeccV2gState(): void {
+    this.seccV2g.reset();
+    this.lastS2SwitchOn = false;
+    this.lastInletLockCmdOn = false;
   }
 
   private pumpSeccV2gResponses(): void {

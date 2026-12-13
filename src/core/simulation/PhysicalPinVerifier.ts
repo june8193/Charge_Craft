@@ -2725,6 +2725,43 @@ function makeCh8DcChargingStep(seccV2gFaults?: Partial<SeccV2gFaultConfig>): Phy
   };
 }
 
+function makeCh8EmergencyLatchScenario(
+  id: number,
+  name: string,
+  summary: string,
+  faultInputs: PhysicalPinInputState,
+  clearInputs: PhysicalPinInputState,
+): PhysicalPinScenario {
+  return {
+    id,
+    name,
+    summary,
+    manualSectionId: 'dc-welding-emergency-shutdown',
+    steps: [
+      makeCh8DcChargingStep(),
+      {
+        inputs: faultInputs,
+        runCycles: 500_000,
+        observe: {
+          s2SwitchOn: false,
+          bmsDcRelayState: 0,
+          faultLedOn: true,
+          seccV2gTcpClosedCleanly: true,
+        },
+      },
+      {
+        inputs: clearInputs,
+        runCycles: 1_000_000,
+        observe: {
+          s2SwitchOn: false,
+          bmsDcRelayState: 0,
+          faultLedOn: true,
+        },
+      },
+    ],
+  };
+}
+
 const STAGE_8_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   {
     id: 1,
@@ -2775,140 +2812,34 @@ const STAGE_8_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
       },
     ],
   },
-  {
-    id: 3,
-    name: '충전 중 CAN-FD E2E AC 동결 시 <50 ms 비상 차단 & 영구 Fault Latch',
-    summary:
-      'CurrentDemand 충전 중 BMS_Status(0x120) E2E Alive Counter가 동결되면 50 ms 이내에 S2·DC 릴레이·TCP를 차단하고 결함 해제 후에도 영구 Fault Latch를 유지해야 합니다.',
-    manualSectionId: 'dc-welding-emergency-shutdown',
-    steps: [
-      makeCh8DcChargingStep(),
-      {
-        inputs: {
-          vehicleCanE2eFaults: { freezeAc: true, targetCanId: 0x120 },
-        },
-        runCycles: 500_000,
-        observe: {
-          s2SwitchOn: false,
-          bmsDcRelayState: 0,
-          faultLedOn: true,
-          seccV2gTcpClosedCleanly: true,
-        },
-      },
-      {
-        inputs: {
-          vehicleCanE2eFaults: { freezeAc: false, targetCanId: 0x120 },
-        },
-        runCycles: 1_000_000,
-        observe: {
-          s2SwitchOn: false,
-          bmsDcRelayState: 0,
-          faultLedOn: true,
-        },
-      },
-    ],
-  },
-  {
-    id: 4,
-    name: '충전 중 CAN-FD E2E CRC 오류 시 <50 ms 비상 차단 & 영구 Fault Latch',
-    summary:
-      'CurrentDemand 충전 중 BMS_Status(0x120) E2E CRC 오류가 주입되면 50 ms 이내에 비상 차단하고 결함 해제 후에도 영구 Fault Latch를 유지해야 합니다.',
-    manualSectionId: 'dc-welding-emergency-shutdown',
-    steps: [
-      makeCh8DcChargingStep(),
-      {
-        inputs: {
-          vehicleCanE2eFaults: { corruptCrc: true, targetCanId: 0x120 },
-        },
-        runCycles: 500_000,
-        observe: {
-          s2SwitchOn: false,
-          bmsDcRelayState: 0,
-          faultLedOn: true,
-          seccV2gTcpClosedCleanly: true,
-        },
-      },
-      {
-        inputs: {
-          vehicleCanE2eFaults: { corruptCrc: false, targetCanId: 0x120 },
-        },
-        runCycles: 1_000_000,
-        observe: {
-          s2SwitchOn: false,
-          bmsDcRelayState: 0,
-          faultLedOn: true,
-        },
-      },
-    ],
-  },
-  {
-    id: 5,
-    name: '충전 중 CP 상실 시 <50 ms 비상 차단 & 영구 Fault Latch',
-    summary:
-      'CurrentDemand 충전 중 CP 신호가 상실(State A)되면 50 ms 이내에 비상 차단하고 CP 복구 후에도 영구 Fault Latch를 유지해야 합니다.',
-    manualSectionId: 'dc-welding-emergency-shutdown',
-    steps: [
-      makeCh8DcChargingStep(),
-      {
-        inputs: {
-          evState: 'A',
-          evseCpDutyPermille: 0,
-        },
-        runCycles: 500_000,
-        observe: {
-          s2SwitchOn: false,
-          bmsDcRelayState: 0,
-          faultLedOn: true,
-          seccV2gTcpClosedCleanly: true,
-        },
-      },
-      {
-        inputs: {
-          evState: 'B',
-          evseCpDutyPermille: 50,
-        },
-        runCycles: 1_000_000,
-        observe: {
-          s2SwitchOn: false,
-          bmsDcRelayState: 0,
-          faultLedOn: true,
-        },
-      },
-    ],
-  },
-  {
-    id: 6,
-    name: '충전 중 인렛 과온도(>85°C) 시 <50 ms 비상 차단 & 영구 Fault Latch',
-    summary:
-      'CurrentDemand 충전 중 인렛 온도가 85°C를 초과하면 50 ms 이내에 비상 차단하고 온도 정상화 후에도 영구 Fault Latch를 유지해야 합니다.',
-    manualSectionId: 'dc-welding-emergency-shutdown',
-    steps: [
-      makeCh8DcChargingStep(),
-      {
-        inputs: {
-          tempC: 92,
-        },
-        runCycles: 500_000,
-        observe: {
-          s2SwitchOn: false,
-          bmsDcRelayState: 0,
-          faultLedOn: true,
-          seccV2gTcpClosedCleanly: true,
-        },
-      },
-      {
-        inputs: {
-          tempC: 30,
-        },
-        runCycles: 1_000_000,
-        observe: {
-          s2SwitchOn: false,
-          bmsDcRelayState: 0,
-          faultLedOn: true,
-        },
-      },
-    ],
-  },
+  makeCh8EmergencyLatchScenario(
+    3,
+    '충전 중 CAN-FD E2E AC 동결 시 <50 ms 비상 차단 & 영구 Fault Latch',
+    'CurrentDemand 충전 중 BMS_Status(0x120) E2E Alive Counter가 동결되면 50 ms 이내에 S2·DC 릴레이·TCP를 차단하고 결함 해제 후에도 영구 Fault Latch를 유지해야 합니다.',
+    { vehicleCanE2eFaults: { freezeAc: true, targetCanId: 0x120 } },
+    { vehicleCanE2eFaults: { freezeAc: false, targetCanId: 0x120 } },
+  ),
+  makeCh8EmergencyLatchScenario(
+    4,
+    '충전 중 CAN-FD E2E CRC 오류 시 <50 ms 비상 차단 & 영구 Fault Latch',
+    'CurrentDemand 충전 중 BMS_Status(0x120) E2E CRC 오류가 주입되면 50 ms 이내에 비상 차단하고 결함 해제 후에도 영구 Fault Latch를 유지해야 합니다.',
+    { vehicleCanE2eFaults: { corruptCrc: true, targetCanId: 0x120 } },
+    { vehicleCanE2eFaults: { corruptCrc: false, targetCanId: 0x120 } },
+  ),
+  makeCh8EmergencyLatchScenario(
+    5,
+    '충전 중 CP 상실 시 <50 ms 비상 차단 & 영구 Fault Latch',
+    'CurrentDemand 충전 중 CP 신호가 상실(State A)되면 50 ms 이내에 비상 차단하고 CP 복구 후에도 영구 Fault Latch를 유지해야 합니다.',
+    { evState: 'A', evseCpDutyPermille: 0 },
+    { evState: 'B', evseCpDutyPermille: 50 },
+  ),
+  makeCh8EmergencyLatchScenario(
+    6,
+    '충전 중 인렛 과온도(>85°C) 시 <50 ms 비상 차단 & 영구 Fault Latch',
+    'CurrentDemand 충전 중 인렛 온도가 85°C를 초과하면 50 ms 이내에 비상 차단하고 온도 정상화 후에도 영구 Fault Latch를 유지해야 합니다.',
+    { tempC: 92 },
+    { tempC: 30 },
+  ),
   makeCh6AcNonRegressionScenario(7, 'dc-welding-emergency-shutdown'),
 ];
 
