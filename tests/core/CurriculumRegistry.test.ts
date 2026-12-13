@@ -439,7 +439,8 @@ describe('CurriculumRegistry', () => {
     expect(registry.getManualSection('mcu-exti', '3-3')?.unlocked).toBe(false);
     expect(registry.getManualSection('mcu-wdt', '3-3')?.unlocked).toBe(false);
     expect(registry.getManualSection('iec-fault-latch', '3-3')?.unlocked).toBe(false);
-    expect(registry.getManualSection('iec-evse-state-machine', '4-3')?.unlocked).toBe(false);
+    expect(registry.getManualSection('evcc-safety-interlocks', '4-3')?.unlocked).toBe(false);
+    expect(registry.getManualSection('evcc-ac-sequence', '5-2')?.unlocked).toBe(false);
     expect(registry.getManualSection('c-safety-isr-wdt', '3-3')?.unlocked).toBe(false);
 
     // Parallel Ch 4 stages (4-1, 4-2, 4-3) unlock Ch 4 safety manual sections
@@ -935,7 +936,7 @@ describe('CurriculumRegistry', () => {
     expect(resolveStageInitialFilePath(stage11, [])).toBe('src/main.c');
   });
 
-  it('includes valid Mermaid stateDiagram-v2 diagrams on iec-cp-states, iec-fault-latch, and iec-evse-state-machine', () => {
+  it('includes valid Mermaid stateDiagram-v2 diagrams on iec-cp-states, iec-fault-latch, and evcc-safety-interlocks', () => {
     const targets: Array<{ sectionId: string; stageId: string; requiredTokens: string[] }> = [
       {
         sectionId: 'iec-cp-states',
@@ -948,9 +949,9 @@ describe('CurriculumRegistry', () => {
         requiredTokens: ['stateDiagram-v2', 'Tier1TempFault', 'Tier2FaultLatch'],
       },
       {
-        sectionId: 'iec-evse-state-machine',
+        sectionId: 'evcc-safety-interlocks',
         stageId: '5-1',
-        requiredTokens: ['stateDiagram-v2', 'StateA', 'StateB', 'StateC', 'StateF'],
+        requiredTokens: ['stateDiagram-v2', 'SafeIdle', 'Charging', 'EmergencyCut'],
       },
     ];
 

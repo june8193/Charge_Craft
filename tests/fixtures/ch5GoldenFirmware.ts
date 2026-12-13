@@ -279,10 +279,12 @@ void evcc_app_run(const EvccAppConfig *cfg) {
           lock_stalled = 1u;
         }
       } else {
-        if (cfg->clean_stop_unlock != 0u) {
+        /* Staged stop: ensure OBC 0A & S2_SWITCH OFF before unlocking inlet */
+        bool s2_still_on = (GPIO->OUT & (1u << 0)) != 0u;
+        if (cfg->clean_stop_unlock != 0u && !last_obc_en && !s2_still_on) {
           GPIO->BSRR = (1u << (16 + 3)); /* INLET_LOCK_CMD OFF */
+          lock_cmd_active = 0u;
         }
-        lock_cmd_active = 0u;
         lock_stalled = 0u;
         locked = 0u;
       }

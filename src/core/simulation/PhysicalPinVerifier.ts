@@ -1182,6 +1182,35 @@ function makeEvccVcuBmsFrames(
   ];
 }
 
+function makeEvccArmStep(
+  opts: {
+    ac?: number;
+    maxChargeCurrent01A?: number;
+    inletLockStall?: boolean;
+    observe?: PhysicalPinObservation;
+  } = {},
+): PhysicalPinStep {
+  return {
+    inputs: {
+      powerReset: true,
+      evccInletMode: true,
+      evState: 'B',
+      evseCpDutyPermille: 533,
+      ppState: '32A',
+      tempC: 30,
+      diodeShort: false,
+      inletLockStall: opts.inletLockStall ?? false,
+      canRxFrames: makeEvccVcuBmsFrames(opts.ac ?? 0, {
+        gearPos: 0,
+        chargePermission: true,
+        maxChargeCurrent01A: opts.maxChargeCurrent01A ?? 320,
+      }),
+    },
+    runCycles: opts.inletLockStall ? 600_000 : 350_000,
+    observe: opts.observe ?? { s2SwitchOn: true, faultLedOn: false },
+  };
+}
+
 const STAGE_5_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   {
     id: 1,
@@ -1190,19 +1219,7 @@ const STAGE_5_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
       '정상 충전 중 인렛 온도(ADC0 CH3)가 85 °C를 초과하면 100 ms(1,000,000 cycles) 이내에 S2_SWITCH를 개방하고 ObcEnable=0, 0 A를 송신해야 합니다.',
     manualSectionId: 'evcc-safety-interlocks',
     steps: [
-      {
-        inputs: {
-          powerReset: true,
-          evccInletMode: true,
-          evState: 'B',
-          evseCpDutyPermille: 533,
-          ppState: '32A',
-          tempC: 30,
-          diodeShort: false,
-          inletLockStall: false,
-          canRxFrames: makeEvccVcuBmsFrames(0, { gearPos: 0, chargePermission: true, maxChargeCurrent01A: 320 }),
-        },
-        runCycles: 350_000,
+      makeEvccArmStep({
         observe: {
           inletLocked: true,
           s2SwitchOn: true,
@@ -1211,7 +1228,7 @@ const STAGE_5_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
             { id: 0x210, dlc: 9, fdf: true, brs: true, dataSlice: { offset: 3, bytes: [1, 0x40, 0x01] }, e2eOk: true },
           ],
         },
-      },
+      }),
       {
         inputs: {
           tempC: 90,
@@ -1235,24 +1252,7 @@ const STAGE_5_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
       '충전 중 VCU GearPos가 P(0)를 벗어나거나 CP 파일럿이 상실되면 100 ms 이내에 S2_SWITCH를 개방하고 ObcEnable=0을 송신해야 합니다.',
     manualSectionId: 'evcc-safety-interlocks',
     steps: [
-      {
-        inputs: {
-          powerReset: true,
-          evccInletMode: true,
-          evState: 'B',
-          evseCpDutyPermille: 533,
-          ppState: '32A',
-          tempC: 30,
-          diodeShort: false,
-          inletLockStall: false,
-          canRxFrames: makeEvccVcuBmsFrames(0, { gearPos: 0, chargePermission: true, maxChargeCurrent01A: 320 }),
-        },
-        runCycles: 350_000,
-        observe: {
-          s2SwitchOn: true,
-          faultLedOn: false,
-        },
-      },
+      makeEvccArmStep(),
       {
         inputs: {
           canRxFrames: makeEvccVcuBmsFrames(1, { gearPos: 3, chargePermission: true, maxChargeCurrent01A: 320 }),
@@ -1266,22 +1266,7 @@ const STAGE_5_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
           ],
         },
       },
-      {
-        inputs: {
-          powerReset: true,
-          evccInletMode: true,
-          evState: 'B',
-          evseCpDutyPermille: 533,
-          ppState: '32A',
-          tempC: 30,
-          canRxFrames: makeEvccVcuBmsFrames(0, { gearPos: 0, chargePermission: true, maxChargeCurrent01A: 320 }),
-        },
-        runCycles: 350_000,
-        observe: {
-          s2SwitchOn: true,
-          faultLedOn: false,
-        },
-      },
+      makeEvccArmStep(),
       {
         inputs: {
           evState: 'A',
@@ -1403,19 +1388,8 @@ const STAGE_5_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
       'INLET_LOCK_FB가 40 ms 이상 체결되지 않는 잠금 구속(Stall) 상태에서 S2_SWITCH를 켜지 않고 ObcEnable=0을 유지해야 합니다.',
     manualSectionId: 'evcc-ac-sequence',
     steps: [
-      {
-        inputs: {
-          powerReset: true,
-          evccInletMode: true,
-          evState: 'B',
-          evseCpDutyPermille: 533,
-          ppState: '32A',
-          tempC: 30,
-          diodeShort: false,
-          inletLockStall: true,
-          canRxFrames: makeEvccVcuBmsFrames(0, { gearPos: 0, chargePermission: true, maxChargeCurrent01A: 320 }),
-        },
-        runCycles: 600_000,
+      makeEvccArmStep({
+        inletLockStall: true,
         observe: {
           inletLocked: false,
           s2SwitchOn: false,
@@ -1424,16 +1398,16 @@ const STAGE_5_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
             { id: 0x210, dlc: 9, fdf: true, brs: true, dataSlice: { offset: 3, bytes: [0, 0x00, 0x00] }, e2eOk: true },
           ],
         },
-      },
+      }),
     ],
   },
 ];
 
 const STAGE_5_4_E2E_FAULT_SCENARIO: PhysicalPinScenario = {
   id: 7,
-  name: '[누적 Ch 4 E2E] CRC 1비트 오염 폐기 및 연속 AC 동결 Failsafe S2·OBC 차단',
+  name: '[누적 Ch 4 E2E] CRC 오염 폐기, 연속 AC 동결, >100 ms Rx 타임아웃 & Bus-Off Failsafe 차단',
   summary:
-    'AC 충전 중 CRC 1비트 오염 VCU 프레임은 폐기해 충전을 유지하고, 연속 AC 동결(ΔAC==0) 발생 시 즉시 S2_SWITCH 개방 및 OBC 0 A로 차단해야 합니다.',
+    'AC 충전 중 CRC 1비트 오염 VCU 프레임은 폐기해 충전을 유지하고, 연속 AC 동결(ΔAC==0)·>100 ms Rx 타임아웃·CAN0 Bus-Off 발생 시 즉시 S2_SWITCH 개방 및 OBC 0 A로 차단해야 합니다.',
   manualSectionId: 'e2e-profile-5',
   steps: [
     {
@@ -1488,6 +1462,44 @@ const STAGE_5_4_E2E_FAULT_SCENARIO: PhysicalPinScenario = {
         canTxContains: [
           { id: 0x210, dlc: 9, fdf: true, brs: true, dataSlice: { offset: 3, bytes: [0, 0x00, 0x00] }, e2eOk: true },
         ],
+      },
+    },
+    {
+      inputs: { powerReset: true, evccInletMode: true, evState: 'B', evseCpDutyPermille: 533, ppState: '32A', tempC: 30 },
+      runCycles: 20_000,
+    },
+    {
+      inputs: { canRxFrames: makeEvccVcuBmsFrames(0, { gearPos: 0, chargePermission: true, maxChargeCurrent01A: 320 }) },
+      runCycles: 350_000,
+      observe: { s2SwitchOn: true, faultLedOn: false },
+    },
+    {
+      inputs: {},
+      runCycles: 1_100_000,
+      observe: {
+        s2SwitchOn: false,
+        faultLedOn: true,
+        canTxContains: [
+          { id: 0x210, dlc: 9, fdf: true, brs: true, dataSlice: { offset: 3, bytes: [0, 0x00, 0x00] }, e2eOk: true },
+        ],
+      },
+    },
+    {
+      inputs: { powerReset: true, evccInletMode: true, evState: 'B', evseCpDutyPermille: 533, ppState: '32A', tempC: 30 },
+      runCycles: 20_000,
+    },
+    {
+      inputs: { canRxFrames: makeEvccVcuBmsFrames(0, { gearPos: 0, chargePermission: true, maxChargeCurrent01A: 320 }) },
+      runCycles: 350_000,
+      observe: { s2SwitchOn: true, faultLedOn: false },
+    },
+    {
+      inputs: { canBusOff: true },
+      runCycles: 50_000,
+      observe: {
+        s2SwitchOn: false,
+        statusLedOn: false,
+        faultLedOn: true,
       },
     },
   ],
