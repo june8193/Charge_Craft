@@ -389,7 +389,9 @@ export class SimulationSession {
       const prev = this.lastCanE2eState.get(key);
       const deltaAc = prev ? computeE2eDeltaAc(verified.aliveCounter, prev.ac) : null;
       const timedOut = prev ? isE2eTimedOut(cycle, prev.cycle) : false;
-      this.lastCanE2eState.set(key, { ac: verified.aliveCounter, cycle });
+      if (verified.crcOk) {
+        this.lastCanE2eState.set(key, { ac: verified.aliveCounter, cycle });
+      }
       e2e = {
         crcOk: verified.crcOk,
         crcExpected: verified.crcExpected,
@@ -573,10 +575,6 @@ export class SimulationSession {
 
   setVehicleCanE2eFaults(patch: Partial<VehicleCanE2eFaultConfig>): void {
     this.vehicleCanBus.patchE2eFaults(patch);
-  }
-
-  getVehicleCanE2eFaults(): VehicleCanE2eFaultConfig {
-    return this.vehicleCanBus.getE2eFaults();
   }
 
   getVehicleCanState(): VehicleCanBusState {

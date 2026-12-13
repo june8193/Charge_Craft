@@ -356,7 +356,8 @@ export class VehicleCanBusModel {
       VEHICLE_CAN_ID_OBC_STATUS,
     ]) {
       const last = this.lastTxCycleById.get(canId);
-      if (last !== undefined && isE2eTimedOut(currentCycle, last)) {
+      const baseline = last ?? (this.e2eFaults.dropFrames && this.faultAppliesTo(canId) ? 0 : undefined);
+      if (baseline !== undefined && isE2eTimedOut(currentCycle, baseline)) {
         timedOut.push(canId);
       }
     }

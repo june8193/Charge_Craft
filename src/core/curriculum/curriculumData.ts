@@ -1725,12 +1725,14 @@ static inline int16_t decode_obc_temp_c(uint8_t raw) {
         '- 0x130 OBC_Status -> Data ID 0x1301 (Lo=0x01, Hi=0x13)\n' +
         '- 0x210 EVCC_OBC_Cmd -> Data ID 0x2101 (Lo=0x01, Hi=0x21)\n' +
         '- 0x220 EVCC_BMS_Cmd -> Data ID 0x2201 (Lo=0x01, Hi=0x22)',
-      '4) ΔAC 상태 판정 및 일시 오류 허용 vs Failsafe:\n' +
-        'ΔAC = (RxAC - LastAC) & 0xFF 로 계산합니다.\n' +
-        '- CRC FAIL: 해당 프레임은 즉시 폐기(LastAC 및 차량 상태 갱신 금지). 연속 CRC 오류 또는 타임아웃 시 Failsafe 진입.\n' +
-        '- ΔAC == 1 (첫 프레임 제외): 정상(OK), 연속 오류 카운터 초기화.\n' +
-        '- ΔAC == 0 (동결/중복) 또는 ΔAC > MaxDelta (예: MaxDelta = 2, 시퀀스 유실): 오류 카운터 증가. 일시 오류(1~2회)는 허용하되 연속 오류 >= 3회 시 Failsafe(ObcEnable=0, MaxAcCurrent=0, FAULT_LED ON) 진입.\n' +
-        '- Rx Timeout (> 100 ms 무수신): 두절 판정 후 즉시 Failsafe 진입.',
+      '4) ΔAC 상태 판정 표 및 일시 오류 허용 vs Failsafe (ΔAC = (RxAC - LastAC) & 0xFF):\n' +
+        '| 조건 | 상태 | 처리 규칙 |\n' +
+        '| :--- | :--- | :--- |\n' +
+        '| CRC FAIL | 무결성 오류 | 프레임 즉시 폐기(LastAC·상태 갱신 금지), 연속 오류 시 Failsafe |\n' +
+        '| ΔAC == 1 (또는 첫 프레임) | 정상 (OK) | 상태 갱신, 연속 오류 카운터 0 초기화 |\n' +
+        '| ΔAC == 0 | 동결/중복 (Repeated) | 오류 카운터 증가, 연속 >= 3회 시 Failsafe |\n' +
+        '| ΔAC > MaxDelta (2) | 시퀀스 유실 (Wrong Seq) | 오류 카운터 증가, 연속 >= 3회 시 Failsafe |\n' +
+        '| Rx > 100 ms 무수신 | 타임아웃 (Timeout) | 버스 두절 판정 후 즉시 Failsafe (ObcEnable=0, FAULT_LED ON) |',
     ],
     mermaidDiagrams: [
       {
