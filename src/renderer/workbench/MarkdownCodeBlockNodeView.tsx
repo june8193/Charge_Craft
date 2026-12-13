@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
 import {
-  clampMermaidZoom,
-  MERMAID_ZOOM_STEP,
   MermaidDiagramView,
+  MermaidZoomControls,
   type DiagramPan,
 } from './MermaidDiagramView';
 
@@ -83,38 +82,11 @@ export function MarkdownCodeBlockNodeView({
               {isCodeOpen ? '코드 숨기기' : '코드 편집'}
             </button>
 
-            <div className="cc-mermaid-zoom-group" role="group" aria-label="다이어그램 줌 컨트롤">
-              <button
-                type="button"
-                className="cc-codeblock-btn"
-                data-testid="mermaid-zoom-out"
-                aria-label="축소"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => setZoom((prev) => clampMermaidZoom(prev - MERMAID_ZOOM_STEP))}
-              >
-                -
-              </button>
-              <button
-                type="button"
-                className="cc-codeblock-btn cc-mermaid-zoom-reset"
-                data-testid="mermaid-zoom-reset"
-                aria-label="뷰 리셋 (100%)"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={handleResetView}
-              >
-                {Math.round(zoom * 100)}%
-              </button>
-              <button
-                type="button"
-                className="cc-codeblock-btn"
-                data-testid="mermaid-zoom-in"
-                aria-label="확대"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => setZoom((prev) => clampMermaidZoom(prev + MERMAID_ZOOM_STEP))}
-              >
-                +
-              </button>
-            </div>
+            <MermaidZoomControls
+              zoom={zoom}
+              onZoomChange={setZoom}
+              onReset={handleResetView}
+            />
           </div>
         )}
       </div>

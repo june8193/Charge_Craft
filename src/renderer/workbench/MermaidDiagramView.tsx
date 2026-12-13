@@ -37,6 +37,51 @@ export function clampMermaidHeight(value: number): number {
   return Math.round(Math.min(MAX_MERMAID_HEIGHT, Math.max(MIN_MERMAID_HEIGHT, value)));
 }
 
+export function MermaidZoomControls({
+  zoom,
+  onZoomChange,
+  onReset,
+}: {
+  zoom: number;
+  onZoomChange: (nextZoom: number) => void;
+  onReset: () => void;
+}) {
+  return (
+    <div className="cc-mermaid-zoom-group" role="group" aria-label="다이어그램 줌 컨트롤">
+      <button
+        type="button"
+        className="cc-codeblock-btn"
+        data-testid="mermaid-zoom-out"
+        aria-label="축소"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => onZoomChange(clampMermaidZoom(zoom - MERMAID_ZOOM_STEP))}
+      >
+        -
+      </button>
+      <button
+        type="button"
+        className="cc-codeblock-btn cc-mermaid-zoom-reset"
+        data-testid="mermaid-zoom-reset"
+        aria-label="뷰 리셋 (100%)"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={onReset}
+      >
+        {Math.round(zoom * 100)}%
+      </button>
+      <button
+        type="button"
+        className="cc-codeblock-btn"
+        data-testid="mermaid-zoom-in"
+        aria-label="확대"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => onZoomChange(clampMermaidZoom(zoom + MERMAID_ZOOM_STEP))}
+      >
+        +
+      </button>
+    </div>
+  );
+}
+
 export function MermaidDiagramView({
   code,
   zoom,
