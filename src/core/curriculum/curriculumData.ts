@@ -2366,6 +2366,46 @@ frame[6] = (uint8_t)((exi_len >> 8) & 0xFFu);
 frame[7] = (uint8_t)(exi_len & 0xFFu);
 plc_tcp_send(frame, (uint32_t)(8 + exi_len));`,
       },
+      {
+        label: '<v2g_exi.h> 전체 열거형 · 구조체 · 인코더/디코더 시그니처',
+        code: `// 메시지 타입 & 응답 코드
+// v2g_msg_type_t: V2G_MSG_SUPPORTED_APP_PROTOCOL_REQ/RES (0x01/0x02),
+//   V2G_MSG_SESSION_SETUP_REQ/RES (0x10/0x11), V2G_MSG_SERVICE_DISCOVERY_REQ/RES (0x20/0x21),
+//   V2G_MSG_PAYMENT_SERVICE_SEL_REQ/RES (0x30/0x31), V2G_MSG_AUTHORIZATION_REQ/RES (0x40/0x41),
+//   V2G_MSG_CHARGE_PARAM_DISCOVERY_REQ/RES (0x50/0x51)
+// v2g_sap_response_code_t: V2G_SAP_RC_OK_NEGOTIATED(0), V2G_SAP_RC_OK_MINOR_DEVIATION(1), V2G_SAP_RC_FAILED_NO_NEG(2)
+// v2g_response_code_t: V2G_RC_OK(0), V2G_RC_OK_NEW_SESSION_ESTABLISHED(1), V2G_RC_OK_OLD_SESSION_JOINED(2), V2G_RC_FAILED(10)..
+// v2g_payment_option_t: V2G_PAYMENT_EIM(0), V2G_PAYMENT_PNC(1)
+// v2g_energy_transfer_mode_t: V2G_ETM_AC_SINGLE_PHASE(0), V2G_ETM_AC_THREE_PHASE(1), V2G_ETM_DC_CORE(2), V2G_ETM_DC_EXTENDED(3)
+// v2g_evse_processing_t: V2G_PROC_FINISHED(0), V2G_PROC_ONGOING(1)
+
+typedef struct { uint8_t protocol_count, version_major, version_minor, priority; uint32_t schema_id; } v2g_supported_app_protocol_req_t;
+typedef struct { uint8_t response_code, schema_id; } v2g_supported_app_protocol_res_t;
+typedef struct { uint8_t evcc_id[6]; } v2g_session_setup_req_t;
+typedef struct { uint8_t session_id[8], response_code, evse_id_len; char evse_id[16]; } v2g_session_setup_res_t;
+typedef struct { uint8_t session_id[8], service_scope_present, service_category; } v2g_service_discovery_req_t;
+typedef struct { uint8_t session_id[8], response_code, payment_option_eim, payment_option_pnc; uint16_t charge_service_id; uint8_t free_service, supported_energy_transfer_mask; } v2g_service_discovery_res_t;
+typedef struct { uint8_t session_id[8], selected_payment_option; uint16_t selected_service_id; } v2g_payment_service_selection_req_t;
+typedef struct { uint8_t session_id[8], response_code; } v2g_payment_service_selection_res_t;
+typedef struct { uint8_t session_id[8], gen_challenge_present; } v2g_authorization_req_t;
+typedef struct { uint8_t session_id[8], response_code, evse_processing; } v2g_authorization_res_t;
+typedef struct { uint8_t session_id[8], requested_energy_transfer_mode; uint16_t ev_max_voltage_v, ev_max_current_a, ev_max_power_kw; } v2g_charge_parameter_discovery_req_t;
+typedef struct { uint8_t session_id[8], response_code, evse_processing; uint16_t evse_max_voltage_v, evse_max_current_a, evse_max_power_kw, evse_min_voltage_v, evse_min_current_a; } v2g_charge_parameter_discovery_res_t;
+
+int v2g_exi_decode_msg_type(const uint8_t *buf, uint32_t len, uint8_t *out_type);
+int v2g_exi_encode_supported_app_protocol_req(const v2g_supported_app_protocol_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_supported_app_protocol_res(const uint8_t *buf, uint32_t len, v2g_supported_app_protocol_res_t *out);
+int v2g_exi_encode_session_setup_req(const v2g_session_setup_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_session_setup_res(const uint8_t *buf, uint32_t len, v2g_session_setup_res_t *out);
+int v2g_exi_encode_service_discovery_req(const v2g_service_discovery_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_service_discovery_res(const uint8_t *buf, uint32_t len, v2g_service_discovery_res_t *out);
+int v2g_exi_encode_payment_service_selection_req(const v2g_payment_service_selection_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_payment_service_selection_res(const uint8_t *buf, uint32_t len, v2g_payment_service_selection_res_t *out);
+int v2g_exi_encode_authorization_req(const v2g_authorization_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_authorization_res(const uint8_t *buf, uint32_t len, v2g_authorization_res_t *out);
+int v2g_exi_encode_charge_parameter_discovery_req(const v2g_charge_parameter_discovery_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_charge_parameter_discovery_res(const uint8_t *buf, uint32_t len, v2g_charge_parameter_discovery_res_t *out);`,
+      },
     ],
   },
   {
