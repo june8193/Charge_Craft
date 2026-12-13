@@ -1011,7 +1011,7 @@ describe('Stage 3-4 Ch 3 Certification & Non-Blocking Regression Badge E2E', () 
       layout: { ...initial.layout, activeStageId: 'ch3-cert' },
       stageProgress: createCh2ClearedStageProgress({
         '3-1': { status: 'cleared', clearedAt: '2026-11-24T00:10:00Z', verifiedScenarioRev: 2 },
-        '3-2': { status: 'cleared', clearedAt: '2026-11-24T00:11:00Z' },
+        '3-2': { status: 'cleared', clearedAt: '2026-11-24T00:11:00Z', verifiedScenarioRev: 2 },
         '3-3': { status: 'cleared', clearedAt: '2026-11-24T00:12:00Z' },
       }),
       playerFiles,
@@ -1064,7 +1064,7 @@ describe('Stage 3-4 Ch 3 Certification & Non-Blocking Regression Badge E2E', () 
       layout: { ...initial.layout, activeStageId: '3-3' },
       stageProgress: createCh2ClearedStageProgress({
         '3-1': { status: 'cleared', clearedAt: '2026-11-24T00:09:30Z', verifiedScenarioRev: 2 },
-        '3-2': { status: 'cleared', clearedAt: '2026-11-24T00:10:00Z' },
+        '3-2': { status: 'cleared', clearedAt: '2026-11-24T00:10:00Z', verifiedScenarioRev: 2 },
         '3-3': { status: 'not_started' },
       }),
       playerFiles,

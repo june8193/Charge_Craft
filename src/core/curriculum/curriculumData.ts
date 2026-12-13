@@ -2354,6 +2354,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
   '3-2': {
     id: '3-2',
     chapterId: 'ch3',
+    scenarioRev: 2,
     title: '3-2. Control Pilot 프로토콜',
     starterFiles: {},
     defaultManualSectionId: 'iec-cp-states',
@@ -2475,6 +2476,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
   'ch3-cert': {
     id: 'ch3-cert',
     chapterId: 'ch3',
+    scenarioRev: 2,
     title: '3-4. Ch 3 Certification — CP·PP 연동 핸드셰이크',
     starterFiles: {},
     defaultManualSectionId: 'iec-cp-states',
@@ -2786,6 +2788,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
   'ch4-cert': {
     id: 'ch4-cert',
     chapterId: 'ch4',
+    scenarioRev: 2,
     title: '4-4. Ch 4 Certification — 안전 보호 완전체 스트레스 테스트',
     starterFiles: {},
     defaultManualSectionId: 'iec-fault-latch',

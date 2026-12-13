@@ -118,6 +118,52 @@ describe('Ch 3 Certification (3-4 / ch3-cert) & 4-1 Unlock Transition', () => {
     expect(noClampResult.passed).toBe(false);
   }, 15_000);
 
+  it('rejects fast-polling non-debounced firmware during 200us glitch window and increments ch3-cert scenarioRev', async () => {
+    const registry = new CurriculumRegistry();
+    expect(registry.getScenarioRev('ch3-cert')).toBeGreaterThanOrEqual(2);
+
+    const toolchain = new NativeCompilerToolchain();
+    const engine = new BuildEngine(toolchain);
+    const runner = new VerificationRunner();
+
+    const fastPollingNoDebounce = createCh3GoldenProject();
+    const origPilotC = fastPollingNoDebounce.playerFiles.find(
+      (f) => f.path === 'src/evse_pilot.c',
+    )!.content;
+    const targetBlockStart = origPilotC.indexOf('  while (TIM0->CNT < 60u');
+    expect(targetBlockStart).toBeGreaterThan(0);
+    const patchedPilotC = `${origPilotC.slice(0, targetBlockStart)}  uint32_t cnt = TIM0->CNT;
+  if (cnt >= 50u && cnt < 180u) {
+    int32_t pos_mv = read_cp_mv();
+    if (pp_invalid != 0u || (pos_mv < 5200 && pos_mv > -500) || (pos_mv > 6800 && pos_mv < 8200) || pos_mv > 12800) {
+      GPIO->BSRR = (1u << (16 + 0)) | (1u << 2);
+    } else if (pp_open == 0u && pos_mv >= 5200 && pos_mv <= 6800) {
+      GPIO->BSRR = (1u << 0) | (1u << (16 + 2));
+    } else {
+      GPIO->BSRR = (1u << (16 + 0)) | (1u << (16 + 2));
+    }
+  } else if (cnt >= 600u && cnt < 940u) {
+    if (read_cp_mv() >= -8000) {
+      GPIO->BSRR = (1u << (16 + 0)) | (1u << 2);
+    }
+  }
+}
+`;
+    const vfs = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('ch3-cert'),
+      playerFiles: fastPollingNoDebounce.playerFiles.map((f) =>
+        f.path === 'src/evse_pilot.c' ? { ...f, content: patchedPilotC, mtimeSeq: f.mtimeSeq + 1 } : f,
+      ),
+    });
+    const build = await engine.buildVerify(vfs, 'ch3-cert');
+    expect(build.ok).toBe(true);
+    if (!build.ok) return;
+
+    const result = runner.runStage(new SimulationSession(), build.elf, 'ch3-cert');
+    expect(result.passed).toBe(false);
+    expect(result.failedScenarioId).toBe(2);
+  }, 15_000);
+
   it('re-verifies cleared Ch 3 stages via physical pin seam and marks regressions non-blocking (excluding b2)', async () => {
     expect(CH3_GENERAL_STAGE_IDS).toEqual(['3-1', '3-2', '3-3']);
     expect(CH3_GENERAL_STAGE_IDS).not.toContain('b2');

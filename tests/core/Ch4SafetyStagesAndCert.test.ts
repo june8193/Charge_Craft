@@ -240,4 +240,38 @@ describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)
     );
     expect(recoveredProgress!['4-2']?.status).toBe('cleared');
   }, 20_000);
+
+  it('ch4-cert rejects firmware that permanently latches Tier 1 transient faults (e.g. D1 short) instead of clearing on State A, and increments scenarioRev', async () => {
+    const registry = new CurriculumRegistry();
+    expect(registry.getScenarioRev('ch4-cert')).toBeGreaterThanOrEqual(2);
+
+    const engine = new BuildEngine(new NativeCompilerToolchain());
+    const runner = new VerificationRunner();
+
+    const ch4Project = createCh4GoldenProject();
+    const origPilotC = ch4Project.playerFiles.find((f) => f.path === 'src/evse_pilot.c')!.content;
+    const buggyPilotC = origPilotC
+      .replace(
+        'static uint8_t g_fault_debounced = 0u;',
+        'static uint8_t g_fault_debounced = 0u;\nstatic uint8_t g_wrong_tier1_latch = 0u;',
+      )
+      .replace(
+        '  if (g_fault_debounced != 0u || pp_invalid != 0u) {\n    GPIO->BSRR = (1u << (16 + 0)) | (1u << 2); // COIL OFF, FAULT_LED ON\n    return;\n  }',
+        '  if (g_fault_debounced != 0u || pp_invalid != 0u) {\n    g_wrong_tier1_latch = 1u;\n  }\n  if (g_wrong_tier1_latch != 0u) {\n    GPIO->BSRR = (1u << (16 + 0)) | (1u << 2);\n    TIM0->CR = (1u << 0) | (1u << 4);\n    return;\n  }',
+      );
+    expect(buggyPilotC).not.toBe(origPilotC);
+
+    const buggyVfs = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('ch4-cert'),
+      playerFiles: ch4Project.playerFiles.map((f) =>
+        f.path === 'src/evse_pilot.c' ? { ...f, content: buggyPilotC, mtimeSeq: f.mtimeSeq + 1 } : f,
+      ),
+    });
+    const build = await engine.buildVerify(buggyVfs, 'ch4-cert');
+    expect(build.ok).toBe(true);
+    if (!build.ok) return;
+
+    const res = runner.runStage(new SimulationSession(), build.elf, 'ch4-cert');
+    expect(res.passed).toBe(false);
+  }, 20_000);
 });

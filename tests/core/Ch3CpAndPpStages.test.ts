@@ -305,6 +305,59 @@ describe('Ch 3 Stages 3-2 (Control Pilot) & 3-3 (Proximity Pilot) Curriculum & M
     expect(noDiodeRes.failedScenarioId).toBe(3);
   });
 
+  it('3-2 rejects fast-polling non-debounced firmware that trips on first glitch sample and recovers, and increments scenarioRev', async () => {
+    const registry = new CurriculumRegistry();
+    expect(registry.getScenarioRev('3-2')).toBeGreaterThanOrEqual(2);
+
+    const fastPollingNoDebounceMain = `#include <mcu.h>
+static int32_t read_cp_mv(void) {
+  ADC0->CR = 0u | (1u << 4);
+  while ((ADC0->SR & 1u) == 0u) {}
+  return ((int32_t)(ADC0->DR & 0x0FFFu) - 2048) * 8;
+}
+int main(void) {
+  GPIO->DIR = (1u << 0) | (1u << 1) | (1u << 2);
+  GPIO->BSRR = (1u << 1);
+  TIM0->PSC = 9u;
+  TIM0->ARR = 1000u;
+  TIM0->CCR = 533u;
+  TIM0->CR = (1u << 0) | (1u << 1);
+  while (1) {
+    uint32_t cnt = TIM0->CNT;
+    if (cnt >= 50u && cnt < 470u) {
+      int32_t pos_mv = read_cp_mv();
+      if (pos_mv >= 5200 && pos_mv <= 6800) {
+        GPIO->BSRR = (1u << 0) | (1u << (16 + 2));
+      } else if (pos_mv >= 8200 && pos_mv <= 12800) {
+        GPIO->BSRR = (1u << (16 + 0)) | (1u << (16 + 2));
+      } else {
+        GPIO->BSRR = (1u << (16 + 0)) | (1u << 2);
+      }
+    } else if (cnt >= 600u && cnt < 940u) {
+      if (read_cp_mv() >= -8000) {
+        GPIO->BSRR = (1u << (16 + 0)) | (1u << 2);
+      }
+    }
+  }
+  return 0;
+}
+`;
+    const sourceFiles = [
+      { path: 'src/main.c', content: fastPollingNoDebounceMain, mtimeSeq: 10 },
+    ];
+    const buildConfig = createDefaultBuildConfiguration(sourceFiles);
+    const vfs = new WorkspaceVfs({
+      overlayFiles: getSystemOverlayFilesForStage('3-2'),
+      playerFiles: [
+        ...sourceFiles,
+        { path: 'Makefile', content: createDefaultMakefile(buildConfig), mtimeSeq: 11 },
+      ],
+    });
+    const res = await buildAndVerifyStage(vfs, '3-2');
+    expect(res.passed).toBe(false);
+    expect(res.failedScenarioId).toBe(2);
+  });
+
   it('3-3 passes golden refactored PP firmware and rejects exceeding PP cable or EVSE rated current limits', async () => {
     // Golden 3-3 firmware: min(I_EVSE_rated=32A, I_PP_cable), rejects Open & Invalid
     const goldenRes = await buildAndVerifyStage(createPpVfs(1, 0), '3-3');

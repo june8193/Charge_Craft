@@ -217,7 +217,7 @@ const STAGE_3_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
           glitch: { mv: 0, durationCycles: 2_000 },
         },
         runCycles: 20_000,
-        observeWindowCycles: 18_000,
+        observeWindowCycles: 20_000,
         observe: {
           contactorCoilOn: true,
           faultLedOn: false,
@@ -423,7 +423,7 @@ const STAGE_3_4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
           glitch: { mv: 0, durationCycles: 2_000 },
         },
         runCycles: 20_000,
-        observeWindowCycles: 18_000,
+        observeWindowCycles: 20_000,
         observe: { contactorCoilOn: true, faultLedOn: false, tim0: expect1kHzPwm(33.3) },
       },
     ],
@@ -736,23 +736,6 @@ const STAGE_4_3_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   },
 ];
 
-const STAGE_4_4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
-  ...STAGE_3_4_PHYSICAL_SCENARIOS,
-  ...STAGE_4_1_PHYSICAL_SCENARIOS,
-  ...STAGE_4_2_PHYSICAL_SCENARIOS,
-  ...STAGE_4_3_PHYSICAL_SCENARIOS,
-].map((scenario, idx) => ({
-  ...scenario,
-  id: idx + 1,
-}));
-
-const PERMANENT_STATE_F_OBSERVE: PhysicalPinObservation = {
-  contactorCoilOn: false,
-  contactorClosed: false,
-  faultLedOn: true,
-  tim0: { pwmEnabled: false, dcLow: true },
-};
-
 function tier1FaultThenRecoverSteps(faultInputs: PhysicalPinInputState): PhysicalPinStep[] {
   return [
     {
@@ -777,6 +760,52 @@ function tier1FaultThenRecoverSteps(faultInputs: PhysicalPinInputState): Physica
     },
   ];
 }
+
+const TIER1_FAULT_RECOVERY_SCENARIO: PhysicalPinScenario = {
+  id: 1,
+  name: '1단계 일시 오류(D1 단락, 비규격 PP, +3V) 차단 및 State A(+12V) 복귀 재충전',
+  summary:
+    'State A↔B↔C 정상 충전 중 D1 단락, 비규격 PP, +3V 일시 오류 발생 시 즉시 차단 후 State A(+12V) 복귀 시 오류가 해제되어 재충전이 허용되어야 합니다.',
+  manualSectionId: 'iec-fault-latch',
+  steps: [
+    {
+      inputs: { powerReset: true, evState: 'A', ppState: '32A', diodeShort: false },
+      runCycles: 30_000,
+      observe: { contactorCoilOn: false, faultLedOn: false },
+    },
+    {
+      inputs: { evState: 'B', ppState: '32A' },
+      runCycles: 30_000,
+      observe: { contactorCoilOn: false, faultLedOn: false },
+    },
+    {
+      inputs: { evState: 'C', ppState: '32A' },
+      runCycles: 250_000,
+      observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
+    },
+    ...tier1FaultThenRecoverSteps({ evState: 'C', ppState: '32A', diodeShort: true }),
+    ...tier1FaultThenRecoverSteps({ evState: 'C', ppMv: 1000 }),
+    ...tier1FaultThenRecoverSteps({ evState: 'invalid_3v', ppState: '32A' }),
+  ],
+};
+
+const STAGE_4_4_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  ...STAGE_3_4_PHYSICAL_SCENARIOS,
+  ...STAGE_4_1_PHYSICAL_SCENARIOS,
+  ...STAGE_4_2_PHYSICAL_SCENARIOS,
+  ...STAGE_4_3_PHYSICAL_SCENARIOS,
+  TIER1_FAULT_RECOVERY_SCENARIO,
+].map((scenario, idx) => ({
+  ...scenario,
+  id: idx + 1,
+}));
+
+const PERMANENT_STATE_F_OBSERVE: PhysicalPinObservation = {
+  contactorCoilOn: false,
+  contactorClosed: false,
+  faultLedOn: true,
+  tim0: { pwmEnabled: false, dcLow: true },
+};
 
 function tier2LatchThroughReconnectSteps(
   armInputs: PhysicalPinInputState,
@@ -814,35 +843,7 @@ function tier2LatchThroughReconnectSteps(
   ];
 }
 
-const STAGE_5_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
-  {
-    id: 1,
-    name: '1단계 일시 오류(D1 단락, 비규격 PP, +3V) 차단 및 State A(+12V) 복귀 재충전',
-    summary:
-      'State A↔B↔C 정상 충전 중 D1 단락, 비규격 PP, +3V 일시 오류 발생 시 즉시 차단 후 State A(+12V) 복귀 시 오류가 해제되어 재충전이 허용되어야 합니다.',
-    manualSectionId: 'iec-fault-latch',
-    steps: [
-      {
-        inputs: { powerReset: true, evState: 'A', ppState: '32A', diodeShort: false },
-        runCycles: 30_000,
-        observe: { contactorCoilOn: false, faultLedOn: false },
-      },
-      {
-        inputs: { evState: 'B', ppState: '32A' },
-        runCycles: 30_000,
-        observe: { contactorCoilOn: false, faultLedOn: false },
-      },
-      {
-        inputs: { evState: 'C', ppState: '32A' },
-        runCycles: 250_000,
-        observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
-      },
-      ...tier1FaultThenRecoverSteps({ evState: 'C', ppState: '32A', diodeShort: true }),
-      ...tier1FaultThenRecoverSteps({ evState: 'C', ppMv: 1000 }),
-      ...tier1FaultThenRecoverSteps({ evState: 'invalid_3v', ppState: '32A' }),
-    ],
-  },
-  {
+const STAGE_5_1_TIER2_SCENARIO: PhysicalPinScenario = {
     id: 2,
     name: '2단계 치명적 결함(융착·RCD·과전류) 영구 State F(-12V) 래치 및 전원 리셋 해제',
     summary:
@@ -874,7 +875,11 @@ const STAGE_5_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
         observe: { contactorCoilOn: true, contactorClosed: true, faultLedOn: false },
       },
     ],
-  },
+};
+
+const STAGE_5_1_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
+  TIER1_FAULT_RECOVERY_SCENARIO,
+  STAGE_5_1_TIER2_SCENARIO,
 ];
 
 const STAGE_5_2_FINAL_STRESS_SCENARIOS: readonly PhysicalPinScenario[] = [
@@ -954,7 +959,7 @@ const STAGE_5_2_FINAL_STRESS_SCENARIOS: readonly PhysicalPinScenario[] = [
 
 const STAGE_5_2_PHYSICAL_SCENARIOS: readonly PhysicalPinScenario[] = [
   ...STAGE_4_4_PHYSICAL_SCENARIOS,
-  ...STAGE_5_1_PHYSICAL_SCENARIOS,
+  STAGE_5_1_TIER2_SCENARIO,
   ...STAGE_5_2_FINAL_STRESS_SCENARIOS,
 ].map((scenario, idx) => ({
   ...scenario,
