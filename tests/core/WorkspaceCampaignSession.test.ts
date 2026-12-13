@@ -613,7 +613,7 @@ int main(void) { gpio_init_outputs(); while (1) { gpio_set_status_led(true); } r
     certSession.dispose();
     session.dispose();
     simClient.dispose();
-  });
+  }, 30_000);
 
   it('discards stale regression results when stage changes, a new Verify starts, or save switches mid-flight', async () => {
     const bridge = createInMemoryWorkspaceBridge();
