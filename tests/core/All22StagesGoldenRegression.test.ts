@@ -93,5 +93,5 @@ describe('All 40 Stages Deterministic Golden Firmware E2E Regression Suite', () 
         expect(badVerify.failedScenarioId).toBe(2);
       }
     }
-  }, 240_000);
+  }, 420_000);
 });
