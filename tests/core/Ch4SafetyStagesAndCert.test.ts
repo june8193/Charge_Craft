@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { BuildEngine } from '../../src/core/build/BuildEngine';
-import type { IncrementalBuildCache } from '../../src/core/build/MakeSubsetRunner';
 import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
 import { SimulationSession } from '../../src/core/simulation/SimulationSession';
 import {
@@ -11,38 +10,17 @@ import {
 import { getSystemOverlayFilesForStage } from '../../src/core/starter/systemOverlay';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
-import {
-  createCh4GoldenProject,
-  createCh4MainC,
-  type Ch4GoldenOptions,
-} from '../fixtures/ch4GoldenFirmware';
+import { createCh4E2eGoldenProject } from '../fixtures/ch4GoldenFirmware';
 
-function createCh4Vfs(stageId: string, options?: Ch4GoldenOptions): WorkspaceVfs {
-  const { playerFiles } = createCh4GoldenProject(options);
+function createCh4E2eVfs(stageId: string, mutate?: (path: string, content: string) => string): WorkspaceVfs {
+  const { playerFiles } = createCh4E2eGoldenProject();
+  const updated = mutate
+    ? playerFiles.map((f) => ({ ...f, content: mutate(f.path, f.content) }))
+    : playerFiles;
   return new WorkspaceVfs({
     overlayFiles: getSystemOverlayFilesForStage(stageId),
-    playerFiles,
+    playerFiles: updated,
   });
-}
-
-async function assertCh4NegativeCasesFail(
-  engine: BuildEngine,
-  runner: VerificationRunner,
-  vfs: WorkspaceVfs,
-  cache: IncrementalBuildCache,
-  stageId: string,
-  cases: readonly Ch4GoldenOptions[],
-): Promise<void> {
-  for (const badOpts of cases) {
-    vfs.write('src/main.c', createCh4MainC(badOpts));
-    const badBuild = await engine.buildVerify(vfs, stageId, undefined, { cache });
-    expect(badBuild.ok).toBe(true);
-    if (!badBuild.ok) continue;
-    expect(badBuild.targetStatuses?.['build/src/evse_pilot.o']).toBe('Cached');
-    expect(badBuild.targetStatuses?.['build/src/evse_safety.o']).toBe('Cached');
-    expect(badBuild.targetStatuses?.['build/src/main.o']).toBe('Rebuilt');
-    expect(runner.runStage(new SimulationSession(), badBuild.elf, stageId).passed).toBe(false);
-  }
 }
 
 describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)', () => {
@@ -78,22 +56,27 @@ describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)
 
     const treeAfterCh3 = registry.getTechTree(afterCh3);
     const ch4AfterCh3 = treeAfterCh3.chapters.find((c) => c.id === 'ch4');
-    expect(ch4AfterCh3?.nodes.map((n) => n.id)).toEqual(['4-1', '4-2', '4-3', 'b3', 'ch4-cert']);
+    expect(ch4AfterCh3?.nodes.map((n) => n.id)).toEqual(['4-1', '4-2', 'b4', '4-3', 'b3', 'ch4-cert']);
     expect(ch4AfterCh3?.nodes.find((n) => n.id === '4-1')?.status).toBe('active');
     expect(ch4AfterCh3?.nodes.find((n) => n.id === '4-2')?.status).toBe('active');
     expect(ch4AfterCh3?.nodes.find((n) => n.id === '4-3')?.status).toBe('active');
+    expect(ch4AfterCh3?.nodes.find((n) => n.id === 'b4')?.status).toBe('locked');
     expect(ch4AfterCh3?.nodes.find((n) => n.id === 'b3')?.status).toBe('locked');
     expect(ch4AfterCh3?.nodes.find((n) => n.id === 'ch4-cert')?.status).toBe('locked');
 
-    // Clearing 4-2 unlocks optional bonus b3, while ch4-cert remains locked without 4-1 & 4-3
+    // Clearing 4-2 unlocks optional bonuses b3 & b4, while ch4-cert remains locked without 4-1 & 4-3
     const after42 = registry.withUnlockedDefaults({
       ...afterCh3,
       '4-2': { status: 'cleared' },
     });
     expect(after42.b3).toEqual({ status: 'not_started' });
+    expect(after42.b4).toEqual({ status: 'not_started' });
     const treeAfter42 = registry.getTechTree(after42);
     expect(
       treeAfter42.chapters.find((c) => c.id === 'ch4')?.nodes.find((n) => n.id === 'b3')?.status,
+    ).toBe('active');
+    expect(
+      treeAfter42.chapters.find((c) => c.id === 'ch4')?.nodes.find((n) => n.id === 'b4')?.status,
     ).toBe('active');
 
     // Partial completion (4-1 & 4-2 only) must keep ch4-cert locked
@@ -119,100 +102,60 @@ describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)
     const ch4CertNode = readyTree.chapters.find((c) => c.id === 'ch4')?.nodes.find((n) => n.id === 'ch4-cert');
     expect(ch4CertNode?.status).toBe('active');
     expect(ch4CertNode?.requires).not.toContain('b3');
+    expect(ch4CertNode?.requires).not.toContain('b4');
   });
 
-  it('4-1 verifies 100ms cutoff (with ~20ms mechanical delay) and relay weld permanent State F latch, rejecting missing weld/latch checks', async () => {
+  it('4-3 verifies AUTOSAR E2E Profile 5 CRC-16, AC wrapping, 1-bit corruption discard, and AC freeze/timeout failsafe', async () => {
     const engine = new BuildEngine(new NativeCompilerToolchain());
     const runner = new VerificationRunner();
-    const vfs = createCh4Vfs('4-1');
-    const cache: IncrementalBuildCache = { targets: {} };
 
-    const goldenBuild = await engine.buildVerify(vfs, '4-1', undefined, { cache });
-    expect(goldenBuild.ok).toBe(true);
-    if (!goldenBuild.ok) return;
-
-    const passRes = runner.runStage(new SimulationSession(), goldenBuild.elf, '4-1');
-    expect(passRes.passed).toBe(true);
-    expect(passRes.scenarios.length).toBeGreaterThanOrEqual(2);
-
-    await assertCh4NegativeCasesFail(engine, runner, vfs, cache, '4-1', [
-      { checkRelayWeld: 0 },
-      { latchPermanentFault: 0 },
-    ]);
-  });
-
-  it('4-2 verifies EXTI RCD immediate cutoff + permanent State F latch and ADC0 overcurrent/overtemp protection', async () => {
-    const engine = new BuildEngine(new NativeCompilerToolchain());
-    const runner = new VerificationRunner();
-    const vfs = createCh4Vfs('4-2');
-    const cache: IncrementalBuildCache = { targets: {} };
-
-    const goldenBuild = await engine.buildVerify(vfs, '4-2', undefined, { cache });
-    expect(goldenBuild.ok).toBe(true);
-    if (!goldenBuild.ok) return;
-
-    const passRes = runner.runStage(new SimulationSession(), goldenBuild.elf, '4-2');
-    expect(passRes.passed).toBe(true);
-    expect(passRes.scenarios.length).toBeGreaterThanOrEqual(3);
-
-    await assertCh4NegativeCasesFail(engine, runner, vfs, cache, '4-2', [
-      { enableExtiRcd: 0 },
-      { checkOvercurrent: 0 },
-      { checkOvertemp: 0 },
-    ]);
-  });
-
-  it('4-3 verifies WDT periodic kick during normal loop, hardware reset GPIO 0 on hang, and SYS->RST_SR safe state entry', async () => {
-    const engine = new BuildEngine(new NativeCompilerToolchain());
-    const runner = new VerificationRunner();
-    const vfs = createCh4Vfs('4-3');
-    const cache: IncrementalBuildCache = { targets: {} };
-
-    const goldenBuild = await engine.buildVerify(vfs, '4-3', undefined, { cache });
+    const goldenBuild = await engine.buildVerify(createCh4E2eVfs('4-3'), '4-3');
     expect(goldenBuild.ok).toBe(true);
     if (!goldenBuild.ok) return;
 
     const passRes = runner.runStage(new SimulationSession(), goldenBuild.elf, '4-3');
     expect(passRes.passed).toBe(true);
-    expect(passRes.scenarios.length).toBeGreaterThanOrEqual(2);
+    expect(passRes.scenarios.length).toBeGreaterThanOrEqual(3);
 
-    await assertCh4NegativeCasesFail(engine, runner, vfs, cache, '4-3', [
-      { enableWdt: 0 },
-      { checkWdtReset: 0 },
-    ]);
-  });
+    const badBuild = await engine.buildVerify(
+      createCh4E2eVfs('4-3', (path, content) =>
+        path === 'src/e2e.c'
+          ? content.replace('if (actual != expected) {', 'if (0) {')
+          : content,
+      ),
+      '4-3',
+    );
+    expect(badBuild.ok).toBe(true);
+    if (badBuild.ok) {
+      expect(runner.runStage(new SimulationSession(), badBuild.elf, '4-3').passed).toBe(false);
+    }
+  }, 15_000);
 
-  it('ch4-cert (4-4) passes cumulative Ch 3~4 stress suite with a single ELF and rejects any Ch 3 or Ch 4 safety regression', async () => {
+  it('ch4-cert (4-4) passes cumulative Ch 4 CAN-FD/DBC/E2E suite with a single ELF and rejects regressions', async () => {
     const engine = new BuildEngine(new NativeCompilerToolchain());
     const runner = new VerificationRunner();
-    const vfs = createCh4Vfs('ch4-cert');
-    const cache: IncrementalBuildCache = { targets: {} };
 
-    const goldenBuild = await engine.buildVerify(vfs, 'ch4-cert', undefined, { cache });
+    const goldenBuild = await engine.buildVerify(createCh4E2eVfs('ch4-cert'), 'ch4-cert');
     expect(goldenBuild.ok).toBe(true);
     if (!goldenBuild.ok) return;
 
     const certRes = runner.runStage(new SimulationSession(), goldenBuild.elf, 'ch4-cert');
     expect(certRes.passed).toBe(true);
-    expect(certRes.scenarios.length).toBeGreaterThanOrEqual(8);
+    expect(certRes.scenarios.length).toBeGreaterThanOrEqual(7);
 
-    // Same single ELF passes Ch 3 and Ch 4 stages
-    for (const stageId of ['3-2', '3-3', 'ch3-cert', '4-1', '4-2', '4-3']) {
-      expect(runner.runStage(new SimulationSession(), goldenBuild.elf, stageId).passed).toBe(true);
+    // Same single ELF passes 4-3
+    expect(runner.runStage(new SimulationSession(), goldenBuild.elf, '4-3').passed).toBe(true);
+
+    const badBuild = await engine.buildVerify(
+      createCh4E2eVfs('ch4-cert', (path, content) =>
+        path === 'src/dbc_matrix.c' ? content.replace(/- 40;/, '- 0;') : content,
+      ),
+      'ch4-cert',
+    );
+    expect(badBuild.ok).toBe(true);
+    if (badBuild.ok) {
+      expect(runner.runStage(new SimulationSession(), badBuild.elf, 'ch4-cert').passed).toBe(false);
     }
-
-    await assertCh4NegativeCasesFail(engine, runner, vfs, cache, 'ch4-cert', [
-      { checkDiode: 0 },
-      { enableDebounce: 0 },
-      { clampEvse: 0 },
-      { checkRelayWeld: 0 },
-      { enableExtiRcd: 0 },
-      { checkOvercurrent: 0 },
-      { checkOvertemp: 0 },
-      { enableWdt: 0 },
-      { checkWdtReset: 0 },
-      { latchPermanentFault: 0 },
-    ]);
   }, 90_000);
 
   it('re-verifies cleared Ch 4 stages via recheckCh4Stages and marks regressions non-blocking', async () => {
@@ -220,63 +163,48 @@ describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)
     expect(CH4_GENERAL_STAGE_IDS).not.toContain('b3');
 
     const engine = new BuildEngine(new NativeCompilerToolchain());
-    const cache: IncrementalBuildCache = { targets: {} };
-    const vfs = createCh4Vfs('4-2', { checkOvertemp: 0 });
+    const regressedVfs = createCh4E2eVfs('4-3', (path, content) =>
+      path === 'src/e2e.c'
+        ? content.replace(/crc16_update\(crc, \(uint8_t\)\(data_id & 0xFFu\)\);/, '')
+        : content,
+    );
     const regressedProgress = await recheckCh4Stages(
       '4-1',
       {
         '4-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
-        '4-2': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },
         '4-3': { status: 'cleared', clearedAt: '2026-11-24T00:02:00Z' },
       },
-      (stageId) => engine.buildVerify(vfs, stageId, undefined, { cache }),
+      (stageId) => engine.buildVerify(regressedVfs, stageId),
     );
 
     expect(regressedProgress).not.toBeNull();
-    expect(regressedProgress!['4-2']?.status).toBe('needs_reverify');
-    expect(regressedProgress!['4-1']?.status).toBe('cleared');
-    expect(regressedProgress!['4-3']?.status).toBe('cleared');
+    expect(regressedProgress!['4-3']?.status).toBe('needs_reverify');
 
-    vfs.write('src/main.c', createCh4MainC());
+    const fixedVfs = createCh4E2eVfs('4-3');
     const recoveredProgress = await recheckCh4Stages(
       '4-1',
       regressedProgress!,
-      (stageId) => engine.buildVerify(vfs, stageId, undefined, { cache }),
+      (stageId) => engine.buildVerify(fixedVfs, stageId),
     );
-    expect(recoveredProgress!['4-2']?.status).toBe('cleared');
-  });
+    expect(recoveredProgress!['4-3']?.status).toBe('cleared');
+  }, 20_000);
 
-  it('ch4-cert rejects firmware that permanently latches Tier 1 transient faults (e.g. D1 short) instead of clearing on State A, and increments scenarioRev', async () => {
+  it('ch4-cert increments scenarioRev >= 3 and rejects firmware that accepts CRC-corrupted frames', async () => {
     const registry = new CurriculumRegistry();
-    expect(registry.getScenarioRev('ch4-cert')).toBeGreaterThanOrEqual(2);
+    expect(registry.getScenarioRev('ch4-cert')).toBeGreaterThanOrEqual(3);
 
     const engine = new BuildEngine(new NativeCompilerToolchain());
     const runner = new VerificationRunner();
-
-    const ch4Project = createCh4GoldenProject();
-    const origPilotC = ch4Project.playerFiles.find((f) => f.path === 'src/evse_pilot.c')!.content;
-    const buggyPilotC = origPilotC
-      .replace(
-        'static uint8_t g_fault_debounced = 0u;',
-        'static uint8_t g_fault_debounced = 0u;\nstatic uint8_t g_wrong_tier1_latch = 0u;',
-      )
-      .replace(
-        '  if (g_fault_debounced != 0u || pp_invalid != 0u) {\n    GPIO->BSRR = (1u << (16 + 0)) | (1u << 2); // COIL OFF, FAULT_LED ON\n    return;\n  }',
-        '  if (g_fault_debounced != 0u || pp_invalid != 0u) {\n    g_wrong_tier1_latch = 1u;\n  }\n  if (g_wrong_tier1_latch != 0u) {\n    GPIO->BSRR = (1u << (16 + 0)) | (1u << 2);\n    TIM0->CR = (1u << 0) | (1u << 4);\n    return;\n  }',
-      );
-    expect(buggyPilotC).not.toBe(origPilotC);
-
-    const buggyVfs = new WorkspaceVfs({
-      overlayFiles: getSystemOverlayFilesForStage('ch4-cert'),
-      playerFiles: ch4Project.playerFiles.map((f) =>
-        f.path === 'src/evse_pilot.c' ? { ...f, content: buggyPilotC, mtimeSeq: f.mtimeSeq + 1 } : f,
-      ),
-    });
+    const buggyVfs = createCh4E2eVfs('ch4-cert', (path, content) =>
+      path === 'src/e2e.c'
+        ? content.replace('if (actual != expected) {', 'if (0) {')
+        : content,
+    );
     const build = await engine.buildVerify(buggyVfs, 'ch4-cert');
     expect(build.ok).toBe(true);
     if (!build.ok) return;
 
     const res = runner.runStage(new SimulationSession(), build.elf, 'ch4-cert');
     expect(res.passed).toBe(false);
-  });
+  }, 20_000);
 });

@@ -456,7 +456,7 @@ export function recommendNextStage(
   registry: CurriculumRegistry,
 ): NextStageRecommendation | null {
   const normalizedCurrent = normalizeStageId(currentStageId);
-  if (normalizedCurrent === 'ch5-cert') {
+  if (normalizedCurrent === 'ch5-cert' || normalizedCurrent === 'ch8-cert') {
     return null;
   }
 

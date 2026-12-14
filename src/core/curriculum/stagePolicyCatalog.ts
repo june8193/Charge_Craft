@@ -3,7 +3,8 @@ export function normalizeStageId(stageId: string): string {
   if (normalized === '2-5') return 'ch2-cert';
   if (normalized === '3-4') return 'ch3-cert';
   if (normalized === '4-4') return 'ch4-cert';
-  if (normalized === '5-2') return 'ch5-cert';
+  if (normalized === '5-4') return 'ch5-cert';
+  if (normalized === '6-4') return 'ch6-cert';
   return normalized;
 }
 
@@ -11,7 +12,7 @@ export type StageCategory = 'normal' | 'bonus' | 'cert';
 export type StageOverlayTier = 'base' | 'ch1_contract' | 'ch2_contract';
 export type StageBuildMode = 'auto' | 'visual' | 'makefile_ssot';
 export type StageVerifyKind = 'harness' | 'makefile' | 'b3_fpu_makefile';
-export type RegressionGroupId = 'ch1' | 'ch2' | 'ch3' | 'ch4' | 'ch5';
+export type RegressionGroupId = 'ch1' | 'ch2' | 'ch3' | 'ch4' | 'ch5' | 'ch6' | 'ch7' | 'ch8';
 
 export interface StagePolicyDescriptor {
   id: string;
@@ -236,9 +237,19 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
     verifyKind: 'makefile',
   }),
   definePolicy({
-    id: 'b3',
+    id: 'b4',
     chapterId: 'ch4',
     rank: 20,
+    category: 'bonus',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+    requiredLinkSource: 'src/b4_packed_lab.c',
+  }),
+  definePolicy({
+    id: 'b3',
+    chapterId: 'ch4',
+    rank: 21,
     category: 'bonus',
     overlayTier: 'ch2_contract',
     buildMode: 'makefile_ssot',
@@ -248,7 +259,7 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
   definePolicy({
     id: '4-3',
     chapterId: 'ch4',
-    rank: 21,
+    rank: 22,
     regressionGroup: 'ch4',
     overlayTier: 'ch2_contract',
     buildMode: 'makefile_ssot',
@@ -257,7 +268,7 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
   definePolicy({
     id: 'ch4-cert',
     chapterId: 'ch4',
-    rank: 22,
+    rank: 23,
     category: 'cert',
     certLabel: 'Ch 4 Certified',
     overlayTier: 'ch2_contract',
@@ -267,7 +278,25 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
   definePolicy({
     id: '5-1',
     chapterId: 'ch5',
-    rank: 23,
+    rank: 24,
+    regressionGroup: 'ch5',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: '5-2',
+    chapterId: 'ch5',
+    rank: 25,
+    regressionGroup: 'ch5',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: '5-3',
+    chapterId: 'ch5',
+    rank: 26,
     regressionGroup: 'ch5',
     overlayTier: 'ch2_contract',
     buildMode: 'makefile_ssot',
@@ -276,9 +305,124 @@ const STAGE_POLICY_LIST: readonly StagePolicyDescriptor[] = [
   definePolicy({
     id: 'ch5-cert',
     chapterId: 'ch5',
-    rank: 24,
+    rank: 27,
     category: 'cert',
-    certLabel: 'Final EVSE Certified',
+    certLabel: 'Final EVCC AC Certified',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: '6-1',
+    chapterId: 'ch6',
+    rank: 28,
+    regressionGroup: 'ch6',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: '6-2',
+    chapterId: 'ch6',
+    rank: 29,
+    regressionGroup: 'ch6',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: '6-3',
+    chapterId: 'ch6',
+    rank: 30,
+    regressionGroup: 'ch6',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: 'ch6-cert',
+    chapterId: 'ch6',
+    rank: 31,
+    category: 'cert',
+    certLabel: 'Ch 6 Cert',
+    regressionGroup: 'ch6',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: '7-1',
+    chapterId: 'ch7',
+    rank: 32,
+    regressionGroup: 'ch7',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: 'b5',
+    chapterId: 'ch7',
+    rank: 33,
+    category: 'bonus',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+    requiredLinkSource: 'src/b5_ringbuf_lab.c',
+  }),
+  definePolicy({
+    id: '7-2',
+    chapterId: 'ch7',
+    rank: 34,
+    regressionGroup: 'ch7',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: 'ch7-cert',
+    chapterId: 'ch7',
+    rank: 35,
+    category: 'cert',
+    certLabel: 'Ch 7 Cert',
+    regressionGroup: 'ch7',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: '8-1',
+    chapterId: 'ch8',
+    rank: 36,
+    regressionGroup: 'ch8',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: '8-2',
+    chapterId: 'ch8',
+    rank: 37,
+    regressionGroup: 'ch8',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: '8-3',
+    chapterId: 'ch8',
+    rank: 38,
+    regressionGroup: 'ch8',
+    overlayTier: 'ch2_contract',
+    buildMode: 'makefile_ssot',
+    verifyKind: 'makefile',
+  }),
+  definePolicy({
+    id: 'ch8-cert',
+    chapterId: 'ch8',
+    rank: 39,
+    category: 'cert',
+    certLabel: 'Final EVCC Master Certified',
+    regressionGroup: 'ch8',
     overlayTier: 'ch2_contract',
     buildMode: 'makefile_ssot',
     verifyKind: 'makefile',
@@ -308,7 +452,7 @@ const DEFAULT_UNKNOWN_POLICY: StagePolicyDescriptor = {
   replaceStarterDemoMain: false,
 };
 
-const REGRESSION_GROUPS: readonly RegressionGroupId[] = ['ch1', 'ch2', 'ch3', 'ch4', 'ch5'];
+const REGRESSION_GROUPS: readonly RegressionGroupId[] = ['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6', 'ch7', 'ch8'];
 
 const REGRESSION_STAGE_IDS_BY_GROUP: Record<RegressionGroupId, readonly string[]> = {
   ch1: [],
@@ -316,6 +460,9 @@ const REGRESSION_STAGE_IDS_BY_GROUP: Record<RegressionGroupId, readonly string[]
   ch3: [],
   ch4: [],
   ch5: [],
+  ch6: [],
+  ch7: [],
+  ch8: [],
 };
 for (const policy of STAGE_POLICY_LIST) {
   if (policy.regressionGroup) {
@@ -394,6 +541,12 @@ export interface StageCapabilities {
   uartMonitorUnlocked: boolean;
   analogPresetsUnlocked: boolean;
   evseFaultControlsUnlocked: boolean;
+  canMonitorUnlocked: boolean;
+  plcV2gAnalyzerUnlocked: boolean;
+  seccSlacControlsUnlocked: boolean;
+  seccSdpEnabled: boolean;
+  seccV2gControlsUnlocked: boolean;
+  dcHvBusControlsUnlocked: boolean;
 }
 
 function isProgressUnlockedStatus(status?: string): boolean {
@@ -471,5 +624,11 @@ export function getStageCapabilities(input: StageCapabilitiesInput = {}): StageC
       isProgressClearedOrReverify(progress?.['1-4']?.status),
     analogPresetsUnlocked: hasReachedStage('1-5', activePolicy, progress),
     evseFaultControlsUnlocked: hasReachedStage('3-1', activePolicy, progress),
+    canMonitorUnlocked: hasReachedStage('4-1', activePolicy, progress),
+    plcV2gAnalyzerUnlocked: hasReachedStage('6-1', activePolicy, progress),
+    seccSlacControlsUnlocked: hasReachedStage('6-3', activePolicy, progress),
+    seccSdpEnabled: hasReachedStage('7-1', activePolicy, progress),
+    seccV2gControlsUnlocked: hasReachedStage('7-2', activePolicy, progress),
+    dcHvBusControlsUnlocked: hasReachedStage('8-1', activePolicy, progress),
   };
 }

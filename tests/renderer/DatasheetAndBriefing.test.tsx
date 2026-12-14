@@ -52,7 +52,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     expect(gpioDocView).toHaveTextContent(/0x4000_100C/);
     expect(gpioDocView).toHaveTextContent('15:0');
     expect(gpioDocView).toHaveTextContent('31:16');
-    expect(gpioDocView).not.toHaveTextContent(/CONTACTOR_COIL|STATUS_LED|FAULT_LED|CONTACTOR_AUX/i);
+    expect(gpioDocView).not.toHaveTextContent(/S2_SWITCH|INLET_LOCK_CMD|STATUS_LED|FAULT_LED|INLET_LOCK_FB/i);
 
     // Persists open sidebar & open doc tab across remount
     unmount();
@@ -134,7 +134,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
     expect(screen.getByText(/Chapter 0\./i)).toBeInTheDocument();
     expect(screen.getByText(/Chapter 1\./i)).toBeInTheDocument();
     expect(screen.getByText(/Chapter 5\./i)).toBeInTheDocument();
-    expect(screen.getByText(/Final EVSE Cert/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ch 5 AC Cert/i)).toBeInTheDocument();
   });
 
   it('opens floating Datasheet to the referenced manual section when clicking a diagnostic card deep-link', async () => {
@@ -556,7 +556,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
 
     const testbedView = await screen.findByTestId('editor-doc-view-primary');
     expect(testbedView).toHaveTextContent(/1\. Testbed I\/O 및 핀 배정/);
-    expect(testbedView).toHaveTextContent(/Pin 0 \(CONTACTOR_COIL, Output\)/);
+    expect(testbedView).toHaveTextContent(/Pin 0 \(S2_SWITCH, Output\)/);
   });
 
   it('renders dynamic datasheet quick-link label and deep-link matching stage defaultManualSectionId', () => {
@@ -566,7 +566,7 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
       { stageId: '1-4', expectedLabel: 'UART0 데이터시트 바로가기', expectedSectionId: 'mcu-uart0' },
       { stageId: '1-5', expectedLabel: 'ADC0 데이터시트 바로가기', expectedSectionId: 'mcu-adc0' },
       { stageId: '2-3', expectedLabel: 'TIM0 데이터시트 바로가기', expectedSectionId: 'mcu-tim0' },
-      { stageId: '4-2', expectedLabel: 'EXTI 데이터시트 바로가기', expectedSectionId: 'mcu-exti' },
+      { stageId: '4-2', expectedLabel: 'CAN-FD DBC 규격서 바로가기', expectedSectionId: 'can-dbc-matrix' },
     ] as const;
 
     for (const testCase of cases) {

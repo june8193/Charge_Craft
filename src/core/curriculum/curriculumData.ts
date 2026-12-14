@@ -11,6 +11,8 @@ import {
   STAGE_B1_STARTER_FILES,
   STAGE_B2_STARTER_FILES,
   STAGE_B3_STARTER_FILES,
+  STAGE_B4_STARTER_FILES,
+  STAGE_B5_STARTER_FILES,
 } from '../starter/starterFiles';
 
 export type ManualTabId = 'mcu' | 'iec' | 'c-guide' | 'concepts';
@@ -385,11 +387,11 @@ bool aux = reg_read_bit(&GPIO_IN, 8u);`,
       '소프트웨어 START 및 TIM0 TRGO 하드웨어 트리거 기반 12-bit ADC입니다. 트리거 후 약 50 cycles(5 µs) 뒤 SR.EOC가 1이 되며 EOCIE=1일 때 IRQ_CTRL ADC0 IRQ(ISR_ADC0)를 발생시킵니다. DR 읽기 시 EOC가 클리어됩니다.',
     keywords: ['adc0', 'adc', 'cr', 'sr', 'dr', 'eoc', 'eocie', 'trig_src', 'trgo', 'start', 'ch_sel', '0x4000_3000', 'cp', 'pp', 'current', 'overcurrent', 'temp', 'ntc', 'ch2', 'ch3', 'mv', '5us'],
     paragraphs: [
-      'ADC0는 0x4000_3000 베이스 주소에 매핑되며, CH0(CP 양극성), CH1(PP 단극성), CH2(충전 전류), CH3(NTC 온도) 전압을 12-bit(0~4095) 정수로 변환합니다.',
+      'ADC0는 0x4000_3000 베이스 주소에 매핑되며, CH0(CP 양극성), CH1(PP 단극성), CH2(충전 전류), CH3(INLET_TEMP, 인렛 NTC 온도) 전압을 12-bit(0~4095) 정수로 변환합니다.',
       'CH0 (CP 양극성): 0 V = 2048, 1 LSB = 8 mV → mV = ((int32_t)raw - 2048) * 8 (-16384 mV ~ +16376 mV).',
       'CH1 (PP 단극성): 0 V = 0, 1 LSB = 1 mV → mV = (int32_t)raw (0 mV ~ 4095 mV).',
       'CH2 (ADC0_CH_CURRENT, 충전 전류): 1 LSB = 20 mA → mA = raw * 20 (예: 35 A = 35,000 mA → raw = 1750, raw > 1750 시 과전류).',
-      'CH3 (ADC0_CH_TEMP, NTC 온도): 1 LSB = 1 mV, mV = temp_c * 20 + 500 (예: 25 °C = 1000 mV, 85 °C = 2200 mV → raw > 2200 시 과온도).',
+      'CH3 (INLET_TEMP, 인렛 NTC 온도): 1 LSB = 1 mV, mV = temp_c * 20 + 500 (예: 25 °C = 1000 mV, 85 °C = 2200 mV → raw > 2200 시 과온도).',
       'CP PWM 에지 정착 시간 특성: TIM0 PWM 전이 직후 약 ~5 µs(50 cycles) 동안 CP 아날로그 전압은 과도 슬루/링잉 구간을 거칩니다. 비동기 폴링이 에지 직후 5 µs 이내에 완료되면 과도기 오독이 발생합니다.',
       'TIM0 TRGO 하드웨어 트리거(CR.TRIG_SRC = 01)와 CR.EOCIE = 1을 활성화하면 소프트웨어 START 없이 TIM0 위상(Update/Compare)에 맞춰 자동 변환(50 cycles)을 시작하고 완료 시 ISR_ADC0 인터럽트로 안정 구간 전압을 캡처합니다.',
       '미할당 채널(CH >= 4) 변환 결과는 0을 반환합니다. 기본 RV32IM(FPU OFF)에서는 Soft-Float 오버헤드(사이클·Flash 증가)가 발생하므로 정수(mV) 스케일링을 권장합니다.',
@@ -447,12 +449,13 @@ bool aux = reg_read_bit(&GPIO_IN, 8u);`,
     unlockedFromStage: '2-3',
     unlockMilestone: '2-3 스테이지 진입 시 해금',
     summary:
-      '10 MHz 시스템 클럭 기반의 16-bit 프리스케일러·자동 리로드 타이머입니다. 고정 DC(+12V/-12V)와 1 kHz CP PWM(듀티 CCR/ARR) 및 주기 인터럽트(UIF/CCIF)를 생성합니다.',
-    keywords: ['tim0', 'pwm', 'psc', 'arr', 'ccr', 'uif', 'ccif', '1khz', '10mhz', '0x4000_5000'],
+      '10 MHz 시스템 클럭 기반의 16-bit 프리스케일러·자동 리로드 타이머입니다. 고정 DC(+12V/-12V), 1 kHz CP PWM 출력, 주기 인터럽트(UIF/CCIF) 및 외부 CP PWM 입력 캡처(IC_PERIOD/IC_HIGH/IC_SR)를 지원합니다.',
+    keywords: ['tim0', 'pwm', 'psc', 'arr', 'ccr', 'uif', 'ccif', 'ic_period', 'ic_high', 'ic_sr', 'input capture', '1khz', '10mhz', '0x4000_5000'],
     paragraphs: [
       'TIM0는 0x4000_5000 베이스 주소에 매핑되며, 프리스케일러(PSC)로 틱 주기를 tick = (PSC + 1) 코어 사이클로 분주합니다. 10 MHz(10 cycles/µs)에서 PSC = 9를 설정하면 1 µs 틱이 됩니다.',
       '1 kHz(주기 1000 µs) PWM 계산 공식: f_pwm = f_clk / ((PSC + 1) * ARR) = 10,000,000 / ((9 + 1) * 1000) = 1000 Hz (1 kHz). 듀티 사이클은 CCR / ARR (0 ~ ARR)이며 CNT < CCR 구간은 High(+12V/+9V/+6V), CNT >= CCR 구간은 Low(-12V)가 출력됩니다.',
       'SR의 UIF(bit 0) 및 CCIF(bit 1)는 R/W1C(1 쓰기로 클리어)입니다. ISR_TIM0 내부에서 TIM0->SR = 1u로 플래그를 클리어하지 않으면 인터럽트 라인이 계속 활성화되어 무한 재진입이 발생합니다.',
+      '입력 캡처(Input Capture) 모드(EVCC Ch 3+): PWM_EN=0, EN=1 상태에서 충전기(EVSE)가 인가하는 외부 1 kHz CP PWM의 1주기(10 MHz 사이클 수)와 High 구간 사이클 수가 매 주기 완료 시 IC_PERIOD(+0x1C)와 IC_HIGH(+0x20)에 래치되며, IC_SR(+0x24) bit 0(CAP_FLAG)이 1로 세트됩니다. 읽기 후 TIM0->IC_SR = 1u(W1C)로 클리어하세요.',
     ],
     codeExamples: [
       {
@@ -568,6 +571,42 @@ void pwm_init_50pct(void) {
         summary: '현재 타이머 카운터 값 (0 ~ ARR-1)',
         bitfields: [
           { bits: '15:0', name: 'CNT', access: 'R', resetValue: '0', description: '현재 틱 카운트' },
+        ],
+      },
+      {
+        name: 'TIM0->IC_PERIOD',
+        offset: '+0x1C',
+        address: '0x4000_501C',
+        baseAddress: '0x4000_5000',
+        access: 'R',
+        resetValue: '0x0000_0000',
+        summary: '입력 캡처 CP 1주기 사이클 수 (10 MHz 클럭 기준, 1 kHz = 10,000)',
+        bitfields: [
+          { bits: '31:0', name: 'IC_PERIOD', access: 'R', resetValue: '0', description: '최근 완료된 CP PWM 1주기 사이클 수' },
+        ],
+      },
+      {
+        name: 'TIM0->IC_HIGH',
+        offset: '+0x20',
+        address: '0x4000_5020',
+        baseAddress: '0x4000_5000',
+        access: 'R',
+        resetValue: '0x0000_0000',
+        summary: '입력 캡처 CP High 구간 사이클 수 (듀티‰ = IC_HIGH * 1000 / IC_PERIOD)',
+        bitfields: [
+          { bits: '31:0', name: 'IC_HIGH', access: 'R', resetValue: '0', description: '최근 완료된 CP PWM High 구간 사이클 수' },
+        ],
+      },
+      {
+        name: 'TIM0->IC_SR',
+        offset: '+0x24',
+        address: '0x4000_5024',
+        baseAddress: '0x4000_5000',
+        access: 'R/W1C',
+        resetValue: '0x0000_0000',
+        summary: '입력 캡처 상태 레지스터 (bit 0 = CAP_FLAG, 1 쓰기로 클리어)',
+        bitfields: [
+          { bits: '0', name: 'CAP_FLAG', access: 'R/W1C', resetValue: '0', description: '새 CP 주기 캡처 완료 플래그 (1 쓰기로 클리어)' },
         ],
       },
     ],
@@ -853,6 +892,169 @@ int main(void) {
       },
     ],
   },
+  {
+    id: 'mcu-can0',
+    tabId: 'mcu',
+    title: '10. CAN0 — CAN-FD 64B 컨트롤러 (0x4000_8000)',
+    unlocked: false,
+    unlockedFromStage: '4-1',
+    unlockMilestone: 'Stage 4-1 진입 시 해금',
+    summary:
+      '차량 내부 제어기(VCU·BMS·OBC)와 최대 64바이트 페이로드·가변 비트레이트(BRS)로 통신하며 4뱅크 ID 마스크 필터, TX/RX FIFO, Bus-Off 감지를 제공하는 CAN-FD 컨트롤러입니다(IRQ 3 / ISR_CAN0).',
+    keywords: [
+      'can0',
+      'can-fd',
+      '64b',
+      'dlc',
+      'fdf',
+      'brs',
+      'loopback',
+      'filt',
+      'mask',
+      'fifo',
+      'bus_off',
+      'isr_can0',
+      '0x4000_8000',
+    ],
+    paragraphs: [
+      '왜 CAN-FD가 필요한가? 기존 Classical CAN(최대 8바이트)은 BMS/OBC의 다중 전압·전류·E2E CRC/Counter를 한 프레임에 담기 어렵습니다. CAN-FD는 ISO 11898-1:2015 DLC 0~15 매핑으로 최대 64B 페이로드를 전송하며, BRS(Bit Rate Switch)로 데이터 구간을 고속 전송합니다.',
+      'ISO 11898-1:2015 DLC → 바이트 길이 매핑: DLC 0..8 → 0..8B | 9 → 12B | 10 → 16B | 11 → 20B | 12 → 24B | 13 → 32B | 14 → 48B | 15 → 64B (Classical CAN FDF=0에서는 DLC > 8도 8B로 제한).',
+      '4뱅크 ID 마스크 필터(FILT0~3): (RX_ID & MASK) == (FILT_ID & MASK) 조건을 만족하는 11비트 표준 ID만 RX FIFO(최대 8프레임)에 적재합니다. 미설정 뱅크(ID=0, MASK=0)는 비활성 상태이므로, FILT0에 0x110 / MASK 0x7FF를 설정하면 비매칭 ID가 버스에서 폭주해도 CPU 인터럽트가 발생하지 않습니다.',
+      '송수신 절차: 송신은 TX_DATA[0..15]에 리틀엔디언 워드를 채우고 TX_ID를 쓴 뒤 TX_DLC(DLC | FDF | BRS)를 쓰면 TX FIFO(깊이 4)에 적재됩니다. 수신은 SR.RXNE==1 또는 ISR_CAN0(IRQ_NUM_CAN0=3)에서 RX_ID, RX_DLC, RX_DATA[0..15]를 읽은 뒤 CAN0->RX_DLC = 0u; 를 써서 RX FIFO 헤드를 팝(Pop)하고, CAN0->ISR = CAN0_ISR_RXIF 및 IRQ_CTRL->IPR = (1u << IRQ_NUM_CAN0)을 W1C 클리어합니다.',
+      'TX FIFO Full & Bus-Off: TX FIFO(4프레임)가 가득 차면 SR.TX_FULL(bit 3)이 1이 됩니다. 버스 에러 누적으로 SR.BUS_OFF(bit 2)가 1이 되면 ISR.ERRIF(bit 2)가 세트되며, FAULT_LED를 점등하거나 CR.EN을 0→1로 재초기화해 복구할 수 있습니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'CAN0 4뱅크 필터 · TX/RX FIFO & ISR_CAN0 흐름',
+        code: `flowchart LR
+  RX["CAN-FD Bus RX"] --> FILT{"FILT0..3 마스크 검사"}
+  FILT -- "불일치" --> DROP["하드웨어 폐기"]
+  FILT -- "일치" --> RXF["RX FIFO (8 Deep)"]
+  RXF -- "RXIE=1" --> ISR["IRQ 3: ISR_CAN0"]
+  TXW["TX_DATA + TX_ID + TX_DLC"] --> TXF["TX FIFO (4 Deep)"]
+  TXF -- "LOOPBACK=1" --> FILT
+  TXF -- "LOOPBACK=0" --> TXB["CAN-FD Bus TX"]`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'CAN0 초기화, ID 필터 설정 및 ISR_CAN0 수신/응답 예제',
+        code: `#include <mcu.h>
+
+static volatile uint8_t g_rx_ready = 0;
+
+void ISR_CAN0(void) {
+  if (CAN0->ISR & CAN0_ISR_RXIF) {
+    /* RX_ID / RX_DLC / RX_DATA[...] 읽기 후 RX_DLC 쓰기로 FIFO Pop */
+    g_rx_ready = 1u;
+    CAN0->ISR = CAN0_ISR_RXIF;
+  }
+  if (CAN0->ISR & CAN0_ISR_ERRIF) {
+    CAN0->ISR = CAN0_ISR_ERRIF;
+  }
+  IRQ_CTRL->IPR = (1u << IRQ_NUM_CAN0);
+}
+
+void can0_init(void) {
+  CAN0->FILT0_ID = 0x110u;
+  CAN0->FILT0_MASK = 0x7FFu; /* 0x110 정확 일치 */
+  CAN0->IER = CAN0_IER_RXIE | CAN0_IER_ERRIE;
+  CAN0->CR = CAN0_CR_EN | CAN0_CR_FDF | CAN0_CR_BRS;
+  IRQ_CTRL->IER |= (1u << IRQ_NUM_CAN0);
+  __enable_irq();
+}`,
+      },
+    ],
+    registers: [
+      {
+        name: 'CR',
+        baseAddress: '0x4000_8000',
+        offset: '+0x00',
+        address: '0x4000_8000',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'CAN0 제어 레지스터 (EN, FDF, BRS, LOOPBACK)',
+        bitfields: [
+          { bits: '31:4', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트' },
+          { bits: '3', name: 'LOOPBACK', access: 'RW', resetValue: '0', description: '내부 루프백 모드 (1=TX→필터→RX 내부 연결)' },
+          { bits: '2', name: 'BRS', access: 'RW', resetValue: '0', description: '기본 Bit Rate Switch 활성화' },
+          { bits: '1', name: 'FDF', access: 'RW', resetValue: '0', description: 'CAN-FD 프레임 포맷 기본 활성화' },
+          { bits: '0', name: 'EN', access: 'RW', resetValue: '0', description: 'CAN0 컨트롤러 활성화 (0→1 전환 시 Bus-Off 복구)' },
+        ],
+      },
+      {
+        name: 'SR',
+        baseAddress: '0x4000_8000',
+        offset: '+0x04',
+        address: '0x4000_8004',
+        access: 'R',
+        resetValue: '0x0000_0002',
+        summary: 'CAN0 상태 레지스터 (RXNE, TX_EMPTY, BUS_OFF, TX_FULL, ERR_CNT)',
+        bitfields: [
+          { bits: '23:16', name: 'ERR_CNT', access: 'R', resetValue: '0', description: '송신 에러 카운터 (0~255)' },
+          { bits: '3', name: 'TX_FULL', access: 'R', resetValue: '0', description: 'TX FIFO 가득 참 (4/4)' },
+          { bits: '2', name: 'BUS_OFF', access: 'R', resetValue: '0', description: 'Bus-Off 상태 (1=송수신 정지)' },
+          { bits: '1', name: 'TX_EMPTY', access: 'R', resetValue: '1', description: 'TX FIFO 비어 있음' },
+          { bits: '0', name: 'RXNE', access: 'R', resetValue: '0', description: 'RX FIFO에 읽을 프레임 존재 (1=Not Empty)' },
+        ],
+      },
+      {
+        name: 'IER / ISR',
+        baseAddress: '0x4000_8000',
+        offset: '+0x08 / +0x0C',
+        address: '0x4000_8008',
+        access: 'R/W1C',
+        resetValue: '0x0000_0000',
+        summary: 'CAN0 인터럽트 활성화(IER) 및 W1C 상태(ISR): bit 0=RX, bit 1=TX, bit 2=ERR/BUS_OFF',
+        bitfields: [
+          { bits: '2', name: 'ERRIE / ERRIF', access: 'R/W1C', resetValue: '0', description: 'Bus-Off / 에러 인터럽트' },
+          { bits: '1', name: 'TXIE / TXIF', access: 'R/W1C', resetValue: '0', description: 'TX FIFO 완료 인터럽트' },
+          { bits: '0', name: 'RXIE / RXIF', access: 'R/W1C', resetValue: '0', description: 'RX FIFO 수신 인터럽트' },
+        ],
+      },
+      {
+        name: 'FILT0..3_ID / MASK',
+        baseAddress: '0x4000_8000',
+        offset: '+0x14..+0x30',
+        address: '0x4000_8014',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: '4뱅크 11-bit ID 마스크 필터 (FILT0~3: +0x14/+0x18, +0x1C/+0x20, +0x24/+0x28, +0x2C/+0x30)',
+        bitfields: [
+          { bits: '31', name: 'FILT_EN', access: 'RW', resetValue: '0', description: '마스크 0 와일드카드 강제 활성화 (ID/MASK!=0이면 자동 활성)' },
+          { bits: '10:0', name: 'ID / MASK', access: 'RW', resetValue: '0', description: '11비트 표준 CAN ID 및 비교 마스크' },
+        ],
+      },
+      {
+        name: 'TX_ID / TX_DLC / TX_DATA[0..15]',
+        baseAddress: '0x4000_8000',
+        offset: '+0x40 / +0x44 / +0x48..+0x84',
+        address: '0x4000_8040',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'TX_DATA[0..15](최대 64B)와 TX_ID를 기록한 뒤 TX_DLC 쓰기로 TX FIFO에 적재합니다.',
+        bitfields: [
+          { bits: '5', name: 'BRS', access: 'RW', resetValue: '0', description: 'Bit Rate Switch (CAN0_DLC_BRS)' },
+          { bits: '4', name: 'FDF', access: 'RW', resetValue: '0', description: 'CAN-FD 프레임 (CAN0_DLC_FDF)' },
+          { bits: '3:0', name: 'DLC', access: 'RW', resetValue: '0', description: 'ISO 11898-1 DLC (0..15 → 0..64B)' },
+        ],
+      },
+      {
+        name: 'RX_ID / RX_DLC / RX_DATA[0..15]',
+        baseAddress: '0x4000_8000',
+        offset: '+0x90 / +0x94 / +0x98..+0xD4',
+        address: '0x4000_8090',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'RX FIFO 헤드 프레임 읽기. RX_DLC에 아무 값이나 쓰면 헤드 프레임을 Pop합니다.',
+        bitfields: [
+          { bits: '5', name: 'BRS', access: 'R', resetValue: '0', description: '수신 프레임 BRS 플래그' },
+          { bits: '4', name: 'FDF', access: 'R', resetValue: '0', description: '수신 프레임 FDF 플래그' },
+          { bits: '3:0', name: 'DLC', access: 'R', resetValue: '0', description: '수신 프레임 DLC (0..15)' },
+        ],
+      },
+    ],
+  },
 
   // --- Tab 2: IEC 61851-1 & Testbed Spec ---
   {
@@ -860,171 +1062,220 @@ int main(void) {
     tabId: 'iec',
     title: '1. Testbed I/O 및 핀 배정',
     unlocked: true,
-    summary: 'EVSE Testbed의 LED 표시등, 컨택터 코일 및 AUX 보조 접점 연동 규격입니다.',
-    keywords: ['testbed', 'led', 'contactor', 'aux', 'pin', '1-1', 'contactor_coil', 'status_led', 'fault_led', 'contactor_aux'],
+    summary: 'EVCC Testbed의 LED 표시등, S2 스위치, 인렛 잠금 액추에이터(INLET_LOCK_CMD) 및 잠금 피드백(INLET_LOCK_FB) 연동 규격입니다.',
+    keywords: ['testbed', 'led', 's2_switch', 'inlet_lock_cmd', 'inlet_lock_fb', 'pin', '1-1', 'status_led', 'fault_led'],
     paragraphs: [
-      'Pin 0 (CONTACTOR_COIL, Output): 1을 출력하면 AC 메인 컨택터 코일이 여자(ON)됩니다.',
+      'Pin 0 (S2_SWITCH, Output): 1을 출력하면 차량 인렛 CP 라인의 S2 스위치가 닫힙니다(ON, State B→C 전환용).',
       'Pin 1 (STATUS_LED, Output): 1을 출력하면 녹색 상태 LED가 점등됩니다.',
       'Pin 2 (FAULT_LED, Output): 1을 출력하면 적색 고장 LED가 점등됩니다.',
-      'Pin 8 (CONTACTOR_AUX, Input): Testbed의 Aux 토글 또는 컨택터 기계적 피드백 상태를 IN 레지스터 bit 8로 읽어올 수 있습니다.',
+      'Pin 3 (INLET_LOCK_CMD, Output): 1을 출력하면 차량 인렛 잠금 액추에이터에 잠금(Lock) 명령을 인가합니다.',
+      'Pin 8 (INLET_LOCK_FB, Input): Testbed의 인렛 잠금 피드백 스위치 또는 잠금 기구 피드백 상태를 IN 레지스터 bit 8로 읽어올 수 있습니다.',
     ],
   },
   {
     id: 'iec-cp-states',
     tabId: 'iec',
-    title: '2. IEC 61851-1 Control Pilot (State A~F · 듀티 · 다이오드)',
+    title: '2. EVCC Control Pilot (TIM0 입력 캡처 · 듀티 측정 · S2 제어)',
     unlocked: false,
     unlockedFromStage: '3-2',
     unlockMilestone: '3-2 / 3-3 스테이지 진입 시 해금',
-    summary: 'EVSE 내부 1 kΩ(R1) 분압 기반 CP 상태(A~F/+3V), 1 kHz PWM 듀티 공식(6A~80A), 글리치 디바운싱 및 D1 다이오드 -12V 음피크 감시 규격입니다.',
-    keywords: ['iec 61851-1', 'cp', 'control pilot', 'state a', 'state b', 'state c', 'state e', 'state f', '+3v', 'pwm', 'duty', 'diode', '-12v', 'debounce', 'glitch'],
+    summary: '차량(EVCC) 시점에서 충전기(EVSE) 1 kHz CP PWM 듀티(10~96% AC vs 5% HLC)를 TIM0 입력 캡처로 측정하고, S2_SWITCH(Pin 0)로 State B(+9V)↔State C(+6V)를 전환하며 글리치·결함을 차단하는 규격입니다.',
+    keywords: ['iec 61851-1', 'evcc', 'cp', 'control pilot', 's2_switch', 'state a', 'state b', 'state c', 'state e', 'state f', '+3v', 'pwm', 'duty', '5%', 'hlc', 'ic_period', 'ic_high', 'ic_sr', 'diode', '-12v', 'debounce', 'glitch'],
     paragraphs: [
-      'CP 양의 반주기(또는 DC) 전압 분압 레벨: State A(미연결) +12V(12000 mV), State B(차량 연결, S2 개방) +9V(9000 mV), State C(충전 요청, S2 닫힘) +6V(6000 mV), State E(단락/오류) 0V(0 mV), State F(EVSE 폴트) -12V(-12000 mV). 비규격 +3V(3000 mV) 인가 시 반드시 충전을 차단하고 FAULT_LED를 점등해야 합니다.',
-      'IEC 61851-1 1 kHz PWM 듀티 공식(±12V): 10% <= D <= 85% 구간은 I_max = D * 0.6 (6A~51A, 즉 D = I_max / 0.6), 85% < D <= 96% 구간은 I_max = (D - 64) * 2.5 (51A~80A, 즉 D = I_max / 2.5 + 64)입니다. 본 보드의 EVSE 정격 전류 I_EVSE_rated = 32A이므로 표준 듀티는 53.3%(CCR = 533, ARR = 1000)입니다.',
-      '스파이크 글리치 디바운싱: 단발/단기(예: 200 µs) CP 스파이크에 오트립하지 않도록 최소 3회 연속 1 kHz PWM 주기(>= 3 ms) 동안 동일 결함이 유지될 때만 결함으로 확정하세요.',
-      '차량 다이오드(D1) 감시: PWM 음의 반주기(TIM0 Compare 이후 정착 구간)가 정상적인 -12V(-8000 mV 미만)로 떨어지지 않고 양전압(D1 단락)으로 유지되면 즉시 충전을 거부(CONTACTOR_COIL OFF, FAULT_LED ON)해야 합니다.',
+      'CP 전압 분압 레벨(차량 측 S2_SWITCH 연동): State A(미연결) +12V(12000 mV), State B(충전기 연결, S2_SWITCH=0 개방) +9V(9000 mV), State C(충전 요청, S2_SWITCH=1 닫힘) +6V(6000 mV), State E(단락/오류) 0V(0 mV), State F(EVSE 폴트) -12V(-12000 mV). 비규격 +3V(3000 mV)나 State E/F 인가 시 즉시 S2_SWITCH=0 개방 및 FAULT_LED ON으로 차단해야 합니다.',
+      'TIM0 입력 캡처 기반 듀티 측정: EVCC 모드에서는 TIM0->CR = 1u(EN=1, PWM_EN=0)으로 두고, (TIM0->IC_SR & 1u) != 0 일 때 IC_PERIOD(10 MHz 기준 10,000)와 IC_HIGH를 읽고 TIM0->IC_SR = 1u(W1C)로 클리어합니다. 듀티 천분율 duty_permille = (IC_HIGH * 1000u) / IC_PERIOD 로 계산합니다.',
+      'IEC 61851-1 듀티 해석: 10% <= D <= 85%(100~850‰)는 AC 완속 허용 전류 I_max = D * 0.6 (예: 16%→9.6A, 25%→15A, 53.3%→32A), 85% < D <= 96%(851~960‰)는 I_max = (D - 64) * 2.5입니다. 반면 3% <= D <= 7%(5% = 50‰)는 ISO 15118 HLC(고수준 PLC 통신) 요청이므로 AC 완속 S2_SWITCH를 닫지 않고 대기(S2=0, FAULT=0)해야 합니다.',
+      '200 µs 글리치 디바운싱 & 음피크 감시: 충전 중 200 µs(2,000 cycles) 단발 CP 스파이크 글리치에는 오트립하지 않도록 최소 3 ms(30,000 cycles) 또는 연속 3회 이상 동일 결함이 지속될 때만 S2_SWITCH를 차단하고, D1 다이오드 단락(PWM 저전압 구간이 -8000 mV 미만으로 내려가지 않음) 시 즉시 차단(S2=0, FAULT_LED=1)해야 합니다.',
     ],
     mermaidDiagrams: [
       {
-        label: 'IEC 61851-1 Control Pilot 상태 전이도',
+        label: 'EVCC Control Pilot & S2_SWITCH 상태 전이도',
         code: [
           'stateDiagram-v2',
           '  [*] --> StateA',
-          '  StateA : State A (+12V, PWM OFF, COIL OFF)',
-          '  StateB : State B (+9V, 1kHz PWM ON, COIL OFF)',
-          '  StateC : State C (+6V & D1 -12V, COIL ON)',
-          '  StateE : State E / 비규격 (0V / +3V / D1 단락)',
-          '  StateF : State F (-12V DC_LOW, 영구 폴트)',
-          '  StateA --> StateB : +9V (차량 연결)',
-          '  StateB --> StateC : +6V & 유효 PP & D1 -12V',
-          '  StateC --> StateB : +9V (S2 개방)',
-          '  StateB --> StateA : +12V (차량 분리)',
-          '  StateC --> StateA : +12V (즉시 차단)',
-          '  StateB --> StateE : 0V / +3V / D1 단락 (>=3ms)',
-          '  StateC --> StateE : 0V / +3V / D1 단락 (>=3ms)',
-          '  StateE --> StateA : +12V 복귀 시 해제',
-          '  StateC --> StateF : 치명적 안전 결함',
+          '  StateA : State A (+12V, S2=0, 대기)',
+          '  StateB : State B (+9V, PWM 듀티 측정)',
+          '  StateB_HLC : 5% HLC 식별 (S2=0 유지)',
+          '  StateC : State C (+6V, S2=1, AC 충전 요청)',
+          '  StateE : State E/F · 결함 차단 (S2=0, FAULT_LED=1)',
+          '  StateA --> StateB : +9V & PWM 감지',
+          '  StateB --> StateB_HLC : 듀티 3~7% (5% HLC)',
+          '  StateB --> StateC : 듀티 10~96% & 인렛 잠금 → S2=1',
+          '  StateC --> StateB : 듀티 해제 / S2=0 개방',
+          '  StateB --> StateE : D1 단락 / E(0V) / F(-12V) / +3V (>=3ms)',
+          '  StateC --> StateE : 결함 지속 (>=3ms)',
+          '  StateE --> StateA : +12V 정상 복귀 시 해제',
         ].join('\n'),
       },
     ],
     codeExamples: [
       {
-        label: 'IEC 61851-1 전류 -> PWM CCR(1000분율) 변환',
-        code: `// I_EVSE_rated = 32A -> 32 * 100 / 6 = 533 (53.3%)\n// 6A~51A: ccr = (amps * 1000u) / 60u;\n// 51A~80A: ccr = 640u + (amps * 10u) / 25u;`,
+        label: 'TIM0 입력 캡처로 CP 듀티(‰) 판독 예제',
+        code: `TIM0->CR = 1u; /* EN=1, PWM_EN=0 (Input Capture) */
+if ((TIM0->IC_SR & 1u) != 0u) {
+  uint32_t period = TIM0->IC_PERIOD;
+  uint32_t high = TIM0->IC_HIGH;
+  TIM0->IC_SR = 1u; /* W1C */
+  uint32_t duty_permille = (period > 0u) ? ((high * 1000u) / period) : 0u;
+  /* 50‰ (5%): HLC, 100~960‰ (10~96%): AC 완속 유효 듀티 */
+}`,
       },
     ],
   },
   {
     id: 'iec-pp-table',
     tabId: 'iec',
-    title: '3. Type 2 Proximity Pilot (PP) 케이블 용량 테이블',
+    title: '3. EVCC PP/PD 커넥터 감지 & 인렛 잠금 (Lock/FB)',
     unlocked: false,
     unlockedFromStage: '3-2',
     unlockMilestone: '3-2 / 3-3 스테이지 진입 시 해금',
-    summary: 'ADC0_CH_PP(CH 1) 분압으로 Type 2 케이블 코딩 저항(13A/20A/32A/63A/Open/Invalid)을 판독하고 min(I_EVSE_rated, I_PP_cable)로 전류를 제한하는 규격입니다.',
-    keywords: ['pp', 'proximity pilot', 'type 2', '1500', '680', '220', '100', '13a', '20a', '32a', '63a', 'open', 'invalid', 'adc0_ch_pp'],
+    summary: 'ADC0 CH1(PP_PD_VOLT)로 Type 2 커넥터 체결·케이블 정격(13A/20A/32A/63A/Open/Invalid)을 판독하고, Pin 3(INLET_LOCK_CMD) 구동 후 Pin 8(INLET_LOCK_FB) 체결 및 구속(Stall) 타임아웃을 검증하는 규격입니다.',
+    keywords: ['pp', 'pd', 'proximity pilot', 'inlet lock', 'inlet_lock_cmd', 'inlet_lock_fb', 'stall', 'timeout', 'type 2', '13a', '20a', '32a', '63a', 'open', 'invalid', 'adc0_ch_pp'],
     paragraphs: [
-      'Type 2 PP 코딩 저항(Rc) 테이블 및 ADC0_CH_PP(CH 1, 1 mV/LSB) 기준 전압: 1500 Ω -> 13A (1980 mV, 허용 듀티 21.7%), 680 Ω -> 20A (1320 mV, 허용 듀티 33.3%), 220 Ω -> 32A (726 mV, 허용 듀티 53.3%), 100 Ω -> 63A (396 mV).',
-      'Open(미연결/단선, ~3300 mV) 또는 Invalid(비규격 중간 저항, 예: 470 Ω / 1050 mV) 판독 시에는 케이블 용량을 0A로 취급해 CONTACTOR_COIL을 반드시 차단(Invalid 시 FAULT_LED ON)해야 합니다.',
-      '최종 허용 전류는 min(I_EVSE_rated, I_PP_cable) 규칙을 따릅니다. 본 보드의 I_EVSE_rated = 32A이므로 63A 케이블(100 Ω) 연결 시에도 CP PWM은 32A(53.3%)를 초과하지 않도록 제한해야 합니다.',
+      'Type 2 PP/PD 코딩 저항(Rc) 및 ADC0 CH1(1 mV/LSB) 기준 전압: 1500 Ω → 13A (1980 mV), 680 Ω → 20A (1320 mV), 220 Ω → 32A (726 mV), 100 Ω → 63A (396 mV). Open(미체결, ~3300 mV) 또는 Invalid(비규격 저항, 예: 470 Ω / 1050 mV) 판독 시 케이블 정격을 0A로 취급해 인렛 잠금과 S2_SWITCH를 차단(Invalid 시 FAULT_LED ON)해야 합니다.',
+      '인렛 잠금 액추에이터(Pin 3 INLET_LOCK_CMD) 및 피드백(Pin 8 INLET_LOCK_FB): 유효한 PP 케이블(13A~63A)이 체결되면 EVCC는 GPIO Pin 3(INLET_LOCK_CMD)을 HIGH(1)로 구동해 커넥터를 물리적으로 잠급니다.',
+      '준물리 기계식 잠금 지연 및 구속(Stall) 타임아웃: INLET_LOCK_CMD = 1 인가 후 실제 INLET_LOCK_FB(GPIO_IN bit 8)가 1이 되기까지 ~20 ms(200,000 cycles @ 10 MHz)의 기계식 구동 지연이 소요됩니다. 명령 후 40~50 ms(400,000~500,000 cycles) 이내에 INLET_LOCK_FB == 1이 확인되지 않으면 액추에이터 구속(Stall) 결함으로 판정해 S2_SWITCH=0 차단 및 FAULT_LED=1을 점등해야 합니다.',
     ],
     codeExamples: [
       {
-        label: 'ADC0_CH_PP 판독 및 min(32A, I_PP_cable) 전류 제한',
-        code: `// 100 Ω (63A): 396 mV, 220 Ω (32A): 726 mV, 680 Ω (20A): 1320 mV, 1500 Ω (13A): 1980 mV\nuint32_t target_amps = (pp_amps < 32u) ? pp_amps : 32u;`,
+        label: 'PP 판독 및 인렛 잠금 명령·피드백 확인 예제',
+        code: `// Pin 3 (OUT): INLET_LOCK_CMD, Pin 8 (IN): INLET_LOCK_FB
+GPIO->BSRR = (1u << 3); /* Lock Command ON */
+if ((GPIO->IN & (1u << 8)) != 0u) {
+  /* INLET_LOCK_FB == 1 확인 후 S2_SWITCH 투입 허용 */
+}`,
       },
     ],
   },
   {
     id: 'iec-fault-latch',
     tabId: 'iec',
-    title: '4. Fault Latch & 100ms 안전 차단 규격',
+    title: '4. EVCC WDT 복구 & 2단계 Fault Latch 규격',
     unlocked: false,
     unlockedFromStage: '4-1',
     unlockMilestone: 'Chapter 4 (4-1~4-3) 진입 시 해금',
     summary:
-      '컨택터 ~20 ms 기계식 개폐 지연과 100 ms(t_ACoff1) 차단 데드라인, Aux 릴레이 융착 감지 및 1단계/2단계 Fault Latch 규격입니다.',
-    keywords: ['fault latch', '100ms', 't_acoff1', '20ms', 'contactor', 'aux', 'weld', 'rcd', 'overcurrent', 'overtemp', 'state f', '-12v', 'dc_low'],
+      'WDT 행 리셋(SYS->RST_SR.WDT_FLAG) 판별, 1단계 케이블 분리 복구형 오류와 2단계 치명적 결함 영구 Fault Latch 구분 규격입니다.',
+    keywords: ['fault latch', 'wdt', 'rst_sr', 'wdt_flag', '100ms', 's2_switch', 'state f', '-12v', 'overtemp', 'weld', 'bms'],
     paragraphs: [
-      '준물리 컨택터 지연 & 100 ms(t_ACoff1) 차단 데드라인: GPIO CONTACTOR_COIL 상태 변경 후 실제 주 접점과 Aux 피드백(Pin 8)이 도달하기까지 약 ~20 ms(200,000 cycles @ 10 MHz) 기계식 지연이 발생합니다. S2 개방(State C→B) 또는 PP 단선(Open) 감지 즉시 코일을 OFF해야 지연 포함 100 ms 이내에 주 접점이 개방됩니다.',
-      '릴레이 융착(Aux 고착) 감지: 코일 OFF 직후 ~20 ms 동안은 Aux가 아직 1일 수 있으므로 오판을 피하기 위해 코일 OFF 후 25~30 ms(250,000~300,000 cycles) 경과 시점에도 Aux == 1이면 릴레이 융착으로 판정합니다.',
-      '1단계 일시 오류(차량/케이블 측): D1 다이오드 단락, 비규격 PP 저항, 비규격 +3V 감지 시 즉시 충전을 차단하고 FAULT_LED를 점등하되, State A(+12V) 및 정상 PP 복귀 시 오류를 해제해 재충전을 허용합니다.',
-      '2단계 치명적 안전 결함(영구 Fault Latch): 릴레이 융착, RCD 트립(EXTI), 과전류(> 35 A), 과온도(> 85 °C) 감지 시 즉시 코일 OFF + FAULT_LED ON + TIM0 DC_LOW(-12V, State F)를 유지합니다. 케이블 분리/재연결(A→B→C)을 반복해도 재충전을 절대 불허하며, 오직 MCU 하드웨어 전원 리셋으로만 해제됩니다.',
+      'WDT 하드웨어 리셋 판별(SYS->RST_SR): 부팅 직후 SYS->RST_SR(0x4000_0000)을 읽어 bit 1(WDT_FLAG, 0x02)이 1이면 직전 제어 루프가 행(Hang)으로 워치독 리셋된 것이므로 즉시 2단계 영구 Fault Latch로 진입해 S2_SWITCH를 개방하고 FAULT_LED를 점등해야 합니다(읽은 뒤 W1C 클리어).',
+      '1단계 일시 오류(케이블/파일럿 측): D1 다이오드 단락, 비규격 PP 저항, 비규격 CP(+3V/State E) 감지 시 즉시 S2_SWITCH OFF 및 EVCC_OBC_Cmd(ObcEnable=0, 0 A)를 전송하고 FAULT_LED를 점등하되, 케이블 분리(State A +12V) 복귀 시 오류를 해제해 재충전을 허용합니다.',
+      '2단계 치명적 안전 결함(영구 Fault Latch): 인렛 과온도(> 85 °C), BMS 고장(BmsFault == 1) 또는 DC 릴레이 융착(DcRelayState == 2), WDT 리셋 감지 시 즉시 S2_SWITCH OFF + EVCC_OBC_Cmd(ObcEnable=0, 0 A) + FAULT_LED ON을 유지합니다. 케이블 분리/재연결(State A → B)을 반복해도 재충전을 절대 불허하며, 오직 MCU 하드웨어 전원 리셋(POR)으로만 해제됩니다.',
     ],
     mermaidDiagrams: [
       {
         label: '1단계 일시 오류 vs 2단계 영구 Fault Latch 전이도',
         code: [
           'stateDiagram-v2',
-          '  [*] --> Normal',
-          '  Normal : 정상 대기 / 충전 (COIL 제어 허용)',
-          '  Tier1TempFault : 1단계 일시 오류 (COIL OFF, FAULT_LED ON)',
-          '  Tier2FaultLatch : 2단계 영구 Fault Latch (State F -12V 고정)',
-          '  Normal --> Tier1TempFault : D1 단락 / 비규격 PP / +3V',
+          '  [*] --> Boot',
+          '  Boot : 부팅 (SYS.RST_SR.WDT_FLAG 검사)',
+          '  Normal : 정상 대기 / 충전 (S2 & OBC 제어 허용)',
+          '  Tier1TempFault : 1단계 일시 오류 (S2 OFF, OBC 0A, FAULT_LED ON)',
+          '  Tier2FaultLatch : 2단계 영구 Fault Latch (재연결 불가)',
+          '  Boot --> Tier2FaultLatch : WDT_FLAG == 1',
+          '  Boot --> Normal : 정상 POR 부팅',
+          '  Normal --> Tier1TempFault : D1 단락 / 비규격 PP / +3V / State E',
           '  Tier1TempFault --> Normal : State A(+12V) & 정상 PP 복귀',
-          '  Normal --> Tier2FaultLatch : 릴레이 융착 / RCD / 과전류 / 과온도',
-          '  Tier1TempFault --> Tier2FaultLatch : 치명적 결함 동시 발생',
-          '  Tier2FaultLatch --> Tier2FaultLatch : 케이블 재연결(A→B→C) 해제 불가',
+          '  Normal --> Tier2FaultLatch : 과온도(>85°C) / BmsFault / 릴레이 융착',
+          '  Tier1TempFault --> Tier2FaultLatch : 치명적 결함 발생',
+          '  Tier2FaultLatch --> Tier2FaultLatch : 케이블 재연결(A→B) 해제 불가',
         ].join('\n'),
       },
     ],
     codeExamples: [
       {
-        label: '2단계 영구 Fault Latch 진입 패턴',
-        code: `void enter_permanent_fault_latch(void) {
-  g_permanent_fault = 1u;
-  GPIO->BSRR = (1u << 16) | (1u << 2); /* COIL OFF, FAULT_LED ON */
-  TIM0->CR = (1u << 4);                /* PWM_EN=0, DC_LOW(-12V, State F) */
+        label: '부팅 시 WDT_FLAG 검사 및 2단계 영구 Fault Latch 진입',
+        code: `uint32_t rst = SYS->RST_SR;
+SYS->RST_SR = rst; /* W1C 클리어 */
+if ((rst & (1u << 1)) != 0u) {
+  enter_permanent_fault_latch(); /* S2 OFF, OBC 0A, FAULT_LED ON */
 }`,
       },
     ],
   },
   {
-    id: 'iec-evse-state-machine',
+    id: 'evcc-safety-interlocks',
     tabId: 'iec',
-    title: '5. 통합 EVSE 상태 머신 (State A ↔ B ↔ C ↔ E ↔ F)',
+    title: '5. EVCC 안전 인터락 (기어 P · 인렛 과온도 · 100 ms S2 차단)',
     unlocked: false,
     unlockedFromStage: '5-1',
     unlockMilestone: '5-1 스테이지 진입 시 해금',
     summary:
-      'IEC 61851-1 기반 통합 상태 전이(A/B/C/E/F), PP 용량 제한, 1단계 일시 오류 복구 및 2단계 영구 Fault Latch 우선순위 규격입니다.',
-    keywords: ['state machine', 'state a', 'state b', 'state c', 'state e', 'state f', 'evse', 'fault latch', 'wdt', '5-1', 'ch5-cert'],
+      'VCU 기어 P 인터락, 인렛 NTC 과온도(> 85 °C) 판정 및 100 ms 이내 S2_SWITCH 개방·EVCC_OBC_Cmd 0 A 차단 규격입니다.',
+    keywords: ['gear', 'interlock', 'inlet_temp', 'ntc', '85', 'overtemp', '100ms', 's2_switch', 'evcc_obc_cmd', '5-1'],
     paragraphs: [
-      '통합 EVSE 상태 머신은 최상단에서 (1) WDT 리셋 여부(SYS->RST_SR.WDT_FLAG) 및 (2) 2단계 영구 Fault Latch(g_permanent_fault)를 우선 검사해, 해당 시 어떠한 CP/PP 입력 변화에도 State F(-12V, COIL OFF, FAULT_LED ON)를 벗어나지 않도록 잠급니다.',
-      '정상 동작에서는 CP 전압과 PP 케이블 용량(min(32A, I_PP))에 따라 State A(+12V 대기, PWM OFF) ↔ State B(+9V 차량 연결, 1 kHz PWM ON, COIL OFF) ↔ State C(+6V 충전 중, PWM ON + D1 -12V 확인 후 COIL ON)로 전이합니다.',
-      'State E(0V 단락), +3V, D1 단락, 비규격/Open PP 등 1단계 일시 오류는 즉시 COIL OFF로 차단하되, 차량 분리(State A +12V) 복귀 시 일시 오류를 클리어해 다음 B → C 충전을 허용합니다.',
+      '공학적 동기(왜 필요한가?): 차량이 주행 가능 기어(R/N/D)로 전환되거나 인렛 접점이 85 °C를 초과해 과열된 상태에서 충전이 계속되면 차량 급발진이나 인렛 화재로 이어집니다. EVCC는 모든 위험 조건에서 100 ms(1,000,000 cycles @ 10 MHz) 이내에 S2_SWITCH(Pin 0)를 개방하고 CAN-FD 0x210 EVCC_OBC_Cmd(ObcEnable=0, MaxAcCurrent=0)를 송신해야 합니다.',
+      '인렛 NTC 온도 판정(ADC0 CH3 INLET_TEMP): Virtual MCU의 ADC0 CH3 원시값은 raw = tempC * 20 + 500 스케일입니다. 따라서 85 °C는 raw = 85 * 20 + 500 = 2200이며, adc_read(3) > 2200이면 인렛 과온도(> 85 °C)로 판정합니다.',
+      'VCU 기어 P 인터락 & CP 상실 차단: 0x110 VCU_Status의 GearPos가 0(P)이 아니거나 ChargePermission == 0인 경우, 또는 CP 파일럿 신호가 State A(+12V)/State E(0V)로 상실된 경우 즉시 S2_SWITCH를 OFF하고 EVCC_OBC_Cmd 0 A를 송신해야 합니다.',
     ],
     mermaidDiagrams: [
       {
-        label: '통합 EVSE 상태 머신 (WDT · 1단계/2단계 폴트 우선순위)',
+        label: 'EVCC 안전 인터락 감시 흐름 (100 ms 차단)',
         code: [
           'stateDiagram-v2',
-          '  [*] --> Boot',
-          '  Boot : 부팅 초기화 (SYS.RST_SR.WDT_FLAG 검사)',
-          '  StateA : State A (+12V 대기, PWM OFF, 일시 오류 클리어)',
-          '  StateB : State B (+9V 차량 연결, 1kHz PWM ON, COIL OFF)',
-          '  StateC : State C (+6V 충전 중, PP 제한, COIL ON)',
-          '  Tier1Fault : 1단계 일시 오류 (COIL OFF, FAULT_LED ON)',
-          '  StateF : State F (-12V, 2단계 영구 Fault Latch)',
-          '  Boot --> StateF : WDT_FLAG == 1',
-          '  Boot --> StateA : 정상 부팅',
-          '  StateA --> StateB : +9V 감지',
-          '  StateB --> StateC : +6V & 유효 PP & D1 -12V',
-          '  StateC --> StateB : +9V (S2 개방)',
-          '  StateB --> StateA : +12V (차량 분리)',
-          '  StateC --> StateA : +12V / PP Open (100ms 내 차단)',
-          '  StateB --> Tier1Fault : State E(0V) / +3V / D1 단락 / 비규격 PP',
-          '  StateC --> Tier1Fault : State E(0V) / +3V / D1 단락 / 비규격 PP',
-          '  Tier1Fault --> StateA : State A(+12V) & 정상 PP 복귀',
-          '  StateA --> StateF : 2단계 치명적 안전 결함',
-          '  StateB --> StateF : 2단계 치명적 안전 결함',
-          '  StateC --> StateF : 융착 / RCD / 과전류 / 과온도',
-          '  Tier1Fault --> StateF : 2단계 치명적 안전 결함',
+          '  [*] --> SafeIdle',
+          '  SafeIdle : 대기 (S2 OFF, OBC 0A)',
+          '  Charging : 충전 허용 (Gear P & Temp <= 85°C & CP 유효)',
+          '  EmergencyCut : 비상 차단 (S2 OFF, OBC 0A, FAULT_LED ON)',
+          '  SafeIdle --> Charging : Gear==P & Permission==1 & Temp<=85°C & CP 유효',
+          '  Charging --> EmergencyCut : Gear!=P / Temp>85°C / CP 상실 (<=100ms)',
+          '  EmergencyCut --> SafeIdle : 정상 복구 조건 (과온도 제외)',
         ].join('\n'),
       },
     ],
+    codeExamples: [
+      {
+        label: 'ADC0 CH3 인렛 온도(>85°C) 및 기어 P 판정 예시',
+        code: `uint32_t temp_adc = adc_read_ch(3u); /* raw = tempC * 20 + 500 */
+bool overtemp = (temp_adc > 2200u);   /* > 85 °C */
+bool gear_ok = (vcu.gear_pos == 0u) && vcu.charge_permission;`,
+      },
+    ],
   },
-
+  {
+    id: 'evcc-ac-sequence',
+    tabId: 'iec',
+    title: '6. EVCC AC 완속 충전 통합 시퀀스 & 전류 제어',
+    unlocked: false,
+    unlockedFromStage: '5-3',
+    unlockMilestone: '5-3 스테이지 진입 시 해금',
+    summary:
+      '플러그 삽입 → 기어 P 확인 → 인렛 잠금 → S2 ON → min(CP, PP, BMS) OBC 전류 추종 → 정상 종료(OBC 0A → S2 OFF → 인렛 언락) 통합 규격입니다.',
+    keywords: ['ac', 'sequence', 'min', 'cp', 'pp', 'bms', 'inlet_lock', 's2_switch', 'evcc_obc_cmd', '5-3', 'ch5-cert'],
+    paragraphs: [
+      '정상 AC 완속 시퀀스: (1) 유효 PP 케이블 감지(13A/20A/32A/63A) 및 CP State B(+9V, 10~96% PWM) 확인 → (2) VCU Gear == P(0) & ChargePermission == 1 확인 → (3) INLET_LOCK_CMD(Pin 3)=1 구동 후 INLET_LOCK_FB(Pin 8)==1 확인 → (4) S2_SWITCH(Pin 0)=1 투입(State C +6V 전이) → (5) 0x210 EVCC_OBC_Cmd(ObcEnable=1, MaxAcCurrent=min(I_CP, I_PP, I_BMS)) 주기 송신.',
+      'CP 듀티 → 허용 전류 환산(IEC 61851-1, 0.1 A 단위): TIM0 입력 캡처로 측정한 듀티 d(%)에 대해 10% <= d <= 85% 구간은 I_CP_01A = d * 6 (예: 25.0% → 150 = 15.0 A, 53.3% → 320 = 32.0 A), 85% < d <= 96% 구간은 I_CP_01A = (d - 64) * 25입니다. PP 케이블 정격(130/200/320/630)과 BMS MaxChargeCurrent_01A 중 최솟값 min(I_CP, I_PP, I_BMS)을 OBC 지령 전류로 사용하며, 충전 중 CP 듀티·PP·BMS 변경 시 즉시 반영합니다.',
+      '정상 종료 시퀀스: VCU ChargePermission=0 또는 CP가 State A(+12V)/듀티 0%로 종료되면 (1) EVCC_OBC_Cmd(ObcEnable=0, MaxAcCurrent=0) 송신 → (2) S2_SWITCH(Pin 0)=0 개방 → (3) INLET_LOCK_CMD(Pin 3)=0 언락 순서로 안전하게 종료합니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'EVCC AC 완속 충전 통합 상태 전이도',
+        code: [
+          'stateDiagram-v2',
+          '  [*] --> Unplugged',
+          '  Unplugged : 대기 (State A, LOCK_CMD=0, S2=0, OBC 0A)',
+          '  Locking : 인렛 잠금 대기 (Gear P & PP 유효 -> LOCK_CMD=1)',
+          '  Charging : AC 충전 중 (LOCK_FB=1, S2=1, OBC=min(CP,PP,BMS))',
+          '  Stopping : 정상 종료 (OBC 0A -> S2=0 -> LOCK_CMD=0)',
+          '  FaultLatch : 안전 차단 / 폴트 래치 (S2=0, OBC 0A, FAULT_LED=1)',
+          '  Unplugged --> Locking : PP 유효 & CP 10~96% & Gear P',
+          '  Locking --> Charging : INLET_LOCK_FB == 1',
+          '  Charging --> Stopping : Permission==0 / CP 상실',
+          '  Stopping --> Unplugged : 언락 완료',
+          '  Locking --> FaultLatch : 잠금 구속(Stall) / 과온도 / E2E 폴트',
+          '  Charging --> FaultLatch : Gear!=P / 과온도 / E2E 폴트 / WDT',
+        ].join('\n'),
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'min(CP, PP, BMS) 허용 전류 계산 (0.1 A 단위)',
+        code: `uint16_t limit = i_cp_01a;
+if (i_pp_01a < limit) limit = i_pp_01a;
+if (bms.max_charge_current_01a < limit) limit = bms.max_charge_current_01a;`,
+      },
+    ],
+  },
   // --- Tab 3: C & Build Guide ---
   {
     id: 'c-basics',
@@ -1418,6 +1669,987 @@ int is_overcurrent_safe(float current_a) {
       },
     ],
   },
+  {
+    id: 'can-dbc-matrix',
+    tabId: 'iec',
+    title: '차량 CAN-FD DBC 매트릭스 (VCU · BMS · OBC)',
+    unlocked: false,
+    unlockedFromStage: '4-2',
+    keywords: ['DBC', 'VCU', 'BMS', 'OBC', '0x110', '0x120', '0x130', '0x210', '0x220', 'Little-Endian', 'Big-Endian', 'Motorola', 'Intel', 'Offset', 'Factor'],
+    summary:
+      '차량 내부 CAN-FD 버스(0x110 VCU_Status, 0x120 BMS_Status, 0x130 OBC_Status, 0x210 EVCC_OBC_Cmd, 0x220 EVCC_BMS_Cmd)의 바이트 오프셋, Intel Little-Endian / Motorola Big-Endian 배치, Factor/Offset 스케일링 규격서입니다.',
+    paragraphs: [
+      '1) E2E 헤더 예약 영역(Byte[0..2]): 모든 차량 CAN-FD 프레임의 Byte[0..1]은 AUTOSAR E2E Profile 5 CRC-16, Byte[2]는 8-bit Alive Counter를 위해 예약되어 있습니다. 따라서 DBC 사용자 시그널 페이로드는 항상 Byte[3]부터 시작합니다.',
+      '2) Intel Little-Endian(LE) vs Motorola Big-Endian(BE): 16비트 시그널을 바이트 배열에 패킹/언패킹할 때 Intel LE는 낮은 주소에 하위 바이트(LSB)를, Motorola BE는 낮은 주소에 상위 바이트(MSB)를 배치합니다. 예: 4000(0x0FA0) -> LE [0xA0, 0x0F], BE [0x0F, 0xA0].',
+      '3) Factor / Offset 스케일링 및 음수 오프셋 경계: 물리값 = raw * Factor + Offset, 역변환은 raw = (물리값 - Offset) / Factor입니다. 0x120 PackCurrent_01A는 Factor 0.1 A/bit, Offset -400.0 A(raw = current_01A + 4000)이며, 0x130 ObcTemp_C는 Factor 1 °C/bit, Offset -40 °C(raw = tempC + 40, raw=0이면 -40 °C)입니다.',
+      '4) 상한 클램핑 및 열 보호: EVCC는 BMS 허용 전류(MaxChargeCurrent_01A)와 EVCC/EVSE 정격(32.0 A = 320) 중 최솟값으로 상한을 클램핑해 0x210 MaxAcCurrent_01A 및 0x220 EvseMaxCurrent_01A를 송신하며, OBC 온도 > 85 °C(raw > 125) 또는 BMS 결함 시 ObcEnable=0 및 FAULT_LED 점등으로 차단합니다.',
+      '5) 차량 DBC 프레임 맵 요약:\n' +
+        '- 0x110 VCU_Status (DLC 9 / 12B, 20 ms): Byte[3][1:0] GearPos(P=0,R=1,N=2,D=3), Byte[3][2] ChargePermission, Byte[4..5] VehicleSpeed_01kph (BE)\n' +
+        '- 0x120 BMS_Status (DLC 10 / 16B, 20 ms): Byte[3..4] PackVoltage_01V (LE), Byte[5..6] PackCurrent_01A (LE, Offset -400.0A), Byte[7..8] TargetVoltage_01V (BE), Byte[9..10] MaxChargeCurrent_01A (LE), Byte[11][1:0] DcRelayState(0=OPEN,1=CLOSED,2=WELDED), Byte[11][2] BmsFault\n' +
+        '- 0x130 OBC_Status (DLC 9 / 12B, 50 ms): Byte[3][1:0] ObcState(0=OFF,1=READY,2=CHARGING,3=FAULT), Byte[4..5] AcPresentCurrent_01A (LE), Byte[6] ObcTemp_C (uint8, Offset -40 °C)\n' +
+        '- 0x210 EVCC_OBC_Cmd (DLC 9 / 12B, 50 ms): Byte[3][0] ObcEnable, Byte[4..5] MaxAcCurrent_01A (LE)\n' +
+        '- 0x220 EVCC_BMS_Cmd (DLC 9 / 12B, 20 ms): Byte[3][1:0] ChargeMode(0=NONE,1=AC,2=DC), Byte[3][2] DcRelayReq, Byte[4..5] EvseMaxVoltage_01V (BE), Byte[6..7] EvseMaxCurrent_01A (LE), Byte[8..9] EvsePresentV_01V (LE)',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'EVCC ↔ VCU / BMS / OBC CAN-FD 데이터 흐름',
+        code: `flowchart LR
+  VCU["0x110 VCU_Status (20ms)"] -->|GearPos, Permit, Speed BE| EVCC["EVCC DBC Codec"]
+  BMS["0x120 BMS_Status (20ms)"] -->|PackV/I LE, TargetV BE, MaxI LE| EVCC
+  OBC["0x130 OBC_Status (50ms)"] -->|State, AcI LE, Temp -40C| EVCC
+  EVCC -->|0x210 EVCC_OBC_Cmd| OBC
+  EVCC -->|0x220 EVCC_BMS_Cmd| BMS`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'Intel LE / Motorola BE 코덱 및 -40 °C 오프셋 변환 예제',
+        code: `#include <stdint.h>
+
+static inline uint16_t read_u16_le(const uint8_t *b) {
+  return (uint16_t)b[0] | ((uint16_t)b[1] << 8);
+}
+
+static inline uint16_t read_u16_be(const uint8_t *b) {
+  return ((uint16_t)b[0] << 8) | (uint16_t)b[1];
+}
+
+static inline void write_u16_le(uint8_t *b, uint16_t v) {
+  b[0] = (uint8_t)(v & 0xFFu);
+  b[1] = (uint8_t)((v >> 8) & 0xFFu);
+}
+
+static inline void write_u16_be(uint8_t *b, uint16_t v) {
+  b[0] = (uint8_t)((v >> 8) & 0xFFu);
+  b[1] = (uint8_t)(v & 0xFFu);
+}
+
+/* 0x130 Byte[6]: raw = temp_c + 40 (raw=0 => -40 C) */
+static inline int16_t decode_obc_temp_c(uint8_t raw) {
+  return (int16_t)raw - 40;
+}`,
+      },
+    ],
+  },
+  {
+    id: 'e2e-profile-5',
+    tabId: 'iec',
+    title: 'AUTOSAR E2E Profile 5 (CRC-16 · 8-bit AC · Data ID)',
+    unlocked: false,
+    unlockedFromStage: '4-3',
+    keywords: [
+      'E2E',
+      'Profile 5',
+      'CRC-16',
+      'CCITT-FALSE',
+      '0x1021',
+      '0xFFFF',
+      'Alive Counter',
+      'ΔAC',
+      'Data ID',
+      'Timeout',
+      'Failsafe',
+    ],
+    summary:
+      'AUTOSAR SWS E2E Library Profile 5 기반 종단간(End-to-End) 무결성 및 신선도 보호 규격입니다. Byte[0..1] Little-Endian CRC-16/CCITT-FALSE(0x1021, Init 0xFFFF, 암묵적 16-bit Data ID LE 포함), Byte[2] 8-bit Alive Counter(0..255), ΔAC 동결/스킵 판정 및 Rx 타임아웃 Failsafe 기준을 정의합니다.',
+    paragraphs: [
+      '1) 왜 E2E Profile 5가 필요한가?: CAN-FD 물리 계층 CRC는 버스 전송 중 비트 오류만 검출할 뿐, 송신 측 소프트웨어 메모리 오염, 동일 프레임 재전송(AC 동결), 프레임 유실(AC 스킵), 또는 상대 제어기 정지(Rx 타임아웃)는 막지 못합니다.',
+      '2) Profile 5 프레임 레이아웃:\n' +
+        '- Byte[0..1]: CRC-16/CCITT-FALSE (Poly 0x1021, Init 0xFFFF, XorOut 0x0000, Little-Endian: Byte[0]=LSB, Byte[1]=MSB)\n' +
+        '- Byte[2]: 8-bit Alive Counter (0x00 ~ 0xFF 순환, 255 다음은 0)\n' +
+        '- Byte[3..N-1]: 사용자 DBC 시그널 페이로드',
+      '3) 암묵적 Data ID (Implicit 16-bit Data ID, Little-Endian) 포함 순서:\n' +
+        'Data ID는 와이어(프레임 바이트)에 싣지 않지만, CRC-16 계산 시 Byte[2..N-1] 뒤에 DataID_Lo(LSB), DataID_Hi(MSB) 순서로 이어 붙여 계산합니다.\n' +
+        '- 0x110 VCU_Status -> Data ID 0x1101 (Lo=0x01, Hi=0x11)\n' +
+        '- 0x120 BMS_Status -> Data ID 0x1201 (Lo=0x01, Hi=0x12)\n' +
+        '- 0x130 OBC_Status -> Data ID 0x1301 (Lo=0x01, Hi=0x13)\n' +
+        '- 0x210 EVCC_OBC_Cmd -> Data ID 0x2101 (Lo=0x01, Hi=0x21)\n' +
+        '- 0x220 EVCC_BMS_Cmd -> Data ID 0x2201 (Lo=0x01, Hi=0x22)',
+      '4) ΔAC 상태 판정 표 및 일시 오류 허용 vs Failsafe (ΔAC = (RxAC - LastAC) & 0xFF):\n' +
+        '| 조건 | 상태 | 처리 규칙 |\n' +
+        '| :--- | :--- | :--- |\n' +
+        '| CRC FAIL | 무결성 오류 | 프레임 즉시 폐기(LastAC·상태 갱신 금지), 연속 오류 시 Failsafe |\n' +
+        '| ΔAC == 1 (또는 첫 프레임) | 정상 (OK) | 상태 갱신, 연속 오류 카운터 0 초기화 |\n' +
+        '| ΔAC == 0 | 동결/중복 (Repeated) | 오류 카운터 증가, 연속 >= 3회 시 Failsafe |\n' +
+        '| ΔAC > MaxDelta (2) | 시퀀스 유실 (Wrong Seq) | 오류 카운터 증가, 연속 >= 3회 시 Failsafe |\n' +
+        '| Rx > 100 ms 무수신 | 타임아웃 (Timeout) | 버스 두절 판정 후 즉시 Failsafe (ObcEnable=0, FAULT_LED ON) |',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'AUTOSAR E2E Profile 5 수신 상태 전이 (stateDiagram-v2)',
+        code: `stateDiagram-v2
+  [*] --> INIT
+  INIT --> VALID : 첫 프레임 CRC OK
+  VALID --> VALID : CRC OK && ΔAC == 1
+  VALID --> TRANSIENT_ERR : CRC FAIL / ΔAC==0 / ΔAC>MaxDelta (err < 3)
+  TRANSIENT_ERR --> VALID : CRC OK && ΔAC == 1 (err=0)
+  TRANSIENT_ERR --> FAILSAFE : 연속 오류 >= 3
+  VALID --> FAILSAFE : Rx Timeout (> 100 ms)
+  TRANSIENT_ERR --> FAILSAFE : Rx Timeout (> 100 ms)`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'CRC-16/CCITT-FALSE (0x1021, Init 0xFFFF) + 암묵적 Data ID LE 계산 예제',
+        code: `#include <stdint.h>
+
+static uint16_t crc16_update(uint16_t crc, uint8_t byte) {
+  crc ^= (uint16_t)byte << 8;
+  for (uint8_t bit = 0u; bit < 8u; bit++) {
+    crc = (crc & 0x8000u) ? (uint16_t)((crc << 1) ^ 0x1021u) : (uint16_t)(crc << 1);
+  }
+  return crc;
+}
+
+uint16_t e2e_p5_crc16(const uint8_t *bytes, uint8_t len, uint16_t data_id) {
+  uint16_t crc = 0xFFFFu;
+  for (uint8_t i = 2u; i < len; i++) {
+    crc = crc16_update(crc, bytes[i]);
+  }
+  crc = crc16_update(crc, (uint8_t)(data_id & 0xFFu));
+  crc = crc16_update(crc, (uint8_t)((data_id >> 8) & 0xFFu));
+  return crc;
+}`,
+      },
+    ],
+  },
+  {
+    id: 'c-packed-unaligned-guide',
+    tabId: 'c-guide',
+    title: '구조체 패킹(__attribute__((packed)))과 비정렬 접근의 함정',
+    unlocked: false,
+    unlockedFromStage: 'b4',
+    keywords: ['packed', 'unaligned', 'HardFault', 'alignment', 'memcpy', 'RV32IM'],
+    summary:
+      'RISC-V RV32IM에서 비정렬(Unaligned) 16/32비트 포인터 역참조가 unaligned_access HardFault를 일으키는 원인과 바이트 단위 시프트/OR 또는 memcpy 기반 안전 추출 기법을 다룹니다.',
+    paragraphs: [
+      '1) 구조체 패딩(Padding)과 __attribute__((packed)): 일반 C struct는 멤버 정렬을 위해 컴파일러가 중간에 빈 패딩 바이트를 삽입합니다. 통신 프레임(Byte[3..N])을 그대로 매핑하려고 __attribute__((packed))를 붙이면 패딩은 사라지지만, 멤버의 메모리 주소가 2바이트(halfword) 또는 4바이트(word) 정렬을 어기게 됩니다.',
+      '2) 포인터 캐스팅 & 멤버 주소 추출(&packed->field)의 위험: RV32IM 아키텍처는 16비트 로드(lh/lhu)는 2바이트 정렬, 32비트 로드(lw)는 4바이트 정렬을 요구합니다. uint8_t *buf의 홀수 오프셋을 (const uint16_t *)&buf[1]로 캐스팅하거나 packed 구조체 멤버의 주소를 uint16_t*로 넘겨 역참조하면 즉시 unaligned_access HardFault가 발생합니다.',
+      '3) 안전한 해결책: 통신 버퍼 파싱에서는 항상 바이트 단위 시프트/OR((uint16_t)b[0] | ((uint16_t)b[1] << 8)) 또는 memcpy(&val, &buf[offset], sizeof(val))를 사용하세요. 컴파일러는 정렬 여부를 알 수 없는 바이트 접근을 안전한 lbu 명령어로 변환합니다.',
+    ],
+    codeExamples: [
+      {
+        label: '비정렬 포인터 역참조(HardFault) vs 바이트 시프트 안전 추출',
+        code: `#include <stdint.h>
+
+/* BAD: buf가 홀수 주소일 때 RV32IM HardFault 유발 */
+uint16_t read_u16_unsafe(const uint8_t *buf) {
+  return *(const uint16_t *)buf;
+}
+
+/* GOOD: 어떤 주소 정렬에서도 HardFault 없이 동작 */
+uint16_t read_u16_le_safe(const uint8_t *buf) {
+  return (uint16_t)buf[0] | ((uint16_t)buf[1] << 8);
+}`,
+      },
+    ],
+  },
+  {
+    id: 'mcu-plc0',
+    tabId: 'mcu',
+    title: '11. PLC0 — HomePlug GreenPHY L2 모뎀 & CP 5% HLC (0x4000_9000)',
+    unlocked: false,
+    unlockedFromStage: '6-1',
+    unlockMilestone: 'Stage 6-1 진입 시 해금',
+    summary:
+      'DC 급속충전 및 ISO 15118 고수준 통신(HLC)을 위해 CP 5%(3%~7%) PWM을 감지하면 전력선 통신 모뎀 PLC0(IRQ 4 / ISR_PLC0)를 통해 60~1518B 원시 Ethernet II L2 프레임을 송수신합니다.',
+    keywords: [
+      'plc0',
+      'hlc',
+      'cp 5%',
+      'slac',
+      'ethertype',
+      '0x88e1',
+      'fifo',
+      'nmk',
+      'nid',
+      'mac',
+      'isr_plc0',
+      '0x4000_9000',
+    ],
+    paragraphs: [
+      '왜 CP 5% HLC와 PLC0가 필요한가? IEC 61851-1 AC 완속 충전(CP 10%~96%)은 PWM 듀티비만으로 전류 한계를 전달할 수 있지만, DC 급속충전·ISO 15118 디지털 통신은 목표 전압/전류, 인증, 세션 상태를 주고받기 위해 CP 5%(허용 오차 3%~7%, 30‰~70‰) PWM으로 디지털 HLC 모드를 요청합니다.',
+      'CP 듀티비 자동 분기 규칙: TIM0 입력 캡처로 측정한 CP 듀티가 3%~7%(30‰~70‰)이면 HLC 모드로 분기해 S2_SWITCH를 닫지 않고(State B 유지) PLC0를 활성화합니다. 반면 10%~96%(100‰~960‰)이면 기존 AC 완속 모드(S2_SWITCH 투입, CAN-FD OBC 제어)로 동작해야 합니다.',
+      'L2 원시 Ethernet II FIFO 송수신: PLC0는 아날로그 OFDM 변복조를 하드웨어로 처리하며 CPU에는 60~1518B 원시 Ethernet 프레임 FIFO를 제공합니다. 송신은 PLC0->TX_LEN에 길이(60~1518)를 쓴 뒤 ceil(len/4)개의 32비트 리틀엔디언 워드를 PLC0->TX_FIFO에 순서대로 쓰면 자동 전송됩니다. 수신은 SR.L2_RXNE==1 또는 ISR_PLC0(IRQ_NUM_PLC0=4)에서 PLC0->RX_LEN을 읽고 ceil(len/4)개의 워드를 PLC0->RX_FIFO에서 읽으면 헤드 프레임이 자동 팝(Pop)됩니다.',
+      'MAC / NMK / NID 설정: MAC_LO/HI(48비트 MAC), NMK[0..3](16바이트 Network Membership Key), NID[0..1](7바이트 Network ID)를 설정해 HomePlug GreenPHY 네트워크에 결합할 수 있습니다. CR.LOOPBACK(bit 1)을 켜면 외부 SECC 없이도 자체 송신 프레임이 RX FIFO로 되돌아옵니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'CP 듀티비 분기(AC 10~96% vs HLC 5%) & PLC0 L2 FIFO 흐름',
+        code: `flowchart LR
+  CP["TIM0 CP 듀티 측정"] -->|"3%..7% (HLC)"| HLC["S2=OPEN 유지 · PLC0->CR = EN"]
+  CP -->|"10%..96% (AC)"| AC["기존 AC 완속 (인렛 잠금 · S2=CLOSED)"]
+  HLC --> TX["TX_LEN(60..1518) + TX_FIFO 워드 쓰기"]
+  TX -->|"LOOPBACK=0"| BUS["PLC 전력선 L2 송신"]
+  BUSRX["PLC 전력선 L2 수신"] --> RXF["RX FIFO (8 Deep)"]
+  RXF -->|"L2_RXIE=1"| ISR["IRQ 4: ISR_PLC0"]
+  RXF -->|"RX_LEN + RX_FIFO 읽기"| APP["EVCC L2 프레임 버퍼"]`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'PLC0 초기화, L2 프레임 송신 및 ISR_PLC0 / 폴링 수신 예제',
+        code: `#include <mcu.h>
+
+void plc0_init(void) {
+  PLC0->IER = PLC0_IER_L2_RXIE;
+  PLC0->CR = PLC0_CR_EN;
+  IRQ_CTRL->IER |= (1u << IRQ_NUM_PLC0);
+}
+
+void plc0_send_frame(const uint8_t *buf, uint32_t len) {
+  if (len < 60u || len > 1518u) return;
+  PLC0->TX_LEN = len;
+  uint32_t words = (len + 3u) / 4u;
+  for (uint32_t i = 0; i < words; i++) {
+    uint32_t b0 = buf[i * 4u];
+    uint32_t b1 = (i * 4u + 1u < len) ? buf[i * 4u + 1u] : 0u;
+    uint32_t b2 = (i * 4u + 2u < len) ? buf[i * 4u + 2u] : 0u;
+    uint32_t b3 = (i * 4u + 3u < len) ? buf[i * 4u + 3u] : 0u;
+    PLC0->TX_FIFO = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
+  }
+}`,
+      },
+    ],
+    registers: [
+      {
+        name: 'CR',
+        baseAddress: '0x4000_9000',
+        offset: '+0x00',
+        address: '0x4000_9000',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'PLC0 제어 레지스터 (EN, LOOPBACK)',
+        bitfields: [
+          { bits: '31:2', name: 'RESERVED', access: 'R', resetValue: '0', description: '예약 비트' },
+          { bits: '1', name: 'LOOPBACK', access: 'RW', resetValue: '0', description: '내부 L2 루프백 모드 (1=TX→RX 내부 연결)' },
+          { bits: '0', name: 'EN', access: 'RW', resetValue: '0', description: 'PLC0 모뎀 활성화' },
+        ],
+      },
+      {
+        name: 'SR',
+        baseAddress: '0x4000_9000',
+        offset: '+0x04',
+        address: '0x4000_9004',
+        access: 'R',
+        resetValue: '0x0000_0010',
+        summary: 'PLC0 상태 레지스터 (L2_RXNE, LINK_UP, L2_TX_EMPTY, L2_TX_FULL)',
+        bitfields: [
+          { bits: '5', name: 'L2_TX_FULL', access: 'R', resetValue: '0', description: 'L2 TX FIFO 가득 참 (4/4)' },
+          { bits: '4', name: 'L2_TX_EMPTY', access: 'R', resetValue: '1', description: 'L2 TX FIFO 비어 있음' },
+          { bits: '3', name: 'TCP_RXNE', access: 'R', resetValue: '0', description: 'TCP RX 버퍼 수신 대기 (M7 후속)' },
+          { bits: '2', name: 'TCP_CONN', access: 'R', resetValue: '0', description: 'TCP 소켓 연결됨 (M7 후속)' },
+          { bits: '1', name: 'LINK_UP', access: 'R', resetValue: '0', description: 'PLC 링크 활성 상태 (EN=1 & 물리 링크 연결)' },
+          { bits: '0', name: 'L2_RXNE', access: 'R', resetValue: '0', description: 'L2 RX FIFO에 읽을 프레임 존재 (1=Not Empty)' },
+        ],
+      },
+      {
+        name: 'IER / ISR',
+        baseAddress: '0x4000_9000',
+        offset: '+0x08 / +0x0C',
+        address: '0x4000_9008',
+        access: 'R/W1C',
+        resetValue: '0x0000_0000',
+        summary: 'PLC0 인터럽트 허용(IER) 및 W1C 상태 플래그(ISR, IRQ 4)',
+        bitfields: [
+          { bits: '2', name: 'LINK_IE / LINK_IF', access: 'R/W1C', resetValue: '0', description: '링크 상태 변화 인터럽트' },
+          { bits: '1', name: 'L2_TXIE / L2_TXIF', access: 'R/W1C', resetValue: '0', description: 'L2 송신 완료 인터럽트' },
+          { bits: '0', name: 'L2_RXIE / L2_RXIF', access: 'R/W1C', resetValue: '0', description: 'L2 수신 완료 인터럽트' },
+        ],
+      },
+      {
+        name: 'MAC_LO / MAC_HI',
+        baseAddress: '0x4000_9000',
+        offset: '+0x10 / +0x14',
+        address: '0x4000_9010',
+        access: 'RW',
+        resetValue: '0x0000_0001 / 0x0000_02CC',
+        summary: 'EVCC PLC 48비트 MAC 주소 (MAC_LO[31:0], MAC_HI[15:0])',
+        bitfields: [
+          { bits: '31:0', name: 'MAC_LO / MAC_HI', access: 'RW', resetValue: '0x00000001 / 0x02CC', description: '로컬 MAC 주소 하위 32비트 및 상위 16비트' },
+        ],
+      },
+      {
+        name: 'TX_LEN / TX_FIFO',
+        baseAddress: '0x4000_9000',
+        offset: '+0x18 / +0x1C',
+        address: '0x4000_9018',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'L2 송신 프레임 길이(60~1518B) 및 32비트 리틀엔디언 TX FIFO 포트',
+        bitfields: [
+          { bits: '31:0', name: 'TX_LEN / TX_FIFO', access: 'RW', resetValue: '0', description: 'TX_LEN 설정 후 ceil(len/4) 워드를 TX_FIFO에 쓰면 자동 송신' },
+        ],
+      },
+      {
+        name: 'RX_LEN / RX_FIFO',
+        baseAddress: '0x4000_9000',
+        offset: '+0x20 / +0x24',
+        address: '0x4000_9020',
+        access: 'R',
+        resetValue: '0x0000_0000',
+        summary: 'L2 수신 헤드 프레임 길이(B) 및 32비트 리틀엔디언 RX FIFO 포트',
+        bitfields: [
+          { bits: '31:0', name: 'RX_LEN / RX_FIFO', access: 'R', resetValue: '0', description: 'RX_LEN 확인 후 ceil(len/4) 워드를 RX_FIFO에서 읽으면 자동 팝' },
+        ],
+      },
+      {
+        name: 'NMK[0..3] / NID[0..1]',
+        baseAddress: '0x4000_9000',
+        offset: '+0x28..+0x3C',
+        address: '0x4000_9028',
+        access: 'RW',
+        resetValue: '0x0000_0000',
+        summary: 'HomePlug GreenPHY 16바이트 NMK 및 7바이트 NID 설정 레지스터',
+        bitfields: [
+          { bits: '31:0', name: 'NMK[0..3] / NID[0..1]', access: 'RW', resetValue: '0', description: 'SLAC 페어링 완료 후 SECC로부터 수신한 NMK/NID 적용' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'plc-mme-0x88e1',
+    tabId: 'iec',
+    title: 'Ethernet II & HomePlug GreenPHY MME (0x88E1) 프레임 규격',
+    unlocked: false,
+    unlockedFromStage: '6-2',
+    unlockMilestone: 'Stage 6-2 진입 시 해금',
+    summary:
+      'ISO 15118-3 SLAC 제어 프레임은 14B Ethernet II 헤더(EtherType 0x88E1 Big-Endian) 뒤에 HomePlug GreenPHY MME 헤더(MMV=0x01, MMTYPE Little-Endian, FMI 2B)가 이어지는 혼합 엔디안 구조를 사용합니다.',
+    keywords: [
+      '0x88e1',
+      'ethernet ii',
+      'homeplug',
+      'mme',
+      'mmv',
+      'mmtype',
+      'fmi',
+      'big-endian',
+      'little-endian',
+      'mixed endian',
+      '6-2',
+    ],
+    paragraphs: [
+      '왜 혼합 엔디안(Mixed-Endian)을 이해해야 하는가? 표준 Ethernet II의 EtherType 필드(Byte[12..13])는 네트워크 바이트 순서(Big-Endian: 0x88, 0xE1)인 반면, HomePlug AV/GreenPHY MME 헤더의 MMTYPE 필드(Byte[15..16])는 Little-Endian(하위 바이트 먼저: 예 0x6064 → 0x64, 0x60)으로 인코딩됩니다. 바이트 순서를 혼동하면 SLAC 메시지를 전혀 해석할 수 없습니다.',
+      'L2 / MME 바이트 오프셋 및 혼합 엔디안 표 (1차 출처: ISO 15118-3 Annex A, open-plc-utils, EVerest/libslac): Byte[0..5] Dst MAC(6B) | Byte[6..11] Src MAC(6B) | Byte[12..13] EtherType=0x88E1(BE) | Byte[14] MMV=0x01(1B) | Byte[15..16] MMTYPE(LE, bits[1:0]: 00=.REQ, 01=.CNF, 10=.IND, 11=.RSP) | Byte[17..18] FMI(LE, 2B, 단편화 없을 시 0x0000) | Byte[19..len-1] MME Payload (최소 L2 길이 60B 미만은 0x00 패딩).',
+      '비규격 프레임 방어 규칙: 수신 길이(len)가 60B 미만이거나 1518B를 초과하면 무시합니다. EtherType이 0x88E1이 아닌 프레임(예: 0x0800 IPv4, 0x86DD IPv6)이나 MMV != 0x01 프레임도 MME 파서가 폐기(Drop)해야 하며, 절대 잘못된 응답을 송신하지 마세요.',
+      '유니캐스트 응답 조립 규칙: 유효한 MME .REQ 프레임((mmtype & 0x0003) == 0x0000)을 수신하면, 응답 프레임의 Dst MAC에 수신 프레임의 Src MAC(SECC MAC)을 복사하고, Src MAC에는 EVCC 자신의 MAC을 넣으며, MMTYPE은 .CNF((mmtype & 0xFFFC) | 0x0001)로 바꿔 60B 이상 L2 프레임으로 송신합니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'Ethernet II (BE) + HomePlug MME (LE) 혼합 엔디안 파싱 & 응답 흐름',
+        code: `flowchart LR
+  RX["PLC0 RX 프레임 (60..1518B)"] --> CHK1{"len 60..1518 & EtherType == 0x88E1 (BE)?"}
+  CHK1 -->|"No"| DROP["무시 (Drop)"]
+  CHK1 -->|"Yes"| CHK2{"MMV == 0x01 & (MMTYPE LE & 0x3) == .REQ?"}
+  CHK2 -->|"No"| DROP
+  CHK2 -->|"Yes"| RSP["Dst=RxSrc · Src=EVCC_MAC · MMTYPE=.CNF (LE) 조립 송신"]`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'Ethernet II (0x88E1 BE) + HomePlug MME (MMTYPE LE) 파싱 및 유니캐스트 .CNF 응답 예제',
+        code: `#include <stdint.h>
+
+static inline uint16_t read_u16_be(const uint8_t *p) {
+  return ((uint16_t)p[0] << 8) | (uint16_t)p[1];
+}
+static inline uint16_t read_u16_le(const uint8_t *p) {
+  return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+static inline void write_u16_be(uint8_t *p, uint16_t v) {
+  p[0] = (uint8_t)(v >> 8);
+  p[1] = (uint8_t)(v & 0xFFu);
+}
+static inline void write_u16_le(uint8_t *p, uint16_t v) {
+  p[0] = (uint8_t)(v & 0xFFu);
+  p[1] = (uint8_t)(v >> 8);
+}`,
+      },
+    ],
+  },
+  {
+    id: 'plc-slac-protocol',
+    tabId: 'iec',
+    title: 'ISO 15118-3 SLAC Initiator 프로토콜 & 크로스톡 방어',
+    unlocked: false,
+    unlockedFromStage: '6-3',
+    unlockMilestone: 'Stage 6-3 진입 시 해금',
+    summary:
+      'EVCC가 전력선 물리 채널에서 이웃 충전기의 크로스톡을 배제하고 물리적으로 연결된 단일 SECC와 페어링(NID/NMK 획득 → PLC0->SR.LINK_UP)하기 위한 ISO 15118-3 SLAC 핸드셰이크 규격입니다.',
+    keywords: [
+      'slac',
+      'iso 15118-3',
+      'cm_slac_parm',
+      'cm_start_atten_char',
+      'cm_mnbc_sound',
+      'cm_atten_char',
+      'cm_slac_match',
+      'runid',
+      'c_ev_match_mnbc',
+      'crosstalk',
+      'link_up',
+      '6-3',
+      'ch6-cert',
+    ],
+    paragraphs: [
+      '왜 SLAC(Signal Level Attenuation Characterization)가 필요한가? 전력선 통신(PLC) 신호는 인접한 충전기 케이블이나 공용 배선을 타고 옆 충전기(크로스톡)까지 누설될 수 있습니다. EVCC는 브로드캐스트 사운딩 펄스(CM_MNBC_SOUND.IND × 10)의 신호 감쇠량(dB)을 비교해 가장 감쇠가 적은(물리적으로 직결된) SECC만 선택하고 RunID로 세션을 격리해야 합니다.',
+      'SLAC MMTYPE 상수표 (Little-Endian, 1차 출처: ISO 15118-3 Annex A, EVerest/libslac, open-plc-utils): CM_SLAC_PARM.REQ = 0x6064 | CM_SLAC_PARM.CNF = 0x6065 | CM_START_ATTEN_CHAR.IND = 0x606A | CM_ATTEN_CHAR.IND = 0x606E | CM_ATTEN_CHAR.RSP = 0x606F | CM_MNBC_SOUND.IND = 0x6076 | CM_SLAC_MATCH.REQ = 0x607C | CM_SLAC_MATCH.CNF = 0x607D.',
+      '카운터 및 타이머 상수 (1차 출처: ISO 15118-3 Table A.1): C_EV_match_MNBC = 10회(사운딩 프레임 송신 횟수) | TP_EV_batch_msg_interval = 20..50 ms | TT_EV_atten_results = 1200 ms | TT_match_response = 200 ms(응답 대기 타임아웃 후 재시도) | TT_match_sequence = 400 ms.',
+      'MME 페이로드 오프셋(Byte[19] = payload[0] 기준): CM_SLAC_PARM.REQ: payload[0]=AppType(0), payload[1]=SecType(0), payload[2..9]=RunID(8B). CM_SLAC_PARM.CNF: payload[0..5]=M-SOUND Target(FF:FF:FF:FF:FF:FF), payload[6]=NUM_SOUNDS(10), payload[7]=TIME_OUT(100ms 단위), payload[9..14]=EVCC MAC, payload[17..24]=RunID(8B).',
+      'CM_START_ATTEN_CHAR.IND: payload[0..1]=0, payload[2]=10, payload[3]=12, payload[4]=0x01, payload[5..10]=EVCC MAC, payload[11..18]=RunID(8B). CM_MNBC_SOUND.IND(10회): payload[19]=CNT(9..0), payload[20..27]=RunID(8B), payload[28..35]=RND(8B).',
+      'CM_ATTEN_CHAR.IND: payload[2..7]=EVCC MAC, payload[8..15]=RunID(8B), payload[50]=NUM_SOUNDS, payload[51]=NumGroups(58), payload[52..109]=AAG[dB](낮을수록 강한 신호). CM_ATTEN_CHAR.RSP: payload[2..7]=EVCC MAC, payload[8..15]=RunID(8B), payload[50]=0x00(OK).',
+      'CM_SLAC_MATCH.REQ / .CNF: payload[2..3]=MVFLength(0x003E LE / 0x0056 LE), payload[21..26]=PEV_MAC, payload[44..49]=선택된 SECC_MAC, payload[50..57]=RunID(8B). .CNF 수신 시 payload[66..72]=NID(7B), payload[74..89]=NMK(16B)를 PLC0->NID/NMK에 기록하고 SECC가 PLC0->SR.LINK_UP을 1로 전환합니다.',
+      '크로스톡 방어 및 플러그 분리 복구: (1) 현재 세션의 RunID(8B)와 일치하지 않는 .CNF/.IND는 즉시 폐기하세요. (2) 동일 RunID의 CM_ATTEN_CHAR.IND가 여러 충전기에서 도착하면 AAG 감쇠(dB)가 가장 낮은 SECC MAC을 선택해 CM_SLAC_MATCH.REQ를 전송하세요. (3) 도중 CP State A(+12V, 플러그 분리) 감지 시 LINK_UP이 해제되므로, 재연결(State B + CP 5%) 시 반드시 새로운 RunID로 SLAC을 처음부터 다시 시작해야 합니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'ISO 15118-3 SLAC Initiator 시퀀스 (크로스톡 배제 & LINK_UP)',
+        code: `sequenceDiagram
+  participant EVCC as EVCC (PLC0)
+  participant SECC as Primary SECC (12 dB)
+  participant XTALK as Neighbor SECC (48 dB)
+  EVCC->>SECC: CM_SLAC_PARM.REQ (0x6064, RunID)
+  SECC-->>EVCC: CM_SLAC_PARM.CNF (0x6065, RunID, NUM_SOUNDS=10)
+  XTALK-->>EVCC: CM_SLAC_PARM.CNF (타 RunID -> 폐기)
+  EVCC->>SECC: CM_START_ATTEN_CHAR.IND (0x606A)
+  EVCC->>SECC: 10x CM_MNBC_SOUND.IND (0x6076, C_EV_match_MNBC=10)
+  XTALK-->>EVCC: CM_ATTEN_CHAR.IND (0x606E, 48 dB -> 후순위)
+  SECC-->>EVCC: CM_ATTEN_CHAR.IND (0x606E, 12 dB -> 최저 감쇠 선택)
+  EVCC->>SECC: CM_ATTEN_CHAR.RSP (0x606F)
+  EVCC->>SECC: CM_SLAC_MATCH.REQ (0x607C, Primary MAC, RunID)
+  SECC-->>EVCC: CM_SLAC_MATCH.CNF (0x607D, NID/NMK -> PLC0->SR.LINK_UP=1)`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'SLAC RunID 비교 및 최소 감쇠(dB) SECC 선택 패턴',
+        code: `#define SLAC_MM_PARM_REQ        0x6064u
+#define SLAC_MM_PARM_CNF        0x6065u
+#define SLAC_MM_START_ATTEN_IND 0x606Au
+#define SLAC_MM_ATTEN_IND       0x606Eu
+#define SLAC_MM_ATTEN_RSP       0x606Fu
+#define SLAC_MM_MNBC_SOUND_IND  0x6076u
+#define SLAC_MM_MATCH_REQ       0x607Cu
+#define SLAC_MM_MATCH_CNF       0x607Du
+#define C_EV_MATCH_MNBC         10u
+
+static int run_id_eq(const uint8_t *a, const uint8_t *b) {
+  for (uint32_t i = 0; i < 8u; i++) {
+    if (a[i] != b[i]) return 0;
+  }
+  return 1;
+}`,
+      },
+    ],
+  },
+  {
+    id: 'plc-sdp-ipv6-udp',
+    tabId: 'iec',
+    title: 'IPv6 Link-Local · ICMPv6 NDP · UDP 15118 SDP & V2GTP',
+    unlocked: false,
+    unlockedFromStage: '7-1',
+    unlockMilestone: 'Stage 7-1 진입 시 해금',
+    summary:
+      'SLAC LINK_UP 이후 EVCC가 SECC의 TCP/TLS 포트와 IPv6 주소를 탐색하기 위해 사용하는 IPv6 Link-Local(fe80::/64), ICMPv6 NDP, 멀티캐스트(ff02::1) UDP 15118 SDP 및 V2GTP(0x9000→0x9001) 8B 프레이밍 규격입니다.',
+    keywords: [
+      'sdp',
+      'v2gtp',
+      'ipv6',
+      'fe80',
+      'ff02::1',
+      '0x86dd',
+      '15118',
+      '0x9000',
+      '0x9001',
+      'udp',
+      'checksum',
+      'ndp',
+      'icmpv6',
+      '7-1',
+    ],
+    paragraphs: [
+      '왜 SDP(SECC Discovery Protocol)가 필요한가? SLAC으로 L2 전력선 링크(LINK_UP)를 맺더라도 EVCC는 아직 충전기(SECC)의 L3 IPv6 주소와 L4 TCP 포트를 모릅니다. EVCC는 IPv6 All-Nodes 멀티캐스트(ff02::1, MAC 33:33:00:00:00:01)의 UDP 포트 15118로 SDP Request(V2GTP 0x9000)를 브로드캐스트해 SECC의 유니캐스트 IPv6 주소(16B)와 TCP 포트(2B)를 받아옵니다.',
+      'Ethernet II & IPv6(40B, Big-Endian, 1차 출처: RFC 8200 / RFC 2464): Ethernet II EtherType = 0x86DD (Byte[12..13]). IPv6 헤더: Byte[0..3]=0x60000000(Version=6), Byte[4..5]=PayloadLength(UDP 또는 ICMPv6 전체 길이), Byte[6]=NextHeader(UDP=17, ICMPv6=58), Byte[7]=HopLimit(64 또는 255), Byte[8..23]=Src IPv6(fe80::/64 EUI-64), Byte[24..39]=Dst IPv6(ff02::1).',
+      'UDP 헤더(8B, Big-Endian, 1차 출처: RFC 768 / RFC 8200 §8.1): Byte[0..1]=SrcPort(예: 49152), Byte[2..3]=DstPort(15118 = 0x3B0E), Byte[4..5]=UDP Length(8 + V2GTP 전체 길이), Byte[6..7]=Checksum. IPv6에서는 UDP 체크섬이 필수(0x0000 불가, 계산 결과가 0이면 0xFFFF 기록)이며, 40B IPv6 가상 헤더(SrcIP 16B + DstIP 16B + UpperLen 4B BE + Zero 3B + NextHeader 1B=17) + UDP 헤더 + 페이로드의 16-bit 1의 보수 합을 반전(~sum)해 계산합니다.',
+      'V2GTP 8바이트 헤더(Big-Endian, 1차 출처: ISO 15118-2 §7.6 / EVerest libcbv2g): Byte[0]=ProtocolVersion(0x01) | Byte[1]=InverseProtocolVersion(0xFE, 반드시 ~Byte[0]) | Byte[2..3]=PayloadType(0x9000=SDP Req, 0x9001=SDP Res, 0x8001=EXI V2G) | Byte[4..7]=PayloadLength(4B BE). 수신 시 Byte[0]==0x01 및 Byte[1]==0xFE(역버전 일치)를 반드시 검증해야 하며, 불일치 패킷은 폐기합니다.',
+      'SDP Request(2B) & SDP Response(20B): SDP Request(0x9000, Length=2): payload[0]=Security(0x10 = No TLS/EIM), payload[1]=Transport(0x00 = TCP). SDP Response(0x9001, Length=20): payload[0..15]=SECC IPv6(16B), payload[16..17]=SECC TCP Port(2B BE), payload[18]=Security(0x10), payload[19]=Transport(0x00).',
+      '발견 결과 저장 위치: 유효한 0x9001 응답에서 추출한 SECC IPv6(16B)는 4바이트 Big-Endian 워드 4개로 묶어 PLC0->TCP_PEER_IP[0..3]에 기록하고, SECC TCP 포트(2B)는 PLC0->TCP_PEER_PORT에 기록하세요. 예: fe80::... -> TCP_PEER_IP[0] = ((uint32_t)ip[0]<<24)|((uint32_t)ip[1]<<16)|((uint32_t)ip[2]<<8)|ip[3].',
+      'ICMPv6 NDP(NextHeader=58, RFC 4861) & 미응답 재시도: Neighbor Solicitation(Type=135) 송신 시 SECC가 Neighbor Advertisement(Type=136)로 MAC을 응답합니다. 또한 SDP Response가 유실되거나 역버전 오류 패킷만 수신된 경우, 250 ms(2,500,000 cycles) 타임아웃 후 SDP Request를 재전송해 복구해야 합니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'IPv6/UDP(15118) V2GTP SDP 탐색 및 재시도 흐름',
+        code: `sequenceDiagram
+  participant EVCC as EVCC (fe80::...01)
+  participant SECC as SECC (fe80::005e:ccff:fe00:0001)
+  EVCC->>SECC: UDP 15118 -> ff02::1 | V2GTP(0x01,0xFE,0x9000) [0x10,0x00]
+  Note over SECC: IPv6/UDP 체크섬 & 0x01/0xFE 검증
+  SECC-->>EVCC: UDP 15118 | V2GTP(0x01,0xFE,0x9001) [SECC IPv6 16B + Port 2B]
+  Note over EVCC: 역버전 불일치(0xFE != ~ver) 시 폐기 & 타임아웃 재전송
+  Note over EVCC: PLC0->TCP_PEER_IP[0..3], TCP_PEER_PORT 저장`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'IPv6 UDP 가상 헤더 체크섬 & V2GTP 역버전 검사',
+        code: `uint16_t ipv6_udp_checksum(const uint8_t *src_ip, const uint8_t *dst_ip,
+                           const uint8_t *udp, uint16_t udp_len) {
+  uint32_t sum = 0;
+  for (uint16_t i = 0; i < 16u; i += 2u) {
+    sum += ((uint32_t)src_ip[i] << 8) | src_ip[i + 1u];
+    sum += ((uint32_t)dst_ip[i] << 8) | dst_ip[i + 1u];
+  }
+  sum += udp_len;
+  sum += 17u; /* Next Header = UDP */
+  for (uint16_t i = 0; i + 1u < udp_len; i += 2u) {
+    sum += ((uint32_t)udp[i] << 8) | udp[i + 1u];
+  }
+  if (udp_len & 1u) sum += (uint32_t)udp[udp_len - 1u] << 8;
+  while (sum >> 16) sum = (sum & 0xFFFFu) + (sum >> 16);
+  uint16_t res = (uint16_t)(~sum & 0xFFFFu);
+  return (res == 0u) ? 0xFFFFu : res;
+}`,
+      },
+    ],
+  },
+  {
+    id: 'plc-tcp-v2gtp',
+    tabId: 'mcu',
+    title: 'PLC0 TCP 소켓 & V2GTP (0x8001) 규격',
+    unlocked: false,
+    unlockedFromStage: '7-2',
+    unlockMilestone: 'Stage 7-2 진입 시 해금',
+    summary:
+      'PLC0 경량 단일 TCP 소켓 레지스터(TCP_CMD, TCP_PEER_IP/PORT, TCP_TX/RX_FIFO)와 8바이트 Big-Endian V2GTP(0x8001) 프레이밍 및 V2G_EVCC_Msg_Timeout(2000 ms) 규격입니다.',
+    keywords: ['plc0', 'tcp', 'tcp_cmd', 'tcp_tx_fifo', 'tcp_rx_fifo', 'v2gtp', '0x8001', 'timeout', '7-2'],
+    paragraphs: [
+      '왜 경량 TCP 소켓 오프로드인가? SDP(7-1)로 SECC의 IPv6 주소와 TCP 포트를 찾았다면 이제 신뢰성 있는 TCP 스트림 위에서 ISO 15118-2 세션을 협상해야 합니다. 슬라이딩 윈도우·재전송·혼잡 제어는 PLC0 가상 하드웨어가 처리하며, 펌웨어는 TCP_PEER_IP/PORT 설정 후 TCP_CMD = CONNECT(1) → SEND(2) → CLOSE(3)으로 제어합니다.',
+      'V2GTP (Vehicle to Grid Transfer Protocol, 8B Big-Endian): TCP 스트림에서 각 EXI 메시지의 경계를 구분하기 위해 8바이트 헤더를 붙입니다. Byte[0]=0x01, Byte[1]=0xFE, Byte[2..3]=0x8001 (ISO 15118-2 EXI), Byte[4..7]=PayloadLength(Big-Endian).',
+      'V2G_EVCC_Msg_Timeout (2000 ms): ISO 15118-2 규격상 EVCC는 요청 송신 후 2000 ms(SYS->CYCLE_LO 기준 20,000,000 cycles) 이내에 응답을 받지 못하면 무한 대기하지 않고 즉시 PLC0->TCP_CMD = PLC0_TCP_CMD_CLOSE(3)으로 소켓을 닫고 안전 종료해야 합니다.',
+    ],
+    registers: [
+      {
+        name: 'PLC0->TCP_CMD',
+        baseAddress: '0x4000_9000',
+        offset: '+0x40',
+        address: '0x4000_9040',
+        resetValue: '0x0000_0000',
+        access: 'RW',
+        summary: '경량 TCP 소켓 제어 명령 (1=CONNECT, 2=SEND, 3=CLOSE)',
+        bitfields: [
+          {
+            bits: '31:0',
+            name: 'CMD',
+            access: 'RW',
+            resetValue: '0x0',
+            description: '1: 연결 요청, 2: TX FIFO 페이로드 송신, 3: 소켓 닫기',
+          },
+        ],
+      },
+      {
+        name: 'PLC0->TCP_TX_LEN / TCP_TX_FIFO',
+        baseAddress: '0x4000_9000',
+        offset: '+0x58 / +0x5C',
+        address: '0x4000_9058',
+        resetValue: '0x0000_0000',
+        access: 'RW',
+        summary: 'TCP 송신 길이(1..1460B) 설정 및 32-bit LE 워드 단위 페이로드 적재 후 TCP_CMD=2로 전송',
+        bitfields: [
+          {
+            bits: '31:0',
+            name: 'LEN / DATA',
+            access: 'RW',
+            resetValue: '0x0',
+            description: 'TCP_TX_LEN에 바이트 길이를 쓴 뒤 TCP_TX_FIFO에 32-bit LE 워드를 순서대로 기록',
+          },
+        ],
+      },
+      {
+        name: 'PLC0->TCP_RX_LEN / TCP_RX_FIFO',
+        baseAddress: '0x4000_9000',
+        offset: '+0x60 / +0x64',
+        address: '0x4000_9060',
+        resetValue: '0x0000_0000',
+        access: 'R',
+        summary: '수신 대기 TCP 페이로드 길이(B) 조회 및 32-bit LE 워드 단위 읽기 (SR.TCP_RXNE=1일 때 유효)',
+        bitfields: [
+          {
+            bits: '31:0',
+            name: 'LEN / DATA',
+            access: 'R',
+            resetValue: '0x0',
+            description: 'TCP_RX_LEN으로 길이를 읽은 뒤 TCP_RX_FIFO에서 32-bit LE 워드를 순차 읽기',
+          },
+        ],
+      },
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'PLC0 TCP 소켓 연결 · V2GTP 송수신 · 타임아웃 종료 흐름',
+        code: `sequenceDiagram
+  participant EVCC as EVCC (v2g.c)
+  participant PLC0 as PLC0 TCP Socket
+  participant SECC as SECC (Port 15119)
+  EVCC->>PLC0: TCP_CMD = CONNECT (1)
+  PLC0-->>EVCC: SR.TCP_CONN = 1
+  EVCC->>PLC0: TCP_TX_LEN + TCP_TX_FIFO + TCP_CMD = SEND (2)
+  PLC0->>SECC: V2GTP(0x01,0xFE,0x8001,Len) + EXI
+  alt 2000 ms 이내 응답
+    SECC-->>PLC0: V2GTP(0x8001) + EXI Res
+    PLC0-->>EVCC: SR.TCP_RXNE = 1
+  else V2G_EVCC_Msg_Timeout (>2000 ms) or FAILED
+    EVCC->>PLC0: TCP_CMD = CLOSE (3)
+  end`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: 'PLC0 TCP 송수신 헬퍼 (32-bit LE 워드 패킹)',
+        code: `void plc_tcp_send(const uint8_t *buf, uint32_t len) {
+  PLC0->TCP_TX_LEN = len;
+  for (uint32_t i = 0; i < len; i += 4u) {
+    uint32_t w = (uint32_t)buf[i]
+      | ((i + 1u < len ? (uint32_t)buf[i + 1u] : 0u) << 8)
+      | ((i + 2u < len ? (uint32_t)buf[i + 2u] : 0u) << 16)
+      | ((i + 3u < len ? (uint32_t)buf[i + 3u] : 0u) << 24);
+    PLC0->TCP_TX_FIFO = w;
+  }
+  PLC0->TCP_CMD = PLC0_TCP_CMD_SEND;
+}`,
+      },
+    ],
+  },
+  {
+    id: 'v2g-iso15118-eim',
+    tabId: 'iec',
+    title: 'ISO 15118-2 EIM 세션 & <v2g_exi.h> API',
+    unlocked: false,
+    unlockedFromStage: '7-2',
+    unlockMilestone: 'Stage 7-2 진입 시 해금',
+    summary:
+      'ISO 15118-2 EIM(External Identification Means) 6단계 핸드셰이크(SupportedAppProtocol → ChargeParameterDiscovery)와 읽기 전용 <v2g_exi.h> EXI 코덱 사용법입니다.',
+    keywords: ['iso 15118-2', 'v2g', 'exi', 'v2g_exi.h', 'eim', 'supportedappprotocol', 'sessionsetup', 'chargeparameterdiscovery', '7-2'],
+    paragraphs: [
+      '왜 <v2g_exi.h>는 읽기 전용 시스템 헤더인가? 실무 ISO 15118-2 펌웨어에서도 W3C EXI(Efficient XML Interchange) 비트 테이블은 XSD 스키마로부터 코드 생성기(예: libcbv2g)로 자동 생성합니다. 반면 V2GTP(8B) 프레이밍과 6단계 세션 상태 머신·타임아웃 방어는 플레이어가 직접 v2g.h/.c에 구현합니다.',
+      '6단계 EIM 시퀀스: (1) SupportedAppProtocolReq/Res (schema_id=1, version=2.0) → (2) SessionSetupReq/Res (SECC로부터 8바이트 SessionID 수신·보관) → (3) ServiceDiscoveryReq/Res (EIM 지원 확인) → (4) PaymentServiceSelectionReq/Res (V2G_PAYMENT_EIM, service_id=1 선택) → (5) AuthorizationReq/Res (인증 완료 확인) → (6) ChargeParameterDiscoveryReq/Res (EV/EVSE 전압·전류 한계 교환).',
+      '오류 방어: 각 응답에서 response_code가 정상(SupportedAppProtocol은 0 또는 1, 나머지는 V2G_RC_OK/OK_NEW_SESSION_ESTABLISHED/OK_OLD_SESSION_JOINED <= 2)이 아니면 즉시 세션을 중단하고 PLC0->TCP_CMD = PLC0_TCP_CMD_CLOSE로 소켓을 닫아야 합니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'ISO 15118-2 EIM 셋업 및 충전 파라미터 협상 상태 머신',
+        code: `stateDiagram-v2
+  [*] --> TCP_CONNECT : SDP 완료
+  TCP_CONNECT --> APP_PROTOCOL : TCP_CONN=1
+  APP_PROTOCOL --> SESSION_SETUP : SupportedAppProtocolRes(OK)
+  SESSION_SETUP --> SERVICE_DISC : SessionSetupRes(SessionID[8])
+  SERVICE_DISC --> PAYMENT_SEL : ServiceDiscoveryRes(EIM)
+  PAYMENT_SEL --> AUTHORIZATION : PaymentServiceSelectionRes(OK)
+  AUTHORIZATION --> CHARGE_PARAMS : AuthorizationRes(OK)
+  CHARGE_PARAMS --> READY : ChargeParameterDiscoveryRes(OK)
+  APP_PROTOCOL --> CLOSED : FAILED or Timeout(>2000ms)
+  AUTHORIZATION --> CLOSED : FAILED or Timeout(>2000ms)`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: '<v2g_exi.h> + V2GTP(0x8001) 송신 예시',
+        code: `#include <v2g_exi.h>
+
+uint8_t frame[128];
+v2g_supported_app_protocol_req_t req = {1u, 2u, 0u, 1u, 1u};
+int exi_len = v2g_exi_encode_supported_app_protocol_req(&req, &frame[8], sizeof(frame) - 8u);
+frame[0] = 0x01u; frame[1] = 0xFEu;
+frame[2] = 0x80u; frame[3] = 0x01u;
+frame[4] = 0u; frame[5] = 0u;
+frame[6] = (uint8_t)((exi_len >> 8) & 0xFFu);
+frame[7] = (uint8_t)(exi_len & 0xFFu);
+plc_tcp_send(frame, (uint32_t)(8 + exi_len));`,
+      },
+      {
+        label: '<v2g_exi.h> 전체 열거형 · 구조체 · 인코더/디코더 시그니처',
+        code: `// 메시지 타입 & 응답 코드
+// v2g_msg_type_t: V2G_MSG_SUPPORTED_APP_PROTOCOL_REQ/RES (0x01/0x02),
+//   V2G_MSG_SESSION_SETUP_REQ/RES (0x10/0x11), V2G_MSG_SERVICE_DISCOVERY_REQ/RES (0x20/0x21),
+//   V2G_MSG_PAYMENT_SERVICE_SEL_REQ/RES (0x30/0x31), V2G_MSG_AUTHORIZATION_REQ/RES (0x40/0x41),
+//   V2G_MSG_CHARGE_PARAM_DISCOVERY_REQ/RES (0x50/0x51)
+// v2g_sap_response_code_t: V2G_SAP_RC_OK_NEGOTIATED(0), V2G_SAP_RC_OK_MINOR_DEVIATION(1), V2G_SAP_RC_FAILED_NO_NEG(2)
+// v2g_response_code_t: V2G_RC_OK(0), V2G_RC_OK_NEW_SESSION_ESTABLISHED(1), V2G_RC_OK_OLD_SESSION_JOINED(2), V2G_RC_FAILED(10)..
+// v2g_payment_option_t: V2G_PAYMENT_EIM(0), V2G_PAYMENT_PNC(1)
+// v2g_energy_transfer_mode_t: V2G_ETM_AC_SINGLE_PHASE(0), V2G_ETM_AC_THREE_PHASE(1), V2G_ETM_DC_CORE(2), V2G_ETM_DC_EXTENDED(3)
+// v2g_evse_processing_t: V2G_PROC_FINISHED(0), V2G_PROC_ONGOING(1)
+
+typedef struct { uint8_t protocol_count, version_major, version_minor, priority; uint32_t schema_id; } v2g_supported_app_protocol_req_t;
+typedef struct { uint8_t response_code, schema_id; } v2g_supported_app_protocol_res_t;
+typedef struct { uint8_t evcc_id[6]; } v2g_session_setup_req_t;
+typedef struct { uint8_t session_id[8], response_code, evse_id_len; char evse_id[16]; } v2g_session_setup_res_t;
+typedef struct { uint8_t session_id[8], service_scope_present, service_category; } v2g_service_discovery_req_t;
+typedef struct { uint8_t session_id[8], response_code, payment_option_eim, payment_option_pnc; uint16_t charge_service_id; uint8_t free_service, supported_energy_transfer_mask; } v2g_service_discovery_res_t;
+typedef struct { uint8_t session_id[8], selected_payment_option; uint16_t selected_service_id; } v2g_payment_service_selection_req_t;
+typedef struct { uint8_t session_id[8], response_code; } v2g_payment_service_selection_res_t;
+typedef struct { uint8_t session_id[8], gen_challenge_present; } v2g_authorization_req_t;
+typedef struct { uint8_t session_id[8], response_code, evse_processing; } v2g_authorization_res_t;
+typedef struct { uint8_t session_id[8], requested_energy_transfer_mode; uint16_t ev_max_voltage_v, ev_max_current_a, ev_max_power_kw; } v2g_charge_parameter_discovery_req_t;
+typedef struct { uint8_t session_id[8], response_code, evse_processing; uint16_t evse_max_voltage_v, evse_max_current_a, evse_max_power_kw, evse_min_voltage_v, evse_min_current_a; } v2g_charge_parameter_discovery_res_t;
+
+int v2g_exi_decode_msg_type(const uint8_t *buf, uint32_t len, uint8_t *out_type);
+int v2g_exi_encode_supported_app_protocol_req(const v2g_supported_app_protocol_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_supported_app_protocol_res(const uint8_t *buf, uint32_t len, v2g_supported_app_protocol_res_t *out);
+int v2g_exi_encode_session_setup_req(const v2g_session_setup_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_session_setup_res(const uint8_t *buf, uint32_t len, v2g_session_setup_res_t *out);
+int v2g_exi_encode_service_discovery_req(const v2g_service_discovery_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_service_discovery_res(const uint8_t *buf, uint32_t len, v2g_service_discovery_res_t *out);
+int v2g_exi_encode_payment_service_selection_req(const v2g_payment_service_selection_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_payment_service_selection_res(const uint8_t *buf, uint32_t len, v2g_payment_service_selection_res_t *out);
+int v2g_exi_encode_authorization_req(const v2g_authorization_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_authorization_res(const uint8_t *buf, uint32_t len, v2g_authorization_res_t *out);
+int v2g_exi_encode_charge_parameter_discovery_req(const v2g_charge_parameter_discovery_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_charge_parameter_discovery_res(const uint8_t *buf, uint32_t len, v2g_charge_parameter_discovery_res_t *out);`,
+      },
+    ],
+  },
+  {
+    id: 'dc-cablecheck-500v',
+    tabId: 'iec',
+    title: 'DC 500V CableCheck & 절연/릴레이 인터락 (ISO 15118-2)',
+    unlocked: false,
+    unlockedFromStage: '8-1',
+    unlockMilestone: 'Stage 8-1 진입 시 해금',
+    summary:
+      'ChargeParameterDiscovery 이후 DC 500V 절연 시험(CableCheck)을 수행하기 위한 인렛 잠금·BMS 릴레이 OPEN 인터락, Ongoing → Finished 폴링, 절연 파괴(FAILED) 차단 규격 및 <v2g_exi.h> DC API입니다.',
+    keywords: ['cablecheck', '500v', 'insulation', 'isolation', 'dcrelaystate', 'inlet_lock_fb', 's2', 'v2g_exi.h', '8-1'],
+    paragraphs: [
+      '왜 CableCheck 전에 인렛 잠금과 BMS 릴레이 OPEN을 확인하는가? SECC가 케이블 절연 시험을 위해 DC 버스에 500V 고전압을 인가할 때 커넥터가 빠지면 아크 사고가 발생하며, 차량 배터리 측 DC 릴레이가 닫혀(CLOSED/WELDED) 있으면 500V 시험 전압이 배터리 팩에 직접 충돌해 위험합니다.',
+      '진입 인터락 순서: (1) V2G EIM 6단계(ChargeParameterDiscovery) 완료, (2) INLET_LOCK_CMD(Pin 3) = 1 인가 후 INLET_LOCK_FB(Pin 8) == 1 확인, (3) CAN-FD 0x120 BMS_Status의 DcRelayState == 0(OPEN) 및 BmsFault == 0 확인, (4) 위 조건 충족 시에만 S2_SWITCH(Pin 0) = ON(State C)으로 전환하고 CableCheckReq를 전송합니다.',
+      '응답 처리 & 타임아웃: SECC는 500V를 인가하며 첫 응답에서 evse_processing == V2G_PROC_ONGOING(1)을 반환하고, 절연 건전성 확인 후 V2G_PROC_FINISHED(0) + evse_isolation_status == V2G_ISOLATION_VALID(1)를 반환합니다(V2G_EVCC_CableCheck_Timeout = 40 s). 만약 DcRelayState != OPEN이거나 response_code >= V2G_RC_FAILED(또는 evse_isolation_status == V2G_ISOLATION_FAULT)가 수신되면 즉시 S2_SWITCH = OFF, FAULT_LED = ON, TCP_CMD = CLOSE로 차단해야 합니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: '8-1 인렛 잠금 · BMS 릴레이 OPEN 인터락 · 500V CableCheck 전이도',
+        code: `flowchart TD
+    CPD["ChargeParameterDiscovery 완료"] --> LOCK["INLET_LOCK_CMD=1 후 INLET_LOCK_FB==1 대기"]
+    LOCK --> RELAY{"BMS DcRelayState == OPEN?"}
+    RELAY -- "NO (CLOSED/WELDED)" --> ABORT["S2=OFF · FAULT_LED=ON · TCP CLOSE"]
+    RELAY -- "YES (OPEN)" --> S2["S2_SWITCH = ON (State C)"]
+    S2 --> CC["CableCheckReq 송신"]
+    CC --> RES{"CableCheckRes"}
+    RES -- "FAILED / ISOLATION_FAULT" --> ABORT
+    RES -- "OK + ONGOING" --> CC
+    RES -- "OK + FINISHED + VALID" --> DONE["CableCheck 완료 (500V 통과)"]`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: '<v2g_exi.h> DC 전력 단계 코덱 API (CableCheck ~ SessionStop)',
+        code: `#include <v2g_exi.h>
+
+typedef enum {
+  V2G_MSG_CABLE_CHECK_REQ       = 0x60U, V2G_MSG_CABLE_CHECK_RES       = 0x61U,
+  V2G_MSG_PRE_CHARGE_REQ        = 0x70U, V2G_MSG_PRE_CHARGE_RES        = 0x71U,
+  V2G_MSG_POWER_DELIVERY_REQ    = 0x80U, V2G_MSG_POWER_DELIVERY_RES    = 0x81U,
+  V2G_MSG_CURRENT_DEMAND_REQ    = 0x90U, V2G_MSG_CURRENT_DEMAND_RES    = 0x91U,
+  V2G_MSG_WELDING_DETECTION_REQ = 0xA0U, V2G_MSG_WELDING_DETECTION_RES = 0xA1U,
+  V2G_MSG_SESSION_STOP_REQ      = 0xB0U, V2G_MSG_SESSION_STOP_RES      = 0xB1U
+} v2g_dc_msg_type_t;
+
+typedef enum {
+  V2G_CHARGE_PROGRESS_START = 0U, V2G_CHARGE_PROGRESS_STOP = 1U, V2G_CHARGE_PROGRESS_RENEGOTIATE = 2U
+} v2g_charge_progress_t;
+
+typedef enum {
+  V2G_ISOLATION_INVALID = 0U, V2G_ISOLATION_VALID = 1U, V2G_ISOLATION_WARNING = 2U, V2G_ISOLATION_FAULT = 3U
+} v2g_isolation_level_t;
+
+typedef struct { uint8_t session_id[8]; uint8_t dc_ev_ready; uint8_t dc_ev_error_code; uint8_t ev_soc; } v2g_cable_check_req_t;
+typedef struct { uint8_t session_id[8]; uint8_t response_code; uint8_t evse_processing; uint8_t evse_isolation_status; uint8_t evse_status_code; } v2g_cable_check_res_t;
+typedef struct { uint8_t session_id[8]; uint8_t dc_ev_ready; uint8_t dc_ev_error_code; uint8_t ev_soc; uint16_t ev_target_voltage_v; uint16_t ev_target_current_a; } v2g_pre_charge_req_t;
+typedef struct { uint8_t session_id[8]; uint8_t response_code; uint8_t evse_isolation_status; uint8_t evse_status_code; uint16_t evse_present_voltage_v; } v2g_pre_charge_res_t;
+typedef struct { uint8_t session_id[8]; uint8_t charge_progress; uint8_t dc_ev_ready; uint8_t dc_ev_error_code; uint8_t ev_soc; } v2g_power_delivery_req_t;
+typedef struct { uint8_t session_id[8]; uint8_t response_code; uint8_t evse_isolation_status; uint8_t evse_status_code; } v2g_power_delivery_res_t;
+typedef struct { uint8_t session_id[8]; uint8_t dc_ev_ready; uint8_t dc_ev_error_code; uint8_t ev_soc; uint16_t ev_target_voltage_v; uint16_t ev_target_current_a; uint16_t ev_max_voltage_limit_v; uint16_t ev_max_current_limit_a; uint8_t charging_complete; } v2g_current_demand_req_t;
+typedef struct { uint8_t session_id[8]; uint8_t response_code; uint8_t evse_isolation_status; uint8_t evse_status_code; uint16_t evse_present_voltage_v; uint16_t evse_present_current_a; uint8_t evse_current_limit_achieved; uint8_t evse_voltage_limit_achieved; uint8_t evse_power_limit_achieved; } v2g_current_demand_res_t;
+typedef struct { uint8_t session_id[8]; uint8_t dc_ev_ready; uint8_t dc_ev_error_code; uint8_t ev_soc; } v2g_welding_detection_req_t;
+typedef struct { uint8_t session_id[8]; uint8_t response_code; uint8_t evse_isolation_status; uint8_t evse_status_code; uint16_t evse_present_voltage_v; } v2g_welding_detection_res_t;
+typedef struct { uint8_t session_id[8]; uint8_t charging_session; } v2g_session_stop_req_t;
+typedef struct { uint8_t session_id[8]; uint8_t response_code; } v2g_session_stop_res_t;
+
+int v2g_exi_encode_cable_check_req(const v2g_cable_check_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_cable_check_res(const uint8_t *buf, uint32_t len, v2g_cable_check_res_t *out);
+int v2g_exi_encode_pre_charge_req(const v2g_pre_charge_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_pre_charge_res(const uint8_t *buf, uint32_t len, v2g_pre_charge_res_t *out);
+int v2g_exi_encode_power_delivery_req(const v2g_power_delivery_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_power_delivery_res(const uint8_t *buf, uint32_t len, v2g_power_delivery_res_t *out);
+int v2g_exi_encode_current_demand_req(const v2g_current_demand_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_current_demand_res(const uint8_t *buf, uint32_t len, v2g_current_demand_res_t *out);
+int v2g_exi_encode_welding_detection_req(const v2g_welding_detection_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_welding_detection_res(const uint8_t *buf, uint32_t len, v2g_welding_detection_res_t *out);
+int v2g_exi_encode_session_stop_req(const v2g_session_stop_req_t *msg, uint8_t *out, uint32_t max_len);
+int v2g_exi_decode_session_stop_res(const uint8_t *buf, uint32_t len, v2g_session_stop_res_t *out);`,
+      },
+    ],
+  },
+  {
+    id: 'dc-precharge-currentdemand',
+    tabId: 'iec',
+    title: 'DC PreCharge (±20V) · PowerDelivery & CurrentDemand (ISO 15118-2)',
+    unlocked: false,
+    unlockedFromStage: '8-2',
+    unlockMilestone: 'Stage 8-2 진입 시 해금',
+    summary:
+      'CableCheck 완료 후 돌입 아크를 방지하기 위해 |V_EVSE - V_Bat| ≤ 20V 매칭을 기다린 뒤 EVCC_BMS_Cmd.DcRelayReq = CLOSE를 인가하고, PowerDelivery(Start) 이후 BMS_Status ↔ CurrentDemand를 실시간 브릿지하는 규격입니다.',
+    keywords: ['precharge', '±20v', 'inrush', 'dcrelayreq', 'powerdelivery', 'currentdemand', 'bms_status', '8-2'],
+    paragraphs: [
+      '왜 ±20V PreCharge 매칭 전에 BMS DC 릴레이를 닫으면 안 되는가? CableCheck 직후 DC 버스 전압과 배터리 팩 전압(BMS_Status.PackVoltage_01V / 10) 사이에는 수백 볼트 전위차가 존재합니다. 이 상태에서 DcRelayReq = CLOSE(1)를 조기 인가하면 릴레이 접점에 치명적인 돌입 아크(Inrush Arc)가 발생해 접점이 용착되거나 퓨즈가 단선됩니다.',
+      'PreCharge 루프 & 타임아웃 방어: (1) PreChargeReq에 ev_target_voltage_v = BMS.PackVoltage(V) 및 최소 전류(2A)를 담아 송신합니다. (2) PreChargeRes.evse_present_voltage_v가 |V_EVSE - V_Bat| ≤ 20 V를 만족할 때까지 DcRelayReq = 0(OPEN)을 유지하며 반복 요청합니다(V2G_EVCC_PreCharge_Timeout = 7 s). 7 s 초과 시 즉시 S2 OFF, FAULT_LED ON, TCP CLOSE로 안전 종료해야 합니다.',
+      '릴레이 투입 → PowerDelivery(Start) → CurrentDemand 브릿지: (3) |V_EVSE - V_Bat| ≤ 20 V 도달 시 CAN-FD 0x220 EVCC_BMS_Cmd(ChargeMode=1, DcRelayReq=1)를 송신하고, BMS_Status.DcRelayState == CLOSED(1) 피드백을 확인합니다. (4) PowerDeliveryReq(charge_progress = 0 Start) 완료 후 CurrentDemandReq/Res 루프에 진입해 최신 BMS_Status의 TargetVoltage(0.1V→1V)와 MaxChargeCurrent(0.1A→1A, 정격 클램핑)를 실시간으로 SECC에 전달하세요.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: '8-2 ±20V PreCharge · BMS 릴레이 투입 · CurrentDemand 시퀀스',
+        code: `sequenceDiagram
+    participant EVCC as EVCC (MCU)
+    participant SECC as SECC (PLC)
+    participant BMS as BMS (CAN-FD)
+    Note over EVCC,BMS: CableCheck 완료 후 (DcRelayReq = OPEN 유지)
+    loop |V_EVSE - V_Bat| > 20V (최대 7s)
+        EVCC->>SECC: PreChargeReq(TargetV = PackV)
+        SECC-->>EVCC: PreChargeRes(EVSEPresentV 램프)
+    end
+    Note over EVCC: |EVSEPresentV - PackV| <= 20V 달성!
+    EVCC->>BMS: 0x220 EVCC_BMS_Cmd(DcRelayReq=CLOSE)
+    BMS-->>EVCC: 0x120 BMS_Status(DcRelayState=CLOSED)
+    EVCC->>SECC: PowerDeliveryReq(Start=0)
+    SECC-->>EVCC: PowerDeliveryRes(OK)
+    loop 충전 중 실시간 브릿지
+        BMS-->>EVCC: 0x120 TargetVoltage / MaxChargeCurrent
+        EVCC->>SECC: CurrentDemandReq(TargetV, TargetA)
+        SECC-->>EVCC: CurrentDemandRes(PresentV, PresentA)
+    end`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: '±20V 매칭 판정 및 CurrentDemand 스케일 변환',
+        code: `uint16_t pack_v = (uint16_t)(bms.pack_voltage_01v / 10u);
+uint16_t diff_v = (present_v > pack_v) ? (present_v - pack_v) : (pack_v - present_v);
+if (diff_v <= 20u) {
+  /* |V_EVSE - V_Bat| <= 20V 충족 -> 이제 DcRelayReq = CLOSE(1) 허용 */
+}
+uint16_t req_v = (uint16_t)(bms.target_voltage_01v / 10u);
+uint16_t req_a = (uint16_t)(bms.max_charge_current_01a / 10u);`,
+      },
+    ],
+  },
+  {
+    id: 'dc-welding-emergency-shutdown',
+    tabId: 'iec',
+    title: 'DC 무부하 종료 (<5A) · WeldingDetection (<60V) & 비상 차단 (<50ms)',
+    unlocked: false,
+    unlockedFromStage: '8-3',
+    unlockMilestone: 'Stage 8-3 진입 시 해금',
+    summary:
+      'DC 급속충전 정상 종료 시 전류 < 5A 감쇠 후 릴레이 개방, WeldingDetection(< 60V 방전 확인 후 언락), SessionStop 순서 및 충전 중 E2E·CP·과온도(< 50ms) 비상 차단과 영구 Fault Latch 규격입니다.',
+    keywords: ['weldingdetection', 'sessionstop', '<5a', '<60v', '<50ms', 'fault latch', '비상 차단', '8-3'],
+    paragraphs: [
+      '왜 <5A 무부하 개방과 <60V 방전 후 인렛 언락이 필수인가? 수십~수백 암페어가 흐르는 상태에서 S2나 DC 릴레이를 열면(활선 개방) 고에너지 직류 아크가 발생해 접점이 융착됩니다. 또한 커패시터에 60V 이상의 고전압이 남아 있을 때 커넥터 인렛 잠금을 해제하면 감전 위험이 발생합니다(IEC 61851-23 / ISO 15118-2).',
+      '정상 종료 타임라인: (1) VCU_Status.ChargePermission == 0 또는 BMS 종료 조건 시 PowerDeliveryReq(charge_progress = 1 Stop)를 송신합니다. (2) BMS_Status.PackCurrent(< 50, 즉 < 5.0 A) 또는 CurrentDemandRes(0A)로 I < 5 A 감쇠를 확인한 뒤에만 S2 OFF 및 EVCC_BMS_Cmd.DcRelayReq = OPEN(0)을 인가합니다. (3) WeldingDetectionReq/Res를 반복하며 evse_present_voltage_v < 60 V 확인 후에만 INLET_LOCK_CMD = 0(언락) 및 SessionStopReq(charging_session = 0 Terminate) → TCP CLOSE로 종료합니다. 만약 컨택터 융착으로 V_bus ≥ 60 V가 지속(1.5 s 초과)되면 인렛 잠금을 유지(LOCKED)하고 FAULT_LED ON · 영구 Fault Latch로 진입합니다.',
+      '<50 ms 비상 차단 & 영구 Fault Latch: DC 전력 공급(PreCharge 이후) 중 CAN-FD E2E AC 동결·CRC 오류(연속 2회 이상 또는 E2E fail-safe), CP 상실(pos_mv < 4800), 인렛 과온도(INLET_TEMP > 85 °C, ADC0 CH3 > 2200)가 발생하면 50 ms 이내에 S2 OFF, EVCC_BMS_Cmd.DcRelayReq = OPEN(0), FAULT_LED ON, TCP CLOSE를 수행하고 하드웨어 전원 리셋 전까지 영구 Fault Latch를 유지해야 합니다.',
+      'EXI 메시지 바이트 레이아웃 (<v2g_exi.h>): PowerDeliveryReq(14B: [0]=0x80, [1]=0x80, [2..9]=SessionID, [10]=charge_progress 0=Start/1=Stop) | WeldingDetectionReq(13B: [0]=0x80, [1]=0xA0, [2..9]=SessionID, [10]=dc_ev_ready, [11]=err, [12]=soc) | WeldingDetectionRes(15B: [10]=rc, [11]=iso, [12]=status, [13..14]=evse_present_voltage_v BE) | SessionStopReq(11B: [0]=0x80, [1]=0xB0, [2..9]=SessionID, [10]=charging_session).',
+    ],
+    mermaidDiagrams: [
+      {
+        label: '8-3 정상 무부하 종료(<5A · <60V) & 비상 차단(<50ms) 시퀀스',
+        code: `sequenceDiagram
+    participant EVCC as EVCC (MCU)
+    participant SECC as SECC (PLC)
+    participant BMS as BMS (CAN-FD)
+    Note over EVCC,BMS: 정상 종료 (VCU ChargePermission=0)
+    EVCC->>SECC: PowerDeliveryReq(Stop=1)
+    SECC-->>EVCC: PowerDeliveryRes(OK)
+    Note over EVCC,BMS: I < 5A 감쇠 대기 (활선 개방 금지!)
+    EVCC->>BMS: EVCC_BMS_Cmd(DcRelayReq=OPEN) + S2 OFF
+    loop V_bus >= 60V (융착 감시)
+        EVCC->>SECC: WeldingDetectionReq
+        SECC-->>EVCC: WeldingDetectionRes(EVSEPresentV)
+    end
+    alt V_bus < 60V 정상 방전
+        Note over EVCC: INLET_LOCK_CMD = 0 (안전 언락)
+        EVCC->>SECC: SessionStopReq(Terminate=0)
+        SECC-->>EVCC: SessionStopRes(OK)
+    else V_bus >= 60V 지속 (컨택터 융착)
+        Note over EVCC: 인렛 잠금 유지 + FAULT_LED + 영구 Fault Latch
+    end`,
+      },
+    ],
+    codeExamples: [
+      {
+        label: '무부하 개방(<5A) 및 <60V 안전 언락 판정',
+        code: `/* 1) PowerDelivery(Stop) 후 I < 5A 확인 뒤에만 개방 */
+if (bms.pack_current_01a < 50 && bms.pack_current_01a > -50) {
+  GPIO->BSRR = (1u << 16); /* S2 OFF */
+  /* EVCC_BMS_Cmd(DcRelayReq = 0 OPEN) 송신 */
+}
+/* 2) WeldingDetectionRes에서 V_bus < 60V 확인 후에만 언락 */
+if (wd_res.evse_present_voltage_v < 60u) {
+  GPIO->BSRR = (1u << (16 + 3)); /* INLET_LOCK_CMD = 0 */
+}`,
+      },
+    ],
+  },
+  {
+    id: 'c-ringbuf-isr-guide',
+    tabId: 'c-guide',
+    title: '⭐ B5. 패킷 링버퍼 & 인터럽트 경쟁 조건(Race Condition)',
+    unlocked: false,
+    unlockedFromStage: 'b5',
+    unlockMilestone: 'Stage B5 진입 시 해금',
+    summary:
+      '고속 버스트 패킷 수신 시 ISR(ISR_PLC0)과 메인 루프가 링버퍼를 동시에 접근할 때 발생하는 경쟁 조건(Race Condition)을 SPSC 락프리 또는 임계 구역으로 해결하는 임베디드 동시성 가이드입니다.',
+    keywords: ['ring buffer', 'isr', 'race condition', 'volatile', 'spsc', 'critical section', 'b5'],
+    paragraphs: [
+      '왜 경쟁 조건(Race Condition)이 발생하는가? PLC0의 하드웨어 RX FIFO 깊이는 8프레임뿐입니다. 64프레임이 연속 버스트로 도착하면 메인 루프 폴링만으로는 FIFO가 넘칩니다. 따라서 ISR_PLC0에서 즉시 프레임을 꺼내 소프트웨어 링버퍼에 넣고(Producer), 메인 루프가 꺼내 처리(Consumer)해야 합니다.',
+      '공유 카운터(count++ / count--)의 함정: 메인 루프가 count = count - 1을 실행하려고 레지스터에 count를 읽은 직후 ISR_PLC0이 끼어들어 count = count + 1을 수행하면, 복귀한 메인 루프가 옛날 값에서 1을 뺀 값을 덮어써 count가 영구히 어긋납니다(Lost Update). 또한 volatile이 없으면 컴파일러가 루프 내 변수를 레지스터에 캐시해 ISR 변경을 영원히 보지 못합니다.',
+      '해결책 1 — SPSC(Single-Producer Single-Consumer) 락프리 링버퍼: 공유 count 변수를 제거하고, head는 오직 ISR만 수정하며 tail은 오직 메인 루프만 수정하도록 분리합니다(둘 다 volatile uint32_t). (head + 1) % CAP == tail이면 Full, head == tail이면 Empty로 판정하면 인터럽트 잠금 없이도 안전합니다.',
+      '해결책 2 — 임계 구역(Critical Section) 보호: 공유 변수를 수정하는 짧은 구간 앞뒤로 IRQ_CTRL->GIE = 0u / IRQ_CTRL->GIE = 1u로 인터럽트를 잠시 비활성화해 원자적(Atomic)으로 갱신합니다. 또한 ISR_PLC0에서는 반드시 PLC0->ISR = PLC0_ISR_L2_RXIF (W1C)를 기록하고 PLC0->SR & PLC0_SR_L2_RXNE가 0이 될 때까지 모두 드레인하세요.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'SPSC 링버퍼: Producer(ISR_PLC0)와 Consumer(Main) 인덱스 소유권 분리',
+        code: `flowchart LR
+  PLC["PLC0->RX_FIFO (8프레임)"] -->|"ISR_PLC0 (head만 쓰기)"| RB["링버퍼 (16슬롯, volatile head/tail)"]
+  RB -->|"메인 루프 (tail만 쓰기)"| PROC["프레임 검증 & 0x88B6 요약 보고"]`,
+      },
+    ],
+  },
+  {
+    id: 'evcc-master-architecture',
+    tabId: 'iec',
+    title: 'EVCC 통합 아키텍처 (AC 완속 10~96% + DC 급속 5% HLC)',
+    unlocked: false,
+    unlockedFromStage: 'ch8-cert',
+    unlockMilestone: 'Stage ch8-cert 진입 시 해금',
+    summary:
+      '단일 Makefile SSOT 펌웨어에서 CP 듀티 기반 AC 완속(OBC)과 DC 급속(PLC + BMS) 분기, CAN-FD E2E, SLAC/SDP/V2G 및 <5A/<60V/<50ms 안전 불변식을 통합하는 최종 EVCC 마스터 레퍼런스입니다.',
+    keywords: ['evcc', 'master', 'ac', 'dc', 'cp 5%', '10~96%', 'e2e', 'slac', 'v2g', 'ch8-cert'],
+    paragraphs: [
+      '단일 펌웨어 AC/DC 자동 분기(ADR-0002): 모드 점퍼나 별도 빌드 없이 TIM0 입력 캡처로 측정한 CP 1 kHz PWM 듀티에 따라 자동 분기합니다. CP 10~96%(100~960‰)는 AC 완속 경로(인렛 잠금 → S2 ON → min(CP, PP, BMS) → EVCC_OBC_Cmd 0x210), CP 5%(30~70‰)는 DC 급속 HLC 경로(PLC0 SLAC → SDP → V2G EIM → CableCheck 500V → PreCharge ±20V → CurrentDemand → <5A 개방 → WeldingDetection <60V 언락 → SessionStop)로 진입합니다.',
+      '전 구간 공통 안전 불변식: (1) CAN-FD 0x110(VCU_Status)/0x120(BMS_Status)는 매 프레임 AUTOSAR E2E Profile 5(CRC-16 0x1021 + 8-bit AC + Data ID)로 검증하며, 연속 오류(err_count >= 2) 또는 타임아웃 시 즉시 전력 공급을 중단합니다. (2) DC 급속 전력 공급 중 E2E 오류, CP 상실, 인렛 과온도(>85 °C) 감지 시 50 ms 이내에 S2 OFF · DcRelayReq=OPEN · FAULT_LED ON · TCP CLOSE를 수행하고 전원 리셋 전까지 영구 Fault Latch를 유지합니다.',
+      '커넥터·고전압 인터락 요약: (1) 인렛 잠금(INLET_LOCK_FB == 1) 없이 S2를 닫지 않습니다. (2) CableCheck 전 BMS DcRelayState == OPEN을 확인합니다. (3) PreCharge에서 |V_EVSE - V_Bat| <= 20 V 도달 전까지 DcRelayReq = CLOSE를 금지합니다. (4) 정상 종료 시 I < 5 A 감쇠 후 S2/릴레이를 개방하고, WeldingDetection에서 V_bus < 60 V 방전 확인 후에만 인렛 잠금을 해제합니다.',
+    ],
+    mermaidDiagrams: [
+      {
+        label: 'Final EVCC Master 듀얼 모드(AC 완속 / DC 급속) 통합 분기',
+        code: `flowchart TD
+    CP["TIM0 CP PWM 듀티 측정"] -->|"10~96% (AC 완속)"| AC["인렛 잠금 → S2 ON → min(CP,PP,BMS) → EVCC_OBC_Cmd"]
+    CP -->|"5% (30~70‰ DC HLC)"| HLC["PLC0 SLAC → SDP → V2G EIM"]
+    HLC --> CC["500V CableCheck (DcRelay=OPEN 확인 → S2 ON)"]
+    CC --> PC["PreCharge (|V_EVSE - V_Bat| <= 20V → DcRelay=CLOSE)"]
+    PC --> CD["PowerDelivery(Start) → CurrentDemand 실시간 브릿지"]
+    CD -->|"정상 종료"| STOP["PowerDelivery(Stop) → I < 5A 개방 → WeldingDetection(<60V 언락) → SessionStop"]
+    CD -->|"E2E 오류 / CP 상실 / >85°C"| FAULT["<50ms 차단 (S2 OFF · DcRelay=OPEN · TCP CLOSE · 영구 Fault Latch)"]`,
+      },
+    ],
+  },
 ];
 
 export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
@@ -1557,10 +2789,10 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     },
     defaultManualSectionId: 'mcu-gpio',
     intro: {
-      headline: 'GPIO 출력과 LED·코일 제어',
-      oneLiner: '가상 MCU의 원시 GPIO MMIO 포인터로 LED와 컨택터 코일을 직접 구동합니다.',
+      headline: 'GPIO 출력과 LED·S2 스위치 제어',
+      oneLiner: '가상 MCU의 원시 GPIO MMIO 포인터로 LED와 S2 스위치(S2_SWITCH)를 직접 구동합니다.',
       bullets: [
-        'Pin 0(코일)·Pin 1(STATUS_LED)·Pin 2(FAULT_LED) 출력 방향(DIR) 설정',
+        'Pin 0(S2_SWITCH)·Pin 1(STATUS_LED)·Pin 2(FAULT_LED) 출력 방향(DIR) 설정',
         'bit_utils.h 또는 비트 마스킹·BSRR로 인접 비트를 보존하며 ON/OFF 제어',
         'gpio_init_outputs 및 3개 출력 제어 함수 시그니처 구현',
       ],
@@ -1580,13 +2812,13 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       '}',
       '',
       'void gpio_set_contactor_coil(bool on) {',
-      '  // TODO: Pin 0 (CONTACTOR_COIL) 제어',
+      '  // TODO: Pin 0 (S2_SWITCH) 제어',
       '}',
     ].join('\n'),
     briefing: {
-      context: 'EVSE 충전기 전원 투입 직후, 제어 보드의 LED와 메인 컨택터 코일을 직접 구동하는 펌웨어 임무입니다.',
+      context: 'EVCC 제어기 전원 투입 직후, 제어 보드의 LED와 인렛 S2 스위치(Pin 0)를 직접 구동하는 펌웨어 임무입니다.',
       summary:
-        '아직 HAL 헤더(mcu.h)가 제공되지 않습니다. Datasheet의 GPIO 레지스터 주소(0x4000_1000)를 volatile uint32_t * 포인터로 제어하여 출력 방향을 설정하고, 인접 비트를 훼손하지 않고 LED와 컨택터 코일을 켜고 끄세요. 1-1에서 구현한 #include "bit_utils.h"(reg_set_bit, reg_clear_bit, reg_write_bit)를 직접 포함해 재사용하는 것을 권장하며, 원시 비트 연산이나 BSRR로도 통과할 수 있습니다.',
+        '아직 HAL 헤더(mcu.h)가 제공되지 않습니다. Datasheet의 GPIO 레지스터 주소(0x4000_1000)를 volatile uint32_t * 포인터로 제어하여 출력 방향을 설정하고, 인접 비트를 훼손하지 않고 LED와 S2 스위치(Pin 0)를 켜고 끄세요. 1-1에서 구현한 #include "bit_utils.h"(reg_set_bit, reg_clear_bit, reg_write_bit)를 직접 포함해 재사용하는 것을 권장하며, 원시 비트 연산이나 BSRR로도 통과할 수 있습니다.',
       constraints: [
         'mcu.h 없이 원시 MMIO 포인터(volatile uint32_t *)만 사용 (필요 시 #include "bit_utils.h" 직접 추가)',
         '다른 핀 비트를 덮어쓰지 않는 비트 마스킹(bit_utils.h 공용 함수 또는 |=, &= ~, BSRR) 필수',
@@ -1597,7 +2829,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
       { id: 'dir', label: 'gpio_init_outputs(): Pin 0, 1, 2 방향(DIR)을 출력(1)으로 설정' },
       { id: 'status', label: 'gpio_set_status_led(on): Pin 1(STATUS_LED)만 ON/OFF' },
       { id: 'fault', label: 'gpio_set_fault_led(on): Pin 2(FAULT_LED)만 ON/OFF' },
-      { id: 'coil', label: 'gpio_set_contactor_coil(on): Pin 0(CONTACTOR_COIL)만 ON/OFF' },
+      { id: 'coil', label: 'gpio_set_contactor_coil(on): Pin 0(S2_SWITCH)만 ON/OFF' },
       { id: 'preserve', label: '모든 출력 변경 시 인접/상위 비트 무훼손 유지' },
     ],
     hints: [
@@ -1636,26 +2868,26 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     starterFiles: {},
     defaultManualSectionId: 'mcu-gpio',
     intro: {
-      headline: '보조 접점(AUX) 입력 읽기',
-      oneLiner: '컨택터 코일 명령뿐 아니라 실제 기계식 접점 상태를 GPIO 입력으로 확인합니다.',
+      headline: '인렛 잠금 피드백(INLET_LOCK_FB) 입력 읽기',
+      oneLiner: '출력 명령뿐 아니라 실제 인렛 잠금 피드백 상태를 GPIO 입력으로 확인합니다.',
       bullets: [
-        'GPIO->IN(0x4000_1008) 레지스터의 Pin 8(CONTACTOR_AUX) 비트 판독',
+        'GPIO->IN(0x4000_1008) 레지스터의 Pin 8(INLET_LOCK_FB) 비트 판독',
         'volatile 읽기로 실시간 LOW/HIGH 토글 변화를 캐싱 없이 반영',
         '기존 1-2 출력 함수를 유지한 채 gpio_read_aux() 추가',
       ],
-      goal: 'Testbed의 AUX 접점 토글에 즉각 반응하는 gpio_read_aux()를 구현하세요.',
+      goal: 'Testbed의 INLET_LOCK_FB 토글에 즉각 반응하는 gpio_read_aux()를 구현하세요.',
     },
     functionStub: [
       'bool gpio_read_aux(void) {',
-      '  // TODO: GPIO->IN(0x40001008) Pin 8 (CONTACTOR_AUX) 읽기',
+      '  // TODO: GPIO->IN(0x40001008) Pin 8 (INLET_LOCK_FB) 읽기',
       '  return false;',
       '}',
     ].join('\n'),
     briefing: {
       context:
-        '컨택터 코일에 전류를 인가했더라도 실제 기계식 접점이 닫혔는지 확인하지 않으면 안전을 보장할 수 없습니다. 이제 보조 접점(AUX) 입력 핀을 폴링해 접점 상태를 읽어오는 함수를 추가합니다.',
+        '액추에이터에 명령을 내렸더라도 실제 기계적 잠금 피드백이 체결되었는지 확인하지 않으면 안전을 보장할 수 없습니다. 이제 인렛 잠금 피드백(INLET_LOCK_FB) 입력 핀을 폴링해 상태를 읽어오는 함수를 추가합니다.',
       summary:
-        '기존 src/main.c의 출력 제어 코드를 유지한 채, GPIO->IN 레지스터(0x4000_1008)의 Pin 8(CONTACTOR_AUX) 입력 비트를 실시간으로 읽어 bool로 반환하는 gpio_read_aux() 함수를 구현하세요. #include "bit_utils.h"의 reg_read_bit(&GPIO_IN, 8u) 또는 직접 비트 마스킹((GPIO_IN & (1u << 8)) != 0u)을 모두 사용할 수 있습니다.',
+        '기존 src/main.c의 출력 제어 코드를 유지한 채, GPIO->IN 레지스터(0x4000_1008)의 Pin 8(INLET_LOCK_FB) 입력 비트를 실시간으로 읽어 bool로 반환하는 gpio_read_aux() 함수를 구현하세요. #include "bit_utils.h"의 reg_read_bit(&GPIO_IN, 8u) 또는 직접 비트 마스킹((GPIO_IN & (1u << 8)) != 0u)을 모두 사용할 수 있습니다.',
       constraints: [
         'mcu.h 없이 원시 MMIO 포인터(volatile uint32_t *)로 GPIO->IN(0x4000_1008) 접근',
         '매 호출마다 volatile 레지스터를 직접 읽어 실시간 LOW/HIGH 토글 반영',
@@ -1664,8 +2896,8 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     },
     checklist: [
       { id: 'in-addr', label: 'GPIO->IN(0x4000_1008) 읽기 전용 레지스터 주소 참조' },
-      { id: 'aux-pin8', label: 'gpio_read_aux(): Pin 8(CONTACTOR_AUX) 비트가 1이면 true, 0이면 false 반환' },
-      { id: 'live-track', label: 'AUX 토글(LOW ↔ HIGH) 변화 시 캐싱 없이 즉시 반영' },
+      { id: 'aux-pin8', label: 'gpio_read_aux(): Pin 8(INLET_LOCK_FB) 비트가 1이면 true, 0이면 false 반환' },
+      { id: 'live-track', label: 'INLET_LOCK_FB 토글(LOW ↔ HIGH) 변화 시 캐싱 없이 즉시 반영' },
     ],
     hints: [
       {
@@ -1673,7 +2905,7 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         title: '1단계: 관련 매뉴얼 섹션',
         penalty: 0,
         manualSectionId: 'mcu-gpio',
-        body: 'Datasheet → Virtual MCU Datasheet 탭의 "3. GPIO — 범용 입출력 (0x4000_1000)" 섹션에서 IN(+0x08, 주소 0x4000_1008) 레지스터와 bit 8(CONTACTOR_AUX) 정의를 확인하세요.',
+        body: 'Datasheet → Virtual MCU Datasheet 탭의 "3. GPIO — 범용 입출력 (0x4000_1000)" 섹션에서 IN(+0x08, 주소 0x4000_1008) 레지스터와 bit 8(INLET_LOCK_FB) 정의를 확인하세요.',
       },
       {
         tier: 2,
@@ -1849,39 +3081,39 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     defaultManualSectionId: 'mcu-adc0',
     intro: {
       headline: 'Chapter 1 통합 보드 자가진단(POST)',
-      oneLiner: 'GPIO·AUX·UART0·ADC0 HAL을 하나로 통합해 충전기 부팅 자가진단을 통과합니다.',
+      oneLiner: 'GPIO·INLET_LOCK_FB·UART0·ADC0 HAL을 하나로 통합해 EVCC 부팅 자가진단을 통과합니다.',
       bullets: [
-        'COIL OFF 상태에서 AUX == 0 확인으로 릴레이 고착 여부 검사',
+        'S2_SWITCH(Pin 0) OFF 상태에서 INLET_LOCK_FB(Pin 8) == 0 확인으로 잠금 고착 여부 검사',
         'ADC0 CP 전압이 +12V ± 1V (11000~13000 mV) 범위인지 판정',
-        'PASS/FAIL LED·COIL 제어 및 UART0 진단 메시지(POST:PASS / POST:FAIL) 출력',
+        'PASS/FAIL LED·S2_SWITCH 제어 및 UART0 진단 메시지(POST:PASS / POST:FAIL) 출력',
       ],
       goal: '1-2 ~ 1-5 누적 계약을 깨뜨리지 않고 post_run()으로 Chapter 1 인증을 획득하세요.',
     },
     functionStub: [
       'bool post_run(void) {',
-      '  // TODO: 1) COIL OFF 상태에서 AUX==0 확인 (고착 시 FAIL)',
+      '  // TODO: 1) S2_SWITCH OFF 상태에서 INLET_LOCK_FB==0 확인 (고착 시 FAIL)',
       '  // TODO: 2) ADC0 CP 전압 +12V ± 1V (11000~13000 mV) 확인',
-      '  // TODO: 3) PASS/FAIL LED 및 COIL OFF 제어',
+      '  // TODO: 3) PASS/FAIL LED 및 S2_SWITCH OFF 제어',
       '  // TODO: 4) UART0 "POST:PASS CP=<mv>\\n" 또는 "POST:FAIL AUX=<0|1> CP=<mv>\\n" 출력',
       '  return false;',
       '}',
     ].join('\n'),
     briefing: {
       context:
-        'Chapter 1의 모든 HAL 모듈(GPIO 출력·AUX 입력·UART0·ADC0)을 단일 코드베이스로 통합해, 충전기 부팅 시 수행하는 보드 자가진단(POST: Power-On Self Test)을 구현합니다. 통과 시 Ch 1 인증이 완료됩니다.',
+        'Chapter 1의 모든 HAL 모듈(GPIO 출력·INLET_LOCK_FB 입력·UART0·ADC0)을 단일 코드베이스로 통합해, EVCC 부팅 시 수행하는 보드 자가진단(POST: Power-On Self Test)을 구현합니다. 통과 시 Ch 1 인증이 완료됩니다.',
       summary:
         'bool post_run(void)를 구현하고, 기존 1-2 ~ 1-5 모든 누적 계약을 깨뜨리지 않고 Ch 1 Certification을 통과하세요.',
       constraints: [
-        'CONTACTOR_COIL OFF 후 gpio_read_aux() == 0 확인 (AUX == 1이면 릴레이 고착으로 FAIL)',
+        'S2_SWITCH(Pin 0) OFF 후 gpio_read_aux() == 0 확인 (INLET_LOCK_FB == 1이면 고착으로 FAIL)',
         'adc0_read_cp_mv()가 +12V ± 1V (11000 ~ 13000 mV) 범위인지 판정',
-        'PASS: STATUS_LED ON, FAULT_LED OFF / FAIL: STATUS_LED OFF, FAULT_LED ON, CONTACTOR_COIL OFF',
+        'PASS: STATUS_LED ON, FAULT_LED OFF / FAIL: STATUS_LED OFF, FAULT_LED ON, S2_SWITCH OFF',
         'UART0 출력: "POST:PASS CP=<mv>\\n" 또는 "POST:FAIL AUX=<0|1> CP=<mv>\\n"',
       ],
     },
     checklist: [
-      { id: 'post-aux', label: '코일 OFF 후 AUX == 0 확인 (AUX=1 고착 시 FAIL)' },
+      { id: 'post-aux', label: 'S2_SWITCH OFF 후 INLET_LOCK_FB == 0 확인 (고착 시 FAIL)' },
       { id: 'post-cp', label: 'CP 전압 11000~13000 mV (+12V ± 1V) 범위 판정' },
-      { id: 'post-led', label: 'PASS/FAIL에 따른 STATUS_LED, FAULT_LED, COIL 제어' },
+      { id: 'post-led', label: 'PASS/FAIL에 따른 STATUS_LED, FAULT_LED, S2_SWITCH 제어' },
       { id: 'post-uart', label: 'UART0 정확 포맷 출력 (POST:PASS / POST:FAIL)' },
       { id: 'post-cumul', label: '1-2 ~ 1-5 누적 계약 단일 코드베이스 동시 통과' },
     ],
@@ -1898,17 +3130,17 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         title: '2단계: 판정 조건과 안전 출력 순서',
         penalty: 0,
         manualSectionId: 'mcu-uart0',
-        body: '먼저 gpio_set_contactor_coil(false)로 코일을 끈 뒤 aux = gpio_read_aux(), cp_mv = adc0_read_cp_mv()를 읽으세요. pass = (!aux) && (cp_mv >= 11000 && cp_mv <= 13000) 입니다. FAIL 시에도 반드시 gpio_set_contactor_coil(false) 상태를 유지하고 FAULT_LED를 켜세요.',
+        body: '먼저 gpio_set_contactor_coil(false)로 S2_SWITCH를 끈 뒤 aux = gpio_read_aux(), cp_mv = adc0_read_cp_mv()를 읽으세요. pass = (!aux) && (cp_mv >= 11000 && cp_mv <= 13000) 입니다. FAIL 시에도 반드시 gpio_set_contactor_coil(false) 상태를 유지하고 FAULT_LED를 켜세요.',
       },
       {
         tier: 3,
         title: '3단계: 의사코드 스케치',
         penalty: 0,
         body: [
-          '1) 코일을 먼저 끈 뒤 gpio_read_aux()와 adc0_read_cp_mv()로 현재 상태 계측',
-          '2) AUX == 0 이고 CP가 11000~13000 mV 범위일 때만 pass 판정',
+          '1) S2_SWITCH를 먼저 끈 뒤 gpio_read_aux()와 adc0_read_cp_mv()로 현재 상태 계측',
+          '2) INLET_LOCK_FB == 0 이고 CP가 11000~13000 mV 범위일 때만 pass 판정',
           '3) pass이면 STATUS_LED ON / FAULT_LED OFF 후 "POST:PASS CP=<mv>\\n" 출력',
-          '4) 실패 시 COIL OFF / STATUS_LED OFF / FAULT_LED ON 후 "POST:FAIL AUX=<0|1> CP=<mv>\\n" 출력하고 pass 반환',
+          '4) 실패 시 S2_SWITCH OFF / STATUS_LED OFF / FAULT_LED ON 후 "POST:FAIL AUX=<0|1> CP=<mv>\\n" 출력하고 pass 반환',
         ].join('\n'),
       },
     ],
@@ -2425,42 +3657,42 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
   '3-2': {
     id: '3-2',
     chapterId: 'ch3',
-    scenarioRev: 2,
-    title: '3-2. Control Pilot 프로토콜',
+    scenarioRev: 3,
+    title: '3-2. EVCC CP 듀티 측정 & S2 제어',
     starterFiles: {},
     defaultManualSectionId: 'iec-cp-states',
     intro: {
-      headline: 'IEC 61851-1 Control Pilot 프로토콜',
-      oneLiner: '직접 설계한 펌웨어 모듈로 CP 전압 상태 판별과 1 kHz PWM 핸드셰이크를 구현합니다.',
+      headline: 'TIM0 입력 캡처 기반 CP 듀티 측정 & S2 제어',
+      oneLiner: '충전기 CP 1 kHz PWM 듀티를 입력 캡처로 측정하고 S2 스위치(State B↔C)를 제어합니다.',
       bullets: [
-        'CP State A(+12V) · B(+9V) · C(+6V) 및 비규격(E/F/+3V) 상태 판별',
-        '200 µs 단기 스파이크 글리치를 3 ms 이상 디바운싱으로 오트립 방지',
-        '32A 정격 기준 1 kHz 53.3% PWM 출력 및 D1 다이오드(-12V) 감시',
+        'TIM0 입력 캡처(IC_PERIOD, IC_HIGH, IC_SR)로 16%/25%/53.3% AC 듀티 및 5% HLC 식별',
+        '유효 AC 듀티(10~96%) 확인 시 S2_SWITCH(Pin 0)를 닫아 State B(+9V)→C(+6V) 전환',
+        '200 µs CP 스파이크 글리치 디바운싱 및 D1 단락/State E/F/+3V 결함 차단',
       ],
-      goal: '노이즈에 흔들리지 않고 정상·결함 CP 상태를 정확히 제어하는 프로토콜을 완성하세요.',
+      goal: '차량(EVCC) 시점에서 충전기 CP 신호를 정확히 측정하고 S2 스위치를 안전하게 제어하세요.',
     },
     functionStub: [
       '// Ch 3부터는 내부 .h/.c 시그니처를 자유롭게 설계·리팩토링할 수 있습니다.',
       '// 정식 _start -> main ELF가 Virtual MCU 물리 핀으로 채점됩니다.',
-      '// 1) CP 상태 판별: A(+12V), B(+9V), C(+6V), E(0V), F(-12V), 비규격(+3V)',
-      '// 2) 스파이크 글리치 디바운싱 (>= 3 ms / 3 PWM 주기 연속 확인)',
-      '// 3) I_EVSE_rated = 32A 기준 1 kHz PWM (53.3%, CCR = 533) 및 D1(-12V) 감시',
+      '// 1) TIM0 입력 캡처(IC_PERIOD, IC_HIGH, IC_SR W1C)로 CP 듀티(16%/25%/53.3% vs 5% HLC) 측정',
+      '// 2) 유효 AC 듀티(10~96%) 시 S2_SWITCH(Pin 0) ON (5% HLC는 S2 OFF 대기)',
+      '// 3) 200 µs 글리치 디바운싱 (>= 3 ms) 및 D1 단락/State E/F/+3V 차단',
     ].join('\n'),
     briefing: {
       context:
-        '3-1 클리어로 3-2와 3-3이 병렬 해금되었습니다! 이제 규격 헤더 계약 없이 여러분이 직접 설계한 .h/.c 모듈과 Makefile로 IEC 61851-1 Control Pilot(CP) 프로토콜을 구현하세요.',
+        '3-1 클리어로 3-2와 3-3이 병렬 해금되었습니다! 이제 차량 제어기(EVCC) 시점에서 충전기(EVSE)가 인가하는 CP 1 kHz PWM 신호를 TIM0 입력 캡처로 측정하고 S2_SWITCH(Pin 0)를 제어하세요.',
       summary:
-        'CP 전압 상태(A/B/C/E/F/+3V) 판별, 3 ms 이상 스파이크 글리치 디바운싱, 1 kHz PWM 듀티 제어(EVSE 정격 32A → 53.3%), 및 D1 다이오드 -12V 음피크 감시를 구현해 물리 핀 검증을 통과하세요.',
+        'TIM0 입력 캡처 레지스터(IC_PERIOD, IC_HIGH, IC_SR)로 CP PWM 듀티(16%/25%/53.3% AC vs 5% HLC)를 판독하고, 200 µs 스파이크 글리치 디바운싱과 D1/State E/F/+3V 결함 차단을 구현하세요.',
       constraints: [
-        'State A(+12V)에서는 대기(COIL OFF, FAULT OFF), State B(+9V)에서는 1 kHz 53.3% PWM 출력(COIL OFF), State C(+6V) 및 정상 D1(-12V)에서는 CONTACTOR_COIL ON을 유지해야 합니다.',
-        '200 µs 수준의 단기 스파이크 글리치에는 오트립하지 않아야 하며, 지속적인 State E(0V), State F(-12V), 비규격 +3V 또는 D1 다이오드 단락(-12V 미도달) 시 COIL OFF 및 FAULT_LED ON으로 차단해야 합니다.',
-        'Ch 3에서는 영구 폴트 래치(Ch 4) 없이 정상 CP 복귀 시 상태를 재평가합니다.',
+        '유효 AC PWM 듀티(10~96%: 16%/25%/53.3%)와 정상 CP 전압(+9V/+6V) 및 음피크(-12V)가 확인되면 S2_SWITCH(Pin 0)를 ON(State C +6V 전환)해야 합니다.',
+        'CP 듀티 5%(3~7%, HLC 디지털 통신 요청) 감지 시에는 AC 충전용 S2_SWITCH를 닫지 않고 OFF(FAULT_LED OFF)를 유지해야 합니다.',
+        '200 µs 단기 CP 스파이크 글리치에는 오트립하지 않아야 하며, 지속적인 D1 단락(-12V 미도달), State E(0V), State F(-12V), 비규격 +3V 인가 시 S2_SWITCH OFF 및 FAULT_LED ON으로 차단해야 합니다.',
       ],
     },
     checklist: [
-      { id: 'cp-states', label: 'CP State A(+12V) → B(+9V) → C(+6V) 핸드셰이크 및 1 kHz 53.3% PWM' },
-      { id: 'cp-debounce', label: '단기 스파이크 글리치(200 µs) 디바운싱 유지' },
-      { id: 'cp-diode-fault', label: 'D1 다이오드 단락(-12V 미도달) 및 State E/F/+3V 차단' },
+      { id: 'cp-ic-duty', label: 'TIM0 입력 캡처로 16%/25%/53.3% 듀티 측정 및 S2_SWITCH 제어' },
+      { id: 'cp-5pct-hlc', label: 'CP 5% HLC 듀티 식별 (AC S2 비투입 대기)' },
+      { id: 'cp-glitch-fault', label: '200 µs 글리치 디바운싱 유지 및 D1/State E/F/+3V 차단' },
     ],
     hints: [
       {
@@ -2468,59 +3700,60 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         title: '1단계: 매뉴얼 위치 안내',
         penalty: 0,
         manualSectionId: 'iec-cp-states',
-        body: 'IEC 61851-1 & Testbed Spec -> 2. IEC 61851-1 Control Pilot 섹션에서 CP 분압, 듀티 공식, D1 다이오드 규격을 확인하세요.',
+        body: 'IEC 61851-1 & Testbed Spec -> 2. EVCC Control Pilot 및 Virtual MCU Datasheet -> 6. TIM0 입력 캡처(IC_PERIOD, IC_HIGH, IC_SR) 규격을 확인하세요.',
       },
       {
         tier: 2,
-        title: '2단계: 양/음 피크 분리 샘플링과 디바운싱',
+        title: '2단계: TIM0 입력 캡처 및 ADC0 양/음 피크 판독',
         penalty: 0,
-        body: 'TIM0 PWM 주기(ARR=1000, 1 ms) 내에서 0~CCR 구간은 양의 반주기(+12/+9/+6/+3/0V), CCR+50~ARR 구간은 음의 반주기(-12V 또는 D1 단락 시 양전압)입니다. 글리치 디바운싱은 SYS->CYCLE_LO(30,000 cycles = 3 ms) 또는 TIM0 주기 카운트로 연속 3회 이상 확인하세요.',
+        body: 'TIM0->CR = 1u(EN=1, PWM_EN=0) 설정 후 (TIM0->IC_SR & 1u) != 0 일 때 IC_HIGH * 1000 / IC_PERIOD 로 듀티(‰)를 계산하고 TIM0->IC_SR = 1u(W1C)로 클리어하세요. CP 양/음 피크는 ADC0 CH0를 반복 샘플링해 최대값(>= 5200 mV)과 최소값(< -8000 mV)을 추적하면 됩니다.',
       },
       {
         tier: 3,
-        title: '3단계: 판정 로직 스케치',
+        title: '3단계: S2_SWITCH 및 디바운싱 로직 스케치',
         penalty: 0,
-        body: '음피크가 -8000 mV 이상이거나 양피크가 0V/3V/-12V로 3 ms 이상 지속되면 FAULT_LED ON & COIL OFF, 정상 D1 + State C(+6V)면 COIL ON & FAULT_LED OFF로 구동하세요.',
+        body: '듀티 30~70‰(5%)면 S2=0 & FAULT=0, 듀티 100~960‰이고 양피크 +6V/+9V 및 음피크 -12V 정상이면 S2=1 & FAULT=0으로 구동하세요. 결함(D1/E/F/+3V)은 SYS->CYCLE_LO로 3 ms(30,000 cycles) 이상 지속 시에만 FAULT=1 & S2=0으로 확정하세요.',
       },
     ],
   },
   '3-3': {
     id: '3-3',
     chapterId: 'ch3',
-    title: '3-3. Proximity Pilot 케이블 용량 감지',
+    scenarioRev: 2,
+    title: '3-3. PP/PD 감지 & 인렛 잠금 제어',
     starterFiles: {},
     defaultManualSectionId: 'iec-pp-table',
     intro: {
-      headline: 'Proximity Pilot 케이블 용량 감지',
-      oneLiner: '커넥터의 PP 저항 분압을 읽어 케이블 정격에 맞게 충전 전류를 제한합니다.',
+      headline: 'PP/PD 커넥터 감지 및 인렛 잠금(Lock/FB) 제어',
+      oneLiner: 'ADC0 CH1(PP/PD)로 커넥터 체결을 감지하고 인렛 잠금 액추에이터와 구속 타임아웃을 제어합니다.',
       bullets: [
-        'ADC0 CH1(PP) 분압으로 Type 2 코딩 저항(13A/20A/32A/63A) 판독',
-        'min(I_EVSE_rated=32A, I_PP_cable) 규칙으로 1 kHz CP PWM 듀티 제한',
-        '단선(Open) 및 비규격(Invalid) 저항 입력 시 컨택터 코일 즉시 차단',
+        'ADC0 CH1(PP_PD_VOLT) 분압으로 Type 2 케이블 정격(13A/20A/32A/63A/Open/Invalid) 판독',
+        '유효 케이블 체결 시 Pin 3(INLET_LOCK_CMD) 구동 및 Pin 8(INLET_LOCK_FB) 확인',
+        '인렛 잠금 구속(Stall) 결함으로 피드백 타임아웃 초과 시 S2 차단 및 FAULT_LED 점등',
       ],
-      goal: '연결된 케이블 허용 전류를 넘지 않도록 CP PWM 듀티를 안전하게 클램핑하세요.',
+      goal: '케이블 체결부터 물리적 인렛 잠금 피드백 확인·구속 타임아웃 방어까지 완성하세요.',
     },
     functionStub: [
       '// Ch 3부터는 내부 .h/.c 시그니처를 자유롭게 설계·리팩토링할 수 있습니다.',
-      '// 1) ADC0_CH_PP(CH 1)에서 Type 2 코딩 저항 분압(mV)을 판독해 13A/20A/32A/63A/Open/Invalid 구분',
-      '// 2) min(I_EVSE_rated=32A, I_PP_cable) 전류로 1 kHz CP PWM 듀티(CCR) 제한',
-      '// 3) Open(단선) 또는 Invalid(비규격 저항) 시 CONTACTOR_COIL 차단',
+      '// 1) ADC0_CH_PP(CH 1) 분압으로 13A/20A/32A/63A/Open/Invalid 판독',
+      '// 2) 유효 케이블 체결 시 Pin 3(INLET_LOCK_CMD) ON -> Pin 8(INLET_LOCK_FB) 대기',
+      '// 3) 구속(Stall) 결함으로 ~40 ms 이내 INLET_LOCK_FB == 1 미도달 시 차단 및 FAULT_LED ON',
     ].join('\n'),
     briefing: {
       context:
-        '3-1 클리어로 3-2와 3-3이 병렬 해금되었습니다! Type 2 충전 케이블은 커넥터 내부의 Proximity Pilot(PP) 코딩 저항을 통해 허용 전류(13A/20A/32A/63A)를 충전기에 알립니다.',
+        '3-1 클리어로 3-2와 3-3이 병렬 해금되었습니다! 차량 인렛(EVCC)은 충전 케이블(PP/PD)이 물리적으로 체결되었는지 확인한 뒤, 충전 중 커넥터 이탈을 막기 위해 인렛 잠금 모터(INLET_LOCK_CMD)를 구동하고 피드백(INLET_LOCK_FB)을 검증해야 합니다.',
       summary:
-        'ADC0_CH_PP(CH 1) 분압으로 Type 2 케이블 정격을 판독하고, min(I_EVSE_rated=32A, I_PP_cable) 규칙으로 CP PWM 듀티를 제한하며, 케이블 단선(Open) 및 비규격(Invalid) 저항 시 충전을 거부하세요.',
+        'ADC0 CH1(PP_PD_VOLT)로 케이블 정격(13A~63A/Open/Invalid)을 판독하고, Pin 3(INLET_LOCK_CMD) 구동 후 Pin 8(INLET_LOCK_FB) 체결 및 구속(Stall) 타임아웃 차단을 구현하세요.',
       constraints: [
-        'Type 2 저항 테이블: 1500 Ω(1980 mV) → 13A(21.7%), 680 Ω(1320 mV) → 20A(33.3%), 220 Ω(726 mV) → 32A(53.3%), 100 Ω(396 mV) → 63A 케이블.',
-        '본 보드의 EVSE 정격 전류 I_EVSE_rated = 32A이므로 63A 케이블 연결 시에도 출력 PWM은 min(32A, 63A) = 32A(53.3%)로 제한되어야 합니다.',
-        'Open(~3300 mV) 및 Invalid(예: 1050 mV) 저항 입력 시 CONTACTOR_COIL을 OFF(Invalid 시 FAULT_LED ON) 해야 합니다.',
+        'Type 2 PP 저항 테이블: 1500 Ω(1980 mV)→13A, 680 Ω(1320 mV)→20A, 220 Ω(726 mV)→32A, 100 Ω(396 mV)→63A. Open(~3300 mV) 시 잠금 명령 OFF, Invalid(1050 mV) 시 잠금 OFF 및 FAULT_LED ON.',
+        '유효 PP 케이블 감지 시 Pin 3(INLET_LOCK_CMD)을 ON으로 구동하고, 기계식 잠금 지연(~20 ms) 이후 Pin 8(INLET_LOCK_FB) == 1을 확인해야 합니다.',
+        '잠금 명령 후 40~50 ms(400,000~500,000 cycles) 이내에 INLET_LOCK_FB == 1이 되지 않으면(구속 결함) S2_SWITCH를 차단하고 FAULT_LED를 점등해야 합니다.',
       ],
     },
     checklist: [
-      { id: 'pp-13-20', label: '13A(1500 Ω → 21.7%) 및 20A(680 Ω → 33.3%) PP 전류 제한' },
-      { id: 'pp-32-63', label: '32A(220 Ω) 및 63A(100 Ω)에서 min(32A, I_PP) = 32A(53.3%) 제한' },
-      { id: 'pp-open-invalid', label: 'Open(단선) 및 Invalid(비규격 저항) 시 충전 거부' },
+      { id: 'pp-detect', label: 'PP/PD 케이블 정격(13A/20A/32A/63A) 감지 및 INLET_LOCK_CMD 구동' },
+      { id: 'pp-open-invalid', label: 'Open(단선) 및 Invalid(비규격 저항) 시 인렛 잠금 거부' },
+      { id: 'inlet-lock-stall', label: '인렛 잠금 구속(Stall) 타임아웃 시 S2 차단 및 FAULT_LED 점등' },
     ],
     hints: [
       {
@@ -2528,61 +3761,61 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         title: '1단계: 매뉴얼 위치 안내',
         penalty: 0,
         manualSectionId: 'iec-pp-table',
-        body: 'IEC 61851-1 & Testbed Spec -> 3. Type 2 Proximity Pilot(PP) 테이블 섹션을 확인하세요.',
+        body: 'IEC 61851-1 & Testbed Spec -> 3. EVCC PP/PD 커넥터 감지 & 인렛 잠금 섹션에서 전압 대역과 핀맵(Pin 3 CMD, Pin 8 FB)을 확인하세요.',
       },
       {
         tier: 2,
-        title: '2단계: ADC0_CH_PP 스케일링 및 허용 오차 대역',
+        title: '2단계: PP 대역 판정 및 잠금 타이머 시작',
         penalty: 0,
-        body: 'ADC0->CR에 채널 1(CH_PP)과 START(1<<4)를 써서 읽은 DR(0~4095)은 그대로 mV 값입니다. 각 공칭 mV(396, 726, 1320, 1980) 주변 ±80~120 mV 허용 대역으로 케이블 정격을 판정하고, 어느 대역에도 속하지 않으면 Open/Invalid(0A)로 처리하세요.',
+        body: 'GPIO->DIR에 Pin 3(1<<3) 출력을 포함하고 Pin 8(GPIO->IN & (1<<8))을 입력으로 읽으세요. 유효 PP 감지 시 Pin 3을 1로 켜고 SYS->CYCLE_LO로 시작 사이클을 기록하세요.',
       },
       {
         tier: 3,
-        title: '3단계: 전류 -> PWM 듀티(CCR) 변환',
+        title: '3단계: 구속(Stall) 타임아웃 판정',
         penalty: 0,
-        body: 'target_amps = (pp_amps < 32u) ? pp_amps : 32u; 로 제한한 뒤 ARR=1000 기준 CCR = (target_amps * 1000u) / 60u (13A→217, 20A→333, 32A→533)로 설정하세요.',
+        body: 'INLET_LOCK_CMD=1 상태에서 (GPIO->IN & (1<<8)) == 0 이 400,000 cycles(40 ms) 이상 지속되면 구속 결함으로 판정해 S2_SWITCH=0, FAULT_LED=1을 출력하세요.',
       },
     ],
   },
   'ch3-cert': {
     id: 'ch3-cert',
     chapterId: 'ch3',
-    scenarioRev: 2,
-    title: '3-4. Ch 3 Certification — CP·PP 연동 핸드셰이크',
+    scenarioRev: 3,
+    title: '3-4. Ch 3 Certification — 차량 인렛 & CP/PP 통합',
     starterFiles: {},
     defaultManualSectionId: 'iec-cp-states',
     intro: {
-      headline: 'Chapter 3 CP·PP 연동 인증',
-      oneLiner: 'Control Pilot과 Proximity Pilot 모듈을 단일 Makefile SSOT 빌드로 통합합니다.',
+      headline: 'Chapter 3 차량 인렛 · CP/PP 통합 인증',
+      oneLiner: 'TIM0 CP 듀티 측정, PP/PD 감지, 인렛 잠금 및 S2 제어를 단일 펌웨어로 통합합니다.',
       bullets: [
-        '13A~63A 케이블 정격별 min(32A, I_PP) 듀티 제어와 A→B→C 핸드셰이크',
-        '충전 중 200 µs CP 스파이크 글리치 디바운싱 유지',
-        'D1 다이오드 단락, State E/F/+3V, Open/Invalid PP 결함 시 즉시 차단',
+        'CP 16%/25%/53.3% AC 듀티 측정 + PP 13A~63A 감지 + 인렛 잠금 후 S2_SWITCH ON',
+        'CP 5% HLC 식별(S2 비투입) 및 200 µs 스파이크 글리치 디바운싱 유지',
+        '인렛 잠금 구속 타임아웃, D1 단락, State E/F/+3V, PP Invalid 결함 차단',
       ],
-      goal: '단일 정식 ELF로 CP·PP 복합 검증 시나리오를 통과해 Chapter 3 인증을 획득하세요.',
+      goal: '단일 정식 ELF로 Ch 3 EVCC 인렛 복합 검증 시나리오를 통과해 Chapter 4(CAN-FD)를 해금하세요.',
     },
     functionStub: [
-      '// Ch 3 Certification: 단일 Makefile SSOT 코드베이스로 CP·PP 연동 핸드셰이크를 완성하세요.',
+      '// Ch 3 Certification: 단일 Makefile SSOT 코드베이스로 차량 EVCC 인렛 제어를 완성하세요.',
       '// 정식 _start -> main ELF가 Virtual MCU 물리 핀으로 채점됩니다.',
-      '// 1) Type 2 PP 케이블(13A/20A/32A/63A) 판독 및 min(32A, I_PP) 듀티 제한',
-      '// 2) EV State A(+12V) -> B(+9V) -> C(+6V) 핸드셰이크 및 200 µs 스파이크 글리치 디바운싱',
-      '// 3) D1 다이오드 단락(-12V 미도달), State E/F/+3V, Open/Invalid PP 차단',
+      '// 1) TIM0 입력 캡처(16%/25%/53.3% AC vs 5% HLC) + 200 µs 글리치 디바운싱',
+      '// 2) PP/PD 케이블 감지 + INLET_LOCK_CMD(Pin 3) -> INLET_LOCK_FB(Pin 8) 확인 후 S2_SWITCH(Pin 0) ON',
+      '// 3) 잠금 구속 타임아웃, D1 단락, State E/F/+3V, PP Open/Invalid 차단',
     ].join('\n'),
     briefing: {
       context:
-        '3-2(Control Pilot)와 3-3(Proximity Pilot)을 모두 통과해 Ch 3 Certification 관문에 도달했습니다! 단일 Makefile SSOT 코드베이스로 다양한 케이블 정격(13A~63A), EV 상태 전이(A→B→C), 글리치 및 결함 시나리오를 동시 통과해 Ch 4(4-1)를 해금하세요. (선택 보너스 B2는 인증 필수 대상에서 제외됩니다.)',
+        '3-2(CP 듀티 & S2 제어)와 3-3(PP/PD & 인렛 잠금)을 모두 통과해 Ch 3 Certification 관문에 도달했습니다! 단일 Makefile SSOT 코드베이스로 차량 인렛 통합 시나리오를 통과해 Ch 4(CAN-FD & E2E)를 해금하세요. (선택 보너스 B2는 인증 필수 대상에서 제외됩니다.)',
       summary:
-        '단일 Makefile SSOT 기반 정식 ELF로 CP·PP 연동 정상 충전(13A~63A, A→B→C)과 복합 결함(스파이크 글리치, D1 다이오드 단락, State E/F/+3V, Open/Invalid PP) 시나리오를 동시 통과하세요.',
+        '단일 Makefile SSOT 기반 정식 ELF로 CP 듀티 측정(16%/25%/53.3% vs 5% HLC), PP/PD 및 인렛 잠금·구속 타임아웃, 200 µs 글리치 디바운싱, D1/State E/F/+3V 차단을 동시 통과하세요.',
       constraints: [
-        '유효 PP 케이블(13A: 21.7%, 20A: 33.3%, 32A/63A: min(32A, I_PP)=53.3%)에 따라 1 kHz CP PWM 듀티를 제어하고 EV State A→B→C 전이 시에만 CONTACTOR_COIL을 켜야 합니다.',
-        '200 µs 단발 CP 스파이크 글리치에는 디바운싱으로 오트립 없이 충전을 유지해야 합니다.',
-        'D1 다이오드 단락(-12V 미도달), State E(0V)/F(-12V)/비규격 +3V, PP Open(단선) 및 Invalid(비규격 저항) 입력 시 CONTACTOR_COIL을 차단(결함 시 FAULT_LED ON)해야 합니다.',
+        '유효 PP(13A~63A)에서 INLET_LOCK_CMD(Pin 3)를 구동하고 INLET_LOCK_FB(Pin 8)==1 확인 + 유효 AC CP 듀티(10~96%) 확인 시에만 S2_SWITCH(Pin 0)를 ON 해야 합니다.',
+        'CP 5% HLC 듀티에서는 S2_SWITCH를 닫지 않고 대기하며, 200 µs CP 스파이크 글리치에는 오트립 없이 충전을 유지해야 합니다.',
+        '인렛 잠금 구속(>40 ms 미체결), D1 다이오드 단락, State E/F/+3V, PP Invalid 시 S2_SWITCH OFF 및 FAULT_LED ON으로 차단해야 합니다.',
       ],
     },
     checklist: [
-      { id: 'ch3-cert-pp-cp', label: '13A~63A 케이블별 min(32A, I_PP) PWM 듀티 및 EV A→B→C 핸드셰이크 통과' },
-      { id: 'ch3-cert-glitch', label: '충전 중 200 µs CP 스파이크 글리치 디바운싱 유지' },
-      { id: 'ch3-cert-faults', label: 'D1 다이오드 단락, State E/F/+3V 및 Open/Invalid PP 차단 통과' },
+      { id: 'ch3-cert-inlet-s2', label: 'CP 16%/25%/53.3% · PP 13A~63A · 인렛 잠금 후 S2_SWITCH ON 통과' },
+      { id: 'ch3-cert-hlc-glitch', label: '5% HLC 식별 및 200 µs CP 스파이크 글리치 디바운싱 유지' },
+      { id: 'ch3-cert-faults', label: '잠금 구속 타임아웃, D1 단락, State E/F/+3V, PP Invalid 차단 통과' },
     ],
     hints: [
       {
@@ -2590,145 +3823,209 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
         title: '1단계: Makefile SSOT 및 모듈 통합 점검',
         penalty: 0,
         manualSectionId: 'c-make-ssot',
-        body: 'Makefile에 CP·PP 모듈 .c/.o와 헤더 의존성(.h)이 모두 포함되어 단일 빌드로 링크되는지 확인하세요.',
+        body: 'Makefile에 CP 입력 캡처·PP/인렛 잠금 모듈 .c/.o와 헤더 의존성(.h)이 모두 포함되어 단일 빌드로 링크되는지 확인하세요.',
       },
       {
         tier: 2,
-        title: '2단계: CP·PP 연동 순서',
+        title: '2단계: 인렛 잠금 → CP 확인 → S2 투입 순서',
         penalty: 0,
-        manualSectionId: 'iec-pp-table',
-        body: '매 제어 루프마다 먼저 ADC0_CH_PP(CH 1)로 케이블 정격(13/20/32/63A 또는 Open/Invalid)을 판독해 TIM0->CCR을 min(32A, I_PP) 듀티로 갱신한 뒤, CP 양/음 피크를 샘플링해 상태 및 결함을 판정하세요.',
+        body: 'PP가 유효(13A~63A)하면 먼저 INLET_LOCK_CMD=1을 인가해 INLET_LOCK_FB==1을 기다리고(40 ms 초과 시 구속 폴트), 잠금이 확인되고 CP가 10~96% 정상 AC PWM일 때만 S2_SWITCH=1을 켜세요.',
       },
       {
         tier: 3,
-        title: '3단계: 복합 결함 및 복귀 처리',
+        title: '3단계: 복합 결함 및 상태 복귀',
         penalty: 0,
         manualSectionId: 'iec-cp-states',
-        body: 'CP 이상(E/F/+3V/D1 단락)은 3 ms(30,000 cycles) 디바운싱 후 FAULT_LED ON & COIL OFF로 차단하고, PP Open은 COIL OFF, PP Invalid는 FAULT_LED ON & COIL OFF로 처리하되 정상 복귀 시 다음 시나리오를 위해 상태를 재평가하세요.',
+        body: '5% HLC는 S2=0/FAULT=0, 200 µs 글리치는 3 ms 디바운싱으로 무시하고, 정상 PP/CP 복귀 시 다음 시나리오를 위해 폴트 출력을 재평가하세요.',
       },
     ],
   },
   '4-1': {
     id: '4-1',
     chapterId: 'ch4',
-    title: '4-1. 100ms 차단 & 릴레이 융착(Fault Latch)',
+    title: '4-1. CAN0 컨트롤러 개통 & ID 마스크 필터/FIFO',
     starterFiles: {},
-    defaultManualSectionId: 'iec-fault-latch',
+    defaultManualSectionId: 'mcu-can0',
     intro: {
-      headline: '100 ms 차단과 릴레이 융착 래치',
-      oneLiner: '기계식 컨택터 지연을 고려한 100 ms 이내 차단과 릴레이 융착 영구 잠금을 구현합니다.',
+      headline: 'CAN0 CAN-FD 64B 개통 & ID 마스크 필터',
+      oneLiner: 'CAN0(0x4000_8000) 드라이버를 작성해 64B CAN-FD 송수신, 4뱅크 ID 필터, Bus-Off 감지를 구현합니다.',
       bullets: [
-        'S2/PP 개방 시 ~20 ms 접점 지연을 포함해 100 ms 이내 주 접점 차단',
-        '코일 OFF 후 기계식 지연 경과 뒤에도 AUX==1 고착 시 릴레이 융착 판정',
-        '융착 감지 시 영구 State F(-12V) Fault Latch로 전원 리셋 전까지 재충전 차단',
+        'CAN0 CR(EN|FDF|BRS), FILT0(0x110 / 0x7FF), IER(RXIE|ERRIE) 및 ISR_CAN0(IRQ 3) 개통',
+        'Heartbeat 0x110(DLC 9 / 12B) 수신 시 0x210(DLC 9 / 12B, FDF|BRS) 응답 송신',
+        '비매칭 ID 폭주 필터링 및 Bus-Off(SR.BUS_OFF) 발생 시 FAULT_LED 점등',
       ],
-      goal: '신속한 차단 타이밍과 치명적 릴레이 융착 영구 보호를 완성하세요.',
+      goal: '자율 설계한 can.h/.c 드라이버로 신뢰성 있는 CAN-FD 64B 버스 통신 기반을 구축하세요.',
     },
     functionStub: [
-      '// 4-1: ~20 ms 기계식 컨택터 지연을 감안한 100 ms 이내 차단(t_ACoff1)과 릴레이 융착 감지를 구현하세요.',
-      '// 1) S2/PP 개방 시 100 ms(1,000,000 cycles) 이내 CONTACTOR_COIL OFF 및 주 접점 차단',
-      '// 2) 코일 OFF 후 ~20 ms 경과 뒤에도 Aux(Pin 8) == 1 고착 시 릴레이 융착 판정',
-      '// 3) 치명적 결함 시 영구 State F(-12V, TIM0 DC_LOW) Fault Latch (전원 리셋 전까지 재충전 불허)',
+      '// 4-1: CAN0(0x4000_8000) CAN-FD 컨트롤러 드라이버(can.h/.c)를 작성하고 main.c에서 연결하세요.',
+      '// 1) FILT0_ID=0x110, FILT0_MASK=0x7FF 설정 및 CR(EN|FDF|BRS), IER(RXIE|ERRIE), ISR_CAN0(IRQ 3) 활성화',
+      '// 2) 0x110(DLC 9 / 12B) 수신 시 0x210(DLC 9 / 12B, FDF|BRS)으로 페이로드를 응답 송신하고 STATUS_LED ON',
+      '// 3) CAN0->SR & CAN0_SR_BUS_OFF 감지 시 FAULT_LED ON 및 STATUS_LED OFF',
     ].join('\n'),
     briefing: {
       context:
-        '기계식 컨택터는 코일 OFF 명령 후 실제 주 접점과 Aux 접점이 떨어지기까지 ~20 ms(200,000 cycles)의 물리적 지연이 발생합니다. 이 지연을 고려해 IEC 61851-1 100 ms 차단 데드라인을 지키고, 코일이 꺼졌는데도 Aux가 1로 고착된 릴레이 융착을 감지해 영구 State F로 잠그세요.',
+        'EVCC는 차량 내부 CAN-FD 버스를 통해 VCU·BMS·OBC와 통신합니다. 첫 단계로 CAN0(0x4000_8000) 주변장치의 4뱅크 ID 마스크 필터, 최대 64B(DLC 0~15) TX/RX FIFO, ISR_CAN0 인터럽트, Bus-Off 에러 감지를 처리하는 can.h/.c 드라이버를 직접 설계하세요.',
       summary:
-        'S2/PP 개방 시 ~20 ms 컨택터 지연을 포함해 100 ms 이내에 주 접점을 차단하고, 코일 OFF 후 Aux 고착 시 릴레이 융착을 감지해 영구 State F(-12V) Fault Latch를 유지하세요.',
+        'CAN0를 초기화하고 0x110 ID 마스크 필터를 설정해 Heartbeat 프레임(DLC 9 / 12B)에 0x210으로 응답하며, 비매칭 ID 폭주 필터링과 Bus-Off 결함 감지를 완결하세요.',
       constraints: [
-        'S2(State C→B) 또는 PP 단선(Open) 감지 즉시 CONTACTOR_COIL을 OFF해 100 ms 이내에 주 접점이 개방되도록 해야 합니다.',
-        '코일 OFF 후 ~20 ms 기계식 지연(최소 25~30 ms 여유) 이후에도 Aux(Pin 8)가 HIGH로 유지되면 릴레이 융착으로 판정해야 합니다.',
-        '릴레이 융착 판정 시 FAULT_LED를 점등하고 TIM0 PWM을 정지한 채 DC_LOW(-12V, State F)를 출력하며, 케이블 분리·재연결(A→B→C)에도 전원 리셋 전까지 충전을 절대 허용하지 마세요.',
+        'FILT0에 0x110 / MASK 0x7FF를 설정해 0x300 등 비매칭 ID가 RX FIFO로 유입되지 않도록 해야 합니다.',
+        '0x110 수신 시 TX_DATA[0..2]에 수신 페이로드를 채워 0x210(DLC 9, CAN0_DLC_FDF | CAN0_DLC_BRS)으로 송신하고 STATUS_LED를 점등하세요.',
+        '수신 처리 후 반드시 CAN0->RX_DLC = 0u; 로 RX FIFO 헤드를 팝(Pop)하고 W1C로 ISR/IPR을 클리어하세요.',
+        'CAN0->SR에 CAN0_SR_BUS_OFF가 세트되면 즉시 FAULT_LED를 점등하고 STATUS_LED를 소등하세요.',
       ],
     },
     checklist: [
-      { id: '4-1-100ms-trip', label: 'S2/PP 개방 시 ~20 ms 지연 포함 100 ms 이내 주 접점 차단(t_ACoff1)' },
-      { id: '4-1-aux-weld', label: '코일 OFF + 기계식 지연 후 Aux==1 고착 시 릴레이 융착 감지' },
-      { id: '4-1-fault-latch', label: '영구 State F(-12V) Fault Latch 및 A→B→C 재연결 차단' },
+      { id: '4-1-heartbeat', label: '0x110 (DLC 9 / 12B) 수신 및 0x210 (FDF|BRS) 응답 송신' },
+      { id: '4-1-filter', label: '4뱅크 ID 마스크 필터로 비매칭 ID 폭주(0x300 등) 하드웨어 차단' },
+      { id: '4-1-busoff', label: 'Bus-Off(SR.BUS_OFF) 감지 시 FAULT_LED 점등 및 STATUS_LED 차단' },
     ],
     hints: [
       {
         tier: 1,
-        title: '1단계: 기계식 지연과 릴레이 융착 판별 시점',
+        title: '1단계: CAN0 초기화 순서와 4뱅크 필터',
         penalty: 0,
-        manualSectionId: 'iec-fault-latch',
-        body: '코일을 끈 직후에는 ~20 ms 동안 Aux가 아직 1일 수 있으므로 즉시 융착으로 오판하지 말고, 코일 OFF 후 25~30 ms(250,000~300,000 cycles) 이후에도 Aux==1이면 융착으로 판정하세요.',
+        manualSectionId: 'mcu-can0',
+        body: 'CAN0->CR을 켜기 전에 FILT0_ID = 0x110u, FILT0_MASK = 0x7FFu를 설정하고, IER(RXIE|ERRIE)와 IRQ_CTRL->IER(1u << IRQ_NUM_CAN0) 및 __enable_irq()를 활성화하세요.',
       },
       {
         tier: 2,
-        title: '2단계: State F(-12V) 출력 전환',
+        title: '2단계: RX FIFO Pop과 TX_DLC 커밋',
         penalty: 0,
-        manualSectionId: 'mcu-tim0',
-        body: '영구 Fault Latch 진입 시 TIM0->CR의 PWM_EN을 끄고 DC_LOW(bit 4)를 세트해 CP를 -12V(State F)로 고정하세요.',
+        manualSectionId: 'mcu-can0',
+        body: 'RX_ID, RX_DLC, RX_DATA[0..2]를 읽은 뒤 CAN0->RX_DLC = 0u; 를 써야 다음 프레임으로 넘어갑니다. 송신 시에는 TX_DATA[0..2] → TX_ID → TX_DLC = 9u | CAN0_DLC_FDF | CAN0_DLC_BRS 순서로 쓰세요.',
       },
       {
         tier: 3,
-        title: '3단계: 영구 래치 상태 변수 설계',
+        title: '3단계: ISR_CAN0 및 Bus-Off 처리 구조',
         penalty: 0,
-        manualSectionId: 'iec-fault-latch',
-        body: '정적 변수 g_permanent_fault가 1이 되면 제어 루프 최상단에서 COIL OFF, FAULT_LED ON, TIM0 DC_LOW를 유지하고 State A 복귀 분기를 타지 않도록 조기 반환하세요.',
+        manualSectionId: 'mcu-can0',
+        body: 'ISR_CAN0에서 RXIF를 확인해 링버퍼/플래그에 복사 후 W1C 클리어하고, 메인 루프에서 (CAN0->SR & CAN0_SR_BUS_OFF) 여부를 매 사이클 점검해 FAULT_LED를 제어하세요.',
       },
     ],
   },
   '4-2': {
     id: '4-2',
     chapterId: 'ch4',
-    title: '4-2. EXTI RCD & 과전류/과온도 차단',
+    title: '4-2. VCU·BMS·OBC DBC 매트릭스 & 엔디안 코덱',
+    scenarioRev: 2,
     starterFiles: {},
-    defaultManualSectionId: 'mcu-exti',
+    defaultManualSectionId: 'can-dbc-matrix',
     intro: {
-      headline: 'EXTI 누전 차단 및 과전류·과온도 보호',
-      oneLiner: '고우선순위 EXTI 인터럽트와 ADC0 감시로 감전·과열 위험을 즉각 차단합니다.',
+      headline: '차량 CAN-FD DBC 매트릭스 직렬화 · 역직렬화',
+      oneLiner: 'Intel Little-Endian과 Motorola Big-Endian이 혼재된 VCU·BMS·OBC CAN-FD 프레임을 정확히 인코딩/디코딩합니다.',
       bullets: [
-        'IRQ_CTRL 최고 우선순위(0) ISR_EXTI로 RCD 누전 트립 즉시 선점 차단',
-        'ADC0 CH2(>35 A 과전류) 및 CH3(>85 °C NTC 과온도) 임계 초과 감지',
-        '결함 발생 시 즉시 코일 차단 후 영구 State F(-12V) Fault Latch 진입',
+        '0x110 VCU_Status / 0x120 BMS_Status / 0x130 OBC_Status 수신 및 시그널 추출',
+        'Intel LE / Motorola BE 16-bit 바이트 오더 및 Factor(0.1)·Offset(-400.0A, -40°C) 변환',
+        'EVCC 최대 전류(32.0 A) 클램핑 후 0x210 EVCC_OBC_Cmd / 0x220 EVCC_BMS_Cmd 송신',
       ],
-      goal: '전기·열적 위험을 밀리초 지연 없이 차단하는 다중 안전 인터록을 구축하세요.',
+      goal: '엔디안·스케일링 오류 없이 차량 내부 제어기와 안전하게 충전 지령을 주고받는 DBC 코덱을 완성하세요.',
     },
     functionStub: [
-      '// 4-2: EXTI(0x4000_6000) RCD 고우선순위 즉시 차단 및 ADC0 과전류(CH2)/과온도(CH3) 보호를 구현하세요.',
-      '// 1) EXTI CR(EN|RISING), IER=1, IRQ_CTRL PRIO0에서 EXTI(IRQ2) 최고 우선순위(0) 설정 및 ISR_EXTI 구현',
-      '// 2) RCD 트립 시 ISR_EXTI에서 즉시 코일 OFF + State F(-12V) 영구 래치',
-      '// 3) ADC0 CH2(20 mA/LSB) 과전류(>35 A) 및 CH3(20 mV/°C + 500 mV) 과온도(>85 °C) 차단 및 영구 래치',
+      '// 4-2: VCU(0x110), BMS(0x120), OBC(0x130) 수신 및 EVCC_OBC_Cmd(0x210), EVCC_BMS_Cmd(0x220) 송신 코덱을 구현하세요.',
+      '// 1) Byte[0..2]는 E2E 헤더 예약 영역이므로 모든 시그널은 Byte[3]부터 배치됩니다.',
+      '// 2) Motorola BE(TargetVoltage_01V, EvseMaxVoltage_01V)와 Intel LE(MaxChargeCurrent_01A, MaxAcCurrent_01A)를 구분해 처리하세요.',
+      '// 3) OBC 온도(Offset -40 C) > 85 C 또는 BMS 결함/비-P 기어 시 ObcEnable=0 및 FAULT_LED 점등으로 차단하세요.',
     ].join('\n'),
     briefing: {
       context:
-        '누전(RCD 트립)은 메인 루프 폴링을 기다릴 여유가 없는 즉각적인 감전 위험입니다. 고우선순위 EXTI 인터럽트(ISR_EXTI)로 즉시 코일을 차단하고, ADC0 채널 2(전류)와 채널 3(NTC 온도)을 감시해 과전류·과온도 시 영구 State F로 래치하세요.',
+        '실제 자동차 CAN-FD 네트워크에서는 제어기 제조사·레거시 호환에 따라 한 프레임 안에도 Intel Little-Endian과 Motorola Big-Endian 시그널이 공존하며, 음수 물리값을 부호 없는 바이트에 담기 위해 Offset(-400.0 A, -40 °C)을 사용합니다.',
       summary:
-        'RCD 트립 발생 시 최고 우선순위 ISR_EXTI가 즉시 컨택터를 차단하고 영구 State F를 래치하며, ADC0 과전류(>35 A) 및 과온도(>85 °C) 감지 시에도 동일하게 차단·래치하세요.',
+        '0x110(VCU)·0x120(BMS)·0x130(OBC) 프레임을 수신해 기어/충전 허가, 팩 전압/전류, 목표 전압(BE), 허용 전류(LE), OBC 온도(Offset -40 °C)를 디코딩하고, 상한(32.0 A) 클램핑 및 안전 조건을 반영해 0x210(EVCC_OBC_Cmd)과 0x220(EVCC_BMS_Cmd)으로 응답하세요.',
       constraints: [
-        'EXTI->CR에 EN|RISING을 설정하고 EXTI->IER 및 IRQ_CTRL(IRQ2, 우선순위 0)을 활성화해 ISR_EXTI가 즉시 선점해야 합니다.',
-        'ISR_EXTI 진입 시 즉시 CONTACTOR_COIL OFF, FAULT_LED ON, TIM0 DC_LOW(-12V) 및 영구 Fault Latch를 설정하고 EXTI->SR / IRQ_CTRL->IPR을 W1C 클리어해야 합니다.',
-        'ADC0 CH2(전류, raw * 20 mA) > 35,000 mA 또는 CH3(온도, raw > 2200 mV ≈ 85 °C) 감지 시 즉시 차단 및 영구 Fault Latch에 진입해야 합니다.',
+        'Byte[0..2]는 추후 E2E Profile 5 헤더를 위해 예약되어 있으므로 모든 DBC 시그널은 Byte[3] 오프셋부터 인코딩/디코딩해야 합니다.',
+        '0x220 EvseMaxVoltage_01V(Byte[4..5])는 Motorola Big-Endian, EvseMaxCurrent_01A(Byte[6..7])와 0x210 MaxAcCurrent_01A(Byte[4..5])는 Intel Little-Endian으로 기록해야 합니다.',
+        '허용 전류는 BMS MaxChargeCurrent_01A와 EVCC 정격 상한(320 = 32.0 A) 중 최솟값으로 클램핑해야 하며, Gear!=P, ChargePermission==0, BmsFault==1, 또는 ObcTemp_C > 85 °C(raw > 125) 시 ObcEnable=0, MaxAcCurrent=0, FAULT_LED ON으로 전환해야 합니다.',
       ],
     },
     checklist: [
-      { id: '4-2-exti-rcd', label: 'RCD 트립 시 ISR_EXTI 고우선순위 선점 및 즉시 코일 차단' },
-      { id: '4-2-overcurrent', label: 'ADC0 CH2 과전류(>35 A) 감지 및 차단' },
-      { id: '4-2-overtemp', label: 'ADC0 CH3 NTC 과온도(>85 °C) 감지 및 영구 State F 래치' },
+      { id: '4-2-le-be', label: '0x110/0x120 수신 후 Intel LE·Motorola BE 혼합 패킹으로 0x220 EVCC_BMS_Cmd 송신' },
+      { id: '4-2-clamp', label: 'BMS MaxChargeCurrent_01A 상한(32.0 A = 320) 클램핑 및 0x210 MaxAcCurrent_01A 반영' },
+      { id: '4-2-temp-offset', label: '0x130 ObcTemp_C(-40 °C 오프셋) 디코딩 및 >85 °C 과온도 차단' },
     ],
     hints: [
       {
         tier: 1,
-        title: '1단계: EXTI 및 IRQ_CTRL 설정',
+        title: '1단계: Byte[3] 시작 오프셋 & LE/BE 구분',
         penalty: 0,
-        manualSectionId: 'mcu-exti',
-        body: 'EXTI->CR에 EN(bit 0)과 RISING(bit 1)을 설정하고 EXTI->IER = 1, IRQ_CTRL->PRIO0에서 IRQ2 우선순위를 0으로 설정한 뒤 IRQ_CTRL->IER bit 2와 __enable_irq()를 활성화하세요.',
+        manualSectionId: 'can-dbc-matrix',
+        body: 'CAN0_RX_DATA[0..15] 워드 배열을 uint8_t 바이트 배열로 옮겨 Byte[3]부터 시그널을 읽으세요. Motorola BE는 상위 바이트가 먼저(b[0]<<8 | b[1]), Intel LE는 하위 바이트가 먼저(b[0] | b[1]<<8) 옵니다.',
       },
       {
         tier: 2,
-        title: '2단계: ADC0 전류·온도 선형 스케일',
+        title: '2단계: 상한 클램핑 및 Offset 변환',
         penalty: 0,
-        manualSectionId: 'mcu-adc0',
-        body: 'ADC0 CH2는 20 mA/LSB이므로 raw > 1750이면 35 A 초과입니다. CH3는 temp_c * 20 + 500 mV이므로 raw > 2200이면 85 °C 초과입니다.',
+        manualSectionId: 'can-dbc-matrix',
+        body: '목표 전류는 (bms_max_01a > 320u) ? 320u : bms_max_01a로 클램핑하고, OBC 온도는 int16_t temp_c = (int16_t)rx_bytes[6] - 40으로 복원하세요. raw=0은 -40 °C(정상), raw=135는 +95 °C(과온도)입니다.',
       },
       {
         tier: 3,
-        title: '3단계: ISR_EXTI W1C 클리어 및 영구 래치 공유',
+        title: '3단계: 안전 판정 및 0x210/0x220 송신 구조',
         penalty: 0,
-        manualSectionId: 'iec-fault-latch',
-        body: 'ISR_EXTI 안에서 영구 폴트 플래그를 세트하고 EXTI->SR = 1과 IRQ_CTRL->IPR = (1 << 2)를 W1C로 지우세요. 과전류·과온도도 동일한 영구 래치 헬퍼를 호출하면 됩니다.',
+        manualSectionId: 'can-dbc-matrix',
+        body: 'CAN0->FILT0_MASK = 0x700u, FILT0_ID = 0x100u로 0x110/0x120/0x130을 모두 수신한 뒤, 수신 시마다 최신 VCU/BMS/OBC 상태를 갱신하고 0x210(DLC 9) 및 0x220(DLC 9)을 FDF|BRS로 송신하세요.',
+      },
+    ],
+  },
+  b4: {
+    id: 'b4',
+    chapterId: 'ch4',
+    title: '⭐ B4. packed 구조체와 비정렬 접근의 함정',
+    initialEditorFile: 'include/b4_packed_lab.h',
+    starterFiles: STAGE_B4_STARTER_FILES,
+    defaultManualSectionId: 'c-packed-unaligned-guide',
+    intro: {
+      headline: 'packed 구조체와 비정렬 메모리 접근(HardFault)',
+      oneLiner: '홀수 바이트 오프셋 버퍼에서 포인터 캐스팅이 유발하는 HardFault를 해결하고 안전하게 필드를 추출합니다.',
+      bullets: [
+        'RV32IM 엄격 정렬(Strict Alignment) 환경에서 비정렬 uint16_t* 역참조의 HardFault 관찰',
+        '바이트 단위 시프트/OR 또는 memcpy로 비정렬 버퍼(&rx_bytes[3]) 안전 디코딩',
+        'Ch 4 인증 및 누적 회귀에서 제외되는 선택 심화 보너스 미션',
+      ],
+      goal: '비정렬 주소에서도 HardFault 없이 정확한 DBC 시그널을 추출하세요.',
+    },
+    functionStub: [
+      '#include "b4_packed_lab.h"',
+      '',
+      '// 1) Makefile OBJS에 build/src/b4_packed_lab.o를 포함하세요.',
+      '// 2) b4_extract_unaligned()의 비정렬 uint16_t* 역참조를 바이트 시프트/OR로 교체하세요.',
+    ].join('\n'),
+    briefing: {
+      context:
+        'CAN-FD 페이로드에서 Byte[3]부터 시작하는 DBC 시그널을 다룰 때, 흔히 버퍼 포인터를 uint16_t*나 __attribute__((packed)) 구조체 포인터로 캐스팅해 읽으려 합니다. 하지만 RV32IM 같은 엄격 정렬 MCU에서는 홀수 주소에 16/32비트 로드 명령을 실행하는 순간 HardFault가 발생합니다. B4는 Ch 4 인증(ch4-cert)과 누적 회귀에서 제외되는 선택 보너스입니다.',
+      summary:
+        'src/b4_packed_lab.c를 Makefile OBJS에 링크하고, 비정렬 주소(rx_buf_at_offset1)에서도 HardFault 없이 정확한 필드를 추출한 뒤 0x210/0x220 DBC 응답을 Verify하세요.',
+      constraints: [
+        'Makefile OBJS에 build/src/b4_packed_lab.o가 반드시 포함되어야 합니다.',
+        '엄격 정렬(Strict Alignment) 검증 환경에서 unaligned_access HardFault가 발생하지 않아야 합니다.',
+        '0x110/0x120/0x130 수신 시 정확한 0x210 EVCC_OBC_Cmd 및 0x220 EVCC_BMS_Cmd를 송신해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'b4-makefile', label: 'Makefile OBJS에 build/src/b4_packed_lab.o 추가' },
+      { id: 'b4-no-fault', label: '비정렬 버퍼(&rx_bytes[3]) 접근 시 unaligned_access HardFault 0건 달성' },
+      { id: 'b4-verify', label: '0x210/0x220 CAN-FD DBC 응답 정확도 Verify 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 왜 HardFault가 나는가?',
+        penalty: 0,
+        manualSectionId: 'c-packed-unaligned-guide',
+        body: 'CAN-FD DBC 페이로드는 Byte[3]부터 시작하므로 &rx_bytes[3]은 홀수 주소입니다. 여기에 *(const uint16_t *) 캐스팅을 쓰면 RV32IM 2바이트 정렬 규칙을 위반해 HardFault가 발생합니다.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 바이트 단위 시프트/OR로 교체',
+        penalty: 0,
+        manualSectionId: 'c-packed-unaligned-guide',
+        body: 'Motorola BE 16-bit는 ((uint16_t)b[1] << 8) | (uint16_t)b[2], Intel LE 16-bit는 (uint16_t)b[3] | ((uint16_t)b[4] << 8) 형태로 1바이트씩 읽어 조합하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: Makefile 링크 및 검증',
+        penalty: 0,
+        manualSectionId: 'c-packed-unaligned-guide',
+        body: 'Makefile의 OBJS 줄에 build/src/b4_packed_lab.o를 추가하고 src/main.c에서 b4_extract_unaligned()를 호출하면 Verify가 엄격 정렬 모드로 검증합니다.',
       },
     ],
   },
@@ -2758,13 +4055,13 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
     ].join('\n'),
     briefing: {
       context:
-        '선택 보너스 B3에서는 기존 EVSE 상태 머신(src/main.c)을 건드리지 않고, 실시간 전류·NTC 온도 센서 IIR 필터 모듈(src/b3_filter_lab.c)의 실행 사이클을 데드라인 이내로 줄입니다. B3는 Ch 4 인증(ch4-cert)의 필수 선행 조건 및 누적 회귀 대상에서 제외됩니다.',
+        '선택 보너스 B3에서는 기존 EVCC 제어 루프(src/main.c)를 건드리지 않고, 인렛 NTC 온도·OBC 전류 센서 IIR 필터 모듈(src/b3_filter_lab.c)의 실행 사이클을 데드라인 이내로 줄입니다. B3는 Ch 4 인증(ch4-cert)의 필수 선행 조건 및 누적 회귀 대상에서 제외됩니다.',
       summary:
         'Makefile의 CFLAGS(-march=rv32im vs -march=rv32imf, -Wdouble-promotion)와 .o 심볼 테이블(Soft-Float 배지)을 확인하며 ① FPU OFF Soft-Float 한계와 ② FPU ON 상태에서도 리터럴 타입에 따른 double 암묵적 승격 함정을 해결해 Verify를 통과하세요.',
       constraints: [
         'Makefile에 build/src/b3_filter_lab.o 빌드·링크 규칙이 포함되어야 하며, Verify는 Makefile에서 추출한 CFLAGS로 전용 사이클 계측 하네스를 실행합니다.',
-        '64샘플 실시간 센서 필터 루프가 사이클 예산(30,000 cycles) 이내로 완료되고 전류·온도 수렴 정확도를 만족해야 합니다.',
-        '기존 src/main.c의 EVSE 안전 보호 코드는 수정하지 않아도 됩니다.',
+        '64샘플 실시간 센서 필터 루프가 사이클 예산(30,000 cycles) 이내로 완료되고 전류·인렛 온도 수렴 정확도를 만족해야 합니다.',
+        '기존 src/main.c의 EVCC CAN-FD/안전 보호 코드는 수정하지 않아도 됩니다.',
       ],
     },
     checklist: [
@@ -2797,250 +4094,1100 @@ export const STAGE_DEFINITIONS: Record<string, StageDefinition> = {
   '4-3': {
     id: '4-3',
     chapterId: 'ch4',
-    title: '4-3. WDT 워치독 & 리셋 안전 복구',
+    title: '4-3. AUTOSAR E2E Profile 5: CRC-16 & 8-bit Alive Counter',
     starterFiles: {},
-    defaultManualSectionId: 'mcu-wdt',
+    defaultManualSectionId: 'e2e-profile-5',
     intro: {
-      headline: 'WDT 워치독과 리셋 안전 복구',
-      oneLiner: '펌웨어 행(Hang) 발생 시 독립 워치독 리셋 후 안전 상태로 복구하도록 구현합니다.',
+      headline: 'AUTOSAR E2E Profile 5 무결성·신선도 검증',
+      oneLiner: 'CRC-16/CCITT-FALSE(0x1021 LE), 암묵적 Data ID, 8-bit Alive Counter(ΔAC) 및 Rx 타임아웃 Failsafe를 구현합니다.',
       bullets: [
-        '부팅 직후 SYS->RST_SR 읽기 및 W1C 클리어로 POR과 WDT 리셋 구분',
-        '정상 POR 부팅 시 WDT 언락(0x5555)·시작(0xCCCC) 및 루프 킥(0xAAAA)',
-        'WDT 리셋으로 재부팅된 경우 충전을 재개하지 않고 State F 안전 상태 유지',
+        'Byte[0..1] CRC-16/CCITT-FALSE(0x1021, Init 0xFFFF, LE) + 암묵적 16-bit Data ID LE 계산',
+        'Byte[2] 8-bit Alive Counter(0→255→0 래핑) 및 ΔAC == 1 / 0 / >MaxDelta 판별',
+        '1비트 오염 프레임 즉시 폐기, 일시 오류 허용 후 연속 동결/타임아웃 시 Failsafe 차단',
       ],
-      goal: '소프트웨어 정지 상황에서도 하드웨어 리셋과 안전 잠금을 보장하세요.',
+      goal: '오염되거나 동결·두절된 CAN-FD 프레임으로부터 EVCC 충전 지령을 보호하세요.',
     },
     functionStub: [
-      '// 4-3: WDT(0x4000_7000) 활성화·주기적 킥 및 SYS->RST_SR 판별 기반 안전 상태 복구를 구현하세요.',
-      '// 1) 부팅 직후 SYS->RST_SR을 읽고 W1C 클리어해 WDT 리셋(bit 1)과 POR(bit 0) 구분',
-      '// 2) WDT 리셋으로 재부팅된 경우 충전을 재개하지 않고 FAULT_LED ON + State F(-12V) 안전 상태 유지',
-      '// 3) 정상 POR 부팅 시 WDT 언락(0x5555) -> PR/RLR 설정 -> 활성화(0xCCCC) 후 메인 루프에서 킥(0xAAAA)',
+      '// 4-3: AUTOSAR E2E Profile 5 (e2e.h/.c) 보호 계층을 구현하세요.',
+      '// 1) 0x110(0x1101), 0x120(0x1201), 0x130(0x1301) 수신 프레임 CRC-16(0x1021, Init 0xFFFF, LE) 검증',
+      '// 2) CRC 불일치 프레임은 즉시 폐기(차량 상태 및 LastAC 갱신 금지)',
+      '// 3) ΔAC = (RxAC - LastAC) & 0xFF 판별(0..255 래핑) 및 연속 AC 동결/유실 또는 >100 ms Rx 타임아웃 시 Failsafe 차단',
+      '// 4) 0x210(0x2101), 0x220(0x2201) 송신 프레임에 Byte[2] AC 및 Byte[0..1] CRC-16 LE 서명 삽입',
     ].join('\n'),
     briefing: {
       context:
-        '펌웨어가 무한 루프나 데드락에 빠지면 SW 기반 보호 로직이 모두 멈춥니다. 독립 워치독(WDT)을 켜고 정상 루프마다 킥(0xAAAA)해 리셋을 방지하되, 행(Hang) 발생 시 WDT 하드웨어 리셋이 모든 GPIO를 0으로 내리고 재부팅 후 SYS->RST_SR을 통해 안전 상태로 잠그도록 구현하세요.',
+        '4-1에서 CAN0 드라이버를, 4-2에서 DBC 엔디안 코덱을 완성했습니다. 이제 안전 필수 차량 통신을 위해 AUTOSAR E2E Profile 5를 도입합니다. 1비트 페이로드 오염, Alive Counter 동결(ΔAC==0), 프레임 유실(ΔAC>MaxDelta), 그리고 버스 두절(>100 ms 타임아웃)을 검출해 안전하게 Failsafe로 전환하세요.',
       summary:
-        '정상 루프 중 WDT 킥을 유지하고, 무한 루프 행 주입 시 워치독 하드웨어 리셋(GPIO 0 자동 개방) 후 SYS->RST_SR WDT 비트를 판별해 안전 상태(State F)로 진입하세요.',
+        '수신 프레임(0x110/0x120/0x130)의 E2E Profile 5 CRC-16과 8-bit Alive Counter(0→255→0)를 검증해 오염 프레임을 폐기하고, 연속 AC 동결 또는 Rx 타임아웃 시 ObcEnable=0 및 FAULT_LED 점등으로 차단하며, 송신 프레임(0x210/0x220)에 E2E 헤더를 서명하세요.',
       constraints: [
-        '부팅 시 가장 먼저 SYS->RST_SR을 읽어 저장한 뒤, 읽은 값을 그대로 써서(W1C) 리셋 원인 비트를 클리어해야 합니다.',
-        'SYS->RST_SR의 WDT_FLAG(bit 1)가 세트되어 있으면 컨택터 코일을 켜지 않고 FAULT_LED ON 및 State F(-12V) 안전 상태를 유지해야 합니다.',
-        'POR 부팅 시에는 WDT를 활성화하고 메인 루프마다 타임아웃 이전에 KR = 0xAAAA로 킥해 정상 충전을 유지해야 합니다.',
+        'CRC-16/CCITT-FALSE(Poly 0x1021, Init 0xFFFF)는 Byte[2..N-1] 뒤에 암묵적 16-bit Data ID(Little-Endian: Lo, Hi)를 이어 붙여 계산하고 Byte[0..1]에 Little-Endian으로 배치합니다.',
+        'CRC 불일치 프레임은 즉시 폐기하여 기존 차량 상태와 LastAC를 덮어쓰지 않아야 합니다.',
+        '일시적인 단일 AC 오류는 허용하되, 연속 AC 동결/스킵(>= 3회) 또는 > 100 ms Rx 타임아웃 발생 시 Failsafe(ObcEnable=0, MaxAcCurrent=0, FAULT_LED ON)로 차단해야 합니다.',
       ],
     },
     checklist: [
-      { id: '4-3-wdt-kick', label: '정상 제어 루프 중 WDT 활성화 및 주기적 킥(0xAAAA) 유지' },
-      { id: '4-3-wdt-reset', label: '행(Hang) 주입 시 WDT 타임아웃 하드웨어 리셋 및 GPIO 0 자동 개방' },
-      { id: '4-3-rst-sr', label: '재부팅 후 SYS->RST_SR WDT_FLAG 판별 및 안전 상태(State F) 진입' },
+      { id: '4-3-crc-dataid', label: 'CRC-16/CCITT-FALSE (0x1021 LE) 및 암묵적 16-bit Data ID 검증·서명' },
+      { id: '4-3-ac-wrap', label: '8-bit Alive Counter 0→255→0 래핑 및 1비트 오염 프레임 즉시 폐기' },
+      { id: '4-3-failsafe', label: '연속 AC 동결(ΔAC==0) 및 >100 ms Rx 타임아웃 시 Failsafe 차단' },
     ],
     hints: [
       {
         tier: 1,
-        title: '1단계: SYS->RST_SR W1C 읽기·클리어 순서',
+        title: '1단계: E2E Profile 5 바이트 순서 및 암묵적 Data ID',
         penalty: 0,
-        manualSectionId: 'mcu-sys',
-        body: 'main() 진입 직후 uint32_t rst = SYS->RST_SR; 로 원인 비트를 읽고 SYS->RST_SR = rst; 로 W1C 클리어한 뒤 (rst & (1u << 1)) 여부를 검사하세요.',
+        manualSectionId: 'e2e-profile-5',
+        body: 'Byte[0..1]은 CRC-16(LE), Byte[2]는 Alive Counter, Byte[3..N-1]은 DBC 페이로드입니다. CRC 계산 시 Byte[2..N-1] 뒤에 DataID_Lo, DataID_Hi를 순서대로 투입하세요.',
       },
       {
         tier: 2,
-        title: '2단계: WDT 키 레지스터(KR) 시퀀스',
+        title: '2단계: ΔAC 래핑 및 오염 프레임 폐기 규칙',
         penalty: 0,
-        manualSectionId: 'mcu-wdt',
-        body: 'WDT->KR에 0x5555를 써서 PR/RLR 쓰기 잠금을 해제하고, 타임아웃(예: PR=9, RLR=50000 → ~50 ms)을 설정한 뒤 0xCCCC로 시작하세요. 루프마다 0xAAAA로 킥합니다.',
+        manualSectionId: 'e2e-profile-5',
+        body: 'uint8_t delta = (uint8_t)(rx_ac - last_ac); 로 계산하면 255 -> 0 래핑 시 delta가 정확히 1이 됩니다. CRC가 틀린 프레임은 last_ac를 갱신하지 말고 즉시 버리세요.',
       },
       {
         tier: 3,
-        title: '3단계: WDT 리셋 후 안전 상태 진입',
+        title: '3단계: Failsafe 카운터 및 SYS->CYCLE_LO 타임아웃 감시',
         penalty: 0,
-        manualSectionId: 'iec-fault-latch',
-        body: 'rst에 WDT 비트가 있으면 GPIO 출력 방향을 켠 뒤 COIL OFF, FAULT_LED ON, TIM0 DC_LOW(-12V)를 유지하는 무한 안전 루프(또는 영구 폴트 상태)로 진입하세요.',
+        manualSectionId: 'e2e-profile-5',
+        body: '연속 ΔAC 오류(delta == 0 또는 delta > 2)가 3회 이상 누적되거나, SYS->CYCLE_LO 기준으로 마지막 정상 0x110/0x120 수신 후 1,000,000 사이클(100 ms)이 경과하면 ObcEnable=0, FAULT_LED ON으로 전환하세요.',
       },
     ],
   },
   'ch4-cert': {
     id: 'ch4-cert',
     chapterId: 'ch4',
-    scenarioRev: 2,
-    title: '4-4. Ch 4 Certification — 안전 보호 완전체 스트레스 테스트',
+    scenarioRev: 3,
+    title: '4-4. Ch 4 Certification — 차량 CAN-FD E2E 안전 버스 인증',
     starterFiles: {},
-    defaultManualSectionId: 'iec-fault-latch',
+    defaultManualSectionId: 'e2e-profile-5',
     intro: {
-      headline: 'Chapter 4 안전 보호 스트레스 인증',
-      oneLiner: 'Ch 3 프로토콜과 Ch 4 전체 안전 보호 메커니즘을 단일 펌웨어로 동시 검증합니다.',
+      headline: 'Chapter 4 차량 CAN-FD E2E 안전 버스 인증',
+      oneLiner: 'CAN0 필터·Bus-Off 복구, VCU/BMS/OBC DBC 매트릭스, AUTOSAR E2E Profile 5를 단일 펌웨어로 동시 검증합니다.',
       bullets: [
-        'Ch 3 누적 CP/PP 프로토콜과 100 ms 차단·릴레이 융착 감지 통합',
-        'EXTI RCD, 과전류·과온도 2단계 Fault Latch 및 일시 오류 구분 동작',
-        'WDT 정상 킥 유지 및 행 리셋 후 SYS->RST_SR 안전 상태 복구 통과',
+        '4-1: CAN0 11-bit 마스크 필터 및 Bus-Off Fault 감지 통합',
+        '4-2: Intel LE / Motorola BE 혼합 DBC 디코딩·클램핑·OBC -40 °C 오프셋 적용',
+        '4-3: AUTOSAR E2E Profile 5 CRC-16/Data ID, AC 래핑, 오염 폐기 및 Failsafe 차단',
       ],
-      goal: '모든 안전 스트레스 시나리오를 통과해 Chapter 4 Certification을 획득하세요.',
+      goal: '모든 차량 CAN-FD DBC 및 E2E 인증 시나리오를 단일 빌드로 통과해 Chapter 4 Certification을 획득하세요.',
     },
     functionStub: [
-      '// Ch 4 Certification: 단일 정식 ELF로 Ch 3 프로토콜 + Ch 4 안전 보호 전체 시나리오를 동시 통과하세요.',
-      '// 1) Ch 3 누적: 13A~63A PP 제한, A->B->C, 200us 글리치 디바운싱, D1 단락 및 State E/F/+3V 차단',
-      '// 2) 4-1: ~20 ms 지연 포함 100 ms 차단 및 릴레이 융착 영구 State F 래치',
-      '// 3) 4-2: EXTI RCD 즉시 차단 + 과전류(>35 A)/과온도(>85 °C) 영구 State F 래치',
-      '// 4) 4-3: WDT 주기적 킥 및 행(Hang) 리셋 후 SYS->RST_SR 판별 안전 상태 진입',
+      '// Ch 4 Certification: 단일 정식 ELF로 Ch 4 차량 CAN-FD + DBC + E2E 전체 시나리오를 동시 통과하세요.',
+      '// 1) CAN0 필터링(비매칭 ID 차단) 및 Bus-Off 시 FAULT_LED 점등',
+      '// 2) 0x110/0x120/0x130 DBC LE/BE 디코딩, 32.0 A 클램핑, -40 °C 오프셋 및 과온도(>85 °C) 차단',
+      '// 3) E2E Profile 5 (CRC-16 0x1021 LE + Data ID + AC 0..255 래핑 + 연속 동결/타임아웃 Failsafe)',
     ].join('\n'),
     briefing: {
       context:
-        '4-1(100ms 차단 & 릴레이 융착), 4-2(EXTI RCD & 과전류/과온도), 4-3(WDT 워치독)을 모두 통과해 Ch 4 Certification 관문에 도달했습니다! 단일 Makefile SSOT 코드베이스로 Ch 3 누적 프로토콜과 Ch 4 전체 안전 스트레스 시나리오를 동시 통과해 Ch 5(5-1)를 해금하세요.',
+        '4-1(CAN0 개통), 4-2(VCU/BMS/OBC DBC 매트릭스), 4-3(AUTOSAR E2E Profile 5)을 모두 통과해 Ch 4 Certification 관문에 도달했습니다! 단일 Makefile SSOT 코드베이스로 차량 CAN-FD DBC·E2E 인증 시나리오를 동시 통과해 Ch 5(5-1)를 해금하세요.',
       summary:
-        '단일 정식 ELF로 Ch 3 누적 CP/PP 프로토콜 시나리오와 Ch 4 전체 안전 스트레스 시나리오(100ms 차단, 릴레이 융착, RCD 트립, 과전류, 과온도, WDT 행 리셋)를 동시 통과하세요.',
+        '단일 정식 ELF로 CAN0 필터/Bus-Off, VCU/BMS/OBC DBC 엔디안·스케일링, 그리고 AUTOSAR E2E Profile 5 무결성·신선도·타임아웃 Failsafe 시나리오를 동시 통과하세요.',
       constraints: [
-        '1단계 일시 오류(D1 단락, 비규격 PP, +3V)는 State A 복귀 시 해제되지만, 2단계 치명적 결함(릴레이 융착, RCD 트립, 과전류, 과온도)은 전원 리셋 전까지 State F(-12V)로 영구 래치되어야 합니다.',
-        'WDT는 정상 루프 중 킥을 유지하다가 행 발생 시 하드웨어 리셋 후 SYS->RST_SR WDT_FLAG를 판별해 안전 상태(State F)로 진입해야 합니다.',
-        'Ch 3 누적 시나리오(13A~63A, A→B→C, 200 µs 글리치 디바운싱)와 Ch 4 안전 시나리오가 단일 빌드에서 충돌 없이 동작해야 합니다.',
+        'can.c, dbc_matrix.c, e2e.c 모듈이 Makefile에 모두 링크되어 단일 ELF로 동작해야 합니다.',
+        '모든 0x210 EVCC_OBC_Cmd 및 0x220 EVCC_BMS_Cmd 송신 프레임에는 유효한 E2E Profile 5 CRC-16 LE와 증가하는 Alive Counter가 포함되어야 합니다.',
+        'Bus-Off, DBC 과온도(>85 °C), 연속 AC 동결 또는 >100 ms Rx 타임아웃 시 ObcEnable=0 및 FAULT_LED ON으로 즉시 차단해야 합니다.',
       ],
     },
     checklist: [
-      { id: 'ch4-cert-ch3', label: 'Ch 3 누적 CP/PP 프로토콜(13A~63A, 글리치, D1 단락) 동시 통과' },
-      { id: 'ch4-cert-latch', label: '100 ms 차단, 릴레이 융착, RCD, 과전류/과온도 2단계 Fault Latch 통과' },
-      { id: 'ch4-cert-wdt', label: 'WDT 킥 유지 및 행 리셋 후 SYS->RST_SR 안전 상태 복구 통과' },
+      { id: 'ch4-cert-can0', label: 'CAN0 마스크 필터링 및 Bus-Off Fault 안전 차단 통과' },
+      { id: 'ch4-cert-dbc', label: 'VCU/BMS/OBC DBC LE/BE 디코딩, 32A 클램핑 및 -40 °C 오프셋 통과' },
+      { id: 'ch4-cert-e2e', label: 'AUTOSAR E2E Profile 5 CRC-16, AC 래핑, 오염 폐기 및 Failsafe 통과' },
     ],
     hints: [
       {
         tier: 1,
-        title: '1단계: 모듈 분리 및 Makefile 통합',
+        title: '1단계: Makefile 모듈 링크 점검',
         penalty: 0,
         manualSectionId: 'c-make-ssot',
-        body: 'Makefile에 Ch 3 파일럿 모듈과 Ch 4 안전(EXTI/WDT/센서/융착) 모듈이 모두 링크되어 있는지 확인하세요.',
+        body: 'Makefile OBJS에 src/can.o, src/dbc_matrix.o, src/e2e.o, src/main.o가 모두 포함되었는지 확인하세요.',
       },
       {
         tier: 2,
-        title: '2단계: 1단계 vs 2단계 Fault Latch 구분',
+        title: '2단계: DBC + E2E 계층 분리',
         penalty: 0,
-        manualSectionId: 'iec-fault-latch',
-        body: '일시 오류(CP 비규격/D1 단락/PP Open)는 State A 복귀 시 재충전을 허용하되, 치명적 결함(융착/RCD/과전류/과온도)은 영구 래치 플래그로 잠그세요.',
+        manualSectionId: 'e2e-profile-5',
+        body: '수신 시 e2e_p5_check()가 통과한 프레임만 dbc_decode_*()로 전달하고, 송신 시 dbc_encode_*() 후 e2e_p5_protect()로 CRC-16과 AC를 서명하세요.',
       },
       {
         tier: 3,
-        title: '3단계: WDT 타임아웃과 글리치/전환 시간 조화',
+        title: '3단계: Bus-Off 및 타임아웃 폴트 통합',
         penalty: 0,
-        manualSectionId: 'mcu-wdt',
-        body: 'WDT 타임아웃(예: 50 ms)이 한 제어 루프 주기보다 충분히 길고, 매 루프마다 킥이 호출되도록 배치하세요.',
+        manualSectionId: 'mcu-can0',
+        body: 'CAN0->SR의 BUS_OFF 비트(bit 2) 또는 E2E Failsafe 상태가 활성화되면 STATUS_LED OFF, FAULT_LED ON과 함께 ObcEnable=0 프레임을 송신하세요.',
       },
     ],
   },
   '5-1': {
     id: '5-1',
     chapterId: 'ch5',
-    title: '5-1. 통합 EVSE 상태 머신 & 2단계 Fault Latch',
+    title: '5-1. EVCC 안전 인터락 (인렛 과온도 · 기어 P · 100 ms S2 차단)',
     starterFiles: {},
-    defaultManualSectionId: 'iec-fault-latch',
+    defaultManualSectionId: 'evcc-safety-interlocks',
     intro: {
-      headline: '통합 EVSE 상태 머신과 2단계 래치',
-      oneLiner: '일시 오류 복구와 치명적 결함 영구 잠금을 구분하는 통합 EVSE 상태 머신을 완성합니다.',
+      headline: 'EVCC 안전 인터락 및 100 ms 비상 차단',
+      oneLiner: '인렛 과온도(> 85 °C), VCU 기어 P 이탈, CP 상실 시 100 ms 이내에 S2 스위치를 개방하고 OBC 0 A를 지령합니다.',
       bullets: [
-        'State A ↔ B ↔ C ↔ E ↔ F 통합 상태 전이 및 정상 충전 주기 구현',
-        '1단계 일시 오류(D1 단락·비규격 PP·+3V)는 State A(+12V) 복귀 시 해제',
-        '2단계 치명적 결함(융착·RCD·과전류·과온도)은 전원 리셋 전까지 영구 State F 유지',
+        'ADC0 CH3(INLET_TEMP) > 2200(> 85 °C) 감지 시 즉시 S2_SWITCH OFF 및 OBC 0 A 지령',
+        'CAN-FD 0x110 VCU_Status GearPos != 0(P) 또는 ChargePermission == 0 시 충전 차단',
+        'CP 파일럿 상실(State A/E) 감지 시 100 ms(1,000,000 cycles) 이내 S2 개방 및 0x210 ObcEnable=0 송신',
       ],
-      goal: '복구 가능 오류와 영구 안전 잠금을 명확히 분리한 최종 상태 머신을 완성하세요.',
+      goal: '차량 주행 기어 이탈과 인렛 과열로부터 100 ms 이내에 S2와 OBC를 안전 차단하세요.',
     },
     functionStub: [
-      '// 5-1: State A <-> B <-> C <-> E <-> F 통합 EVSE 상태 머신을 완성하세요.',
-      '// 1단계 일시 오류(D1 단락, 비규격 PP, +3V)는 State A(+12V) 복귀 시 해제되어 재충전을 허용합니다.',
-      '// 2단계 치명적 결함(릴레이 융착, RCD 트립, 과전류/과온도)은 케이블 분리/재연결(A->B->C)에도',
-      '// 영구 State F(-12V, TIM0 DC_LOW)를 유지하며 하드웨어 전원 리셋으로만 해제됩니다.',
+      '// 5-1: EVCC 안전 인터락 (인렛 과온도 > 85 °C, VCU 기어 P 이탈, CP 상실 시 100 ms 내 S2 개방 및 OBC 0A)',
+      '// 1) ADC0 CH3(INLET_TEMP): raw = tempC * 20 + 500 -> > 2200 이면 과온도(> 85 °C)',
+      '// 2) 0x110 VCU_Status: GearPos == 0(P) && ChargePermission == 1 이어야 충전 허용',
+      '// 3) 위험 조건 발생 시 100 ms 이내 S2_SWITCH(Pin 0) OFF, FAULT_LED(Pin 2) ON, 0x210 ObcEnable=0 송신',
     ].join('\n'),
     briefing: {
       context:
-        'Ch 4에서 구축한 개별 안전 보호 모듈(100 ms 차단·릴레이 융착, EXTI RCD, 과전류·과온도, WDT)을 하나의 일관된 IEC 61851-1 EVSE 상태 머신(State A ↔ B ↔ C ↔ E ↔ F)으로 통합할 차례입니다.',
+        'Ch 4에서 CAN-FD DBC와 AUTOSAR E2E Profile 5를 완성했습니다. 이제 Ch 5에서는 실제 차량 EVCC가 충전 중 반드시 지켜야 할 물리 안전 인터락(인렛 NTC 과온도 > 85 °C, VCU 기어 P 이탈, CP 상실)을 구현해 100 ms 이내 비상 차단을 보장합니다.',
       summary:
-        '단일 정식 ELF에서 1단계 일시 오류(State A 복귀 시 해제·재충전 허용)와 2단계 치명적 결함(영구 State F -12V 래치, 전원 리셋 전까지 재충전 불허)을 엄격히 구분해 동작시키세요.',
+        '단일 정식 ELF에서 인렛 온도(ADC0 CH3 > 85 °C), VCU 기어 P 상태(0x110 GearPos == 0), CP 파일럿 유효성을 감시해 이상 시 100 ms 이내에 S2_SWITCH를 개방하고 E2E 서명된 0x210 EVCC_OBC_Cmd(ObcEnable=0, 0 A)를 송신하세요.',
       constraints: [
-        '1단계 일시 오류(D1 다이오드 단락, 비규격 PP 저항, 비규격 +3V)는 즉시 컨택터를 차단하고 FAULT_LED를 켜되, State A(+12V) 및 정상 PP 복귀 시 오류를 해제해 B → C 재충전을 허용해야 합니다.',
-        '2단계 치명적 결함(릴레이 융착, EXTI RCD 트립, 과전류 > 35 A, 과온도 > 85 °C)은 즉시 코일 OFF + FAULT_LED ON + TIM0 DC_LOW(-12V State F)로 잠가야 합니다.',
-        '2단계 Fault Latch 상태에서는 케이블 분리·재연결(A → B → C)을 반복해도 재충전이 절대 허용되지 않으며, 오직 MCU 하드웨어 전원 리셋으로만 해제되어야 합니다.',
+        'ADC0 CH3(INLET_TEMP) 원시값이 2200(> 85 °C)을 초과하면 즉시 S2_SWITCH OFF, FAULT_LED ON, EVCC_OBC_Cmd(ObcEnable=0, MaxAcCurrent=0)를 출력해야 합니다.',
+        '0x110 VCU_Status의 GearPos가 0(P)이 아니거나 ChargePermission이 0이면 즉시 S2_SWITCH OFF 및 OBC 0 A를 지령해야 합니다.',
+        'CP 신호 상실(State A +12V 또는 State E 0V) 시 100 ms(1,000,000 cycles) 이내에 S2_SWITCH를 개방하고 OBC 0 A를 지령해야 합니다.',
       ],
     },
     checklist: [
-      { id: 'sm-transitions', label: 'State A ↔ B ↔ C ↔ E ↔ F 통합 상태 전이 및 정상 충전 주기 동작' },
-      { id: 'tier1-recover', label: '1단계 일시 오류(D1 단락, 비규격 PP, +3V) State A(+12V) 복귀 시 자동 해제' },
-      { id: 'tier2-latch', label: '2단계 치명적 결함(융착/RCD/과전류) A→B→C 재연결 불허 및 전원 리셋 전용 해제' },
+      { id: '5-1-overtemp', label: '인렛 과온도(> 85 °C, ADC0 CH3 > 2200) 100 ms 이내 S2 개방 & OBC 0 A' },
+      { id: '5-1-gear-p', label: 'VCU 기어 P 이탈(GearPos != 0) 시 즉시 S2 개방 & OBC 0 A' },
+      { id: '5-1-cp-loss', label: 'CP 상실(State A/E) 시 100 ms 이내 S2 개방 & OBC 0 A' },
     ],
     hints: [
       {
         tier: 1,
-        title: '1단계: 일시 오류와 영구 래치 상태 변수 분리',
+        title: '1단계: ADC0 CH3 온도 환산식 확인',
         penalty: 0,
-        manualSectionId: 'iec-fault-latch',
-        body: '1단계 일시 오류(g_transient_fault)와 2단계 영구 래치(g_permanent_fault)를 별도 상태로 관리하고, 2단계 래치가 1이면 상태 머신이 다른 상태로 전이하지 않도록 최상단에서 차단하세요.',
+        manualSectionId: 'evcc-safety-interlocks',
+        body: 'INLET_TEMP는 ADC0 CH3에 연결되어 있으며 raw = tempC * 20 + 500 스케일입니다. 85 °C는 raw = 2200이므로 2200 초과 시 과온도로 판정하세요.',
       },
       {
         tier: 2,
-        title: '2단계: State A(+12V) 복귀 시 1단계 오류 해제',
+        title: '2단계: VCU 기어 P 및 CP 상실 감시',
         penalty: 0,
-        manualSectionId: 'iec-cp-states',
-        body: 'g_permanent_fault가 0인 상태에서 CP가 State A(+12V) 및 정상 PP 범위로 돌아오면 디바운스·일시 오류 플래그와 FAULT_LED를 클리어해 다음 B → C 핸드셰이크를 허용하세요.',
+        manualSectionId: 'can-dbc-matrix',
+        body: 'E2E 검증을 통과한 0x110 VCU_Status의 gear_pos != 0 또는 !charge_permission이면 S2_SWITCH(Pin 0)를 끄고 FAULT_LED(Pin 2)를 켠 뒤 0x210(ObcEnable=0, 0 A)을 송신하세요.',
       },
       {
         tier: 3,
-        title: '3단계: 영구 State F(-12V) 출력 고정',
+        title: '3단계: 비상 차단 시 E2E 서명된 OBC 0 A 프레임 송신',
         penalty: 0,
-        manualSectionId: 'mcu-tim0',
-        body: '2단계 결함 발생 시 GPIO->BSRR로 코일을 끄고 FAULT_LED를 켠 뒤, TIM0->CR을 EN | DC_LOW(PWM_EN=0)로 고정해 매 루프에서 덮어써지지 않게 유지하세요.',
+        manualSectionId: 'e2e-profile-5',
+        body: '차단 상태 전환 시에도 0x210 EVCC_OBC_Cmd 프레임에 e2e_p5_protect()로 유효한 CRC-16과 Alive Counter를 서명해 송신해야 테스트베드가 정지 명령을 수신합니다.',
+      },
+    ],
+  },
+  '5-2': {
+    id: '5-2',
+    chapterId: 'ch5',
+    title: '5-2. WDT 안전 복구 & 2단계 Fault Latch',
+    starterFiles: {},
+    defaultManualSectionId: 'iec-fault-latch',
+    intro: {
+      headline: 'WDT 행 복구와 2단계 영구 Fault Latch',
+      oneLiner: '행(Hang) 주입 시 WDT 리셋 후 SYS->RST_SR.WDT_FLAG를 판별하고, 1단계 복구형과 2단계 영구 Fault Latch를 구분합니다.',
+      bullets: [
+        '정상 루프에서 WDT(0x5555 → PR/RLR → 0xCCCC) 활성화 및 주기적 킥(0xAAAA)',
+        '행(Hang) 리셋 후 SYS->RST_SR bit 1(WDT_FLAG) 검출 시 2단계 영구 Fault Latch 진입',
+        '1단계 일시 오류(D1 단락/+3V) State A 복귀 해제 vs 2단계(과온도/BMS 고장/융착/WDT) 전원 리셋 전용 해제',
+      ],
+      goal: '일시 오류 복구와 치명적 결함·WDT 리셋의 영구 안전 잠금을 완벽히 분리하세요.',
+    },
+    functionStub: [
+      '// 5-2: WDT 안전 복구 & 2단계 Fault Latch',
+      '// 1) 부팅 직후 SYS->RST_SR 읽고 W1C 클리어 -> bit 1(WDT_FLAG) == 1 이면 영구 Fault Latch 진입',
+      '// 2) WDT 활성화(KR=0x5555, PR=9, RLR=50000, KR=0xCCCC) 및 매 루프 KR=0xAAAA 킥',
+      '// 3) 1단계 일시 오류(D1 단락, 비규격 +3V)는 State A(+12V) 복귀 시 해제, 2단계 결함(과온도, BmsFault, 융착, WDT)은 전원 리셋 전까지 영구 잠금',
+    ].join('\n'),
+    briefing: {
+      context:
+        '5-1에서 EVCC 안전 인터락을 구축했습니다. 이제 펌웨어가 무한 루프에 빠졌을 때 워치독(WDT)으로 하드웨어 리셋 후 안전 상태로 복구하는 메커니즘과, 1단계 일시 오류(케이블 분리 시 복구) vs 2단계 치명적 결함(전원 리셋 전까지 영구 잠금)의 2단계 Fault Latch를 완성합니다.',
+      summary:
+        'WDT를 활성화·킥하여 행(Hang) 발생 시 리셋 후 SYS->RST_SR WDT_FLAG로 영구 Fault Latch에 진입하고, 1단계 일시 오류(State A 복귀 시 해제)와 2단계 치명적 결함(재연결 불허)을 정확히 구분해 동작시키세요.',
+      constraints: [
+        '부팅 시 SYS->RST_SR의 bit 1(WDT_FLAG)을 검사해 1이면 즉시 S2_SWITCH OFF, OBC 0 A, FAULT_LED ON 영구 Fault Latch로 잠가야 합니다.',
+        '1단계 일시 오류(D1 단락, 비규격 +3V)는 즉시 S2 OFF + FAULT_LED ON으로 차단하되, State A(+12V) 복귀 시 해제해 재충전을 허용해야 합니다.',
+        '2단계 치명적 결함(인렛 과온도 > 85 °C, BmsFault, DcRelayState == 2 융착, WDT 리셋)은 케이블 분리·재연결(A→B)을 반복해도 전원 리셋 전까지 재충전을 절대 불허해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: '5-2-wdt-rst', label: 'WDT 활성화·킥 및 행 리셋 후 SYS->RST_SR.WDT_FLAG 안전 잠금' },
+      { id: '5-2-tier1', label: '1단계 일시 오류(D1 단락, +3V) 케이블 분리(State A) 복귀 시 자동 해제' },
+      { id: '5-2-tier2', label: '2단계 치명적 결함(과온도/BMS 고장/융착/WDT) 재연결 불허 영구 Fault Latch' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: SYS->RST_SR WDT_FLAG 검사 순서',
+        penalty: 0,
+        manualSectionId: 'iec-fault-latch',
+        body: 'main() 최상단에서 uint32_t rst = SYS->RST_SR; SYS->RST_SR = rst; 를 실행해 W1C 클리어하고, (rst & (1u << 1)) != 0 이면 g_permanent_fault = 1로 잠그세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: WDT 설정 및 영구 래치 중 킥 유지',
+        penalty: 0,
+        manualSectionId: 'mcu-wdt',
+        body: 'WDT는 KR=0x5555 → PR=9, RLR=50000 → KR=0xCCCC로 시작하고, 영구 Fault Latch 상태에서도 루프가 살아있다면 KR=0xAAAA 킥을 계속 수행하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 1단계 vs 2단계 상태 변수 분리',
+        penalty: 0,
+        manualSectionId: 'iec-fault-latch',
+        body: 'g_tier1_fault는 State A(+12V) 및 정상 PP 복귀 시 0으로 클리어하고, g_permanent_fault가 1일 때는 어떠한 CP/PP/CAN 입력에도 S2_SWITCH=0, ObcEnable=0, FAULT_LED=1을 고정 유지하세요.',
+      },
+    ],
+  },
+  '5-3': {
+    id: '5-3',
+    chapterId: 'ch5',
+    title: '5-3. AC 완속 충전 통합 (min(CP, PP, BMS) → OBC)',
+    starterFiles: {},
+    defaultManualSectionId: 'evcc-ac-sequence',
+    intro: {
+      headline: 'EVCC AC 완속 충전 전체 시퀀스 통합',
+      oneLiner: '플러그 삽입부터 기어 P 확인, 인렛 잠금, S2 투입, min(CP, PP, BMS) OBC 전류 추종, 정상 종료 언락까지 완결합니다.',
+      bullets: [
+        '플러그 삽입(PP 유효 & CP 10~96%) → 기어 P 확인 → INLET_LOCK_CMD=1 → INLET_LOCK_FB=1 확인 → S2_SWITCH=1',
+        '충전 중 min(I_CP, I_PP, I_BMS) 계산 및 CP/PP/BMS 동적 변경 시 0x210 EVCC_OBC_Cmd 즉시 추종',
+        '정상 종료(ChargePermission=0 또는 CP 상실) 시 OBC 0 A → S2 OFF → 인렛 언락 순서 보장',
+      ],
+      goal: '인렛 물리 계층과 CAN-FD E2E 차량 버스를 하나의 AC 완속 제어 시퀀스로 통합하세요.',
+    },
+    functionStub: [
+      '// 5-3: AC 완속 충전 통합 (인렛 잠금 -> S2 ON -> min(CP, PP, BMS) OBC 전류 추종 -> 정상 종료 언락)',
+      '// 1) PP 유효 & CP 10~96% & Gear P & Permission==1 -> INLET_LOCK_CMD ON -> INLET_LOCK_FB==1 확인',
+      '// 2) 잠금 완료 후 S2_SWITCH ON & 0x210 EVCC_OBC_Cmd(ObcEnable=1, min(I_CP, I_PP, I_BMS)) 송신',
+      '// 3) 충전 중 CP 듀티 / PP 케이블 / BMS 전류 변경 시 즉시 min 값 갱신, 종료 시 OBC 0A -> S2 OFF -> 언락',
+    ].join('\n'),
+    briefing: {
+      context:
+        '이제 Ch 3의 인렛 제어(CP 듀티 측정, S2, PP/PD, 인렛 잠금), Ch 4의 CAN-FD/DBC/E2E, 그리고 5-1~5-2의 안전 보호를 하나로 엮어 완전한 EVCC AC 완속 충전 시퀀스를 구현할 차례입니다.',
+      summary:
+        '플러그 삽입 → 기어 P 확인 → 인렛 잠금(INLET_LOCK_FB=1) → S2 ON → min(CP 10~96%, PP, BMS) 기반 0x210 EVCC_OBC_Cmd 전류 추종 및 동적 변경 → 정상 종료(OBC 0 A → S2 OFF → 인렛 언락)까지 단일 펌웨어로 완수하세요.',
+      constraints: [
+        'INLET_LOCK_FB(Pin 8)가 1로 잠금 확인되기 전이나 기어 P 미충족·잠금 구속(Stall) 상태에서는 절대 S2_SWITCH를 켜거나 ObcEnable=1을 지령하지 마세요.',
+        '충전 중 허용 전류는 min(I_CP, I_PP, I_BMS) (0.1 A 단위)로 계산하며, CP 듀티·PP 케이블·BMS 최대 전류가 동적으로 바뀌면 0x210 MaxAcCurrent_01A를 즉시 갱신해야 합니다.',
+        '정상 종료(VCU ChargePermission=0 또는 CP State A) 시 반드시 OBC 0 A(ObcEnable=0) → S2_SWITCH OFF → INLET_LOCK_CMD OFF 순으로 안전하게 종료해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: '5-3-lock-s2', label: '기어 P 확인 → 인렛 잠금(FB=1) → S2 ON 시퀀스 및 구속(Stall) 차단' },
+      { id: '5-3-min-curr', label: 'min(CP 10~96%, PP, BMS) OBC 전류 계산 및 충전 중 동적 변경 추종' },
+      { id: '5-3-stop-unlock', label: '정상 종료 시 OBC 0 A → S2 OFF → 인렛 언락 순차 해제' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: CP 듀티 → 전류(0.1 A) 환산 공식',
+        penalty: 0,
+        manualSectionId: 'evcc-ac-sequence',
+        body: 'TIM0 입력 캡처로 얻은 듀티 permille(0~1000)에 대해 100~850‰(10~85%)는 (permille * 6) / 10 (0.1 A 단위), 850~960‰는 ((permille - 640) * 25) / 10 입니다.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 인렛 잠금(FB) 확인 전 S2 투입 금지',
+        penalty: 0,
+        manualSectionId: 'iec-pp-table',
+        body: 'PP 유효 및 Gear P 확인 후 INLET_LOCK_CMD(Pin 3)=1을 인가하고, GPIO->IN bit 8(INLET_LOCK_FB)이 1이 된 뒤에야 S2_SWITCH(Pin 0)=1과 ObcEnable=1을 허용하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 정상 종료 시퀀스 순서',
+        penalty: 0,
+        manualSectionId: 'evcc-ac-sequence',
+        body: '충전 종료 조건(ChargePermission=0 또는 CP State A) 감지 시 즉시 0x210(ObcEnable=0, 0 A)을 송신하고 S2_SWITCH=0, INLET_LOCK_CMD=0으로 해제하세요.',
       },
     ],
   },
   'ch5-cert': {
     id: 'ch5-cert',
     chapterId: 'ch5',
-    title: '5-2. Final Certification — AC EVSE 마스터 인증',
+    scenarioRev: 4,
+    title: '5-4. Ch 5 Certification — EVCC AC 완속 마스터 인증',
     starterFiles: {},
-    defaultManualSectionId: 'iec-fault-latch',
+    defaultManualSectionId: 'evcc-ac-sequence',
     intro: {
-      headline: 'Final EVSE 마스터 인증',
-      oneLiner: 'Ch 3~5의 모든 프로토콜·안전 보호·상태 머신 계약을 단일 정식 ELF로 증명합니다.',
+      headline: 'EVCC AC 완속 마스터 인증',
+      oneLiner: 'Ch 3~5의 인렛 제어, CAN-FD/DBC/E2E, 안전 인터락, WDT·2단계 Fault Latch, AC 완속 통합을 단일 ELF로 증명합니다.',
       bullets: [
-        '정상 충전 전 주기(A→B→C→B→A) 및 충전 중 PP 전류 제한 동적 갱신',
-        '1단계 일시 오류 State A 복구 vs 2단계 치명적 결함 영구 State F 래치',
-        '돌발 PP 개방 100 ms 차단 및 WDT 행 리셋 복구까지 회귀 없이 동시 통과',
+        '5-1/5-3: 인렛 잠금·S2 제어, min(CP, PP, BMS) 동적 전류 추종 및 정상 종료 언락',
+        '4-3/5-2: CAN-FD E2E Profile 5 결함 방어, WDT 행 리셋 복구 및 1/2단계 Fault Latch',
+        '5-1: 인렛 과온도(> 85 °C), 기어 P 이탈, CP 상실 시 100 ms 이내 S2 개방 및 OBC 0 A 차단',
       ],
-      goal: '누적된 모든 Verification Scenario를 단일 빌드로 통과해 최종 EVSE 인증을 달성하세요.',
+      goal: '모든 EVCC AC 완속 누적 검증 시나리오를 단일 코드베이스로 통과해 Chapter 5 Certification을 획득하세요.',
     },
     functionStub: [
-      '// Final EVSE Certification: Ch 3~5 전체 누적 스트레스 시나리오를 단일 정식 ELF로 통과하세요.',
-      '// - 정상 충전 전 주기(A->B->C->B->A) 및 충전 중 전류 제한 동적 변경(13A/20A/32A/63A 클램프)',
-      '// - D1 단락 후 State A 케이블 분리 복구 vs RCD/릴레이 융착 영구 State F 래치',
-      '// - 돌발 PP 개방 100 ms 차단 & WDT 행(Hang) 리셋 후 SYS->RST_SR 안전 상태 복구',
+      '// Ch 5 Certification: 단일 정식 ELF로 Ch 3~5 EVCC AC 완속 전체 시나리오를 동시 통과하세요.',
+      '// - 5-1: 인렛 과온도(>85°C), 기어 P 이탈, CP 상실 시 100 ms 이내 S2 개방 & OBC 0A',
+      '// - 5-2: WDT 행 리셋(SYS->RST_SR.WDT_FLAG) 안전 잠금 & 1단계 복구 vs 2단계 영구 Fault Latch',
+      '// - 5-3: 플러그 삽입 -> 기어 P -> 인렛 잠금 -> S2 ON -> min(CP, PP, BMS) 동적 추종 -> 정상 종료 언락',
+      '// - Ch 4 E2E: CRC 1비트 오염 폐기 및 연속 AC 동결/타임아웃 Failsafe 차단',
     ].join('\n'),
     briefing: {
       context:
-        '드디어 Charge Craft의 최종 관문인 Final EVSE Certification입니다! 지금까지 쌓아 올린 HAL, Makefile SSOT 빌드, CP/PP 프로토콜, 안전 보호, 통합 상태 머신과 2단계 Fault Latch를 단일 펌웨어로 증명하세요.',
+        '드디어 M6 EVCC AC 완속 트랙의 최종 관문인 Ch 5 Certification입니다! Ch 3(인렛 CP/PP/Lock), Ch 4(CAN-FD/DBC/E2E Profile 5), Ch 5(기어 P·과온도 인터락, WDT, 2단계 Fault Latch, AC 완속 통합)를 단일 Makefile SSOT 펌웨어로 증명하세요.',
       summary:
-        '단일 정식 ELF로 Ch 3~5의 모든 누적 시나리오와 최종 복합 스트레스 테스트(전 주기 충전, 충전 중 전류 제한 동적 변경, 1단계 복구 vs 2단계 영구 래치, PP 개방 100 ms 차단, WDT 행 복구)를 동시 통과하세요.',
+        '단일 정식 ELF로 EVCC AC 완속 전 주기(잠금·S2·min(CP, PP, BMS) 동적 추종·언락), E2E Profile 5 결함 방어, 100 ms 안전 인터락 차단, WDT 행 리셋 복구 및 2단계 Fault Latch를 회귀 없이 동시 통과하세요.',
       constraints: [
-        '충전 중(State C) 케이블/전류 제한(PP 32A ↔ 20A ↔ 13A ↔ 63A 클램프)이 변경될 때 컨택터를 끄지 않고 1 kHz CP PWM 듀티를 즉시 갱신해야 합니다.',
-        '1단계 오류(D1 단락, 비규격 PP, +3V)는 State A 복귀 시 복구되어야 하며, 2단계 결함(릴레이 융착, RCD, 과전류, 과온도)은 전원 리셋 전까지 State F(-12V)를 영구 유지해야 합니다.',
-        'Ch 3~5의 모든 이전 스테이지(3-2, 3-3, ch3-cert, 4-1, 4-2, 4-3, ch4-cert, 5-1)를 단일 빌드로 회귀 없이 동시 만족해야 합니다.',
+        'can.c, dbc_matrix.c, e2e.c 등 Ch 3~5 모듈이 Makefile에 모두 링크되어 단일 ELF로 동작해야 합니다.',
+        '1단계 일시 오류(D1 단락, +3V)는 State A 복귀 시 복구되어야 하며, 2단계 결함(과온도 > 85 °C, BMS 고장, 릴레이 융착, WDT 리셋)은 전원 리셋 전까지 영구 잠금되어야 합니다.',
+        'Ch 5 일반 스테이지(5-1, 5-2, 5-3)의 모든 요구사항을 단일 빌드로 회귀 없이 동시 만족해야 합니다.',
       ],
     },
     checklist: [
-      { id: 'final-cycle', label: '정상 충전 전 주기(A→B→C→B→A) 및 충전 중 전류 제한 동적 변경 통과' },
-      { id: 'final-two-tier', label: 'D1 단락 State A 복구 vs RCD/융착/과전류/과온도 영구 State F 래치 통과' },
-      { id: 'final-safety', label: '돌발 PP 개방 100 ms 차단 및 WDT 행 리셋 복구 포함 Ch 3~5 전 구간 통과' },
+      { id: 'ch5-cert-ac-seq', label: 'AC 완속 전 주기(잠금 → S2 → min(CP, PP, BMS) 추종 → 정상 종료 언락) 통과' },
+      { id: 'ch5-cert-e2e-safety', label: 'CAN-FD E2E 오염/동결/타임아웃 방어 및 기어 P·과온도 100 ms 차단 통과' },
+      { id: 'ch5-cert-wdt-latch', label: 'WDT 행 리셋 안전 잠금 및 1단계 복구 vs 2단계 영구 Fault Latch 통과' },
     ],
     hints: [
       {
         tier: 1,
-        title: '1단계: 충전 중 PP 변경 시 비파괴 PWM 듀티 갱신',
+        title: '1단계: 초기화 및 WDT/Fault Latch 최우선 검사',
         penalty: 0,
-        manualSectionId: 'iec-pp-table',
-        body: 'State C 충전 중에도 매 루프마다 PP ADC0 CH1을 읽어 TIM0->CCR을 재계산하되, 유효 범위 내 변경에서는 코일을 끄지 않도록 유지하세요.',
+        manualSectionId: 'iec-fault-latch',
+        body: '부팅 직후 SYS->RST_SR.WDT_FLAG를 검사해 영구 Fault Latch 여부를 결정한 뒤, CAN0·TIM0·ADC0·GPIO·WDT를 초기화하세요.',
       },
       {
         tier: 2,
-        title: '2단계: 2단계 Fault Latch와 WDT 킥의 공존',
+        title: '2단계: E2E Failsafe와 2단계 Fault Latch 공존',
         penalty: 0,
-        manualSectionId: 'mcu-sys',
-        body: '영구 폴트 래치 상태에서도 정상 제어 루프가 살아있다면 WDT->KR = 0xAAAA 킥을 계속 수행해 의도치 않은 재부팅 없이 State F(-12V)를 유지하세요.',
+        manualSectionId: 'e2e-profile-5',
+        body: 'E2E CRC 불일치 프레임은 폐기하고, 연속 AC 오류/타임아웃/Bus-Off 시 즉시 S2_SWITCH=0, ObcEnable=0, FAULT_LED=1로 전환하되 WDT 킥은 유지하세요.',
       },
       {
         tier: 3,
-        title: '3단계: 단일 Makefile SSOT 회귀 점검',
+        title: '3단계: min(CP, PP, BMS) 동적 갱신과 잠금 유지',
         penalty: 0,
-        manualSectionId: 'c-make-ssot',
-        body: 'Ch 3~5의 모든 모듈이 Makefile에 링크되어 있고, 하드웨어 초기화 순서(SYS->RST_SR 확인 → EXTI/WDT 설정 → TIM0/GPIO 초기화)가 충돌하지 않는지 확인하세요.',
+        manualSectionId: 'evcc-ac-sequence',
+        body: '충전 중 CP 듀티나 PP 케이블 정격이 변경될 때 인렛 잠금과 S2를 유지한 채 0x210 EVCC_OBC_Cmd의 MaxAcCurrent_01A만 즉시 재계산해 송신하세요.',
+      },
+    ],
+  },
+  '6-1': {
+    id: '6-1',
+    chapterId: 'ch6',
+    scenarioRev: 1,
+    title: '6-1. CP 5% HLC 분기 & PLC0 L2 FIFO 개통',
+    starterFiles: {},
+    defaultManualSectionId: 'mcu-plc0',
+    intro: {
+      headline: 'CP 5% HLC 모드 분기 및 PLC0 L2 FIFO 개통',
+      oneLiner: '기존 AC 완속(10~96%) 동작을 유지한 채 CP 5%(3%~7%) 입력을 HLC로 분기하고 PLC0(0x4000_9000) L2 프레임을 송수신합니다.',
+      bullets: [
+        'CP 듀티 3%~7%(30‰~70‰) 감지 시 S2_SWITCH를 열림(OFF) 유지하고 HLC 모드 진입',
+        'PLC0(0x4000_9000, ISR_PLC0) 초기화 및 60~1518B 원시 Ethernet II FIFO 송수신',
+        'CP 10%~96% 입력 시 기존 Ch 3~5 AC 완속(인렛 잠금 · S2 ON) 회귀 없이 유지',
+      ],
+      goal: 'CP 5% HLC 분기와 PLC0 60~1518B L2 송수신을 구현하고 AC 완속 비회귀를 통과하세요.',
+    },
+    functionStub: [
+      '// 권장 모듈 분리: include/plc.h + src/plc.c (Makefile SRCS 등록)',
+      'void plc_init(void);',
+      'int plc_send_l2(const uint8_t *frame, uint32_t len);',
+      'int plc_recv_l2(uint8_t *out_frame, uint32_t max_len);',
+    ].join('\n'),
+    briefing: {
+      context:
+        'Ch 5에서 AC 완속 충전을 마스터했습니다. 이제 DC 급속충전과 ISO 15118 고수준 디지털 통신(HLC)의 관문인 Chapter 6에 진입합니다. 충전기가 CP 라인에 5% PWM을 내보내면 차량 EVCC는 S2를 닫지 않고 전력선 통신 모뎀 PLC0를 깨워야 합니다.',
+      summary:
+        'TIM0 입력 캡처로 측정한 CP 듀티가 3%~7%일 때 HLC 모드로 자동 분기하여 PLC0(0x4000_9000) L2 Ethernet FIFO(60~1518B)로 프레임을 송수신하고, 10%~96%에서는 기존 AC 완속 모드가 회귀 없이 동작하도록 구현하세요.',
+      constraints: [
+        'CP 듀티 3%~7%(30‰~70‰)에서는 S2_SWITCH를 절대 닫지 말고(OFF) HLC 모드로 분기하세요.',
+        'PLC0->TX_LEN에 60~1518 범위 길이를 쓴 뒤 ceil(len/4) 워드를 PLC0->TX_FIFO에 쓰면 전송됩니다.',
+        '수신 시 PLC0->RX_LEN을 먼저 읽고 ceil(len/4) 워드를 PLC0->RX_FIFO에서 읽어 헤드를 팝하세요.',
+        '하단 PLC / V2G 패킷 분석기 탭에서 송수신된 L2 프레임의 방향, EtherType, 길이, Raw Hex를 확인할 수 있습니다.',
+      ],
+    },
+    checklist: [
+      { id: '6-1-cp5-hlc', label: 'CP 5%(3%~7%) HLC 분기 · S2 OFF 유지 · PLC0 초기화' },
+      { id: '6-1-l2-fifo', label: 'PLC0 60~1518B L2 Ethernet FIFO 송수신 경계 통과' },
+      { id: '6-1-ac-nonreg', label: 'CP 10~96% AC 완속 모드 비회귀 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: CP 듀티 분기 조건 확인',
+        penalty: 0,
+        manualSectionId: 'mcu-plc0',
+        body: 'TIM0 입력 캡처 듀티(duty_permille)가 30~70‰(3%~7%) 범위이면 HLC 모드로 판정해 S2_SWITCH를 0으로 유지하고 PLC0를 활성화하세요. 100~960‰는 기존 AC 로직을 그대로 탑니다.',
+      },
+      {
+        tier: 2,
+        title: '2단계: PLC0 TX/RX FIFO 워드 패킹 규칙',
+        penalty: 0,
+        manualSectionId: 'mcu-plc0',
+        body: 'TX는 PLC0->TX_LEN = len; 후 4바이트씩 리틀엔디언(b0 | b1<<8 | b2<<16 | b3<<24)으로 PLC0->TX_FIFO에 씁니다. RX는 (PLC0->SR & PLC0_SR_L2_RXNE) 확인 후 RX_LEN을 읽고 같은 워드 수만큼 RX_FIFO를 읽으세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: HLC 모드 L2 에코/송신 의사코드',
+        penalty: 0,
+        manualSectionId: 'mcu-plc0',
+        body: 'HLC 모드 진입 시 EtherType 0x88E1 60B 탐색 프레임을 1회 송신하고, 수신 FIFO(L2_RXNE)에 유효 프레임(60~1518B)이 들어오면 버퍼로 읽어 응답 프레임을 송신하세요.',
+      },
+    ],
+  },
+  '6-2': {
+    id: '6-2',
+    chapterId: 'ch6',
+    scenarioRev: 1,
+    title: '6-2. Ethernet II & HomePlug MME(0x88E1) 코덱',
+    starterFiles: {},
+    defaultManualSectionId: 'plc-mme-0x88e1',
+    intro: {
+      headline: 'Ethernet II(0x88E1 BE) & HomePlug MME(MMTYPE LE) 코덱',
+      oneLiner: '혼합 엔디안 L2/MME 헤더를 파싱·직렬화해 유니캐스트 .CNF 응답을 조립하고 비규격 EtherType·MMV·손상 길이를 방어합니다.',
+      bullets: [
+        '14B Ethernet II 헤더(EtherType 0x88E1 Big-Endian) 및 HomePlug MME 헤더(MMV=0x01, MMTYPE LE, FMI) 파싱',
+        'SECC의 .REQ 프레임 수신 시 Src MAC을 Dst MAC으로 복사한 유니캐스트 .CNF 응답 프레임 직렬화',
+        '타 EtherType(0x0800/0x86DD), 비규격 MMV(!=0x01), 손상 길이(<60B / >1518B) 무시 및 AC 완속 비회귀',
+      ],
+      goal: '혼합 엔디안 0x88E1 MME 코덱과 비규격 프레임 방어를 구현하세요.',
+    },
+    functionStub: [
+      '// 권장 모듈 분리: include/mme.h + src/mme.c (Makefile SRCS 등록)',
+      'int mme_parse_and_build_cnf(const uint8_t *rx, uint32_t rx_len, const uint8_t *our_mac, uint8_t *tx_out, uint32_t *tx_len);',
+    ].join('\n'),
+    briefing: {
+      context:
+        '6-1에서 PLC0 L2 원시 프레임 FIFO를 개통했습니다. 이제 6-3 SLAC 핸드셰이크를 시작하기 전에, 전력선 위를 오가는 다양한 이더넷 프레임 속에서 HomePlug GreenPHY 관리 프레임(0x88E1)만 정확히 골라내어 해석하고 응답을 조립하는 L2/MME 코덱 모듈이 필요합니다.',
+      summary:
+        '14바이트 Ethernet II 헤더(EtherType 0x88E1 Big-Endian)와 HomePlug MME 헤더(MMV=0x01, MMTYPE Little-Endian, FMI 2B)를 파싱·직렬화하여 유효한 .REQ 요청에 유니캐스트 .CNF 응답을 송신하고, 타 EtherType·비규격 MMV·손상 길이 프레임은 무시하도록 구현하세요.',
+      constraints: [
+        'Byte[12..13] EtherType은 Big-Endian(0x88, 0xE1), Byte[15..16] MMTYPE은 Little-Endian(하위 바이트 먼저)입니다.',
+        'EtherType != 0x88E1, MMV != 0x01, 길이 < 60B 또는 > 1518B 프레임은 반드시 무시하고 송신하지 마세요.',
+        '유효한 .REQ((mmtype & 0x3) == 0) 프레임에는 Dst MAC = 수신 Src MAC, Src MAC = EVCC MAC, MMTYPE = (mmtype & ~0x3) | 0x1(.CNF)로 유니캐스트 응답을 조립하세요.',
+        'CP 10~96% AC 완속 모드 비회귀를 유지하세요.',
+      ],
+    },
+    checklist: [
+      { id: '6-2-mme-unicast', label: '0x88E1(BE) + MME(MMV=0x01, MMTYPE LE) 유니캐스트 .CNF 응답 조립' },
+      { id: '6-2-invalid-drop', label: '타 EtherType(0x0800/0x86DD)·비규격 MMV·손상 길이 무시' },
+      { id: '6-2-mixed-endian-ac', label: '다중 MMTYPE 혼합 엔디안 변환 및 CP 10~96% AC 완속 비회귀' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 혼합 엔디안 경계 확인',
+        penalty: 0,
+        manualSectionId: 'plc-mme-0x88e1',
+        body: 'Ethernet II EtherType(Byte[12..13])은 Big-Endian((buf[12]<<8)|buf[13])으로 0x88E1인지 확인하고, MME MMTYPE(Byte[15..16])과 FMI(Byte[17..18])는 Little-Endian(buf[15]|(buf[16]<<8))으로 읽어야 합니다.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 비규격 프레임 조기 차단 조건',
+        penalty: 0,
+        manualSectionId: 'plc-mme-0x88e1',
+        body: '수신 프레임에서 len < 60 || len > 1518, ethertype != 0x88E1, mmv != 0x01, (mmtype & 0x3) != 0 조건 중 하나라도 해당하면 즉시 return하여 TX_FIFO에 아무것도 쓰지 마세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 유니캐스트 .CNF 응답 프레임 조립 의사코드',
+        penalty: 0,
+        manualSectionId: 'plc-mme-0x88e1',
+        body: 'memcpy(tx+0, rx+6, 6); memcpy(tx+6, our_mac, 6); write_u16_be(tx+12, 0x88E1); tx[14]=0x01; write_u16_le(tx+15, (mmtype & 0xFFFCu) | 0x0001u); write_u16_le(tx+17, fmi); memcpy(tx+19, rx+19, rx_len-19); 후 plc_send_l2(tx, rx_len)를 호출하세요.',
+      },
+    ],
+  },
+  '6-3': {
+    id: '6-3',
+    chapterId: 'ch6',
+    scenarioRev: 1,
+    title: '6-3. ISO 15118-3 SLAC Initiator',
+    starterFiles: {},
+    defaultManualSectionId: 'plc-slac-protocol',
+    intro: {
+      headline: 'ISO 15118-3 SLAC Initiator (PLC 링크 페어링)',
+      oneLiner: 'CM_SLAC_PARM → CM_START_ATTEN_CHAR → 10x CM_MNBC_SOUND → CM_ATTEN_CHAR → CM_SLAC_MATCH 시퀀스로 PLC0->SR.LINK_UP을 확립합니다.',
+      bullets: [
+        'CP 5% HLC 감지 시 고유 8바이트 RunID를 생성해 CM_SLAC_PARM.REQ(0x6064) 송신 및 .CNF(0x6065) 수신',
+        'CM_START_ATTEN_CHAR.IND(0x606A) 및 C_EV_match_MNBC=10회 CM_MNBC_SOUND.IND(0x6076) 송신',
+        'CM_ATTEN_CHAR.IND(0x606E) 수신 후 .RSP(0x606F) · CM_SLAC_MATCH.REQ(0x607C) 송신 → .CNF(0x607D)로 LINK_UP 달성 및 타임아웃 재시도',
+      ],
+      goal: 'SLAC Initiator 상태 머신을 구현해 SECC와 PLC0->SR.LINK_UP을 확립하세요.',
+    },
+    functionStub: [
+      '// 권장 모듈 분리: include/slac.h + src/slac.c (Makefile SRCS 등록)',
+      'void slac_init(void);',
+      'void slac_tick(uint32_t now_ms, int hlc_active);',
+      'void slac_on_rx_frame(const uint8_t *rx, uint32_t rx_len);',
+    ].join('\n'),
+    briefing: {
+      context:
+        '6-2에서 0x88E1 MME 코덱을 완성했습니다. 이제 실제 충전 시작 전, EVCC가 물리적으로 연결된 SECC를 찾아 전력선 논리 네트워크(NID/NMK)를 맞추는 ISO 15118-3 SLAC Initiator 시퀀스를 구현할 차례입니다.',
+      summary:
+        'CP 5% HLC 진입 시 SLAC 상태 머신(PARM → START_ATTEN → 10x MNBC_SOUND → ATTEN_CHAR → SLAC_MATCH)을 구동해 CM_SLAC_MATCH.CNF 수신 및 PLC0->SR.LINK_UP=1을 달성하고, TT_match_response(200ms) 타임아웃 시 재시도하며 CP 10~96% AC 완속 비회귀를 유지하세요.',
+      constraints: [
+        'C_EV_match_MNBC = 10회 CM_MNBC_SOUND.IND(0x6076)를 송신해야 SECC가 CM_ATTEN_CHAR.IND(0x606E)를 회신합니다.',
+        '모든 SLAC 프레임은 8바이트 RunID를 포함하고 일치 여부를 검사해야 합니다.',
+        'TT_match_response(200 ms = 2,000,000 cycles @ 10MHz) 내 응답이 없으면 재시도하세요.',
+        'CP 10~96% AC 완속 충전 모드에서는 SLAC을 시작하지 않고 기존 AC 완속이 정상 동작해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: '6-3-slac-handshake', label: 'SLAC 전체 핸드셰이크(0x6064→0x6065→10x 0x6076→0x606E→0x607C→0x607D) 및 LINK_UP=1' },
+      { id: '6-3-timeout-retry', label: 'CM_SLAC_PARM.CNF 드롭 시 TT_match_response(200ms) 타임아웃 재시도 복구' },
+      { id: '6-3-ac-nonreg', label: 'CP 25% 전환 시 AC 완속 충전 비회귀' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: SLAC 상태 머신 전이 순서',
+        penalty: 0,
+        manualSectionId: 'plc-slac-protocol',
+        body: 'IDLE → (PARM.REQ 송신) → WAIT_PARM_CNF → (START_ATTEN.IND + 10x MNBC_SOUND.IND 송신) → WAIT_ATTEN_IND → (ATTEN.RSP + MATCH.REQ 송신) → WAIT_MATCH_CNF → LINK_UP 순서로 상태를 전이하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: RunID 및 타임아웃 재시도',
+        penalty: 0,
+        manualSectionId: 'plc-slac-protocol',
+        body: 'SYS->CYCLE_LO로 현재 시간(ms = cycles / 10000)을 계산해, WAIT_PARM_CNF 또는 WAIT_ATTEN_IND에서 200ms(TT_match_response) 이상 응답이 없으면 PARM_REQ 상태로 되돌려 재전송하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: CM_SLAC_MATCH.CNF 처리 의사코드',
+        penalty: 0,
+        manualSectionId: 'plc-slac-protocol',
+        body: 'mmtype == 0x607D이고 payload[50..57]의 RunID가 일치하면 payload[66..72]의 NID와 payload[74..89]의 NMK를 PLC0->NID[0..1], PLC0->NMK[0..3]에 기록하고 상태를 MATCHED로 전환하세요.',
+      },
+    ],
+  },
+  'ch6-cert': {
+    id: 'ch6-cert',
+    chapterId: 'ch6',
+    scenarioRev: 1,
+    title: 'Ch 6 인증: 다중 충전소 크로스톡 SLAC 인증',
+    starterFiles: {},
+    defaultManualSectionId: 'plc-slac-protocol',
+    intro: {
+      headline: 'Chapter 6 Certification — 다중 충전소 크로스톡 & 재연결 SLAC 인증',
+      oneLiner: '이웃 충전기 크로스톡(타 RunID / 고감쇠 48 dB), 응답 유실 타임아웃, 도중 플러그 분리 후 새 RunID 재매칭을 모두 통과합니다.',
+      bullets: [
+        '타 RunID .CNF/.IND 무시 및 동일 RunID 다중 응답 중 최저 감쇠(12 dB vs 48 dB) SECC 선택',
+        'CM_SLAC_PARM.CNF 또는 CM_ATTEN_CHAR.IND 유실 시 타임아웃 재시도 복구',
+        'SLAC 진행/완료 도중 State A(+12V) 플러그 분리 시 즉시 리셋하고 재연결 시 새 RunID로 재매칭',
+      ],
+      goal: '모든 크로스톡·타임아웃·플러그 재연결 시나리오를 통과해 Ch 6 인증을 획득하세요.',
+    },
+    functionStub: [
+      '// 단일 코드베이스(src/main.c, plc.c, mme.c, slac.c)로 ch6-cert 전체 시나리오 통과',
+      'void slac_on_unplug(void);',
+    ].join('\n'),
+    briefing: {
+      context:
+        '실제 급속충전소에는 여러 충전기가 나란히 설치되어 있어 전력선 크로스톡과 일시적 패킷 손실, 사용자의 도중 플러그 재삽입이 빈번히 발생합니다. Ch 6 인증에서는 단일 코드베이스로 이 모든 환경 결함을 방어해야 합니다.',
+      summary:
+        '이웃 충전기의 크로스톡(잘못된 RunID 및 48 dB 고감쇠 응답)을 배제해 물리적으로 직결된 12 dB SECC와만 페어링하고, 타임아웃 재시도와 도중 플러그 분리(State A) 후 새로운 RunID 재매칭, 그리고 AC 완속 비회귀를 모두 완결하세요.',
+      constraints: [
+        '크로스톡 SECC(02:5E:CC:00:00:99)가 보내는 타 RunID 응답과 48 dB 고감쇠 CM_ATTEN_CHAR.IND에 현혹되지 마세요.',
+        '최소 감쇠(AAG[0])를 기록한 SECC MAC을 저장했다가 CM_SLAC_MATCH.REQ의 Dst MAC 및 EVSE_MAC으로 사용하세요.',
+        '플러그 분리(State A / CP != 5%) 감지 시 SLAC 상태를 즉시 IDLE로 초기화하고, 재연결 시 이전과 다른 새 RunID를 생성하세요.',
+      ],
+    },
+    checklist: [
+      { id: 'ch6-cert-crosstalk', label: '타 RunID 및 고감쇠(48 dB) 이웃 충전기 크로스톡 배제 → 12 dB 주 SECC 매칭' },
+      { id: 'ch6-cert-timeout', label: '응답 프레임 유실 시 타임아웃 재시도 복구' },
+      { id: 'ch6-cert-replug', label: '도중 플러그 분리(State A) 후 재연결 시 새 RunID로 재매칭' },
+      { id: 'ch6-cert-ac', label: 'CP 25% AC 완속 충전 비회귀' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 감쇠 비교 및 수집 윈도우',
+        penalty: 0,
+        manualSectionId: 'plc-slac-protocol',
+        body: 'CM_ATTEN_CHAR.IND(0x606E) 수신 시 첫 응답에 바로 MATCH.REQ를 보내지 말고, 수신된 동일 RunID 응답들 중 payload[52](AAG[0])가 최소인 SECC MAC을 기록한 뒤 매칭을 진행하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 플러그 분리 감지 및 새 RunID 생성',
+        penalty: 0,
+        manualSectionId: 'plc-slac-protocol',
+        body: 'CP 상태가 State A(+12V)이거나 5% HLC가 아니면 SLAC 상태를 IDLE로 리셋하고, 다음 HLC 진입 시 session_seq를 증가시켜 RunID[0..7]에 반영해 이전 세션과 다른 RunID를 만드세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 크로스톡 방어 의사코드',
+        penalty: 0,
+        manualSectionId: 'plc-slac-protocol',
+        body: 'if (!run_id_eq(&rx[19+8], our_run_id)) return; uint8_t atten = rx[19+52]; if (!has_best || atten < best_atten) { best_atten = atten; memcpy(best_secc_mac, &rx[6], 6); }',
+      },
+    ],
+  },
+  '7-1': {
+    id: '7-1',
+    chapterId: 'ch7',
+    scenarioRev: 1,
+    title: '7-1. IPv6/UDP SDP Client (15118)',
+    starterFiles: {},
+    defaultManualSectionId: 'plc-sdp-ipv6-udp',
+    intro: {
+      headline: 'IPv6 Link-Local + UDP(15118) + V2GTP(0x9000) SDP Client',
+      oneLiner: 'SLAC LINK_UP 이후 멀티캐스트(ff02::1) SDP Request를 송신하고 SECC의 IPv6 주소와 TCP 포트를 추출합니다.',
+      bullets: [
+        'Ethernet II(0x86DD) + IPv6(40B, fe80::/64 → ff02::1) + UDP(15118, 가상 헤더 체크섬) + V2GTP(0x01, 0xFE, 0x9000) 조립',
+        'V2GTP 0x9001 응답 검증(역버전 0x01/0xFE 및 UDP 체크섬 확인) 후 SECC IPv6(16B) · TCP 포트(2B) 추출',
+        '추출된 주소를 PLC0->TCP_PEER_IP[0..3] 및 PLC0->TCP_PEER_PORT에 저장하고 미응답 타임아웃 재시도',
+      ],
+      goal: 'SDP 탐색을 완료해 PLC0->TCP_PEER_IP와 TCP_PEER_PORT에 SECC 주소를 기록하세요.',
+    },
+    functionStub: [
+      '// 권장 모듈 분리: include/sdp.h + src/sdp.c (Makefile SRCS 등록)',
+      'void sdp_init(void);',
+      'void sdp_tick(uint32_t now_ms, int link_up);',
+      'void sdp_on_rx_frame(const uint8_t *rx, uint32_t rx_len);',
+    ].join('\n'),
+    briefing: {
+      context:
+        'Ch 6에서 SLAC으로 전력선 L2 링크(LINK_UP)를 확립했습니다. 이제 ISO 15118-2 TCP 세션을 열기 전에 충전기(SECC)의 IPv6 주소와 TCP 포트를 찾아내는 SDP(SECC Discovery Protocol) 클라이언트를 구현할 차례입니다.',
+      summary:
+        'LINK_UP 상태에서 ff02::1(MAC 33:33:00:00:00:01) UDP 15118로 V2GTP(0x01, 0xFE, 0x9000) SDP Request(Security=0x10, Transport=0x00)를 송신하고, 유효한 0x9001 응답의 SECC IPv6(16B)와 TCP 포트를 PLC0->TCP_PEER_IP[0..3] 및 PLC0->TCP_PEER_PORT에 기록하세요.',
+      constraints: [
+        'IPv6 UDP 체크섬은 40B 가상 헤더를 포함해 계산해야 하며, 0x0000은 허용되지 않습니다(0이면 0xFFFF).',
+        '수신된 V2GTP 응답은 반드시 Byte[0]==0x01 및 Byte[1]==0xFE(역버전) 일치 여부를 검사하고, 불일치 시 폐기하세요.',
+        '응답이 없거나 잘못된 역버전 패킷만 도착한 경우 250 ms 타임아웃 후 SDP Request를 재전송하세요.',
+        'CP 10~96% AC 완속 충전 비회귀를 유지하세요.',
+      ],
+    },
+    checklist: [
+      { id: '7-1-sdp-req-res', label: 'IPv6/UDP(15118)/V2GTP(0x9000→0x9001) 송수신 및 TCP_PEER_IP/PORT 저장' },
+      { id: '7-1-inv-ver-guard', label: 'V2GTP 역버전 오류(Byte[1] != 0xFE) 패킷 무시 및 정상 응답 대기' },
+      { id: '7-1-retry', label: 'SDP 응답 유실 시 타임아웃 재시도 복구 및 AC 완속 비회귀' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 프레임 레이아웃 오프셋',
+        penalty: 0,
+        manualSectionId: 'plc-sdp-ipv6-udp',
+        body: 'Ethernet II(14B, EtherType=0x86DD) + IPv6(40B, NextHeader=17) + UDP(8B, DstPort=15118) + V2GTP(8B, 0x01 0xFE 0x9000 0x00000002) + SDP(2B: 0x10, 0x00) 순서로 총 72바이트 프레임을 조립하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 역버전 & 체크섬 검증',
+        penalty: 0,
+        manualSectionId: 'plc-sdp-ipv6-udp',
+        body: '수신 프레임에서 rx[62]==0x01 && rx[63]==0xFE && ((rx[64]<<8)|rx[65])==0x9001을 확인하고, UDP 체크섬(rx[60..61]!=0)과 가상 헤더 합산 결과가 0인지 검사한 뒤 payload(offset 70..89)를 파싱하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: PLC0->TCP_PEER_IP / PORT 기록',
+        penalty: 0,
+        manualSectionId: 'plc-sdp-ipv6-udp',
+        body: 'for (int i=0; i<4; i++) PLC0->TCP_PEER_IP[i] = ((uint32_t)p[i*4]<<24)|((uint32_t)p[i*4+1]<<16)|((uint32_t)p[i*4+2]<<8)|p[i*4+3]; PLC0->TCP_PEER_PORT = ((uint32_t)p[16]<<8)|p[17];',
+      },
+    ],
+  },
+  b5: {
+    id: 'b5',
+    chapterId: 'ch7',
+    title: '⭐ B5. 패킷 링버퍼와 인터럽트 경쟁 조건',
+    initialEditorFile: 'src/b5_ringbuf_lab.c',
+    starterFiles: STAGE_B5_STARTER_FILES,
+    defaultManualSectionId: 'c-ringbuf-isr-guide',
+    intro: {
+      headline: '패킷 링버퍼와 ISR 경쟁 조건 (64프레임 버스트 무손실)',
+      oneLiner: 'ISR_PLC0과 메인 루프 간 링버퍼 경쟁 조건을 제거해 64프레임 연속 버스트에서도 유실·손상 0건을 달성합니다.',
+      bullets: [
+        'PLC0->IER |= PLC0_IER_L2_RXIE 및 IRQ_CTRL->IER로 ISR_PLC0 수신 인터럽트 개통',
+        '공유 count++ / count-- 경쟁 조건을 SPSC 락프리(volatile head/tail) 또는 임계 구역으로 제거',
+        'Ch 7 인증 및 누적 회귀에서 제외되는 선택 심화 보너스 미션',
+      ],
+      goal: '64프레임 버스트 주입 시 유실·손상 0건을 달성하고 0x88B6 요약 프레임을 송신하세요.',
+    },
+    functionStub: [
+      '#include "b5_ringbuf_lab.h"',
+      '',
+      '// 1) Makefile OBJS에 build/src/b5_ringbuf_lab.o를 포함하세요.',
+      '// 2) ISR_PLC0 핸들러와 SPSC 링버퍼로 64프레임 버스트 무손실을 달성하세요.',
+    ].join('\n'),
+    briefing: {
+      context:
+        'PLC0 하드웨어 RX FIFO는 8프레임까지만 저장할 수 있습니다. 64프레임이 연속 버스트로 들어오면 폴링만으로는 FIFO가 넘치며, ISR로 옮기더라도 공유 count 변수를 보호하지 않으면 경쟁 조건(Race Condition)으로 데이터가 손상됩니다. B5는 Ch 7 인증과 누적 회귀에서 제외되는 선택 보너스입니다.',
+      summary:
+        'src/b5_ringbuf_lab.c를 Makefile OBJS에 링크하고, ISR_PLC0에서 PLC0->RX_FIFO를 즉시 드레인해 경쟁 조건 없는 링버퍼로 64프레임을 모두 처리한 뒤 0x88B6 요약 프레임을 송신하세요.',
+      constraints: [
+        'Makefile OBJS에 build/src/b5_ringbuf_lab.o가 반드시 포함되어야 합니다.',
+        '64프레임 버스트(0x88B5) 수신 시 유실(drop_count == 0) 및 손상(corrupted == 0)이 0건이어야 합니다.',
+        '모든 64프레임 처리 후 0x88B6 요약 프레임(rx_total=64, corrupted=0, drop=0, digest)을 송신해야 합니다.',
+      ],
+    },
+    checklist: [
+      { id: 'b5-makefile', label: 'Makefile OBJS에 build/src/b5_ringbuf_lab.o 추가' },
+      { id: 'b5-isr-ring', label: 'ISR_PLC0 활성화 및 경쟁 조건 없는 SPSC/임계구역 링버퍼 구현' },
+      { id: 'b5-verify', label: '64프레임 버스트 유실·손상 0건 0x88B6 요약 Verify 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 왜 버스트에서 프레임이 유실되는가?',
+        penalty: 0,
+        manualSectionId: 'c-ringbuf-isr-guide',
+        body: 'PLC0 RX FIFO 깊이는 8프레임입니다. PLC0->IER |= PLC0_IER_L2_RXIE와 IRQ_CTRL->IER |= (1u << IRQ_NUM_PLC0), IRQ_CTRL->GIE = 1u를 켜고 ISR_PLC0에서 RX_FIFO를 모두 드레인해야 합니다.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 공유 count 경쟁 조건 제거',
+        penalty: 0,
+        manualSectionId: 'c-ringbuf-isr-guide',
+        body: 'count++와 count--가 인터럽트에 의해 쪼개지지 않도록 b5_ring_pop_main/push_isr 내부를 IRQ_CTRL->GIE = 0 / 1 임계 구역으로 감싸거나, count 없이 volatile head/tail SPSC 방식으로 구현하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: ISR_PLC0 구현 및 main 연동',
+        penalty: 0,
+        manualSectionId: 'c-ringbuf-isr-guide',
+        body: 'void ISR_PLC0(void) { while (PLC0->SR & PLC0_SR_L2_RXNE) { /* RX_LEN/RX_FIFO 읽기 -> b5_ring_push_isr */ } PLC0->ISR = PLC0_ISR_L2_RXIF; IRQ_CTRL->IPR = (1u << IRQ_NUM_PLC0); } main 루프에서 b5_lab_poll_and_report()를 호출하세요.',
+      },
+    ],
+  },
+  '7-2': {
+    id: '7-2',
+    chapterId: 'ch7',
+    title: '7-2. PLC0 TCP · <v2g_exi.h> ISO 15118-2 EIM',
+    starterFiles: {},
+    functionStub: '',
+    defaultManualSectionId: 'v2g-iso15118-eim',
+    intro: {
+      headline: 'PLC0 TCP 소켓과 ISO 15118-2 EIM 협상',
+      oneLiner: 'SDP로 찾은 SECC에 TCP로 연결해 V2GTP(0x8001) + <v2g_exi.h>로 6단계 ISO 15118-2 EIM 협상을 완료합니다.',
+      bullets: [
+        'PLC0->TCP_CMD (CONNECT=1, SEND=2, CLOSE=3) 및 TCP_TX/RX_FIFO 제어',
+        '8바이트 V2GTP(0x01, 0xFE, 0x8001, Length) 프레이밍 및 <v2g_exi.h> 코덱 연동',
+        'SupportedAppProtocol → ChargeParameterDiscovery 완주 및 FAILED·2000 ms 타임아웃 안전 종료',
+      ],
+      goal: '정상 EIM 협상 완료, FAILED 응답 중단, V2G_EVCC_Msg_Timeout(2000 ms) 안전 종료를 모두 통과하세요.',
+    },
+    briefing: {
+      context:
+        'SDP(7-1)로 SECC의 IPv6 주소와 TCP 포트를 획득했습니다. 이제 PLC0의 경량 단일 TCP 소켓을 열고 V2GTP(0x8001) 헤더와 읽기 전용 <v2g_exi.h> 코덱을 사용해 ISO 15118-2 EIM 세션을 협상합니다.',
+      summary:
+        'include/v2g.h, src/v2g.c를 작성하고 Makefile에 등록한 뒤, SupportedAppProtocol → SessionSetup(8B SessionID 저장) → ServiceDiscovery → PaymentServiceSelection(EIM) → Authorization → ChargeParameterDiscovery 시퀀스를 구현하세요.',
+      constraints: [
+        'PLC0->TCP_CMD = PLC0_TCP_CMD_CONNECT(1)로 연결 후 SR & PLC0_SR_TCP_CONN 확인',
+        '매 요청마다 8B V2GTP(0x01, 0xFE, 0x8001, Big-Endian Len) 헤더를 직접 프레이밍',
+        '응답 코드가 FAILED이거나 2000 ms(V2G_EVCC_Msg_Timeout) 초과 시 즉시 TCP_CMD = CLOSE(3)로 종료',
+      ],
+    },
+    checklist: [
+      { id: '7-2-tcp', label: 'PLC0 TCP_CMD CONNECT/SEND/CLOSE 및 TCP_TX/RX_FIFO 드라이버 구현' },
+      { id: '7-2-eim', label: 'V2GTP(0x8001) + <v2g_exi.h> 6단계 EIM 협상 완료' },
+      { id: '7-2-fault', label: 'FAILED 응답 및 V2G_EVCC_Msg_Timeout(2000 ms) 안전 종료 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: PLC0 TCP 소켓 연결 및 송수신 순서',
+        penalty: 0,
+        manualSectionId: 'plc-tcp-v2gtp',
+        body: 'SDP가 완료되면 PLC0->TCP_PEER_IP/PORT가 이미 채워져 있습니다. PLC0->TCP_CMD = PLC0_TCP_CMD_CONNECT를 쓰고 SR & PLC0_SR_TCP_CONN이 1이 되면 V2GTP(8B) + EXI 바이트를 TCP_TX_LEN/TCP_TX_FIFO에 적은 뒤 TCP_CMD = PLC0_TCP_CMD_SEND를 쓰세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: SessionID 보관 및 응답 코드 검사',
+        penalty: 0,
+        manualSectionId: 'v2g-iso15118-eim',
+        body: 'SessionSetupRes에서 받은 8바이트 session_id를 전역/정적 버퍼에 복사해 이후 ServiceDiscoveryReq ~ ChargeParameterDiscoveryReq에 모두 넣어야 합니다. 응답의 response_code > 2이면 실패로 간주하고 TCP_CMD = PLC0_TCP_CMD_CLOSE를 호출하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: V2G_EVCC_Msg_Timeout (2000 ms) 감시',
+        penalty: 0,
+        manualSectionId: 'plc-tcp-v2gtp',
+        body: '요청 송신 시점의 SYS->CYCLE_LO를 저장하고, 매 루프마다 (now_cycles - req_tx_cycle) >= 20000000u (2000 ms @ 10 MHz)가 되면 타임아웃으로 판정해 PLC0->TCP_CMD = PLC0_TCP_CMD_CLOSE로 소켓을 닫고 에러 상태로 전이하세요.',
+      },
+    ],
+  },
+  'ch7-cert': {
+    id: 'ch7-cert',
+    chapterId: 'ch7',
+    title: 'ch7-cert. Ch 7 HLC 풀 스택 & 타임아웃 인증',
+    starterFiles: {},
+    functionStub: '',
+    defaultManualSectionId: 'v2g-iso15118-eim',
+    intro: {
+      headline: 'Chapter 7 인증: SLAC → SDP → V2G 풀 스택',
+      oneLiner: '단일 EVCC 펌웨어로 CP 5% HLC, SLAC(크로스톡 방어), SDP(재시도), V2G EIM & 2000 ms 타임아웃을 모두 통과합니다.',
+      bullets: [
+        'CP 5% → SLAC → SDP → TCP V2G EIM 풀 스택 연속 동작 검증',
+        '이웃 충전소 크로스톡 + SDP 유실 복합 결함 복구',
+        'V2G_EVCC_Msg_Timeout(2000 ms) 안전 종료 및 AC 25% 완속 충전 비회귀',
+      ],
+      goal: '단일 코드베이스로 Ch 7 인증 시나리오 4종을 모두 통과해 Ch 7 Certified 배지를 획득하세요.',
+    },
+    briefing: {
+      context:
+        'Chapter 7의 최종 인증 관문입니다. L2 SLAC, L3/L4 IPv6/UDP SDP, L4/L7 TCP V2GTP + ISO 15118-2 EIM 협상이 단일 펌웨어에서 끊김 없이 이어지고, 복합 결함 및 타임아웃 상황에서도 안전하게 복구/종료해야 합니다.',
+      summary:
+        '별도 분기 없이 하나의 EVCC 펌웨어로 정상 풀 스택, 크로스톡+SDP유실 복합 결함, 2000 ms V2G 타임아웃, AC 완속 비회귀 시나리오를 모두 통과하세요.',
+      constraints: [
+        'CP 5% HLC와 AC 10~96% 완속 충전 분기 모두 정상 유지',
+        '언플러그 시 SLAC/SDP/V2G 상태 머신 및 TCP 소켓 초기화',
+      ],
+    },
+    checklist: [
+      { id: 'ch7-fullstack', label: 'CP 5% → SLAC → SDP → V2G EIM 풀 스택 통과' },
+      { id: 'ch7-crosstalk-sdp', label: 'SLAC 크로스톡 + SDP 유실 복합 복구 통과' },
+      { id: 'ch7-timeout', label: 'V2G_EVCC_Msg_Timeout(2000 ms) 안전 종료 통과' },
+      { id: 'ch7-ac-nonreg', label: 'AC 완속 충전(CP 25%) 비회귀 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 계층 간 상태 전이 연결 확인',
+        penalty: 0,
+        manualSectionId: 'v2g-iso15118-eim',
+        body: 'SLAC 매칭(PLC0->SR & PLC0_SR_LINK_UP) → SDP 완료(sdp_is_discovered()) → V2G 협상(v2g_tick())이 순차적으로 트리거되는지 main 루프를 점검하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: 복합 결함(크로스톡 + SDP 유실) 내성',
+        penalty: 0,
+        manualSectionId: 'plc-sdp-ipv6-udp',
+        body: 'SLAC에서 RunID 불일치 프레임을 무시하고, SDP에서 응답 유실 시 250 ms 주기로 재요청하면 복합 결함에서도 V2G 단계까지 안전하게 도달합니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 타임아웃 후 재시도 무한 루프 방지',
+        penalty: 0,
+        manualSectionId: 'plc-tcp-v2gtp',
+        body: 'V2G_EVCC_Msg_Timeout(2000 ms) 발생 시 소켓을 닫은 뒤 에러 상태(V2G_STATE_ERROR)로 머물러야 하며, 케이블 언플러그(CP != 5%) 시에만 상태를 리셋하세요.',
+      },
+    ],
+  },
+  '8-1': {
+    id: '8-1',
+    chapterId: 'ch8',
+    title: '8-1. 인렛 잠금 & 500V CableCheck',
+    starterFiles: {},
+    functionStub: '',
+    defaultManualSectionId: 'dc-cablecheck-500v',
+    intro: {
+      headline: 'Ch 8 입문: 인렛 잠금 · BMS 릴레이 확인 & 500V CableCheck',
+      oneLiner: 'INLET_LOCK_FB == 1과 BMS DcRelayState == OPEN을 확인한 뒤 S2를 닫아 500V 절연 시험(CableCheck)을 완수합니다.',
+      bullets: [
+        'CP 5% HLC 경로에서 ChargeParameterDiscovery 완료 후 인렛 잠금(INLET_LOCK_CMD=1) 및 피드백(INLET_LOCK_FB==1) 확인',
+        'CAN-FD 0x120 BMS_Status.DcRelayState == OPEN(0) 확인 후에만 S2_SWITCH(Pin 0) ON(State C)',
+        'CableCheckReq → Ongoing → Finished 폴링 완료, 릴레이 닫힘/절연 파괴(FAILED) 시 즉시 S2 OFF 및 TCP 안전 종료',
+      ],
+      goal: '안전 인터락(인렛 잠금 + BMS 릴레이 OPEN)을 통과한 뒤 SECC 500V CableCheck를 완료하고 결함 시 즉시 차단하세요.',
+    },
+    briefing: {
+      context:
+        'Ch 7에서 ISO 15118-2 EIM 협상(ChargeParameterDiscovery)을 마쳤습니다. 이제 고전압(500V)을 케이블에 인가해 절연 상태를 검사하는 CableCheck 단계로 진입합니다. 인렛이 잠기지 않았거나 차량 BMS 릴레이가 이미 닫혀 있다면 S2를 절대 켜서는 안 됩니다.',
+      summary:
+        'INLET_LOCK_FB == 1 및 BMS DcRelayState == OPEN(0)을 확인한 뒤 S2_SWITCH를 ON으로 전환하고, <v2g_exi.h>의 CableCheck 코덱으로 Ongoing → Finished 절연 시험을 완료하세요. BMS 릴레이가 닫혀 있거나 절연 파괴(FAILED) 응답이 오면 즉시 차단해야 합니다.',
+      constraints: [
+        'BMS DcRelayState != OPEN(0)일 때 S2_SWITCH를 절대 ON하지 말고 FAULT_LED ON + TCP CLOSE 처리',
+        'CableCheckRes에서 response_code >= V2G_RC_FAILED 또는 V2G_ISOLATION_FAULT 수신 시 즉시 S2_SWITCH OFF + FAULT_LED ON + TCP CLOSE',
+        'CP 10~96% AC 완속 충전 비회귀 유지',
+      ],
+    },
+    checklist: [
+      { id: '8-1-lock-relay', label: 'INLET_LOCK_FB == 1 & BMS DcRelayState == OPEN 확인 후 S2 ON' },
+      { id: '8-1-cablecheck', label: 'CableCheck Ongoing → Finished (500V 절연 VALID) 완료' },
+      { id: '8-1-fault-abort', label: 'BMS 릴레이 닫힘 / 절연 파괴(FAILED) 시 S2 OFF & TCP 안전 종료' },
+      { id: '8-1-ac-nonreg', label: 'AC 완속 충전 비회귀 유지' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 왜 S2를 켜기 전에 두 가지를 확인해야 하나요?',
+        penalty: 0,
+        manualSectionId: 'dc-cablecheck-500v',
+        body: 'SECC는 S2(State C)가 닫히면 CableCheck 시 500V DC를 출력합니다. INLET_LOCK_FB == 1(커넥터 이탈 방지)과 BMS DcRelayState == 0(OPEN, 배터리 팩 격리)이 모두 참일 때만 S2를 ON하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: <v2g_exi.h> CableCheck 인코딩/디코딩과 Ongoing 루프',
+        penalty: 0,
+        manualSectionId: 'dc-cablecheck-500v',
+        body: 'v2g_exi_encode_cable_check_req()로 요청을 보내고, 응답의 evse_processing == V2G_PROC_ONGOING이면 CableCheckReq를 다시 송신하세요. V2G_PROC_FINISHED && evse_isolation_status == V2G_ISOLATION_VALID면 통과입니다.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 릴레이 닫힘 및 절연 파괴 결함 방어',
+        penalty: 0,
+        manualSectionId: 'dc-cablecheck-500v',
+        body: 'bms.dc_relay_state != 0u이거나 CableCheckRes.response_code >= V2G_RC_FAILED 또는 evse_isolation_status == V2G_ISOLATION_FAULT이면 즉시 GPIO->BSRR = (1u << 16) | (1u << 2)로 S2 OFF + FAULT_LED ON 후 v2g_close_with_error()를 호출하세요.',
+      },
+    ],
+  },
+  '8-2': {
+    id: '8-2',
+    chapterId: 'ch8',
+    title: '8-2. PreCharge(±20V → 릴레이 투입) & CurrentDemand',
+    starterFiles: {},
+    functionStub: '',
+    defaultManualSectionId: 'dc-precharge-currentdemand',
+    intro: {
+      headline: 'DC 전력 투입: ±20V PreCharge 매칭 & CurrentDemand 실시간 브릿지',
+      oneLiner: '|V_EVSE - V_Bat| ≤ 20V 도달 전에는 BMS 릴레이를 열림으로 유지하고, 매칭 후 PowerDelivery(Start) 및 CurrentDemand 루프를 구동합니다.',
+      bullets: [
+        'BMS PackVoltage 기준으로 PreChargeReq를 반복 송신하며 |EVSEPresentV - V_Bat| ≤ 20V 도달 대기 (7 s 타임아웃 방어)',
+        '±20V 매칭 후에만 0x220 EVCC_BMS_Cmd.DcRelayReq = CLOSE(1) 송신 → DcRelayState == CLOSED 확인',
+        'PowerDeliveryReq(Start) 완료 후 BMS_Status 목표 전압·전류 ↔ CurrentDemandReq/Res 실시간 브릿지 (AC 완속 비회귀)',
+      ],
+      goal: '돌입 아크 없이 ±20V 매칭 후 BMS DC 릴레이를 투입하고 CurrentDemand 실시간 전력 제어를 완주하세요.',
+    },
+    briefing: {
+      context:
+        '8-1에서 500V 절연 시험(CableCheck)을 통과했습니다. 이제 충전기 DC 버스 전압을 차량 배터리 팩 전압과 ±20V 이내로 맞춘 뒤(PreCharge) BMS DC 릴레이를 투입하고, PowerDelivery(Start)를 거쳐 CurrentDemand 실시간 충전 루프로 진입해야 합니다.',
+      summary:
+        '|V_EVSE - V_Bat| ≤ 20V 충족 전에는 EVCC_BMS_Cmd.DcRelayReq를 절대 CLOSE(1)로 보내지 마세요. 매칭 완료 후 릴레이 투입 → PowerDelivery(Start) → BMS_Status ↔ CurrentDemandReq/Res 실시간 브릿지를 구현하고, 7초 프리차지 타임아웃을 방어하세요.',
+      constraints: [
+        '|EVSEPresentV - BMS.PackVoltage| > 20V 구간에서 EVCC_BMS_Cmd.DcRelayReq == 1 송신 시 돌입 아크로 즉시 FAIL',
+        'PreCharge 정체로 V2G_EVCC_PreCharge_Timeout(7 s) 초과 시 DcRelayReq=0 유지, S2 OFF, FAULT_LED ON, TCP CLOSE',
+        'CurrentDemand 루프에서 BMS_Status 목표 전압·전류 변경을 실시간 반영하고 CP 10~96% AC 완속 비회귀 유지',
+      ],
+    },
+    checklist: [
+      { id: '8-2-precharge-wait', label: '|V_EVSE - V_Bat| ≤ 20V 도달 전 DcRelayReq = OPEN 유지' },
+      { id: '8-2-relay-power', label: '±20V 매칭 후 DcRelayReq = CLOSE → PowerDelivery(Start) 완료' },
+      { id: '8-2-current-demand', label: 'BMS_Status ↔ CurrentDemandReq/Res 실시간 목표 전압·전류 브릿지' },
+      { id: '8-2-timeout-ac', label: '7 s PreCharge 타임아웃 안전 차단 및 AC 완속 비회귀 유지' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 왜 ±20V를 기다린 뒤에 릴레이를 닫아야 하나요?',
+        penalty: 0,
+        manualSectionId: 'dc-precharge-currentdemand',
+        body: '배터리 팩(예: 380V)과 DC 버스(0V→램프) 사이에 20V 초과의 전위차가 있을 때 릴레이를 닫으면 돌입 아크가 발생합니다. PreChargeRes.evse_present_voltage_v가 |V_EVSE - PackV| <= 20이 될 때까지 DcRelayReq = 0을 유지하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: PreCharge → DcRelayReq=CLOSE → PowerDelivery(Start) 순서',
+        penalty: 0,
+        manualSectionId: 'dc-precharge-currentdemand',
+        body: '±20V 매칭 시 0x220 EVCC_BMS_Cmd(ChargeMode=1, DcRelayReq=1)를 송신하고 bms.dc_relay_state == 1u가 되면 v2g_exi_encode_power_delivery_req(charge_progress=0)을 보내세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: CurrentDemand 브릿지 & 7초 타임아웃',
+        penalty: 0,
+        manualSectionId: 'dc-precharge-currentdemand',
+        body: 'PreCharge 진입 시각(SYS->CYCLE_LO)으로부터 70,000,000 사이클(7s) 내에 ±20V 매칭이 안 되면 v2g_abort_session() + S2 OFF + FAULT_LED ON으로 차단하세요. PowerDelivery(Start) 이후에는 매 루프 bms.target_voltage_01v / 10u, bms.max_charge_current_01a / 10u를 CurrentDemandReq에 실어 송신하세요.',
+      },
+    ],
+  },
+  '8-3': {
+    id: '8-3',
+    chapterId: 'ch8',
+    title: '8-3. 무부하 종료(<5A) · WeldingDetection & 비상 차단',
+    starterFiles: {},
+    functionStub: '',
+    defaultManualSectionId: 'dc-welding-emergency-shutdown',
+    intro: {
+      headline: '고전압 안전 종료: <5A 무부하 개방, WeldingDetection(<60V) & <50ms 비상 차단',
+      oneLiner: '전류 < 5A 감쇠 후 릴레이 개방, WeldingDetection < 60V 방전 확인 후 언락, 충전 중 결함 시 50ms 이내 비상 차단 및 영구 Fault Latch를 구현합니다.',
+      bullets: [
+        'PowerDelivery(Stop) 후 I < 5A 확인 전 S2·BMS 릴레이 개방 금지 (활선 개방 차단)',
+        'WeldingDetection으로 V_bus < 60V 확인 후에만 INLET_LOCK_CMD = 0 및 SessionStop 완료 (융착 시 잠금 유지)',
+        'CAN-FD E2E AC 동결·CRC 오류, CP 상실, 인렛 과온도(>85°C) 주입 시 <50ms 내 차단 및 영구 Fault Latch',
+      ],
+      goal: '정상 무부하 종료와 <50ms 고전압 비상 차단 · 영구 Fault Latch를 완결하세요.',
+    },
+    briefing: {
+      context:
+        '8-2에서 ±20V PreCharge와 CurrentDemand 실시간 충전을 구현했습니다. 이제 안전하게 충전을 끝내는 절차(I < 5A 무부하 개방 → WeldingDetection < 60V 방전 확인 후 인렛 언락 → SessionStop)와, 충전 중 치명적 결함 발생 시 50ms 이내에 전력을 차단하고 영구 Fault Latch로 잠그는 보호 로직을 완성해야 합니다.',
+      summary:
+        'PowerDelivery(Stop) 후 전류 < 5A 확인 → S2 OFF & DcRelayReq = OPEN → WeldingDetection(< 60V 방전 확인 후 언락) → SessionStop을 구현하고, 컨택터 융착(≥60V 지속) 및 E2E/CP/과온도 결함 시 <50ms 비상 차단과 영구 Fault Latch를 유지하세요.',
+      constraints: [
+        'I ≥ 5A 상태에서 S2 OFF 또는 DcRelayReq = OPEN 인가 시 활선 개방으로 즉시 FAIL',
+        'HV_BUS_VOLT ≥ 60V 상태에서 INLET_LOCK_CMD = 0 조기 언락 시 즉시 FAIL (컨택터 융착 시 잠금 유지 필수)',
+        '충전 중 CAN-FD E2E AC 동결·CRC 오류(연속 2회), CP 상실, 인렛 과온도(>85°C) 발생 시 <50ms 내 S2 OFF·릴레이 OPEN·FAULT_LED ON 및 하드웨어 리셋 전까지 영구 Fault Latch 유지',
+      ],
+    },
+    checklist: [
+      { id: '8-3-no-load-open', label: 'PowerDelivery(Stop) 후 I < 5A 감쇠 확인 뒤 S2·DC 릴레이 개방' },
+      { id: '8-3-welding-unlock', label: 'WeldingDetection V_bus < 60V 확인 후 인렛 언락 & SessionStop 완료' },
+      { id: '8-3-contactor-weld', label: 'DC 컨택터 융착(≥60V 지속) 시 인렛 잠금 유지 & Fault Latch' },
+      { id: '8-3-emergency-50ms', label: 'E2E AC 동결·CRC 오류·CP 상실·과온도 시 <50ms 차단 & 영구 Fault Latch' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: 왜 <5A와 <60V를 순서대로 확인해야 하나요?',
+        penalty: 0,
+        manualSectionId: 'dc-welding-emergency-shutdown',
+        body: '고전류가 흐를 때 S2나 DC 릴레이를 열면 아크로 접점이 손상되고, 버스에 60V 이상이 남아 있을 때 인렛 잠금을 풀면 감전 위험이 생깁니다. 반드시 PowerDelivery(Stop) → I < 5A 확인 → S2/릴레이 OPEN → WeldingDetection(<60V) → 인렛 언락 → SessionStop 순서를 지키세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: <50ms 비상 차단 조건과 E2E 오류 임계치',
+        penalty: 0,
+        manualSectionId: 'dc-welding-emergency-shutdown',
+        body: 'BMS_Status(0x120)는 20ms 주기로 수신됩니다. 50ms 이내에 차단을 완료하려면 e2e_p5_check 연속 오류 2회(err_count >= 2) 시 즉시 E2E failsafe를 선언하고, CP 상실(pos_mv < 4800) 또는 인렛 과온도(ADC0 CH3 > 2200, 즉 >85°C) 감지 시 즉시 S2 OFF · DcRelayReq=0 · FAULT_LED ON · TCP CLOSE를 수행하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: 영구 Fault Latch & 컨택터 융착 방어',
+        penalty: 0,
+        manualSectionId: 'dc-welding-emergency-shutdown',
+        body: 'static bool s_fault_latch = false;를 두고 비상 차단이나 컨택터 융착(WeldingDetection 중 1.5s 이상 V_bus >= 60V 지속) 시 true로 래치하세요. 래치된 뒤에는 결함이 해제되더라도 S2 OFF, DcRelayReq=0, FAULT_LED ON을 하드웨어 리셋 전까지 유지해야 합니다.',
+      },
+    ],
+  },
+  'ch8-cert': {
+    id: 'ch8-cert',
+    chapterId: 'ch8',
+    title: 'ch8-cert. Final EVCC Master Cert (AC 완속 + DC 급속 통합 인증)',
+    starterFiles: {},
+    functionStub: '',
+    defaultManualSectionId: 'evcc-master-architecture',
+    intro: {
+      headline: 'Final EVCC Master Cert: AC 완속 + DC 급속 단일 펌웨어 통합 인증',
+      oneLiner: '단일 Makefile SSOT 펌웨어로 AC 완속 전 주기, DC 급속 전 주기, 크로스톡 SLAC, CAN-FD E2E 결함 및 <60V 언락 인터락을 동시에 통과합니다.',
+      bullets: [
+        'CP 10~96% AC 완속 전 주기(잠금 → S2 → min(CP, PP, BMS) → 정상 종료 언락) 검증',
+        'CP 5% DC 급속 전 주기(SLAC → SDP → V2G EIM → CableCheck → PreCharge ±20V → CurrentDemand → <5A 개방 → WeldingDetection <60V 언락 → SessionStop)',
+        '이웃 충전소 크로스톡 SLAC+SDP 복구, 충전 중 E2E 결함 <50ms 차단, 컨택터 융착(≥60V) 잠금 유지 & 영구 Fault Latch',
+      ],
+      goal: '단일 EVCC 마스터 펌웨어 ELF로 누적 마스터 인증 시나리오를 모두 통과해 Final EVCC Master Certified 배지를 획득하세요.',
+    },
+    briefing: {
+      context:
+        'EVCC 캠페인의 최종 관문입니다. Ch 0~2의 기초 HAL, Ch 3~5의 인렛·CAN-FD E2E·AC 완속 안전 상태 머신, Ch 6~7의 PLC0 SLAC·SDP·V2G EIM, Ch 8의 DC 급속 고전압 시퀀스가 단일 Makefile SSOT 펌웨어 안에서 충돌 없이 공존하고 모든 안전 인터락을 지켜야 합니다.',
+      summary:
+        '단일 EVCC 펌웨어로 AC 완속 전 주기, DC 급속 전 주기, 크로스톡 SLAC+SDP 복합 복구, CAN-FD E2E 결함 <50ms 비상 차단, <60V 언락 인터락(융착 방어)을 모두 통과하세요.',
+      constraints: [
+        '모드 점퍼 없이 CP 듀티(10~96% AC vs 5% DC HLC)로 자동 분기 및 언플러그 시 상태 초기화',
+        '충전 중 E2E 오류·CP 상실·과온도 시 <50ms 차단 및 하드웨어 리셋 전까지 영구 Fault Latch 유지',
+      ],
+    },
+    checklist: [
+      { id: 'ch8-cert-ac-full', label: 'AC 완속 전 주기(CP 53.3% → OBC 32A → State A 언락) 통과' },
+      { id: 'ch8-cert-dc-full', label: 'DC 급속 전 주기(SLAC→SDP→V2G→CableCheck→PreCharge→CurrentDemand→<5A/<60V 종료) 통과' },
+      { id: 'ch8-cert-crosstalk', label: '크로스톡 SLAC + SDP 유실 복합 복구 후 DC 급속 완주 통과' },
+      { id: 'ch8-cert-e2e-weld', label: 'CAN-FD E2E 결함 <50ms 차단 및 <60V 언락 인터락(융착 Fault Latch) 통과' },
+    ],
+    hints: [
+      {
+        tier: 1,
+        title: '1단계: AC 완속과 DC 급속 분기 격리 점검',
+        penalty: 0,
+        manualSectionId: 'evcc-master-architecture',
+        body: 'CP 듀티 3~7%(30~70‰)에서는 PLC0 HLC 경로만 동작하고, 10~96%(100~960‰)에서는 plc_hlc_unplug()로 PLC/V2G 상태를 초기화한 뒤 AC 완속 경로(EVCC_OBC_Cmd 0x210)가 동작하는지 확인하세요.',
+      },
+      {
+        tier: 2,
+        title: '2단계: DC 고전압 단계별 인터락 재확인',
+        penalty: 0,
+        manualSectionId: 'dc-precharge-currentdemand',
+        body: 'CableCheck 전 DcRelayState==OPEN, PreCharge 중 |V_EVSE - V_Bat| <= 20V 확인 후 DcRelayReq=CLOSE, 종료 시 I < 5A 확인 후 S2/릴레이 OPEN, WeldingDetection <60V 확인 후 인렛 언락 순서를 모두 지키는지 점검하세요.',
+      },
+      {
+        tier: 3,
+        title: '3단계: E2E 결함 <50ms 차단 및 영구 Fault Latch',
+        penalty: 0,
+        manualSectionId: 'dc-welding-emergency-shutdown',
+        body: 'DC 전력 공급 중 BMS_Status(0x120) E2E 오류(err_count >= 2), CP 상실, 과온도(>85°C) 또는 WeldingDetection 융착(≥60V 1.5s 지속) 발생 시 즉시 S2 OFF · DcRelayReq=0 · FAULT_LED ON · TCP CLOSE를 수행하고 전원 리셋 전까지 래치를 유지하세요.',
       },
     ],
   },
@@ -3083,35 +5230,71 @@ export const TECH_TREE_CHAPTERS: readonly TechTreeChapterDefinition[] = [
   },
   {
     id: 'ch3',
-    title: 'Chapter 3. Makefile SSOT · EVSE 파일럿(CP/PP)',
-    subtitle: 'Makefile SSOT(Build 4단계) 및 IEC 61851-1 Control/Proximity Pilot 프로토콜',
+    title: 'Chapter 3. Makefile SSOT · 차량 인렛(CP/PP)',
+    subtitle: 'Makefile SSOT(Build 4단계) 및 EVCC TIM0 입력 캡처 · S2 · 인렛 잠금 제어',
     nodes: [
       { id: '3-1', title: '3-1. 🔒 Makefile 첫 출항 & Stale .o 버그', chapterId: 'ch3', unlockMilestone: 'Ch 2 인증 시 해금', requires: ['ch2-cert'] },
       { id: 'b2', title: '⭐ B2. 🔒 64KB SRAM의 한계 (Linker Overflow)', chapterId: 'ch3', unlockMilestone: '3-1 클리어 시 해금 (선택 보너스)', requires: ['3-1'] },
-      { id: '3-2', title: '3-2. 🔒 Control Pilot 프로토콜', chapterId: 'ch3', unlockMilestone: '3-1 클리어 시 해금', requires: ['3-1'] },
-      { id: '3-3', title: '3-3. 🔒 Proximity Pilot 케이블 용량 감지', chapterId: 'ch3', unlockMilestone: '3-1 클리어 시 해금', requires: ['3-1'] },
+      { id: '3-2', title: '3-2. 🔒 EVCC CP 듀티 측정 & S2 제어', chapterId: 'ch3', unlockMilestone: '3-1 클리어 시 해금', requires: ['3-1'] },
+      { id: '3-3', title: '3-3. 🔒 PP/PD 감지 & 인렛 잠금 제어', chapterId: 'ch3', unlockMilestone: '3-1 클리어 시 해금', requires: ['3-1'] },
       { id: 'ch3-cert', title: 'Ch 3 Cert 🔒', chapterId: 'ch3', isCert: true, unlockMilestone: '3-2 및 3-3 클리어 시 해금', requires: ['3-2', '3-3'] },
     ],
   },
   {
     id: 'ch4',
-    title: 'Chapter 4. 안전 보호 · 폴트 래치',
-    subtitle: '100ms 차단, 릴레이 융착, EXTI RCD · 과전류/과온도 & WDT 안전 보호',
+    title: 'Chapter 4. 차량 CAN-FD · AUTOSAR E2E Profile 5',
+    subtitle: 'CAN0 개통, VCU·BMS·OBC DBC 매트릭스 및 AUTOSAR E2E Profile 5 무결성 검증',
     nodes: [
-      { id: '4-1', title: '4-1. 🔒 100ms 차단 & 릴레이 융착', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
-      { id: '4-2', title: '4-2. 🔒 EXTI RCD & 과전류/과온도', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
-      { id: '4-3', title: '4-3. 🔒 WDT 워치독 & 리셋 복구', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
+      { id: '4-1', title: '4-1. 🔒 CAN0 개통 & ID 필터/FIFO', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
+      { id: '4-2', title: '4-2. 🔒 VCU·BMS·OBC DBC 매트릭스', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
+      { id: 'b4', title: '⭐ B4. 🔒 packed 구조체와 비정렬 접근의 함정', chapterId: 'ch4', unlockMilestone: '4-2 클리어 시 해금 (선택 보너스)', requires: ['4-2'] },
+      { id: '4-3', title: '4-3. 🔒 AUTOSAR E2E Profile 5 (CRC-16 & AC)', chapterId: 'ch4', unlockMilestone: 'Ch 3 인증 시 해금', requires: ['ch3-cert'] },
       { id: 'b3', title: '⭐ B3. 🔒 단정밀도 FPU와 double 승격의 함정', chapterId: 'ch4', unlockMilestone: '4-2 클리어 시 해금 (선택 보너스)', requires: ['4-2'] },
       { id: 'ch4-cert', title: 'Ch 4 Cert 🔒', chapterId: 'ch4', isCert: true, unlockMilestone: '4-1, 4-2, 4-3 모두 클리어 시 해금', requires: ['4-1', '4-2', '4-3'] },
     ],
   },
   {
     id: 'ch5',
-    title: 'Chapter 5. 통합 EVSE 펌웨어 & 최종 인증',
-    subtitle: '전체 회귀 시나리오 단일 코드베이스 동시 통과',
+    title: 'Chapter 5. EVCC 안전 보호 · AC 완속 통합 & 인증',
+    subtitle: '기어 P · 과온도 100 ms 차단, WDT · 2단계 Fault Latch 및 AC 완속 통합',
     nodes: [
-      { id: '5-1', title: '5-1. 🔒 통합 충전 상태 머신', chapterId: 'ch5', unlockMilestone: 'Ch 4 인증 시 해금', requires: ['ch4-cert'] },
-      { id: 'ch5-cert', title: 'Final EVSE Cert 🔒', chapterId: 'ch5', isCert: true, unlockMilestone: '5-1 클리어 시 해금', requires: ['5-1'] },
+      { id: '5-1', title: '5-1. 🔒 EVCC 안전 인터락 (과온도 · 기어 P)', chapterId: 'ch5', unlockMilestone: 'Ch 4 인증 시 해금', requires: ['ch4-cert'] },
+      { id: '5-2', title: '5-2. 🔒 WDT 복구 & 2단계 Fault Latch', chapterId: 'ch5', unlockMilestone: '5-1 클리어 시 해금', requires: ['5-1'] },
+      { id: '5-3', title: '5-3. 🔒 AC 완속 통합 (min → OBC)', chapterId: 'ch5', unlockMilestone: '5-2 클리어 시 해금', requires: ['5-2'] },
+      { id: 'ch5-cert', title: 'Ch 5 AC Cert 🔒', chapterId: 'ch5', isCert: true, unlockMilestone: '5-3 클리어 시 해금', requires: ['5-3'] },
+    ],
+  },
+  {
+    id: 'ch6',
+    title: 'Chapter 6. CP 5% HLC · PLC0 & ISO 15118-3 SLAC',
+    subtitle: 'CP 5% HLC 분기, PLC0 L2 Ethernet FIFO, 0x88E1 MME 코덱 및 SLAC Initiator',
+    nodes: [
+      { id: '6-1', title: '6-1. 🔒 CP 5% HLC 분기 & PLC0 L2 FIFO', chapterId: 'ch6', unlockMilestone: 'Ch 5 AC 인증 시 해금', requires: ['ch5-cert'] },
+      { id: '6-2', title: '6-2. 🔒 Ethernet II & HomePlug MME(0x88E1)', chapterId: 'ch6', unlockMilestone: '6-1 클리어 시 해금', requires: ['6-1'] },
+      { id: '6-3', title: '6-3. 🔒 ISO 15118-3 SLAC Initiator', chapterId: 'ch6', unlockMilestone: '6-2 클리어 시 해금', requires: ['6-2'] },
+      { id: 'ch6-cert', title: 'Ch 6 SLAC Cert 🔒', chapterId: 'ch6', isCert: true, unlockMilestone: '6-3 클리어 시 해금', requires: ['6-3'] },
+    ],
+  },
+  {
+    id: 'ch7',
+    title: 'Chapter 7. IPv6/UDP SDP · ISO 15118-2 세션',
+    subtitle: 'IPv6 Link-Local, UDP 15118 SDP 탐색 및 패킷 링버퍼 동시성 심화',
+    nodes: [
+      { id: '7-1', title: '7-1. 🔒 IPv6/UDP SDP Client (15118)', chapterId: 'ch7', unlockMilestone: 'Ch 6 SLAC 인증 시 해금', requires: ['ch6-cert'] },
+      { id: 'b5', title: '⭐ B5. 🔒 패킷 링버퍼와 인터럽트 경쟁 조건', chapterId: 'ch7', unlockMilestone: 'Ch 6 SLAC 인증 시 해금 (선택 보너스)', requires: ['ch6-cert'] },
+      { id: '7-2', title: '7-2. 🔒 PLC0 TCP · <v2g_exi.h> ISO 15118-2 EIM', chapterId: 'ch7', unlockMilestone: '7-1 클리어 시 해금', requires: ['7-1'] },
+      { id: 'ch7-cert', title: 'Ch 7 Cert 🔒', chapterId: 'ch7', isCert: true, unlockMilestone: '7-2 클리어 시 해금', requires: ['7-2'] },
+    ],
+  },
+  {
+    id: 'ch8',
+    title: 'Chapter 8. DC 급속충전 & Final EVCC Master',
+    subtitle: '500V CableCheck, ±20V PreCharge, CurrentDemand, <60V 방전 언락 & 최종 인증',
+    nodes: [
+      { id: '8-1', title: '8-1. 🔒 인렛 잠금 & 500V CableCheck', chapterId: 'ch8', unlockMilestone: 'Ch 7 인증 시 해금', requires: ['ch7-cert'] },
+      { id: '8-2', title: '8-2. ⚡ PreCharge(±20V) & CurrentDemand', chapterId: 'ch8', unlockMilestone: '8-1 클리어 시 해금', requires: ['8-1'] },
+      { id: '8-3', title: '8-3. 🛡️ 무부하 종료(<5A) · WeldingDetection & 비상 차단', chapterId: 'ch8', unlockMilestone: '8-2 클리어 시 해금', requires: ['8-2'] },
+      { id: 'ch8-cert', title: 'Final EVCC Master Cert 🔒', chapterId: 'ch8', isCert: true, unlockMilestone: '8-3 클리어 시 해금', requires: ['8-3'] },
     ],
   },
 ];

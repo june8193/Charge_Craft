@@ -73,6 +73,36 @@ export class SimulationLoopController {
       case 'set_relay_welded':
         this.session.setRelayWelded(command.welded);
         break;
+      case 'set_evcc_inlet_mode':
+        this.session.setEvccInletMode(command.enabled);
+        break;
+      case 'set_vehicle_can_bus_enabled':
+        this.session.setVehicleCanBusEnabled(command.enabled);
+        break;
+      case 'set_vehicle_can_e2e_faults':
+        this.session.setVehicleCanE2eFaults(command.faults);
+        break;
+      case 'set_secc_slac_enabled':
+        this.session.setSeccSlacEnabled(command.enabled);
+        break;
+      case 'set_secc_slac_faults':
+        this.session.setSeccSlacFaults(command.faults);
+        break;
+      case 'set_secc_sdp_enabled':
+        this.session.setSeccSdpEnabled(command.enabled);
+        break;
+      case 'set_secc_v2g_enabled':
+        this.session.setSeccV2gEnabled(command.enabled);
+        break;
+      case 'set_secc_v2g_faults':
+        this.session.setSeccV2gFaults(command.faults);
+        break;
+      case 'set_evse_cp_pwm_duty':
+        this.session.setEvseCpPwmDutyPermille(command.dutyPermille, command.periodCycles);
+        break;
+      case 'set_inlet_lock_stall':
+        this.session.setInletLockStall(command.stalled);
+        break;
       case 'set_current_ma':
         this.session.setCurrentMa(command.ma);
         break;
@@ -156,13 +186,15 @@ export class SimulationLoopController {
   private createDelta(scopeSlice?: ScopeFrameSlice): SimulationFrameDelta {
     const snap = this.session.getSnapshot();
     const uartTxText = this.session.drainUartTxText();
+    const canFrames = this.session.drainCanFrameLog();
+    const plcFrames = this.session.drainPlcFrameLog();
     let status: SimulationStatus = snap.status;
     if (this.running && snap.status !== 'fault' && snap.status !== 'halted') {
       status = 'running';
     } else if (!this.running && snap.status === 'running') {
       status = 'paused';
     }
-    return packSimulationFrameDelta(snap, status, scopeSlice, uartTxText);
+    return packSimulationFrameDelta(snap, status, scopeSlice, uartTxText, canFrames, plcFrames);
   }
 }
 

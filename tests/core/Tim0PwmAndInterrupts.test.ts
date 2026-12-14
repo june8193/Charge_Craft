@@ -42,7 +42,7 @@ describe('TIM0 Peripheral, 1kHz PWM & Oscilloscope Integration', () => {
     expect(bus.read32(TIM0_BASE + TIM0_SR_OFFSET)).toEqual({ ok: true, value: 0 });
     expect(bus.read32(TIM0_BASE + TIM0_IER_OFFSET)).toEqual({ ok: true, value: 0 });
     expect(bus.read32(TIM0_BASE + TIM0_CNT_OFFSET)).toEqual({ ok: true, value: 0 });
-    expect(bus.read32(TIM0_BASE + 0x1c)).toEqual({ ok: false, value: 0 });
+    expect(bus.read32(TIM0_BASE + 0x28)).toEqual({ ok: false, value: 0 });
 
     // Configure PSC=9, ARR=1000, CCR=250, IER=UIE|CCIE, CR=EN|PWM_EN
     expect(bus.write32(TIM0_BASE + TIM0_PSC_OFFSET, 9)).toBe(true);
@@ -254,6 +254,9 @@ describe('Stage 2-3 (1kHz Heartbeat) Curriculum, Reference Manual & E2E Verifica
       'TIM0->SR',
       'TIM0->IER',
       'TIM0->CNT',
+      'TIM0->IC_PERIOD',
+      'TIM0->IC_HIGH',
+      'TIM0->IC_SR',
     ]);
     expect(manual?.paragraphs.join(' ')).toContain('10 MHz');
   });

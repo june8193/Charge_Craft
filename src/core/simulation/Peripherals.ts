@@ -12,6 +12,42 @@ import {
   ADC0_CR_TRIG_SRC_TIM0_TRGO,
   ADC0_DR_OFFSET,
   ADC0_SR_OFFSET,
+  CAN0_BASE,
+  CAN0_BTIM_OFFSET,
+  CAN0_CR_BRS,
+  CAN0_CR_EN,
+  CAN0_CR_FDF,
+  CAN0_CR_LOOPBACK,
+  CAN0_CR_OFFSET,
+  CAN0_DLC_BRS,
+  CAN0_DLC_FDF,
+  CAN0_DLC_MASK,
+  CAN0_FILT_EN,
+  CAN0_FILT0_ID_OFFSET,
+  CAN0_FILT3_MASK_OFFSET,
+  CAN0_IER_ERRIE,
+  CAN0_IER_OFFSET,
+  CAN0_IER_RXIE,
+  CAN0_IER_TXIE,
+  CAN0_ISR_ERRIF,
+  CAN0_ISR_OFFSET,
+  CAN0_ISR_RXIF,
+  CAN0_ISR_TXIF,
+  CAN0_RX_DATA_OFFSET,
+  CAN0_RX_DLC_OFFSET,
+  CAN0_RX_FIFO_CAPACITY,
+  CAN0_RX_ID_OFFSET,
+  CAN0_SR_BUS_OFF,
+  CAN0_SR_ERR_CNT_SHIFT,
+  CAN0_SR_OFFSET,
+  CAN0_SR_RXNE,
+  CAN0_SR_TX_EMPTY,
+  CAN0_SR_TX_FULL,
+  CAN0_TX_DATA_OFFSET,
+  CAN0_TX_DLC_OFFSET,
+  CAN0_TX_FIFO_CAPACITY,
+  CAN0_TX_FRAME_CYCLES,
+  CAN0_TX_ID_OFFSET,
   CONTACTOR_DELAY_CYCLES,
   CP_LOW_VOLTAGE_MV,
   CP_SETTLING_CYCLES,
@@ -32,6 +68,7 @@ import {
   GPIO_DIR_OFFSET,
   GPIO_IN_OFFSET,
   GPIO_OUT_OFFSET,
+  INLET_LOCK_DELAY_CYCLES,
   IRQ_COUNT,
   IRQ_CTRL_BASE,
   IRQ_CTRL_GIE_OFFSET,
@@ -39,13 +76,66 @@ import {
   IRQ_CTRL_IPR_OFFSET,
   IRQ_CTRL_PRIO0_OFFSET,
   IRQ_NUM_ADC0,
+  IRQ_NUM_CAN0,
   IRQ_NUM_EXTI,
+  IRQ_NUM_PLC0,
   IRQ_NUM_TIM0,
   PERIPHERAL_WINDOW_SIZE,
   PIN_CONTACTOR_AUX,
   PIN_CONTACTOR_COIL,
   PIN_FAULT_LED,
+  PIN_INLET_LOCK_CMD,
+  PIN_INLET_LOCK_FB,
+  PIN_S2_SWITCH,
   PIN_STATUS_LED,
+  PLC0_BASE,
+  PLC0_CR_EN,
+  PLC0_CR_LOOPBACK,
+  PLC0_CR_OFFSET,
+  PLC0_DEFAULT_MAC_HI,
+  PLC0_DEFAULT_MAC_LO,
+  PLC0_IER_L2_RXIE,
+  PLC0_IER_L2_TXIE,
+  PLC0_IER_LINK_IE,
+  PLC0_IER_OFFSET,
+  PLC0_ISR_L2_RXIF,
+  PLC0_ISR_L2_TXIF,
+  PLC0_ISR_LINK_IF,
+  PLC0_ISR_OFFSET,
+  PLC0_MAC_HI_OFFSET,
+  PLC0_MAC_LO_OFFSET,
+  PLC0_MAX_FRAME_LEN,
+  PLC0_MAX_TCP_LEN,
+  PLC0_MIN_FRAME_LEN,
+  PLC0_NID0_OFFSET,
+  PLC0_NID1_OFFSET,
+  PLC0_NMK0_OFFSET,
+  PLC0_NMK3_OFFSET,
+  PLC0_RX_FIFO_CAPACITY,
+  PLC0_RX_FIFO_OFFSET,
+  PLC0_RX_LEN_OFFSET,
+  PLC0_SR_L2_RXNE,
+  PLC0_SR_L2_TX_EMPTY,
+  PLC0_SR_L2_TX_FULL,
+  PLC0_SR_LINK_UP,
+  PLC0_SR_OFFSET,
+  PLC0_SR_TCP_CONN,
+  PLC0_SR_TCP_RXNE,
+  PLC0_TCP_CMD_CLOSE,
+  PLC0_TCP_CMD_CONNECT,
+  PLC0_TCP_CMD_OFFSET,
+  PLC0_TCP_CMD_SEND,
+  PLC0_TCP_PEER_IP0_OFFSET,
+  PLC0_TCP_PEER_IP3_OFFSET,
+  PLC0_TCP_PEER_PORT_OFFSET,
+  PLC0_TCP_RX_FIFO_OFFSET,
+  PLC0_TCP_RX_LEN_OFFSET,
+  PLC0_TCP_TX_FIFO_OFFSET,
+  PLC0_TCP_TX_LEN_OFFSET,
+  PLC0_TX_FIFO_CAPACITY,
+  PLC0_TX_FIFO_OFFSET,
+  PLC0_TX_FRAME_CYCLES,
+  PLC0_TX_LEN_OFFSET,
   SYS_BASE,
   SYS_CYCLE_HI_OFFSET,
   SYS_CYCLE_LO_OFFSET,
@@ -64,6 +154,10 @@ import {
   TIM0_CR_TRGO_COMPARE,
   TIM0_CR_TRGO_MASK,
   TIM0_CR_TRGO_UPDATE,
+  TIM0_IC_HIGH_OFFSET,
+  TIM0_IC_PERIOD_OFFSET,
+  TIM0_IC_SR_CAP_FLAG,
+  TIM0_IC_SR_OFFSET,
   TIM0_IER_OFFSET,
   TIM0_PSC_OFFSET,
   TIM0_SR_CCIF,
@@ -593,6 +687,12 @@ export class Tim0Peripheral implements MmioDevice {
   private sr = 0;
   private ier = 0;
   private cnt = 0;
+  private icPeriod = 0;
+  private icHigh = 0;
+  private icSr = 0;
+  private externalPeriodCycles = 10_000;
+  private externalDutyPermille: number | null = null;
+  private externalPhaseCycles = 0;
   private pscCounter = 0;
   private lastCycle = 0;
   private lastEdgeCycle = -CP_SETTLING_CYCLES;
@@ -601,6 +701,11 @@ export class Tim0Peripheral implements MmioDevice {
   private onIrqActive?: () => void;
   private onStateChange?: (cycle: number) => void;
   private onTrgo?: (cycle: number) => void;
+
+  setExternalCpPwmDutyPermille(dutyPermille: number | null, periodCycles = 10_000): void {
+    this.externalDutyPermille = dutyPermille;
+    this.externalPeriodCycles = Math.max(1, Math.round(periodCycles));
+  }
 
   setOnIrqActive(cb?: () => void): void {
     this.onIrqActive = cb;
@@ -622,6 +727,10 @@ export class Tim0Peripheral implements MmioDevice {
     this.sr = 0;
     this.ier = 0;
     this.cnt = 0;
+    this.icPeriod = 0;
+    this.icHigh = 0;
+    this.icSr = 0;
+    this.externalPhaseCycles = 0;
     this.pscCounter = 0;
     this.lastCycle = 0;
     this.lastEdgeCycle = -CP_SETTLING_CYCLES;
@@ -680,6 +789,20 @@ export class Tim0Peripheral implements MmioDevice {
     }
     const delta = cycles - this.lastCycle;
     const baseCycle = this.lastCycle;
+    if (
+      (this.cr & TIM0_CR_PWM_EN) === 0 &&
+      this.externalDutyPermille !== null &&
+      this.externalDutyPermille > 0 &&
+      this.externalDutyPermille < 1000
+    ) {
+      this.externalPhaseCycles += delta;
+      if (this.externalPhaseCycles >= this.externalPeriodCycles) {
+        this.externalPhaseCycles %= this.externalPeriodCycles;
+        this.icPeriod = this.externalPeriodCycles;
+        this.icHigh = Math.round((this.externalPeriodCycles * this.externalDutyPermille) / 1000);
+        this.icSr = (this.icSr | TIM0_IC_SR_CAP_FLAG) & 0x01;
+      }
+    }
     for (let i = 1; i <= delta; i++) {
       const current = baseCycle + i;
       this.lastCycle = current;
@@ -745,6 +868,9 @@ export class Tim0Peripheral implements MmioDevice {
     sr: number;
     ier: number;
     cnt: number;
+    icPeriod: number;
+    icHigh: number;
+    icSr: number;
   } {
     return {
       cr: this.cr >>> 0,
@@ -754,6 +880,9 @@ export class Tim0Peripheral implements MmioDevice {
       sr: this.sr >>> 0,
       ier: this.ier >>> 0,
       cnt: this.cnt >>> 0,
+      icPeriod: this.icPeriod >>> 0,
+      icHigh: this.icHigh >>> 0,
+      icSr: this.icSr >>> 0,
     };
   }
 
@@ -773,6 +902,12 @@ export class Tim0Peripheral implements MmioDevice {
         return { ok: true, value: this.ier >>> 0 };
       case TIM0_CNT_OFFSET:
         return { ok: true, value: this.cnt >>> 0 };
+      case TIM0_IC_PERIOD_OFFSET:
+        return { ok: true, value: this.icPeriod >>> 0 };
+      case TIM0_IC_HIGH_OFFSET:
+        return { ok: true, value: this.icHigh >>> 0 };
+      case TIM0_IC_SR_OFFSET:
+        return { ok: true, value: this.icSr >>> 0 };
       default:
         return { ok: false, value: 0 };
     }
@@ -808,6 +943,9 @@ export class Tim0Peripheral implements MmioDevice {
         this.checkIrq();
         return true;
       case TIM0_CNT_OFFSET:
+        return true;
+      case TIM0_IC_SR_OFFSET:
+        this.icSr = (this.icSr & ~uval) & 0x01;
         return true;
       default:
         return false;
@@ -1008,6 +1146,886 @@ export class WdtPeripheral implements MmioDevice {
   }
 }
 
+const CAN_FD_DLC_LENGTHS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 32, 48, 64] as const;
+
+export function canDlcToBytes(dlc: number, fdf = true): number {
+  const d = dlc & CAN0_DLC_MASK;
+  if (!fdf) {
+    return Math.min(d, 8);
+  }
+  return CAN_FD_DLC_LENGTHS[d] ?? 64;
+}
+
+export interface CanFdFrame {
+  id: number;
+  dlc: number;
+  fdf: boolean;
+  brs: boolean;
+  data: Uint8Array;
+}
+
+export interface Can0RegisterSnapshot {
+  cr: number;
+  sr: number;
+  ier: number;
+  isr: number;
+  btim: number;
+  filt0Id: number;
+  filt0Mask: number;
+  filt1Id: number;
+  filt1Mask: number;
+  filt2Id: number;
+  filt2Mask: number;
+  filt3Id: number;
+  filt3Mask: number;
+  txId: number;
+  txDlc: number;
+  rxId: number;
+  rxDlc: number;
+}
+
+export class Can0Peripheral implements MmioDevice {
+  private cr = 0;
+  private ier = 0;
+  private isr = 0;
+  private btim = 0;
+  private readonly filters: Array<{ id: number; mask: number }> = [
+    { id: 0, mask: 0 },
+    { id: 0, mask: 0 },
+    { id: 0, mask: 0 },
+    { id: 0, mask: 0 },
+  ];
+  private txId = 0;
+  private txDlc = 0;
+  private readonly txData = new Uint32Array(16);
+  private readonly txFifo: CanFdFrame[] = [];
+  private readonly rxFifo: CanFdFrame[] = [];
+  private txDrainReadyCycle: number | null = null;
+  private lastCycle = 0;
+  private busOff = false;
+  private errCnt = 0;
+  private onIrqActive?: () => void;
+  private onTxFrame?: (frame: CanFdFrame, cycle: number) => void;
+  private onRxFrame?: (frame: CanFdFrame, cycle: number) => void;
+
+  setOnIrqActive(cb?: () => void): void {
+    this.onIrqActive = cb;
+  }
+
+  setOnTxFrame(cb?: (frame: CanFdFrame, cycle: number) => void): void {
+    this.onTxFrame = cb;
+  }
+
+  setOnRxFrame(cb?: (frame: CanFdFrame, cycle: number) => void): void {
+    this.onRxFrame = cb;
+  }
+
+  reset(): void {
+    this.cr = 0;
+    this.ier = 0;
+    this.isr = 0;
+    this.btim = 0;
+    for (const f of this.filters) {
+      f.id = 0;
+      f.mask = 0;
+    }
+    this.txId = 0;
+    this.txDlc = 0;
+    this.txData.fill(0);
+    this.txFifo.length = 0;
+    this.rxFifo.length = 0;
+    this.txDrainReadyCycle = null;
+    this.lastCycle = 0;
+    this.busOff = false;
+    this.errCnt = 0;
+  }
+
+  setCycleCount(cycles: number): void {
+    this.lastCycle = cycles;
+    while (
+      this.txFifo.length > 0 &&
+      !this.busOff &&
+      (this.cr & CAN0_CR_EN) !== 0 &&
+      this.txDrainReadyCycle !== null &&
+      cycles >= this.txDrainReadyCycle
+    ) {
+      const frame = this.txFifo.shift()!;
+      if ((this.cr & CAN0_CR_LOOPBACK) !== 0) {
+        this.enqueueRxFrame(frame, cycles);
+      } else {
+        this.onTxFrame?.(frame, cycles);
+      }
+      if (this.txFifo.length > 0) {
+        this.txDrainReadyCycle += CAN0_TX_FRAME_CYCLES;
+      } else {
+        this.txDrainReadyCycle = null;
+        this.isr = (this.isr | CAN0_ISR_TXIF) >>> 0;
+        if ((this.ier & CAN0_IER_TXIE) !== 0) {
+          this.onIrqActive?.();
+        }
+      }
+    }
+  }
+
+  setBusOff(busOff: boolean, errCnt = busOff ? 255 : 0): void {
+    this.busOff = busOff;
+    this.errCnt = Math.max(0, Math.min(255, Math.trunc(errCnt)));
+    if (busOff) {
+      this.isr = (this.isr | CAN0_ISR_ERRIF) >>> 0;
+      if ((this.ier & CAN0_IER_ERRIE) !== 0) {
+        this.onIrqActive?.();
+      }
+    }
+  }
+
+  private matchesFilter(id: number): boolean {
+    const stdId = id & 0x7ff;
+    for (const f of this.filters) {
+      const active = (f.mask & CAN0_FILT_EN) !== 0 || (f.mask & 0x7ff) !== 0 || (f.id & 0x7ff) !== 0;
+      if (!active) {
+        continue;
+      }
+      const mask = f.mask & 0x7ff;
+      const filtId = f.id & 0x7ff;
+      if ((stdId & mask) === (filtId & mask)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  enqueueRxFrame(frame: CanFdFrame, cycle = this.lastCycle): boolean {
+    if ((this.cr & CAN0_CR_EN) === 0 || this.busOff) {
+      return false;
+    }
+    if (!this.matchesFilter(frame.id)) {
+      return false;
+    }
+    if (this.rxFifo.length >= CAN0_RX_FIFO_CAPACITY) {
+      return false;
+    }
+    const byteLen = canDlcToBytes(frame.dlc, frame.fdf);
+    const data = new Uint8Array(byteLen);
+    data.set(frame.data.subarray(0, byteLen));
+    const stored: CanFdFrame = {
+      id: frame.id & 0x7ff,
+      dlc: frame.dlc & CAN0_DLC_MASK,
+      fdf: frame.fdf,
+      brs: frame.brs,
+      data,
+    };
+    this.rxFifo.push(stored);
+    this.isr = (this.isr | CAN0_ISR_RXIF) >>> 0;
+    if ((this.ier & CAN0_IER_RXIE) !== 0) {
+      this.onIrqActive?.();
+    }
+    this.onRxFrame?.(stored, cycle);
+    return true;
+  }
+
+  private getStatusRegister(): number {
+    let sr = 0;
+    if (this.rxFifo.length > 0) {
+      sr |= CAN0_SR_RXNE;
+    }
+    if (this.txFifo.length === 0) {
+      sr |= CAN0_SR_TX_EMPTY;
+    }
+    if (this.busOff) {
+      sr |= CAN0_SR_BUS_OFF;
+    }
+    if (this.txFifo.length >= CAN0_TX_FIFO_CAPACITY) {
+      sr |= CAN0_SR_TX_FULL;
+    }
+    sr |= (this.errCnt & 0xff) << CAN0_SR_ERR_CNT_SHIFT;
+    return sr >>> 0;
+  }
+
+  private getHeadRxDlcReg(): number {
+    const head = this.rxFifo[0];
+    if (!head) {
+      return 0;
+    }
+    return (
+      ((head.dlc & CAN0_DLC_MASK) |
+        (head.fdf ? CAN0_DLC_FDF : 0) |
+        (head.brs ? CAN0_DLC_BRS : 0)) >>>
+      0
+    );
+  }
+
+  private getHeadRxWord(wordIdx: number): number {
+    const head = this.rxFifo[0];
+    if (!head) {
+      return 0;
+    }
+    const base = wordIdx * 4;
+    const b0 = head.data[base] ?? 0;
+    const b1 = head.data[base + 1] ?? 0;
+    const b2 = head.data[base + 2] ?? 0;
+    const b3 = head.data[base + 3] ?? 0;
+    return ((b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)) >>> 0);
+  }
+
+  private resolveFilterSlot(offset: number): { bank: { id: number; mask: number }; isId: boolean } | null {
+    if (
+      offset < CAN0_FILT0_ID_OFFSET ||
+      offset > CAN0_FILT3_MASK_OFFSET ||
+      (offset - CAN0_FILT0_ID_OFFSET) % 4 !== 0
+    ) {
+      return null;
+    }
+    const wordIdx = (offset - CAN0_FILT0_ID_OFFSET) >>> 2;
+    return {
+      bank: this.filters[wordIdx >>> 1]!,
+      isId: (wordIdx & 1) === 0,
+    };
+  }
+
+  getRegisterSnapshot(): Can0RegisterSnapshot {
+    return {
+      cr: this.cr >>> 0,
+      sr: this.getStatusRegister(),
+      ier: this.ier >>> 0,
+      isr: this.isr >>> 0,
+      btim: this.btim >>> 0,
+      filt0Id: this.filters[0].id >>> 0,
+      filt0Mask: this.filters[0].mask >>> 0,
+      filt1Id: this.filters[1].id >>> 0,
+      filt1Mask: this.filters[1].mask >>> 0,
+      filt2Id: this.filters[2].id >>> 0,
+      filt2Mask: this.filters[2].mask >>> 0,
+      filt3Id: this.filters[3].id >>> 0,
+      filt3Mask: this.filters[3].mask >>> 0,
+      txId: this.txId >>> 0,
+      txDlc: this.txDlc >>> 0,
+      rxId: (this.rxFifo[0]?.id ?? 0) >>> 0,
+      rxDlc: this.getHeadRxDlcReg(),
+    };
+  }
+
+  read(offset: number): MmioReadResult {
+    switch (offset) {
+      case CAN0_CR_OFFSET:
+        return { ok: true, value: this.cr >>> 0 };
+      case CAN0_SR_OFFSET:
+        return { ok: true, value: this.getStatusRegister() };
+      case CAN0_IER_OFFSET:
+        return { ok: true, value: this.ier >>> 0 };
+      case CAN0_ISR_OFFSET:
+        return { ok: true, value: this.isr >>> 0 };
+      case CAN0_BTIM_OFFSET:
+        return { ok: true, value: this.btim >>> 0 };
+      case CAN0_TX_ID_OFFSET:
+        return { ok: true, value: this.txId >>> 0 };
+      case CAN0_TX_DLC_OFFSET:
+        return { ok: true, value: this.txDlc >>> 0 };
+      case CAN0_RX_ID_OFFSET:
+        return { ok: true, value: (this.rxFifo[0]?.id ?? 0) >>> 0 };
+      case CAN0_RX_DLC_OFFSET:
+        return { ok: true, value: this.getHeadRxDlcReg() };
+      default: {
+        const filtSlot = this.resolveFilterSlot(offset);
+        if (filtSlot) {
+          return { ok: true, value: (filtSlot.isId ? filtSlot.bank.id : filtSlot.bank.mask) >>> 0 };
+        }
+        if (offset >= CAN0_TX_DATA_OFFSET && offset < CAN0_TX_DATA_OFFSET + 64 && (offset - CAN0_TX_DATA_OFFSET) % 4 === 0) {
+          const idx = (offset - CAN0_TX_DATA_OFFSET) >>> 2;
+          return { ok: true, value: (this.txData[idx] ?? 0) >>> 0 };
+        }
+        if (offset >= CAN0_RX_DATA_OFFSET && offset < CAN0_RX_DATA_OFFSET + 64 && (offset - CAN0_RX_DATA_OFFSET) % 4 === 0) {
+          const idx = (offset - CAN0_RX_DATA_OFFSET) >>> 2;
+          return { ok: true, value: this.getHeadRxWord(idx) };
+        }
+        return { ok: false, value: 0 };
+      }
+    }
+  }
+
+  write(offset: number, value: number): boolean {
+    const uval = value >>> 0;
+    switch (offset) {
+      case CAN0_CR_OFFSET: {
+        const wasEnabled = (this.cr & CAN0_CR_EN) !== 0;
+        this.cr = uval & 0x0f;
+        const isEnabled = (this.cr & CAN0_CR_EN) !== 0;
+        if (!wasEnabled && isEnabled) {
+          this.busOff = false;
+          this.errCnt = 0;
+        }
+        return true;
+      }
+      case CAN0_SR_OFFSET:
+        return true;
+      case CAN0_IER_OFFSET:
+        this.ier = uval & 0x07;
+        return true;
+      case CAN0_ISR_OFFSET:
+        this.isr = (this.isr & ~uval) >>> 0;
+        return true;
+      case CAN0_BTIM_OFFSET:
+        this.btim = uval;
+        return true;
+      case CAN0_TX_ID_OFFSET:
+        this.txId = uval & 0x7ff;
+        return true;
+      case CAN0_TX_DLC_OFFSET: {
+        this.txDlc = uval;
+        if ((this.cr & CAN0_CR_EN) === 0 || this.busOff) {
+          return true;
+        }
+        if (this.txFifo.length >= CAN0_TX_FIFO_CAPACITY) {
+          return true;
+        }
+        const dlc = uval & CAN0_DLC_MASK;
+        const fdf = (uval & CAN0_DLC_FDF) !== 0 || (this.cr & CAN0_CR_FDF) !== 0;
+        const brs = (uval & CAN0_DLC_BRS) !== 0 || (this.cr & CAN0_CR_BRS) !== 0;
+        const byteLen = canDlcToBytes(dlc, fdf);
+        const data = new Uint8Array(byteLen);
+        for (let i = 0; i < byteLen; i++) {
+          const w = this.txData[i >>> 2] ?? 0;
+          data[i] = (w >>> ((i & 3) * 8)) & 0xff;
+        }
+        this.txFifo.push({
+          id: this.txId & 0x7ff,
+          dlc,
+          fdf,
+          brs,
+          data,
+        });
+        if (this.txDrainReadyCycle === null) {
+          this.txDrainReadyCycle = this.lastCycle + CAN0_TX_FRAME_CYCLES;
+        }
+        return true;
+      }
+      case CAN0_RX_ID_OFFSET:
+      case CAN0_RX_DLC_OFFSET:
+        if (this.rxFifo.length > 0) {
+          this.rxFifo.shift();
+        }
+        return true;
+      default: {
+        const filtSlot = this.resolveFilterSlot(offset);
+        if (filtSlot) {
+          if (filtSlot.isId) {
+            filtSlot.bank.id = uval;
+          } else {
+            filtSlot.bank.mask = uval;
+          }
+          return true;
+        }
+        if (offset >= CAN0_TX_DATA_OFFSET && offset < CAN0_TX_DATA_OFFSET + 64 && (offset - CAN0_TX_DATA_OFFSET) % 4 === 0) {
+          const idx = (offset - CAN0_TX_DATA_OFFSET) >>> 2;
+          this.txData[idx] = uval;
+          return true;
+        }
+        return false;
+      }
+    }
+  }
+}
+
+export interface Plc0Frame {
+  data: Uint8Array;
+}
+
+export interface Plc0RegisterSnapshot {
+  cr: number;
+  sr: number;
+  ier: number;
+  isr: number;
+  macLo: number;
+  macHi: number;
+  txLen: number;
+  rxLen: number;
+  nmk0: number;
+  nmk1: number;
+  nmk2: number;
+  nmk3: number;
+  nid0: number;
+  nid1: number;
+  tcpPeerIp: readonly number[];
+  tcpPeerPort: number;
+  tcpConnected: boolean;
+  tcpTxLen: number;
+  tcpRxLen: number;
+}
+
+export class Plc0Peripheral implements MmioDevice {
+  private cr = 0;
+  private ier = 0;
+  private isr = 0;
+  private macLo = PLC0_DEFAULT_MAC_LO;
+  private macHi = PLC0_DEFAULT_MAC_HI;
+  private readonly nmk = new Uint32Array(4);
+  private readonly nid = new Uint32Array(2);
+  private tcpCmd = 0;
+  private readonly tcpPeerIp = new Uint32Array(4);
+  private tcpPeerPort = 0;
+  private tcpConnected = false;
+  private tcpTxTargetLen = 0;
+  private tcpTxWordCursor = 0;
+  private readonly tcpTxStaging = new Uint8Array(PLC0_MAX_TCP_LEN);
+  private tcpTxReadyPayload: Uint8Array | null = null;
+  private readonly tcpRxQueue: Uint8Array[] = [];
+  private tcpRxWordCursor = 0;
+  private linkUp = true;
+  private txTargetLen = 0;
+  private txWordCursor = 0;
+  private readonly txStaging = new Uint8Array(PLC0_MAX_FRAME_LEN);
+  private readonly txFifo: Plc0Frame[] = [];
+  private readonly rxFifo: Plc0Frame[] = [];
+  private rxWordCursor = 0;
+  private txDrainReadyCycle: number | null = null;
+  private lastCycle = 0;
+  private onIrqActive?: () => void;
+  private onTxFrame?: (frame: Plc0Frame, cycle: number) => void;
+  private onRxFrame?: (frame: Plc0Frame, cycle: number) => void;
+  private onTcpConnect?: (peerIp: readonly number[], peerPort: number, cycle: number) => boolean | void;
+  private onTcpTxPayload?: (payload: Uint8Array, cycle: number) => void;
+  private onTcpClose?: (cycle: number) => void;
+
+  setOnIrqActive(cb?: () => void): void {
+    this.onIrqActive = cb;
+  }
+
+  setOnTxFrame(cb?: (frame: Plc0Frame, cycle: number) => void): void {
+    this.onTxFrame = cb;
+  }
+
+  setOnRxFrame(cb?: (frame: Plc0Frame, cycle: number) => void): void {
+    this.onRxFrame = cb;
+  }
+
+  setOnTcpConnect(cb?: (peerIp: readonly number[], peerPort: number, cycle: number) => boolean | void): void {
+    this.onTcpConnect = cb;
+  }
+
+  setOnTcpTxPayload(cb?: (payload: Uint8Array, cycle: number) => void): void {
+    this.onTcpTxPayload = cb;
+  }
+
+  setOnTcpClose(cb?: (cycle: number) => void): void {
+    this.onTcpClose = cb;
+  }
+
+  reset(): void {
+    this.cr = 0;
+    this.ier = 0;
+    this.isr = 0;
+    this.macLo = PLC0_DEFAULT_MAC_LO;
+    this.macHi = PLC0_DEFAULT_MAC_HI;
+    this.nmk.fill(0);
+    this.nid.fill(0);
+    this.tcpCmd = 0;
+    this.tcpPeerIp.fill(0);
+    this.tcpPeerPort = 0;
+    this.tcpConnected = false;
+    this.tcpTxTargetLen = 0;
+    this.tcpTxWordCursor = 0;
+    this.tcpTxStaging.fill(0);
+    this.tcpTxReadyPayload = null;
+    this.tcpRxQueue.length = 0;
+    this.tcpRxWordCursor = 0;
+    this.linkUp = true;
+    this.txTargetLen = 0;
+    this.txWordCursor = 0;
+    this.txStaging.fill(0);
+    this.txFifo.length = 0;
+    this.rxFifo.length = 0;
+    this.rxWordCursor = 0;
+    this.txDrainReadyCycle = null;
+    this.lastCycle = 0;
+  }
+
+  setLinkUp(up: boolean): void {
+    if (this.linkUp === up) return;
+    this.linkUp = up;
+    if (!up && this.tcpConnected) {
+      this.closeTcpSocket(this.lastCycle);
+    }
+    this.isr = (this.isr | PLC0_ISR_LINK_IF) >>> 0;
+    if ((this.ier & PLC0_IER_LINK_IE) !== 0) {
+      this.onIrqActive?.();
+    }
+  }
+
+  setCycleCount(cycles: number): void {
+    this.lastCycle = cycles;
+    while (
+      this.txFifo.length > 0 &&
+      (this.cr & PLC0_CR_EN) !== 0 &&
+      this.txDrainReadyCycle !== null &&
+      cycles >= this.txDrainReadyCycle
+    ) {
+      const frame = this.txFifo.shift()!;
+      if ((this.cr & PLC0_CR_LOOPBACK) !== 0) {
+        this.enqueueRxFrame(frame, cycles);
+      } else {
+        this.onTxFrame?.(frame, cycles);
+      }
+      if (this.txFifo.length > 0) {
+        this.txDrainReadyCycle += PLC0_TX_FRAME_CYCLES;
+      } else {
+        this.txDrainReadyCycle = null;
+        this.isr = (this.isr | PLC0_ISR_L2_TXIF) >>> 0;
+        if ((this.ier & PLC0_IER_L2_TXIE) !== 0) {
+          this.onIrqActive?.();
+        }
+      }
+    }
+  }
+
+  enqueueRxFrame(frame: Plc0Frame, cycle: number): boolean {
+    if ((this.cr & PLC0_CR_EN) === 0 || this.rxFifo.length >= PLC0_RX_FIFO_CAPACITY) {
+      return false;
+    }
+    if (frame.data.length < PLC0_MIN_FRAME_LEN || frame.data.length > PLC0_MAX_FRAME_LEN) {
+      return false;
+    }
+    const copy: Plc0Frame = {
+      data: new Uint8Array(frame.data),
+    };
+    this.rxFifo.push(copy);
+    this.onRxFrame?.(copy, cycle);
+    this.isr = (this.isr | PLC0_ISR_L2_RXIF) >>> 0;
+    if ((this.ier & PLC0_IER_L2_RXIE) !== 0) {
+      this.onIrqActive?.();
+    }
+    return true;
+  }
+
+  enqueueTcpRxPayload(payload: Uint8Array): boolean {
+    if ((this.cr & PLC0_CR_EN) === 0 || !this.tcpConnected) {
+      return false;
+    }
+    if (payload.length === 0 || payload.length > PLC0_MAX_TCP_LEN) {
+      return false;
+    }
+    if (this.tcpRxQueue.length >= PLC0_RX_FIFO_CAPACITY) {
+      return false;
+    }
+    this.tcpRxQueue.push(new Uint8Array(payload));
+    return true;
+  }
+
+  private closeTcpSocket(cycle: number): void {
+    const wasConnected = this.tcpConnected;
+    this.tcpConnected = false;
+    this.tcpTxTargetLen = 0;
+    this.tcpTxWordCursor = 0;
+    this.tcpTxReadyPayload = null;
+    this.tcpRxQueue.length = 0;
+    this.tcpRxWordCursor = 0;
+    if (wasConnected) {
+      this.onTcpClose?.(cycle);
+    }
+  }
+
+  private computeSr(): number {
+    let sr = 0;
+    if (this.rxFifo.length > 0) {
+      sr |= PLC0_SR_L2_RXNE;
+    }
+    if ((this.cr & PLC0_CR_EN) !== 0 && this.linkUp) {
+      sr |= PLC0_SR_LINK_UP;
+    }
+    if ((this.cr & PLC0_CR_EN) !== 0 && this.linkUp && this.tcpConnected) {
+      sr |= PLC0_SR_TCP_CONN;
+    }
+    if (this.tcpRxQueue.length > 0) {
+      sr |= PLC0_SR_TCP_RXNE;
+    }
+    if (this.txFifo.length === 0) {
+      sr |= PLC0_SR_L2_TX_EMPTY;
+    }
+    if (this.txFifo.length >= PLC0_TX_FIFO_CAPACITY) {
+      sr |= PLC0_SR_L2_TX_FULL;
+    }
+    return sr >>> 0;
+  }
+
+  private readWordFromQueue<T>(
+    queue: T[],
+    cursor: number,
+    getBytes: (item: T) => Uint8Array,
+  ): { word: number; nextCursor: number } {
+    const head = queue[0];
+    if (!head) {
+      return { word: 0, nextCursor: cursor };
+    }
+    const bytes = getBytes(head);
+    const byteBase = cursor * 4;
+    const b0 = bytes[byteBase] ?? 0;
+    const b1 = bytes[byteBase + 1] ?? 0;
+    const b2 = bytes[byteBase + 2] ?? 0;
+    const b3 = bytes[byteBase + 3] ?? 0;
+    const word = (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)) >>> 0;
+    const nextCursor = cursor + 1;
+    if (nextCursor * 4 >= bytes.length) {
+      queue.shift();
+      return { word, nextCursor: 0 };
+    }
+    return { word, nextCursor };
+  }
+
+  private writeWordToStaging(staging: Uint8Array, wordCursor: number, targetLen: number, uval: number): number {
+    const byteBase = wordCursor * 4;
+    if (byteBase < targetLen) {
+      staging[byteBase] = uval & 0xff;
+      if (byteBase + 1 < targetLen) staging[byteBase + 1] = (uval >>> 8) & 0xff;
+      if (byteBase + 2 < targetLen) staging[byteBase + 2] = (uval >>> 16) & 0xff;
+      if (byteBase + 3 < targetLen) staging[byteBase + 3] = (uval >>> 24) & 0xff;
+    }
+    return wordCursor + 1;
+  }
+
+  private readTcpRxWord(): number {
+    const res = this.readWordFromQueue(this.tcpRxQueue, this.tcpRxWordCursor, (item) => item);
+    this.tcpRxWordCursor = res.nextCursor;
+    return res.word;
+  }
+
+  private readRxWord(): number {
+    const res = this.readWordFromQueue(this.rxFifo, this.rxWordCursor, (item) => item.data);
+    this.rxWordCursor = res.nextCursor;
+    return res.word;
+  }
+
+  getRegisterSnapshot(): Plc0RegisterSnapshot {
+    return {
+      cr: this.cr >>> 0,
+      sr: this.computeSr(),
+      ier: this.ier >>> 0,
+      isr: this.isr >>> 0,
+      macLo: this.macLo >>> 0,
+      macHi: this.macHi >>> 0,
+      txLen: this.txTargetLen >>> 0,
+      rxLen: (this.rxFifo.length > 0 ? this.rxFifo[0]!.data.length : 0) >>> 0,
+      nmk0: this.nmk[0]! >>> 0,
+      nmk1: this.nmk[1]! >>> 0,
+      nmk2: this.nmk[2]! >>> 0,
+      nmk3: this.nmk[3]! >>> 0,
+      nid0: this.nid[0]! >>> 0,
+      nid1: this.nid[1]! >>> 0,
+      tcpPeerIp: [
+        this.tcpPeerIp[0]! >>> 0,
+        this.tcpPeerIp[1]! >>> 0,
+        this.tcpPeerIp[2]! >>> 0,
+        this.tcpPeerIp[3]! >>> 0,
+      ],
+      tcpPeerPort: this.tcpPeerPort >>> 0,
+      tcpConnected: this.tcpConnected,
+      tcpTxLen: this.tcpTxTargetLen >>> 0,
+      tcpRxLen: (this.tcpRxQueue.length > 0 ? this.tcpRxQueue[0]!.length : 0) >>> 0,
+    };
+  }
+
+  read(offset: number): MmioReadResult {
+    switch (offset) {
+      case PLC0_CR_OFFSET:
+        return { ok: true, value: this.cr >>> 0 };
+      case PLC0_SR_OFFSET:
+        return { ok: true, value: this.computeSr() };
+      case PLC0_IER_OFFSET:
+        return { ok: true, value: this.ier >>> 0 };
+      case PLC0_ISR_OFFSET:
+        return { ok: true, value: this.isr >>> 0 };
+      case PLC0_MAC_LO_OFFSET:
+        return { ok: true, value: this.macLo >>> 0 };
+      case PLC0_MAC_HI_OFFSET:
+        return { ok: true, value: this.macHi >>> 0 };
+      case PLC0_TX_LEN_OFFSET:
+        return { ok: true, value: this.txTargetLen >>> 0 };
+      case PLC0_TX_FIFO_OFFSET:
+        return { ok: true, value: 0 };
+      case PLC0_RX_LEN_OFFSET:
+        return { ok: true, value: (this.rxFifo.length > 0 ? this.rxFifo[0]!.data.length : 0) >>> 0 };
+      case PLC0_RX_FIFO_OFFSET:
+        return { ok: true, value: this.readRxWord() };
+      case PLC0_NID0_OFFSET:
+        return { ok: true, value: this.nid[0]! >>> 0 };
+      case PLC0_NID1_OFFSET:
+        return { ok: true, value: this.nid[1]! >>> 0 };
+      case PLC0_TCP_CMD_OFFSET:
+        return { ok: true, value: this.tcpCmd >>> 0 };
+      case PLC0_TCP_PEER_PORT_OFFSET:
+        return { ok: true, value: this.tcpPeerPort >>> 0 };
+      case PLC0_TCP_TX_LEN_OFFSET:
+        return { ok: true, value: this.tcpTxTargetLen >>> 0 };
+      case PLC0_TCP_TX_FIFO_OFFSET:
+        return { ok: true, value: 0 };
+      case PLC0_TCP_RX_LEN_OFFSET:
+        return { ok: true, value: (this.tcpRxQueue.length > 0 ? this.tcpRxQueue[0]!.length : 0) >>> 0 };
+      case PLC0_TCP_RX_FIFO_OFFSET:
+        return { ok: true, value: this.readTcpRxWord() };
+      default:
+        if (offset >= PLC0_NMK0_OFFSET && offset <= PLC0_NMK3_OFFSET && (offset - PLC0_NMK0_OFFSET) % 4 === 0) {
+          return { ok: true, value: this.nmk[(offset - PLC0_NMK0_OFFSET) >>> 2]! >>> 0 };
+        }
+        if (
+          offset >= PLC0_TCP_PEER_IP0_OFFSET &&
+          offset <= PLC0_TCP_PEER_IP3_OFFSET &&
+          (offset - PLC0_TCP_PEER_IP0_OFFSET) % 4 === 0
+        ) {
+          return { ok: true, value: this.tcpPeerIp[(offset - PLC0_TCP_PEER_IP0_OFFSET) >>> 2]! >>> 0 };
+        }
+        return { ok: false, value: 0 };
+    }
+  }
+
+  write(offset: number, value: number): boolean {
+    const uval = value >>> 0;
+    switch (offset) {
+      case PLC0_CR_OFFSET: {
+        const wasEnabled = (this.cr & PLC0_CR_EN) !== 0;
+        this.cr = uval;
+        const isEnabled = (this.cr & PLC0_CR_EN) !== 0;
+        if (wasEnabled && !isEnabled) {
+          this.txTargetLen = 0;
+          this.txWordCursor = 0;
+          this.txFifo.length = 0;
+          this.rxFifo.length = 0;
+          this.rxWordCursor = 0;
+          this.txDrainReadyCycle = null;
+          this.closeTcpSocket(this.lastCycle);
+        }
+        return true;
+      }
+      case PLC0_SR_OFFSET:
+        return true;
+      case PLC0_IER_OFFSET:
+        this.ier = uval & (PLC0_IER_L2_RXIE | PLC0_IER_L2_TXIE | PLC0_IER_LINK_IE);
+        return true;
+      case PLC0_ISR_OFFSET:
+        this.isr = (this.isr & ~uval) >>> 0;
+        return true;
+      case PLC0_MAC_LO_OFFSET:
+        this.macLo = uval;
+        return true;
+      case PLC0_MAC_HI_OFFSET:
+        this.macHi = uval & 0xffff;
+        return true;
+      case PLC0_TX_LEN_OFFSET:
+        if (uval >= PLC0_MIN_FRAME_LEN && uval <= PLC0_MAX_FRAME_LEN) {
+          this.txTargetLen = uval;
+          this.txWordCursor = 0;
+          this.txStaging.fill(0);
+        } else {
+          this.txTargetLen = 0;
+          this.txWordCursor = 0;
+        }
+        return true;
+      case PLC0_TX_FIFO_OFFSET: {
+        if (this.txTargetLen < PLC0_MIN_FRAME_LEN || this.txTargetLen > PLC0_MAX_FRAME_LEN) {
+          return true;
+        }
+        this.txWordCursor = this.writeWordToStaging(this.txStaging, this.txWordCursor, this.txTargetLen, uval);
+        if (this.txWordCursor * 4 >= this.txTargetLen) {
+          if ((this.cr & PLC0_CR_EN) !== 0 && this.txFifo.length < PLC0_TX_FIFO_CAPACITY) {
+            this.txFifo.push({
+              data: this.txStaging.slice(0, this.txTargetLen),
+            });
+            if (this.txDrainReadyCycle === null) {
+              this.txDrainReadyCycle = this.lastCycle + PLC0_TX_FRAME_CYCLES;
+            }
+          }
+          this.txTargetLen = 0;
+          this.txWordCursor = 0;
+        }
+        return true;
+      }
+      case PLC0_RX_LEN_OFFSET:
+        if (this.rxFifo.length > 0) {
+          this.rxFifo.shift();
+          this.rxWordCursor = 0;
+        }
+        return true;
+      case PLC0_RX_FIFO_OFFSET:
+        return true;
+      case PLC0_NID0_OFFSET:
+        this.nid[0] = uval;
+        return true;
+      case PLC0_NID1_OFFSET:
+        this.nid[1] = uval & 0x00ffffff;
+        return true;
+      case PLC0_TCP_CMD_OFFSET:
+        this.tcpCmd = uval;
+        if (uval === PLC0_TCP_CMD_CONNECT) {
+          if ((this.cr & PLC0_CR_EN) !== 0 && this.linkUp && this.tcpPeerPort > 0) {
+            const accepted = this.onTcpConnect?.(Array.from(this.tcpPeerIp), this.tcpPeerPort, this.lastCycle);
+            if (accepted !== false) {
+              this.tcpConnected = true;
+            }
+          }
+        } else if (uval === PLC0_TCP_CMD_SEND) {
+          if ((this.cr & PLC0_CR_EN) !== 0 && this.linkUp && this.tcpConnected && this.tcpTxReadyPayload) {
+            const payload = this.tcpTxReadyPayload;
+            this.tcpTxReadyPayload = null;
+            this.tcpTxTargetLen = 0;
+            this.tcpTxWordCursor = 0;
+            this.onTcpTxPayload?.(payload, this.lastCycle);
+          }
+        } else if (uval === PLC0_TCP_CMD_CLOSE) {
+          this.closeTcpSocket(this.lastCycle);
+        }
+        return true;
+      case PLC0_TCP_PEER_PORT_OFFSET:
+        this.tcpPeerPort = uval & 0xffff;
+        return true;
+      case PLC0_TCP_TX_LEN_OFFSET:
+        if (uval >= 1 && uval <= PLC0_MAX_TCP_LEN) {
+          this.tcpTxTargetLen = uval;
+          this.tcpTxWordCursor = 0;
+          this.tcpTxStaging.fill(0);
+          this.tcpTxReadyPayload = null;
+        } else {
+          this.tcpTxTargetLen = 0;
+          this.tcpTxWordCursor = 0;
+          this.tcpTxReadyPayload = null;
+        }
+        return true;
+      case PLC0_TCP_TX_FIFO_OFFSET: {
+        if (this.tcpTxTargetLen < 1 || this.tcpTxTargetLen > PLC0_MAX_TCP_LEN) {
+          return true;
+        }
+        this.tcpTxWordCursor = this.writeWordToStaging(
+          this.tcpTxStaging,
+          this.tcpTxWordCursor,
+          this.tcpTxTargetLen,
+          uval,
+        );
+        if (this.tcpTxWordCursor * 4 >= this.tcpTxTargetLen) {
+          this.tcpTxReadyPayload = this.tcpTxStaging.slice(0, this.tcpTxTargetLen);
+        }
+        return true;
+      }
+      case PLC0_TCP_RX_LEN_OFFSET:
+        if (this.tcpRxQueue.length > 0) {
+          this.tcpRxQueue.shift();
+          this.tcpRxWordCursor = 0;
+        }
+        return true;
+      case PLC0_TCP_RX_FIFO_OFFSET:
+        return true;
+      default:
+        if (offset >= PLC0_NMK0_OFFSET && offset <= PLC0_NMK3_OFFSET && (offset - PLC0_NMK0_OFFSET) % 4 === 0) {
+          this.nmk[(offset - PLC0_NMK0_OFFSET) >>> 2] = uval;
+          return true;
+        }
+        if (
+          offset >= PLC0_TCP_PEER_IP0_OFFSET &&
+          offset <= PLC0_TCP_PEER_IP3_OFFSET &&
+          (offset - PLC0_TCP_PEER_IP0_OFFSET) % 4 === 0
+        ) {
+          this.tcpPeerIp[(offset - PLC0_TCP_PEER_IP0_OFFSET) >>> 2] = uval;
+          return true;
+        }
+        return false;
+    }
+  }
+}
+
 export class PeripheralBus {
   private readonly sys = new SysPeripheral();
   private readonly gpio = new GpioPeripheral();
@@ -1017,6 +2035,8 @@ export class PeripheralBus {
   private readonly tim0 = new Tim0Peripheral();
   private readonly exti = new ExtiPeripheral();
   private readonly wdt = new WdtPeripheral();
+  private readonly can0 = new Can0Peripheral();
+  private readonly plc0 = new Plc0Peripheral();
   private onGpioWrite?: () => void;
   private onWatchdogTimeout?: () => void;
   private onContactorStateChange?: () => void;
@@ -1032,6 +2052,14 @@ export class PeripheralBus {
   private contactorTargetClosed = false;
   private contactorTransitionDoneCycle = 0;
   private relayWelded = false;
+  private evccInletMode = false;
+  private evseCpPwmDutyPermille: number | null = null;
+  private evseCpPwmPeriodCycles = 10_000;
+  private inletLocked = false;
+  private inletLockTransitionActive = false;
+  private inletLockTarget = false;
+  private inletLockTransitionDoneCycle = 0;
+  private inletLockStall = false;
 
   constructor() {
     this.adc0.setCpVoltageProvider(() => this.getCpVoltageMv());
@@ -1041,6 +2069,8 @@ export class PeripheralBus {
     this.tim0.setOnTrgo((cycle) => this.adc0.triggerFromTim0(cycle));
     this.exti.setOnIrqActive(() => this.irqCtrl.raiseIrq(IRQ_NUM_EXTI));
     this.wdt.setOnTimeout(() => this.onWatchdogTimeout?.());
+    this.can0.setOnIrqActive(() => this.irqCtrl.raiseIrq(IRQ_NUM_CAN0));
+    this.plc0.setOnIrqActive(() => this.irqCtrl.raiseIrq(IRQ_NUM_PLC0));
   }
 
   private notifyIfCpChanged(cycle: number): void {
@@ -1076,6 +2106,10 @@ export class PeripheralBus {
   }
 
   private scheduleContactorFromCoil(currentCycle: number): void {
+    if (this.evccInletMode) {
+      this.scheduleInletLockFromCmd(currentCycle);
+      return;
+    }
     const coilOn = this.gpio.isOutputPinHigh(PIN_CONTACTOR_COIL);
     if (this.contactorTransitionActive) {
       if (coilOn === this.contactorMainClosed) {
@@ -1093,7 +2127,30 @@ export class PeripheralBus {
     }
   }
 
+  private scheduleInletLockFromCmd(currentCycle: number): void {
+    const cmdOn = this.gpio.isOutputPinHigh(PIN_INLET_LOCK_CMD);
+    if (this.inletLockTransitionActive) {
+      if (cmdOn === this.inletLocked && !this.inletLockStall) {
+        this.inletLockTransitionActive = false;
+      } else if (cmdOn !== this.inletLockTarget) {
+        this.inletLockTarget = cmdOn;
+        this.inletLockTransitionDoneCycle = Math.max(0, currentCycle) + INLET_LOCK_DELAY_CYCLES;
+      }
+      return;
+    }
+    if (cmdOn !== this.inletLocked || (cmdOn && this.inletLockStall)) {
+      this.inletLockTarget = cmdOn;
+      this.inletLockTransitionActive = true;
+      this.inletLockTransitionDoneCycle = Math.max(0, currentCycle) + INLET_LOCK_DELAY_CYCLES;
+    }
+  }
+
   private applyEffectiveAux(): void {
+    if (this.evccInletMode) {
+      const fbOn = this.inletLockStall ? false : this.inletLocked;
+      this.gpio.setExternalPin(PIN_INLET_LOCK_FB, fbOn);
+      return;
+    }
     const auxOn = this.relayWelded ? true : this.contactorMainClosed;
     this.gpio.setExternalPin(PIN_CONTACTOR_AUX, auxOn);
   }
@@ -1106,6 +2163,8 @@ export class PeripheralBus {
     this.tim0.reset();
     this.exti.reset();
     this.wdt.reset(wdtCycle);
+    this.can0.reset();
+    this.plc0.reset();
   }
 
   reset(): void {
@@ -1119,6 +2178,11 @@ export class PeripheralBus {
     this.contactorTargetClosed = false;
     this.contactorTransitionDoneCycle = 0;
     this.relayWelded = false;
+    this.inletLocked = false;
+    this.inletLockTransitionActive = false;
+    this.inletLockTarget = false;
+    this.inletLockTransitionDoneCycle = 0;
+    this.inletLockStall = false;
     this.lastNotifiedCpMv = this.getCpVoltageMv();
   }
 
@@ -1149,13 +2213,63 @@ export class PeripheralBus {
     this.tim0.setCycleCount(cycles);
     this.adc0.setCycleCount(cycles);
     this.wdt.setCycleCount(cycles);
+    this.can0.setCycleCount(cycles);
+    this.plc0.setCycleCount(cycles);
     if (this.contactorTransitionActive && cycles >= this.contactorTransitionDoneCycle) {
       this.contactorTransitionActive = false;
       this.contactorMainClosed = this.contactorTargetClosed;
       this.applyEffectiveAux();
       this.onContactorStateChange?.();
     }
+    if (this.inletLockTransitionActive && cycles >= this.inletLockTransitionDoneCycle) {
+      this.inletLockTransitionActive = false;
+      this.inletLocked = this.inletLockStall ? false : this.inletLockTarget;
+      this.applyEffectiveAux();
+      this.onContactorStateChange?.();
+    }
     this.notifyIfCpChanged(cycles);
+  }
+
+  setEvccInletMode(enabled: boolean): void {
+    this.evccInletMode = enabled;
+    if (enabled) {
+      this.applyEffectiveAux();
+      this.notifyIfCpChanged(Math.max(0, this.lastCycleCount));
+    }
+  }
+
+  isEvccInletMode(): boolean {
+    return this.evccInletMode;
+  }
+
+  setEvseCpPwmDutyPermille(dutyPermille: number | null, periodCycles = 10_000): void {
+    this.evseCpPwmDutyPermille = dutyPermille;
+    this.evseCpPwmPeriodCycles = Math.max(1, Math.round(periodCycles));
+    this.tim0.setExternalCpPwmDutyPermille(dutyPermille, this.evseCpPwmPeriodCycles);
+    this.notifyIfCpChanged(Math.max(0, this.lastCycleCount));
+  }
+
+  getEvseCpPwmDutyPermille(): number | null {
+    return this.evseCpPwmDutyPermille;
+  }
+
+  setInletLockStall(stalled: boolean): void {
+    this.inletLockStall = stalled;
+    if (stalled) {
+      this.inletLocked = false;
+    }
+    if (this.evccInletMode) {
+      this.applyEffectiveAux();
+      this.onContactorStateChange?.();
+    }
+  }
+
+  isInletLockStalled(): boolean {
+    return this.inletLockStall;
+  }
+
+  isInletLocked(): boolean {
+    return this.inletLocked;
   }
 
   setAuxInput(on: boolean): void {
@@ -1232,6 +2346,26 @@ export class PeripheralBus {
     if (this.isCpGlitchActive()) {
       return this.glitchMv;
     }
+    if (this.evccInletMode && (this.tim0.getRegisterSnapshot().cr & TIM0_CR_PWM_EN) === 0) {
+      let highMv = this.adc0.getCpVoltageMv();
+      if (highMv === 9000 && this.gpio.isOutputPinHigh(PIN_S2_SWITCH)) {
+        highMv = 6000;
+      }
+      if (highMv <= 0) {
+        return highMv;
+      }
+      const duty = this.evseCpPwmDutyPermille;
+      if (duty === null || duty >= 1000) {
+        return highMv;
+      }
+      if (duty <= 0) {
+        return CP_LOW_VOLTAGE_MV;
+      }
+      const pos = Math.max(0, this.lastCycleCount) % this.evseCpPwmPeriodCycles;
+      const highCycles = Math.round((this.evseCpPwmPeriodCycles * duty) / 1000);
+      const lowMv = this.diodeShort ? highMv : CP_LOW_VOLTAGE_MV;
+      return pos < highCycles ? highMv : lowMv;
+    }
     return this.tim0.getEffectiveCpVoltageMv(this.adc0.getCpVoltageMv(), this.diodeShort);
   }
 
@@ -1279,6 +2413,62 @@ export class PeripheralBus {
     return this.wdt.getRegisterSnapshot();
   }
 
+  injectCanRxFrame(frame: CanFdFrame): boolean {
+    return this.can0.enqueueRxFrame(frame, Math.max(0, this.lastCycleCount));
+  }
+
+  setCanBusOff(busOff: boolean, errCnt = busOff ? 255 : 0): void {
+    this.can0.setBusOff(busOff, errCnt);
+  }
+
+  setOnCanTxFrame(cb?: (frame: CanFdFrame, cycle: number) => void): void {
+    this.can0.setOnTxFrame(cb);
+  }
+
+  setOnCanRxFrame(cb?: (frame: CanFdFrame, cycle: number) => void): void {
+    this.can0.setOnRxFrame(cb);
+  }
+
+  getCan0Registers(): Can0RegisterSnapshot {
+    return this.can0.getRegisterSnapshot();
+  }
+
+  injectPlcRxFrame(frame: Plc0Frame): boolean {
+    return this.plc0.enqueueRxFrame(frame, Math.max(0, this.lastCycleCount));
+  }
+
+  setPlcLinkUp(up: boolean): void {
+    this.plc0.setLinkUp(up);
+  }
+
+  setOnPlcTxFrame(cb?: (frame: Plc0Frame, cycle: number) => void): void {
+    this.plc0.setOnTxFrame(cb);
+  }
+
+  setOnPlcRxFrame(cb?: (frame: Plc0Frame, cycle: number) => void): void {
+    this.plc0.setOnRxFrame(cb);
+  }
+
+  injectPlcTcpRxPayload(payload: Uint8Array): boolean {
+    return this.plc0.enqueueTcpRxPayload(payload);
+  }
+
+  setOnPlcTcpConnect(cb?: (peerIp: readonly number[], peerPort: number, cycle: number) => boolean | void): void {
+    this.plc0.setOnTcpConnect(cb);
+  }
+
+  setOnPlcTcpTxPayload(cb?: (payload: Uint8Array, cycle: number) => void): void {
+    this.plc0.setOnTcpTxPayload(cb);
+  }
+
+  setOnPlcTcpClose(cb?: (cycle: number) => void): void {
+    this.plc0.setOnTcpClose(cb);
+  }
+
+  getPlc0Registers(): Plc0RegisterSnapshot {
+    return this.plc0.getRegisterSnapshot();
+  }
+
   getTim0Registers(): {
     cr: number;
     psc: number;
@@ -1287,6 +2477,9 @@ export class PeripheralBus {
     sr: number;
     ier: number;
     cnt: number;
+    icPeriod: number;
+    icHigh: number;
+    icSr: number;
   } {
     return this.tim0.getRegisterSnapshot();
   }
@@ -1294,6 +2487,10 @@ export class PeripheralBus {
   getTestbedPins(): {
     contactorCoilOn: boolean;
     contactorClosed: boolean;
+    s2SwitchOn: boolean;
+    inletLockCmdOn: boolean;
+    inletLocked: boolean;
+    inletLockStalled: boolean;
     statusLedOn: boolean;
     faultLedOn: boolean;
     auxInputOn: boolean;
@@ -1302,6 +2499,10 @@ export class PeripheralBus {
     return {
       contactorCoilOn: this.gpio.isOutputPinHigh(PIN_CONTACTOR_COIL),
       contactorClosed: this.contactorMainClosed,
+      s2SwitchOn: this.gpio.isOutputPinHigh(PIN_S2_SWITCH),
+      inletLockCmdOn: this.gpio.isOutputPinHigh(PIN_INLET_LOCK_CMD),
+      inletLocked: this.inletLocked,
+      inletLockStalled: this.inletLockStall,
       statusLedOn: this.gpio.isOutputPinHigh(PIN_STATUS_LED),
       faultLedOn: this.gpio.isOutputPinHigh(PIN_FAULT_LED),
       auxInputOn: this.gpio.isExternalPinHigh(PIN_CONTACTOR_AUX),
@@ -1334,6 +2535,12 @@ export class PeripheralBus {
     }
     if (uaddr >= WDT_BASE && uaddr < WDT_BASE + PERIPHERAL_WINDOW_SIZE) {
       return { device: this.wdt, offset: uaddr - WDT_BASE };
+    }
+    if (uaddr >= CAN0_BASE && uaddr < CAN0_BASE + PERIPHERAL_WINDOW_SIZE) {
+      return { device: this.can0, offset: uaddr - CAN0_BASE };
+    }
+    if (uaddr >= PLC0_BASE && uaddr < PLC0_BASE + PERIPHERAL_WINDOW_SIZE) {
+      return { device: this.plc0, offset: uaddr - PLC0_BASE };
     }
     return null;
   }

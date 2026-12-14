@@ -27,10 +27,10 @@ export interface OscilloscopePanelProps {
 }
 
 const DIGITAL_CHANNELS = [
-  { id: 'coil', label: 'CONTACTOR_COIL', mask: SCOPE_CH_COIL, color: '#38bdf8' },
+  { id: 'coil', label: 'S2_SWITCH', mask: SCOPE_CH_COIL, color: '#38bdf8' },
   { id: 'status', label: 'STATUS_LED', mask: SCOPE_CH_STATUS, color: '#4ade80' },
   { id: 'fault', label: 'FAULT_LED', mask: SCOPE_CH_FAULT, color: '#f87171' },
-  { id: 'aux', label: 'CONTACTOR_AUX', mask: SCOPE_CH_AUX, color: '#fbbf24' },
+  { id: 'aux', label: 'INLET_LOCK_FB', mask: SCOPE_CH_AUX, color: '#fbbf24' },
 ] as const;
 
 const UART_TX_CHANNEL = {

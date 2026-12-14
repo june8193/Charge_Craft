@@ -8,7 +8,7 @@ export interface ViewportSize {
 export type WorkbenchMode = 'lab' | 'build_pipeline' | 'tech_tree';
 
 export type LeftSidebarView = 'explorer' | 'search' | 'briefing' | 'docs';
-export type BottomPanelTab = 'scope' | 'diag' | 'watch' | 'raw' | 'preprocessed' | 'uart0';
+export type BottomPanelTab = 'scope' | 'diag' | 'watch' | 'raw' | 'preprocessed' | 'uart0' | 'canfd' | 'plc-v2g';
 export type EditorDocTab = 'datasheet' | 'iec61851' | 'c_build' | 'concepts';
 
 export type EditorTabKind =

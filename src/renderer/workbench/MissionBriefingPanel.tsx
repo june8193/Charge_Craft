@@ -18,6 +18,8 @@ const MANUAL_SHORTCUT_LABELS: Readonly<Record<string, string>> = {
   'mcu-tim0': 'TIM0 데이터시트 바로가기',
   'mcu-exti': 'EXTI 데이터시트 바로가기',
   'mcu-wdt': 'WDT 데이터시트 바로가기',
+  'can-dbc-matrix': 'CAN-FD DBC 규격서 바로가기',
+  'c-packed-unaligned-guide': '구조체 패킹·정렬 가이드 바로가기',
   'c-bitwise': '비트 연산 가이드 바로가기',
   'c-header-guards': '헤더 가드 가이드 바로가기',
   'c-hal-headers': '분할 컴파일·링킹 가이드 바로가기',

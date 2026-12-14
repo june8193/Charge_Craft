@@ -27,7 +27,7 @@ import {
   cloneSourceFiles,
   createSeededWorkspaceVfs,
   isBinaryArtifact,
-  isValidSaveManifestV4,
+  isValidSaveManifestV5,
   normalizeManifestDockedLayout,
   validateSchemaVersion,
   validateSingleSegmentId,
@@ -36,7 +36,7 @@ import {
   type MilestoneSnapshotRecord,
   type SaveIndex,
   type SaveIndexEntry,
-  type SaveManifestV4,
+  type SaveManifestV5,
   type SaveSummary,
   type StageProgressEntry,
 } from './SaveSchema';
@@ -61,7 +61,9 @@ export {
   type SaveHealthStatus,
   type SaveIndex,
   type SaveIndexEntry,
+  type SaveManifest,
   type SaveManifestV4,
+  type SaveManifestV5,
   type SaveSummary,
 } from './SaveSchema';
 
@@ -88,7 +90,7 @@ export interface LoadSaveOptions {
 }
 
 export interface LoadedSaveV4 {
-  manifest: SaveManifestV4;
+  manifest: SaveManifestV5;
   vfs: WorkspaceVfs;
   layout: DockedWorkbenchLayout;
   stageProgress: Record<string, StageProgressEntry>;
@@ -128,7 +130,7 @@ type ClassifiedManifest =
   | { kind: 'corrupt'; name?: string; schemaVersion?: number; error: string }
   | { kind: 'future_version'; name?: string; schemaVersion: number; error: string }
   | { kind: 'legacy'; schemaVersion: number; parsed: Record<string, unknown>; name?: string }
-  | { kind: 'v4'; manifest: SaveManifestV4 };
+  | { kind: 'v5'; manifest: SaveManifestV5 };
 
 let backupSeq = 0;
 let saveIdSeq = 0;
@@ -181,7 +183,7 @@ function findLatestCertId(
   return latest?.certId;
 }
 
-function buildIndexEntry(manifest: SaveManifestV4): SaveIndexEntry {
+function buildIndexEntry(manifest: SaveManifestV5): SaveIndexEntry {
   const latestCertId = findLatestCertId(manifest.milestoneSnapshots);
   return {
     id: manifest.id,
@@ -237,7 +239,7 @@ function classifySaveManifestRaw(saveId: string, raw: string | null): Classified
     return { kind: 'legacy', schemaVersion, parsed: record, name };
   }
 
-  if (!isValidSaveManifestV4(parsed)) {
+  if (!isValidSaveManifestV5(parsed)) {
     return {
       kind: 'corrupt',
       name,
@@ -246,7 +248,7 @@ function classifySaveManifestRaw(saveId: string, raw: string | null): Classified
     };
   }
 
-  return { kind: 'v4', manifest: parsed };
+  return { kind: 'v5', manifest: parsed };
 }
 
 function assertNotQuarantined(
@@ -390,7 +392,7 @@ export class SaveDirectoryStore {
   }
 
   private async upsertIndexEntry(
-    manifest: SaveManifestV4,
+    manifest: SaveManifestV5,
     updateLastActive: boolean,
   ): Promise<void> {
     const index = await this.readIndex();
@@ -405,18 +407,21 @@ export class SaveDirectoryStore {
     saveId: string,
     bundle: MigratedSaveBundle & { circuitFiles?: Record<string, string> },
     updateLastActive: boolean,
-  ): Promise<SaveManifestV4> {
+    preserveDirectoryAssets = false,
+  ): Promise<SaveManifestV5> {
     const id = validateSingleSegmentId(saveId, 'saveId');
-    await this.syncFilesDirectory(saveFilesPrefix(id), bundle.playerFiles);
+    if (!preserveDirectoryAssets) {
+      await this.syncFilesDirectory(saveFilesPrefix(id), bundle.playerFiles);
 
-    for (const [certId, files] of Object.entries(bundle.snapshotFiles)) {
-      const safeCertId = validateSingleSegmentId(certId, 'certId');
-      const fullPrefix = `${saveRootPrefix(id)}/snapshots/${safeCertId}/files`;
-      await this.syncFilesDirectory(fullPrefix, files);
-    }
+      for (const [certId, files] of Object.entries(bundle.snapshotFiles)) {
+        const safeCertId = validateSingleSegmentId(certId, 'certId');
+        const fullPrefix = `${saveRootPrefix(id)}/snapshots/${safeCertId}/files`;
+        await this.syncFilesDirectory(fullPrefix, files);
+      }
 
-    if (bundle.circuitFiles) {
-      await this.syncTextEntries(saveCircuitsPrefix(id), Object.entries(bundle.circuitFiles));
+      if (bundle.circuitFiles) {
+        await this.syncTextEntries(saveCircuitsPrefix(id), Object.entries(bundle.circuitFiles));
+      }
     }
 
     await this.storage.writeTextAtomic(
@@ -462,7 +467,7 @@ export class SaveDirectoryStore {
     };
   }
 
-  async saveSave(saveId: string, input: SaveWorkspaceV4Input): Promise<SaveManifestV4> {
+  async saveSave(saveId: string, input: SaveWorkspaceV4Input): Promise<SaveManifestV5> {
     const id = validateSingleSegmentId(saveId, 'saveId');
     const now = input.updatedAt ?? new Date().toISOString();
     const existingRaw = await this.storage.readText(saveManifestKey(id));
@@ -470,7 +475,7 @@ export class SaveDirectoryStore {
     assertNotQuarantined(id, existing);
 
     const existingCreatedAt =
-      existing.kind === 'v4' && typeof existing.manifest.createdAt === 'string'
+      existing.kind === 'v5' && typeof existing.manifest.createdAt === 'string'
         ? existing.manifest.createdAt
         : undefined;
 
@@ -498,7 +503,7 @@ export class SaveDirectoryStore {
         desiredSnapshotPrefixes.add(fullSnapshotFilesPrefix);
 
         const existingSnapEntry =
-          existing.kind === 'v4' ? existing.manifest.milestoneSnapshots?.[safeCertId] : undefined;
+          existing.kind === 'v5' ? existing.manifest.milestoneSnapshots?.[safeCertId] : undefined;
         const hasSnapshotFilesOnDisk =
           record.files.length === 0 ||
           existingSnapshotKeys.some((key) => key.startsWith(`${fullSnapshotFilesPrefix}/`));
@@ -535,9 +540,9 @@ export class SaveDirectoryStore {
     }
 
     const resolvedHardware =
-      input.hardware ?? (existing.kind === 'v4' ? existing.manifest.domains?.hardware : undefined);
+      input.hardware ?? (existing.kind === 'v5' ? existing.manifest.domains?.hardware : undefined);
 
-    const manifest: SaveManifestV4 = {
+    const manifest: SaveManifestV5 = {
       schemaVersion: CURRENT_SCHEMA_VERSION,
       id,
       name: input.name,
@@ -745,7 +750,7 @@ export class SaveDirectoryStore {
     }
     assertNotQuarantined(id, classified);
 
-    let manifest: SaveManifestV4;
+    let manifest: SaveManifestV5;
     if (classified.kind === 'legacy') {
       const backupId = createBackupId(`save-${id}-v${classified.schemaVersion}`);
       await this.storage.copyTree(saveRootPrefix(id), `${BACKUPS_ROOT_PREFIX}/${backupId}`);
@@ -757,7 +762,7 @@ export class SaveDirectoryStore {
         now: new Date().toISOString(),
         stageScenarioRevs: options.stageScenarioRevs,
       });
-      manifest = await this.writeMigratedBundle(id, bundle, false);
+      manifest = await this.writeMigratedBundle(id, bundle, false, classified.schemaVersion >= 4);
     } else {
       manifest = classified.manifest;
     }
@@ -842,7 +847,7 @@ export class SaveDirectoryStore {
     targetId: string,
     classified: Exclude<ClassifiedManifest, { kind: 'missing' | 'corrupt' | 'future_version' }>,
     options: { name: string; createdAt?: string; now: string },
-  ): Promise<SaveManifestV4> {
+  ): Promise<SaveManifestV5> {
     if (classified.kind === 'legacy') {
       const bundle = this.migrationRegistry.run(classified.parsed, {
         defaultViewport: DEFAULT_FALLBACK_VIEWPORT,
@@ -850,10 +855,10 @@ export class SaveDirectoryStore {
         saveName: options.name,
         now: options.now,
       });
-      return this.writeMigratedBundle(targetId, bundle, false);
+      return this.writeMigratedBundle(targetId, bundle, false, classified.schemaVersion >= 4);
     }
 
-    const manifest: SaveManifestV4 = {
+    const manifest: SaveManifestV5 = {
       ...classified.manifest,
       id: targetId,
       name: options.name,
@@ -897,7 +902,7 @@ export class SaveDirectoryStore {
     const { id, classified } = await this.readNonQuarantinedManifest(saveId);
 
     const sourceName =
-      classified.kind === 'v4'
+      classified.kind === 'v5'
         ? classified.manifest.name
         : classified.name ?? (await this.readIndex()).saves[id]?.name ?? id;
     const trimmedName = newName?.trim();
@@ -991,7 +996,7 @@ export class SaveDirectoryStore {
       const existing = classifySaveManifestRaw(targetId, existingRaw);
       assertNotQuarantined(targetId, existing);
       if (!fallbackName) {
-        if (existing.kind === 'v4') {
+        if (existing.kind === 'v5') {
           fallbackName = existing.manifest.name;
         } else if (existing.kind === 'legacy') {
           fallbackName = existing.name;

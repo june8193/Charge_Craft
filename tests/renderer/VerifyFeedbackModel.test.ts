@@ -235,9 +235,13 @@ describe('recommendNextStage', () => {
       '4-3': { status: 'cleared' },
       'ch4-cert': { status: 'cleared' },
       '5-1': { status: 'cleared' },
+      '5-2': { status: 'cleared' },
+      '5-3': { status: 'cleared' },
       'ch5-cert': { status: 'cleared' },
+      'ch8-cert': { status: 'cleared' },
     };
     expect(recommendNextStage('ch5-cert', progress, registry)).toBeNull();
+    expect(recommendNextStage('ch8-cert', progress, registry)).toBeNull();
   });
 
   it('falls back to unlocked bonus stage when all main stages are cleared and current is not ch5-cert', () => {
@@ -263,7 +267,20 @@ describe('recommendNextStage', () => {
       '4-3': { status: 'cleared' },
       'ch4-cert': { status: 'cleared' },
       '5-1': { status: 'cleared' },
+      '5-2': { status: 'cleared' },
+      '5-3': { status: 'cleared' },
       'ch5-cert': { status: 'cleared' },
+      '6-1': { status: 'cleared' },
+      '6-2': { status: 'cleared' },
+      '6-3': { status: 'cleared' },
+      'ch6-cert': { status: 'cleared' },
+      '7-1': { status: 'cleared' },
+      '7-2': { status: 'cleared' },
+      'ch7-cert': { status: 'cleared' },
+      '8-1': { status: 'cleared' },
+      '8-2': { status: 'cleared' },
+      '8-3': { status: 'cleared' },
+      'ch8-cert': { status: 'cleared' },
     };
     expect(recommendNextStage('2-2', progress, registry)?.id).toBe('b1');
 

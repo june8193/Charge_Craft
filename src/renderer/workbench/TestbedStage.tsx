@@ -9,6 +9,18 @@ import {
 import { TIM0_CR_DC_LOW, TIM0_CR_PWM_EN } from '../../core/simulation/MemoryMap';
 import { SIMULATION_SPEED_OPTIONS } from '../../core/simulation/SimulationProtocol';
 import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
+import {
+  createDefaultVehicleCanBusState,
+  type VehicleCanE2eFaultConfig,
+} from '../../core/simulation/VehicleCanBusModel';
+import {
+  createDefaultSeccSlacState,
+  type SeccSlacFaultConfig,
+} from '../../core/simulation/SeccSlacModel';
+import {
+  createDefaultSeccV2gState,
+  type SeccV2gFaultConfig,
+} from '../../core/simulation/SeccV2gModel';
 import { TestbedPcbBoard } from './TestbedPcbBoard';
 import { buildTestbedBoardViewModel } from './testbedBoardModel';
 import { VerifyRegressionBanner } from './VerifyRegressionBanner';
@@ -22,6 +34,32 @@ import {
   type VerifyFeedbackOutcome,
   type VerifyFeedbackState,
 } from './verifyFeedbackModel';
+
+const VCU_GEAR_LABELS = ['P', 'R', 'N', 'D'] as const;
+const BMS_RELAY_LABELS = ['OPEN', 'CLOSED', 'WELDED'] as const;
+const OBC_STATE_LABELS = ['OFF', 'READY', 'CHARGING', 'FAULT'] as const;
+const E2E_FAULT_CONTROLS: readonly {
+  key: 'corruptCrc' | 'freezeAc' | 'dropFrames';
+  label: string;
+  testId: string;
+}[] = [
+  { key: 'corruptCrc', label: 'E2E CRC Corrupt', testId: 'testbed-e2e-crc-toggle' },
+  { key: 'freezeAc', label: 'E2E AC Freeze', testId: 'testbed-e2e-ac-freeze-toggle' },
+  { key: 'dropFrames', label: 'E2E Frame Drop', testId: 'testbed-e2e-drop-toggle' },
+];
+const SLAC_FAULT_CONTROLS: readonly {
+  key: keyof SeccSlacFaultConfig;
+  label: string;
+  testId: string;
+}[] = [
+  { key: 'crosstalkEnabled', label: 'Crosstalk (48 dB Neighbor)', testId: 'testbed-slac-fault-crosstalk' },
+  { key: 'dropParmCnfOnce', label: 'Drop PARM.CNF Once', testId: 'testbed-slac-fault-drop-parm' },
+  { key: 'dropAttenIndOnce', label: 'Drop ATTEN.IND Once', testId: 'testbed-slac-fault-drop-atten' },
+];
+
+function formatSignedDeci(value: number, unit: string): string {
+  return `${(value / 10).toFixed(1)}${unit}`;
+}
 
 interface VoltagePreset {
   readonly label: string;
@@ -45,6 +83,27 @@ const PP_CH3_VOLTAGE_PRESETS: readonly VoltagePreset[] = PP_CABLE_STATES.map((p)
   label: p.label,
   mv: p.mv,
 }));
+
+const EVSE_CP_PWM_PRESETS: readonly { label: string; dutyPermille: number | null }[] = [
+  { label: 'DC (No PWM)', dutyPermille: null },
+  { label: '5% HLC', dutyPermille: 50 },
+  { label: '16% (10A)', dutyPermille: 160 },
+  { label: '25% (15A)', dutyPermille: 250 },
+  { label: '53.3% (32A)', dutyPermille: 533 },
+];
+
+function formatInletLockBadge(snapshot: SimulationSnapshot): string {
+  if (snapshot.inletLockStalled) {
+    return 'INLET: STALL';
+  }
+  if (snapshot.inletLocked) {
+    return 'INLET: LOCKED';
+  }
+  if (snapshot.inletLockCmdOn) {
+    return 'INLET: LOCKING';
+  }
+  return 'INLET: UNLOCKED';
+}
 
 function formatStateBadge<T extends string>(
   mv: number,
@@ -378,8 +437,13 @@ interface TestbedStageProps {
   onInjectCpGlitch?: (mv: number, durationCycles: number) => void;
   onSetRcdTrip?: (tripped: boolean) => void;
   onSetRelayWelded?: (welded: boolean) => void;
+  onSetInletLockStall?: (stalled: boolean) => void;
+  onSetEvseCpPwmDuty?: (dutyPermille: number | null) => void;
   onSetCurrentMa?: (ma: number) => void;
   onSetTempC?: (tempC: number) => void;
+  onSetVehicleCanE2eFaults?: (faults: Partial<VehicleCanE2eFaultConfig>) => void;
+  onSetSeccSlacFaults?: (faults: Partial<SeccSlacFaultConfig>) => void;
+  onSetSeccV2gFaults?: (faults: Partial<SeccV2gFaultConfig>) => void;
   verifyFeedback?: VerifyFeedbackState | null;
   recommendedNextStage?: NextStageRecommendation | null;
   onNavigateToStage?: (stageId: string) => void;
@@ -409,8 +473,13 @@ export function TestbedStage({
   onInjectCpGlitch,
   onSetRcdTrip,
   onSetRelayWelded,
+  onSetInletLockStall,
+  onSetEvseCpPwmDuty,
   onSetCurrentMa,
   onSetTempC,
+  onSetVehicleCanE2eFaults,
+  onSetSeccSlacFaults,
+  onSetSeccV2gFaults,
   verifyFeedback = null,
   recommendedNextStage = null,
   onNavigateToStage,
@@ -423,6 +492,13 @@ export function TestbedStage({
   const capabilities = getStageCapabilities({ activeStageId: stageId, stageProgress });
   const showAnalogPresets = capabilities.analogPresetsUnlocked;
   const showEvseFaultControls = capabilities.evseFaultControlsUnlocked;
+  const showVehicleCanCards = capabilities.canMonitorUnlocked;
+  const showSeccSlacControls = capabilities.seccSlacControlsUnlocked;
+  const showSeccV2gControls = capabilities.seccV2gControlsUnlocked;
+  const showDcHvBusControls = capabilities.dcHvBusControlsUnlocked;
+  const vehicleCan = snapshot.vehicleCanState ?? createDefaultVehicleCanBusState();
+  const seccSlac = snapshot.seccSlacState ?? createDefaultSeccSlacState();
+  const seccV2g = snapshot.seccV2gState ?? createDefaultSeccV2gState();
   const currentMa = snapshot.currentMa ?? 0;
   const tempC = snapshot.tempC ?? 25;
   const isOvercurrent = currentMa > 32000;
@@ -592,7 +668,7 @@ export function TestbedStage({
                 data-on={snapshot.contactorCoilOn}
               >
                 <span className={`cc-led-dot ${snapshot.contactorCoilOn ? 'is-amber' : 'is-off'}`} />
-                <span>CONTACTOR COIL (Pin 0)</span>
+                <span>S2 SWITCH (Pin 0)</span>
               </div>
               <div
                 className="cc-led-card cc-aux-card"
@@ -600,7 +676,7 @@ export function TestbedStage({
                 data-on={snapshot.auxInputOn}
               >
                 <span className={`cc-led-dot ${snapshot.auxInputOn ? 'is-cyan' : 'is-off'}`} />
-                <span>AUX INPUT (Pin 8)</span>
+                <span>INLET LOCK FB (Pin 8)</span>
                 <button
                   type="button"
                   className={`cc-aux-toggle ${snapshot.auxInputOn ? 'is-active' : ''}`}
@@ -652,8 +728,36 @@ export function TestbedStage({
                 <span className="cc-mono" data-testid="testbed-pp-state-badge">
                   {formatStateBadge(snapshot.ppVoltageMv, decodePpCableStateFromMv, PP_CABLE_STATES)}
                 </span>
+                <span className="cc-mono" data-testid="testbed-inlet-lock-badge">
+                  {formatInletLockBadge(snapshot)}
+                </span>
+                <span className="cc-mono" data-testid="testbed-s2-state-badge">
+                  {(snapshot.s2SwitchOn ?? snapshot.contactorCoilOn) ? 'S2: CLOSED (C)' : 'S2: OPEN (B)'}
+                </span>
               </div>
               <div className="cc-preset-buttons">
+                {EVSE_CP_PWM_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className={`cc-preset-btn ${
+                      (snapshot.evseCpPwmDutyPermille ?? null) === preset.dutyPermille ? 'is-active' : ''
+                    }`}
+                    data-testid={`testbed-cp-pwm-preset-${preset.dutyPermille ?? 'dc'}`}
+                    onClick={() => onSetEvseCpPwmDuty?.(preset.dutyPermille)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${snapshot.inletLockStalled ? 'is-active' : ''}`}
+                  data-testid="testbed-inlet-stall-toggle"
+                  aria-pressed={Boolean(snapshot.inletLockStalled)}
+                  onClick={() => onSetInletLockStall?.(!snapshot.inletLockStalled)}
+                >
+                  Inlet Lock Stall: {snapshot.inletLockStalled ? 'ON' : 'OFF'}
+                </button>
                 <button
                   type="button"
                   className={`cc-preset-btn ${snapshot.diodeShort ? 'is-active' : ''}`}
@@ -706,6 +810,217 @@ export function TestbedStage({
                   onClick={() => onSetTempC?.(isOvertemp ? 25 : 95)}
                 >
                   Over-Temp: {isOvertemp ? `${tempC}°C` : '25°C'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showVehicleCanCards && (
+          <div className="cc-analog-presets" data-testid="testbed-vehicle-can-cards">
+            <div className="cc-preset-group">
+              <div className="cc-preset-header">
+                <span>VEHICLE CAN-FD (VCU / BMS / OBC)</span>
+              </div>
+              <div className="cc-testbed-leds">
+                <div className="cc-led-card" data-testid="testbed-vcu-card">
+                  <span>VCU (0x110)</span>
+                  <span className="cc-mono" data-testid="testbed-vcu-gear">
+                    Gear: {VCU_GEAR_LABELS[vehicleCan.vcu.gearPos] ?? 'P'}
+                  </span>
+                  <span className="cc-mono" data-testid="testbed-vcu-permit">
+                    Permit: {vehicleCan.vcu.chargePermission ? 'YES' : 'NO'}
+                  </span>
+                </div>
+                <div className="cc-led-card" data-testid="testbed-bms-card">
+                  <span>BMS (0x120)</span>
+                  <span className="cc-mono" data-testid="testbed-bms-pack">
+                    {formatSignedDeci(vehicleCan.bms.packVoltage01V, 'V')} ·{' '}
+                    {formatSignedDeci(vehicleCan.bms.packCurrent01A, 'A')}
+                  </span>
+                  <span className="cc-mono" data-testid="testbed-bms-limit">
+                    Max: {formatSignedDeci(vehicleCan.bms.maxChargeCurrent01A, 'A')}
+                  </span>
+                  <span className="cc-mono" data-testid="testbed-bms-relay">
+                    Relay: {BMS_RELAY_LABELS[vehicleCan.bms.dcRelayState] ?? 'OPEN'}
+                  </span>
+                </div>
+                <div className="cc-led-card" data-testid="testbed-obc-card">
+                  <span>OBC (0x130)</span>
+                  <span className="cc-mono" data-testid="testbed-obc-state">
+                    State: {OBC_STATE_LABELS[vehicleCan.obc.obcState] ?? 'OFF'}
+                  </span>
+                  <span className="cc-mono" data-testid="testbed-obc-current">
+                    AC: {formatSignedDeci(vehicleCan.obc.acPresentCurrent01A, 'A')}
+                  </span>
+                  <span className="cc-mono" data-testid="testbed-obc-temp">
+                    Temp: {vehicleCan.obc.obcTempC}°C
+                  </span>
+                </div>
+              </div>
+              <div className="cc-preset-buttons" data-testid="testbed-e2e-fault-controls">
+                {E2E_FAULT_CONTROLS.map((ctrl) => {
+                  const active = Boolean(vehicleCan.e2eFaults?.[ctrl.key]);
+                  return (
+                    <button
+                      key={ctrl.key}
+                      type="button"
+                      className={`cc-preset-btn ${active ? 'is-active' : ''}`}
+                      data-testid={ctrl.testId}
+                      aria-pressed={active}
+                      onClick={() => onSetVehicleCanE2eFaults?.({ [ctrl.key]: !active })}
+                    >
+                      {ctrl.label}: {active ? 'ON' : 'OFF'}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showSeccSlacControls && (
+          <div className="cc-analog-presets" data-testid="testbed-secc-slac-panel">
+            <div className="cc-preset-group">
+              <div className="cc-preset-header">
+                <span>SECC SLAC (ISO 15118-3)</span>
+                <span className="cc-mono" data-testid="testbed-slac-phase">
+                  {seccSlac.phase} · Sounds: {seccSlac.soundsReceived}/10
+                </span>
+              </div>
+              <div className="cc-testbed-leds">
+                <div className="cc-led-card" data-testid="testbed-slac-link">
+                  <span>PLC0 LINK</span>
+                  <span className="cc-mono">{seccSlac.linkUp ? 'LINK_UP' : 'LINK_DOWN'}</span>
+                </div>
+                <div className="cc-led-card" data-testid="testbed-slac-matches">
+                  <span>SLAC MATCHES</span>
+                  <span className="cc-mono">
+                    {seccSlac.matchCount} (RunIDs: {seccSlac.uniqueRunIdCount})
+                  </span>
+                </div>
+              </div>
+              <div className="cc-preset-buttons" data-testid="testbed-slac-fault-controls">
+                {SLAC_FAULT_CONTROLS.map((ctrl) => {
+                  const active = Boolean(seccSlac.faults[ctrl.key]);
+                  return (
+                    <button
+                      key={ctrl.key}
+                      type="button"
+                      className={`cc-preset-btn ${active ? 'is-active' : ''}`}
+                      data-testid={ctrl.testId}
+                      aria-pressed={active}
+                      onClick={() => onSetSeccSlacFaults?.({ [ctrl.key]: !active })}
+                    >
+                      {ctrl.label}: {active ? 'ON' : 'OFF'}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showSeccV2gControls && (
+          <div className="cc-analog-presets" data-testid="testbed-secc-v2g-panel">
+            <div className="cc-preset-group">
+              <div className="cc-preset-header">
+                <span>SECC V2G (ISO 15118-2)</span>
+                <span className="cc-mono" data-testid="testbed-v2g-phase">
+                  {seccV2g.phase}
+                </span>
+              </div>
+              <div className="cc-preset-buttons" data-testid="testbed-v2g-fault-controls">
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${seccV2g.faults.responseDelayMs >= 2500 ? 'is-active' : ''}`}
+                  data-testid="testbed-v2g-delay-btn"
+                  aria-pressed={seccV2g.faults.responseDelayMs >= 2500}
+                  onClick={() =>
+                    onSetSeccV2gFaults?.({
+                      responseDelayMs: seccV2g.faults.responseDelayMs >= 2500 ? 0 : 2500,
+                    })
+                  }
+                >
+                  V2G Delay (2500ms): {seccV2g.faults.responseDelayMs >= 2500 ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${seccV2g.faults.injectFailedResponseAt === 'Authorization' ? 'is-active' : ''}`}
+                  data-testid="testbed-v2g-fail-btn"
+                  aria-pressed={seccV2g.faults.injectFailedResponseAt === 'Authorization'}
+                  onClick={() =>
+                    onSetSeccV2gFaults?.({
+                      injectFailedResponseAt:
+                        seccV2g.faults.injectFailedResponseAt === 'Authorization' ? 'none' : 'Authorization',
+                    })
+                  }
+                >
+                  Inject Auth FAILED: {seccV2g.faults.injectFailedResponseAt === 'Authorization' ? 'ON' : 'OFF'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showDcHvBusControls && (
+          <div className="cc-analog-presets" data-testid="testbed-dc-hv-panel">
+            <div className="cc-preset-group">
+              <div className="cc-preset-header">
+                <span>DC HV BUS (SECC OUTPUT)</span>
+                <span className="cc-mono" data-testid="testbed-dc-iso-status">
+                  ISO: {seccV2g.isolationStatus}
+                </span>
+              </div>
+              <div className="cc-testbed-leds" style={{ marginBottom: '6px' }}>
+                <div className="cc-led-card" data-testid="testbed-dc-hv-voltage">
+                  <span>HV BUS VOLT</span>
+                  <span className="cc-mono">{seccV2g.dcBusVoltageV} V</span>
+                </div>
+                <div className="cc-led-card" data-testid="testbed-dc-hv-current">
+                  <span>HV BUS CURR</span>
+                  <span className="cc-mono">{seccV2g.dcBusCurrentA} A</span>
+                </div>
+              </div>
+              <div className="cc-preset-buttons" data-testid="testbed-dc-hv-fault-controls">
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${seccV2g.faults.insulationFault ? 'is-active' : ''}`}
+                  data-testid="testbed-dc-iso-fault-btn"
+                  aria-pressed={Boolean(seccV2g.faults.insulationFault)}
+                  onClick={() =>
+                    onSetSeccV2gFaults?.({
+                      insulationFault: !seccV2g.faults.insulationFault,
+                    })
+                  }
+                >
+                  Insulation Fault: {seccV2g.faults.insulationFault ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${seccV2g.faults.prechargeStall ? 'is-active' : ''}`}
+                  data-testid="testbed-dc-precharge-stall-btn"
+                  aria-pressed={Boolean(seccV2g.faults.prechargeStall)}
+                  onClick={() =>
+                    onSetSeccV2gFaults?.({
+                      prechargeStall: !seccV2g.faults.prechargeStall,
+                    })
+                  }
+                >
+                  PreCharge Stall: {seccV2g.faults.prechargeStall ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  className={`cc-preset-btn ${seccV2g.faults.dcContactorWeld ? 'is-active' : ''}`}
+                  data-testid="testbed-dc-weld-btn"
+                  aria-pressed={Boolean(seccV2g.faults.dcContactorWeld)}
+                  onClick={() =>
+                    onSetSeccV2gFaults?.({
+                      dcContactorWeld: !seccV2g.faults.dcContactorWeld,
+                    })
+                  }
+                >
+                  Contactor Weld: {seccV2g.faults.dcContactorWeld ? 'ON' : 'OFF'}
                 </button>
               </div>
             </div>

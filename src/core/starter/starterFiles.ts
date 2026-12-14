@@ -430,6 +430,156 @@ void b3_filter_step(B3FilterState *state, uint16_t raw_current_adc, uint16_t raw
 `,
 };
 
+export const STAGE_B4_STARTER_FILES: Record<string, string> = {
+  'include/b4_packed_lab.h': `#ifndef B4_PACKED_LAB_H
+#define B4_PACKED_LAB_H
+
+#include <stdint.h>
+
+typedef struct {
+  uint8_t charge_mode;
+  uint16_t evse_max_v_01v;
+  uint16_t evse_max_i_01a;
+} B4DecodedFrame;
+
+void b4_extract_unaligned(const uint8_t *rx_buf_at_offset1, B4DecodedFrame *out);
+
+#endif
+`,
+  'src/b4_packed_lab.c': `#include "b4_packed_lab.h"
+
+// TODO:
+// 1) Makefile OBJS에 build/src/b4_packed_lab.o를 포함하세요.
+// 2) rx_buf_at_offset1은 비정렬(홀수) 주소일 수 있습니다.
+//    아래처럼 uint16_t* 포인터 캐스팅으로 역참조하면 RV32IM에서 unaligned_access HardFault가 발생합니다.
+//    바이트 단위 시프트/OR 또는 memcpy로 비정렬 주소에서도 안전하게 추출하도록 수정하세요.
+void b4_extract_unaligned(const uint8_t *rx_buf_at_offset1, B4DecodedFrame *out) {
+  out->charge_mode = rx_buf_at_offset1[8] & 0x03u;
+  const uint16_t *p_v = (const uint16_t *)&rx_buf_at_offset1[4];
+  const uint16_t *p_i = (const uint16_t *)&rx_buf_at_offset1[6];
+  uint16_t raw_v = *p_v; /* HardFault 위험! (Byte[7] 홀수 주소) */
+  out->evse_max_v_01v = (uint16_t)((raw_v >> 8) | (raw_v << 8));
+  out->evse_max_i_01a = *p_i; /* HardFault 위험! (Byte[9] 홀수 주소) */
+}
+`,
+};
+
+export const STAGE_B5_STARTER_FILES: Record<string, string> = {
+  'include/b5_ringbuf_lab.h': `#ifndef B5_RINGBUF_LAB_H
+#define B5_RINGBUF_LAB_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define B5_RING_CAPACITY 16u
+#define B5_MAX_FRAME_BYTES 128u
+
+typedef struct {
+  uint8_t data[B5_RING_CAPACITY][B5_MAX_FRAME_BYTES];
+  uint16_t len[B5_RING_CAPACITY];
+  uint32_t head;
+  uint32_t tail;
+  volatile uint32_t count;
+  uint32_t drop_count;
+  uint32_t rx_total;
+  uint32_t digest;
+} B5RingBuffer;
+
+void b5_ring_init(B5RingBuffer *rb);
+bool b5_ring_push_isr(B5RingBuffer *rb, const uint8_t *frame, uint16_t len);
+bool b5_ring_pop_main(B5RingBuffer *rb, uint8_t *out_frame, uint16_t *out_len);
+void b5_lab_poll_and_report(void);
+
+#endif
+`,
+  'src/b5_ringbuf_lab.c': `#include "b5_ringbuf_lab.h"
+#include <mcu.h>
+
+static B5RingBuffer g_b5_rb;
+static uint32_t g_b5_corrupted = 0u;
+static uint8_t g_b5_reported = 0u;
+
+void b5_ring_init(B5RingBuffer *rb) {
+  rb->head = 0u;
+  rb->tail = 0u;
+  rb->count = 0u;
+  rb->drop_count = 0u;
+  rb->rx_total = 0u;
+  rb->digest = 0u;
+}
+
+// TODO:
+// 1) Makefile OBJS에 build/src/b5_ringbuf_lab.o를 포함하세요.
+// 2) 아래 코드는 공유 count++ / count-- 경쟁 조건과 ISR_PLC0 미활성화 버그가 있습니다.
+//    - PLC0->IER |= PLC0_IER_L2_RXIE 및 IRQ_CTRL->IER |= (1u << IRQ_NUM_PLC0)를 활성화해
+//      ISR_PLC0에서 PLC0->RX_FIFO를 즉시 링버퍼로 드레인하세요.
+//    - 임계 구역(IRQ_CTRL->GIE = 0/1) 또는 SPSC 락프리(head/tail 분리, count 제거)로
+//      64프레임 버스트에서도 유실/손상 0건을 보장하세요.
+bool b5_ring_push_isr(B5RingBuffer *rb, const uint8_t *frame, uint16_t len) {
+  if (rb->count >= B5_RING_CAPACITY || len > B5_MAX_FRAME_BYTES) {
+    rb->drop_count++;
+    return false;
+  }
+  for (uint16_t i = 0u; i < len; i++) {
+    rb->data[rb->head][i] = frame[i];
+  }
+  rb->len[rb->head] = len;
+  rb->head = (rb->head + 1u) % B5_RING_CAPACITY;
+  rb->count = rb->count + 1u; /* 경쟁 조건 위험! */
+  return true;
+}
+
+bool b5_ring_pop_main(B5RingBuffer *rb, uint8_t *out_frame, uint16_t *out_len) {
+  if (rb->count == 0u) {
+    return false;
+  }
+  uint16_t len = rb->len[rb->tail];
+  for (uint16_t i = 0u; i < len; i++) {
+    out_frame[i] = rb->data[rb->tail][i];
+  }
+  *out_len = len;
+  rb->tail = (rb->tail + 1u) % B5_RING_CAPACITY;
+  rb->count = rb->count - 1u; /* 경쟁 조건 위험! */
+  return true;
+}
+
+void b5_lab_poll_and_report(void) {
+  uint8_t buf[B5_MAX_FRAME_BYTES];
+  uint16_t len = 0u;
+  while (b5_ring_pop_main(&g_b5_rb, buf, &len)) {
+    if (len >= 60u && buf[12] == 0x88u && buf[13] == 0xB5u) {
+      uint8_t seq = buf[14];
+      if (seq != (uint8_t)g_b5_rb.rx_total || buf[15] != (uint8_t)(seq ^ 0xA5u)) {
+        g_b5_corrupted++;
+      }
+      g_b5_rb.digest ^= ((uint32_t)buf[14] << ((g_b5_rb.rx_total & 3u) * 8u));
+      g_b5_rb.rx_total++;
+    }
+  }
+  if (!g_b5_reported && g_b5_rb.rx_total >= 64u) {
+    uint8_t tx[60];
+    for (uint32_t i = 0u; i < 60u; i++) tx[i] = 0u;
+    tx[12] = 0x88u;
+    tx[13] = 0xB6u;
+    tx[14] = (uint8_t)(g_b5_rb.rx_total & 0xFFu);
+    tx[15] = (uint8_t)(g_b5_corrupted & 0xFFu);
+    tx[16] = (uint8_t)(g_b5_rb.drop_count & 0xFFu);
+    tx[17] = (uint8_t)((g_b5_rb.digest >> 24) & 0xFFu);
+    tx[18] = (uint8_t)((g_b5_rb.digest >> 16) & 0xFFu);
+    tx[19] = (uint8_t)((g_b5_rb.digest >> 8) & 0xFFu);
+    tx[20] = (uint8_t)(g_b5_rb.digest & 0xFFu);
+    PLC0->TX_LEN = 60u;
+    for (uint32_t w = 0u; w < 15u; w++) {
+      uint32_t word = (uint32_t)tx[w * 4u] | ((uint32_t)tx[w * 4u + 1u] << 8u) |
+                      ((uint32_t)tx[w * 4u + 2u] << 16u) | ((uint32_t)tx[w * 4u + 3u] << 24u);
+      PLC0->TX_FIFO = word;
+    }
+    g_b5_reported = 1u;
+  }
+}
+`,
+};
+
 export {
   getSystemOverlayFilesForStage,
   isBuildStage2,

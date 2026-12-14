@@ -72,10 +72,10 @@ describe('Bottom Panel Oscilloscope, Split Watch & Read-Only Snapshot Cursor (Re
 
     const scopePanel = await screen.findByTestId('oscilloscope-panel');
     expect(scopePanel).toBeInTheDocument();
-    expect(scopePanel).toHaveTextContent('CONTACTOR_COIL');
+    expect(scopePanel).toHaveTextContent('S2_SWITCH');
     expect(scopePanel).toHaveTextContent('STATUS_LED');
     expect(scopePanel).toHaveTextContent('FAULT_LED');
-    expect(scopePanel).toHaveTextContent('CONTACTOR_AUX');
+    expect(scopePanel).toHaveTextContent('INLET_LOCK_FB');
 
     // Toggle left/right split (Oscilloscope + Watch & MMIO) and adjust split ratio
     const splitWatchBtn = screen.getByTestId('bottom-panel-split-watch-btn');

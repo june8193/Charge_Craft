@@ -26,6 +26,7 @@ import {
 
 export type HardFaultKind =
   | 'unmapped_access'
+  | 'unaligned_access'
   | 'flash_write'
   | 'sram_exec'
   | 'unmapped_fetch'
@@ -92,6 +93,7 @@ export class Rv32imCore {
   faultPc = 0;
 
   private readonly peripherals: PeripheralBus;
+  private strictAlignment = false;
   private mtvec = 0;
   private mcause = 0;
   private mstatus = 0;
@@ -99,6 +101,10 @@ export class Rv32imCore {
 
   constructor(peripherals: PeripheralBus) {
     this.peripherals = peripherals;
+  }
+
+  setStrictAlignment(enabled: boolean): void {
+    this.strictAlignment = enabled;
   }
 
   clearMemory(): void {
@@ -333,12 +339,22 @@ export class Rv32imCore {
     }
   }
 
+  private hasAlignmentFault(addr: number, size: 1 | 2 | 4): boolean {
+    if (this.strictAlignment && size > 1 && (addr & (size - 1)) !== 0) {
+      this.triggerFault('unaligned_access', addr);
+      return true;
+    }
+    return false;
+  }
+
   private readMem(addr: number, size: 1 | 2 | 4): number {
     const u = addr >>> 0;
     if (u >= SRAM_BASE && u + size <= SRAM_END) {
+      if (this.hasAlignmentFault(u, size)) return 0;
       return this.readDataView(this.sramView, this.sramBytes, u - SRAM_BASE, size);
     }
     if (u >= FLASH_BASE && u + size <= FLASH_END) {
+      if (this.hasAlignmentFault(u, size)) return 0;
       return this.readDataView(this.flashView, this.flashBytes, u - FLASH_BASE, size);
     }
     if (u >= MMIO_BASE && u + size <= MMIO_END) {
@@ -361,6 +377,7 @@ export class Rv32imCore {
   private writeMem(addr: number, size: 1 | 2 | 4, val: number): void {
     const u = addr >>> 0;
     if (u >= SRAM_BASE && u + size <= SRAM_END) {
+      if (this.hasAlignmentFault(u, size)) return;
       this.writeDataView(this.sramView, this.sramBytes, u - SRAM_BASE, size, val);
       return;
     }

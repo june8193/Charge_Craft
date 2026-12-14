@@ -19,7 +19,7 @@ import {
   type HardwareDomainState,
   type MilestoneSnapshotManifestEntry,
   type MilestoneSnapshotRecord,
-  type SaveManifestV4,
+  type SaveManifestV5,
 } from './SaveSchema';
 
 const LOCAL_FILE_HEADER_SIG = 0x04034b50;
@@ -325,9 +325,9 @@ export interface ExportSaveV4ZipManifestInput {
   createdAt: string;
   updatedAt: string;
   activeStageId: string;
-  stageProgress: SaveManifestV4['stageProgress'];
+  stageProgress: SaveManifestV5['stageProgress'];
   milestoneSnapshots?: Record<string, MilestoneSnapshotManifestEntry>;
-  workbenchLayout: SaveManifestV4['workbenchLayout'];
+  workbenchLayout: SaveManifestV5['workbenchLayout'];
   domains: {
     firmware: {
       schemaVersion: 1;
@@ -411,7 +411,7 @@ export function exportSaveV4Zip(input: ExportSaveV4ZipInput): Uint8Array {
     }
   }
 
-  const manifest: SaveManifestV4 = {
+  const manifest: SaveManifestV5 = {
     ...input.manifest,
     schemaVersion: CURRENT_SCHEMA_VERSION,
     milestoneSnapshots: snapshotManifests,
@@ -564,7 +564,7 @@ export async function importSaveV4Zip(
     migratedBundle.manifest.activeStageId || dockedLayout.activeStageId || '1-1';
   dockedLayout.activeStageId = activeStageId;
 
-  const finalManifest: SaveManifestV4 = {
+  const finalManifest: SaveManifestV5 = {
     ...migratedBundle.manifest,
     schemaVersion: CURRENT_SCHEMA_VERSION,
     id: saveId,

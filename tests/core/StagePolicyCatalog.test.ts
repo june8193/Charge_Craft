@@ -81,9 +81,25 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
 
     expect(getStagePolicy('ch5-cert')).toMatchObject({
       category: 'cert',
-      certLabel: 'Final EVSE Certified',
+      certLabel: 'Final EVCC AC Certified',
       buildMode: 'makefile_ssot',
       regressionGroup: null,
+    });
+
+    expect(getStagePolicy('8-2')).toMatchObject({
+      chapterId: 'ch8',
+      rank: 37,
+      regressionGroup: 'ch8',
+      buildMode: 'makefile_ssot',
+      verifyKind: 'makefile',
+    });
+
+    expect(getStagePolicy('8-3')).toMatchObject({
+      chapterId: 'ch8',
+      rank: 38,
+      regressionGroup: 'ch8',
+      buildMode: 'makefile_ssot',
+      verifyKind: 'makefile',
     });
   });
 
@@ -93,7 +109,9 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
     expect(getStagePolicy('2-5').id).toBe('ch2-cert');
     expect(getStagePolicy('3-4').id).toBe('ch3-cert');
     expect(getStagePolicy('4-4').id).toBe('ch4-cert');
-    expect(getStagePolicy('5-2').id).toBe('ch5-cert');
+    expect(getStagePolicy('5-4').id).toBe('ch5-cert');
+    expect(getStagePolicy('5-2').id).toBe('5-2');
+    expect(getStagePolicy('5-3').id).toBe('5-3');
   });
 
   it('returns safe default policy without regex guessing for unknown or future hardware stage IDs', () => {
@@ -120,16 +138,20 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       'ch3-cert',
       'ch4-cert',
       'ch5-cert',
+      'ch6-cert',
+      'ch7-cert',
+      'ch8-cert',
     ]);
     expect(getCertStageLabel('ch1-cert')).toBe('Ch 1 Certified');
-    expect(getCertStageLabel('ch5-cert')).toBe('Final EVSE Certified');
+    expect(getCertStageLabel('ch5-cert')).toBe('Final EVCC AC Certified');
+    expect(getCertStageLabel('ch8-cert')).toBe('Final EVCC Master Certified');
     expect(getCertStageLabel('unknown')).toBeUndefined();
 
     expect(getRegressionGroupStageIds('ch1')).toEqual(['1-1', '1-2', '1-3', '1-4', '1-5']);
     expect(getRegressionGroupStageIds('ch2')).toEqual(['2-1', '2-2', '2-3', '2-4']);
     expect(getRegressionGroupStageIds('ch3')).toEqual(['3-1', '3-2', '3-3']);
     expect(getRegressionGroupStageIds('ch4')).toEqual(['4-1', '4-2', '4-3']);
-    expect(getRegressionGroupStageIds('ch5')).toEqual(['5-1']);
+    expect(getRegressionGroupStageIds('ch5')).toEqual(['5-1', '5-2', '5-3']);
   });
 
   it('resolves progressive instrument and build capabilities across stages and stageProgress', () => {
@@ -145,6 +167,12 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       uartMonitorUnlocked: false,
       analogPresetsUnlocked: false,
       evseFaultControlsUnlocked: false,
+      canMonitorUnlocked: false,
+      plcV2gAnalyzerUnlocked: false,
+      seccSlacControlsUnlocked: false,
+      seccSdpEnabled: false,
+      seccV2gControlsUnlocked: false,
+      dcHvBusControlsUnlocked: false,
     });
 
     // Stage 1-3: Oscilloscope unlocks
@@ -211,6 +239,12 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       uartMonitorUnlocked: true,
       analogPresetsUnlocked: true,
       evseFaultControlsUnlocked: true,
+      canMonitorUnlocked: false,
+      plcV2gAnalyzerUnlocked: false,
+      seccSlacControlsUnlocked: false,
+      seccSdpEnabled: false,
+      seccV2gControlsUnlocked: false,
+      dcHvBusControlsUnlocked: false,
     });
   });
 
@@ -226,6 +260,12 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       uartMonitorUnlocked: false,
       analogPresetsUnlocked: false,
       evseFaultControlsUnlocked: false,
+      canMonitorUnlocked: false,
+      plcV2gAnalyzerUnlocked: false,
+      seccSlacControlsUnlocked: false,
+      seccSdpEnabled: false,
+      seccV2gControlsUnlocked: false,
+      dcHvBusControlsUnlocked: false,
     });
   });
 

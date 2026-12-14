@@ -257,6 +257,46 @@ export class SimulationClient {
     this.transport.send({ type: 'set_relay_welded', welded });
   }
 
+  setEvccInletMode(enabled: boolean): void {
+    this.transport.send({ type: 'set_evcc_inlet_mode', enabled });
+  }
+
+  setVehicleCanBusEnabled(enabled: boolean): void {
+    this.transport.send({ type: 'set_vehicle_can_bus_enabled', enabled });
+  }
+
+  setVehicleCanE2eFaults(faults: Partial<import('../../core/simulation/VehicleCanBusModel').VehicleCanE2eFaultConfig>): void {
+    this.transport.send({ type: 'set_vehicle_can_e2e_faults', faults });
+  }
+
+  setSeccSlacEnabled(enabled: boolean): void {
+    this.transport.send({ type: 'set_secc_slac_enabled', enabled });
+  }
+
+  setSeccSlacFaults(faults: Partial<import('../../core/simulation/SeccSlacModel').SeccSlacFaultConfig>): void {
+    this.transport.send({ type: 'set_secc_slac_faults', faults });
+  }
+
+  setSeccSdpEnabled(enabled: boolean): void {
+    this.transport.send({ type: 'set_secc_sdp_enabled', enabled });
+  }
+
+  setSeccV2gEnabled(enabled: boolean): void {
+    this.transport.send({ type: 'set_secc_v2g_enabled', enabled });
+  }
+
+  setSeccV2gFaults(faults: Partial<import('../../core/simulation/SeccV2gModel').SeccV2gFaultConfig>): void {
+    this.transport.send({ type: 'set_secc_v2g_faults', faults });
+  }
+
+  setEvseCpPwmDutyPermille(dutyPermille: number | null, periodCycles?: number): void {
+    this.transport.send({ type: 'set_evse_cp_pwm_duty', dutyPermille, periodCycles });
+  }
+
+  setInletLockStall(stalled: boolean): void {
+    this.transport.send({ type: 'set_inlet_lock_stall', stalled });
+  }
+
   setCurrentMa(ma: number): void {
     this.transport.send({ type: 'set_current_ma', ma });
   }

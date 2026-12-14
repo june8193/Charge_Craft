@@ -126,7 +126,7 @@ describe('v1~v4 ZIP Portability (SaveManifestV4)', () => {
       stageScenarioRevs: { '1-1': 2, 'ch1-cert': 1 },
     });
 
-    expect(imported.manifest.schemaVersion).toBe(4);
+    expect(imported.manifest.schemaVersion).toBe(5);
     expect(imported.manifest.id).toBe('imported-1');
     expect(imported.manifest.name).toBe('Alpha Campaign');
     expect(imported.manifest.activeStageId).toBe('2-1');
@@ -165,7 +165,7 @@ describe('v1~v4 ZIP Portability (SaveManifestV4)', () => {
       saveName: 'From V1',
       stageScenarioRevs: { '1-2': 2 },
     });
-    expect(importedV1.manifest.schemaVersion).toBe(4);
+    expect(importedV1.manifest.schemaVersion).toBe(5);
     expect(isDockedWorkbenchLayout(importedV1.manifest.workbenchLayout)).toBe(true);
     expect(importedV1.manifest.stageProgress['1-2']?.status).toBe('needs_reverify');
     expect(importedV1.playerFiles[0]?.content).toBe('int main(void) { return 1; }\n');
@@ -197,7 +197,7 @@ describe('v1~v4 ZIP Portability (SaveManifestV4)', () => {
       saveId: 'from-v2',
       saveName: 'From V2',
     });
-    expect(importedV2.manifest.schemaVersion).toBe(4);
+    expect(importedV2.manifest.schemaVersion).toBe(5);
     expect(importedV2.snapshotFiles['ch1-cert']?.[0]?.content).toBe('// v2 cert');
 
     const v3Zip = createZipArchive([
@@ -222,7 +222,7 @@ describe('v1~v4 ZIP Portability (SaveManifestV4)', () => {
       saveName: 'From V3',
       stageScenarioRevs: { '2-1': 3 },
     });
-    expect(importedV3.manifest.schemaVersion).toBe(4);
+    expect(importedV3.manifest.schemaVersion).toBe(5);
     expect(importedV3.manifest.stageProgress['2-1']?.status).toBe('needs_reverify');
   });
 
@@ -288,7 +288,7 @@ describe('v1~v4 ZIP Portability (SaveManifestV4)', () => {
       saveId: 'normalized-v4',
     });
 
-    expect(imported.manifest.schemaVersion).toBe(4);
+    expect(imported.manifest.schemaVersion).toBe(5);
     expect(isDockedWorkbenchLayout(imported.manifest.workbenchLayout)).toBe(true);
     expect(imported.manifest.workbenchLayout.schemaVersion).toBe(2);
     expect(imported.manifest.workbenchLayout.activeStageId).toBe('2-3');

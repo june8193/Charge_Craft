@@ -76,9 +76,9 @@ describe('CurriculumRegistry', () => {
     expect(hints[2].body).not.toContain('void tutorial_turn_on_status_led(void)');
   });
 
-  it('provides 6-chapter tech tree with 0-1 active at top, 1-2 requiring 0-1, and legacy 1-2+ backward compatibility', () => {
+  it('provides 7-chapter tech tree with 0-1 active at top, 1-2 requiring 0-1, and legacy 1-2+ backward compatibility', () => {
     const initialTree = registry.getTechTree({});
-    expect(initialTree.chapters).toHaveLength(6);
+    expect(initialTree.chapters).toHaveLength(9);
 
     const ch0 = initialTree.chapters[0];
     expect(ch0.id).toBe('ch0');
@@ -439,7 +439,8 @@ describe('CurriculumRegistry', () => {
     expect(registry.getManualSection('mcu-exti', '3-3')?.unlocked).toBe(false);
     expect(registry.getManualSection('mcu-wdt', '3-3')?.unlocked).toBe(false);
     expect(registry.getManualSection('iec-fault-latch', '3-3')?.unlocked).toBe(false);
-    expect(registry.getManualSection('iec-evse-state-machine', '4-3')?.unlocked).toBe(false);
+    expect(registry.getManualSection('evcc-safety-interlocks', '4-3')?.unlocked).toBe(false);
+    expect(registry.getManualSection('evcc-ac-sequence', '5-2')?.unlocked).toBe(false);
     expect(registry.getManualSection('c-safety-isr-wdt', '3-3')?.unlocked).toBe(false);
 
     // Parallel Ch 4 stages (4-1, 4-2, 4-3) unlock Ch 4 safety manual sections
@@ -455,9 +456,11 @@ describe('CurriculumRegistry', () => {
       b1: { status: 'cleared' },
       b2: { status: 'cleared' },
       b3: { status: 'cleared' },
+      b4: { status: 'cleared' },
+      b5: { status: 'cleared' },
     } as const;
     for (const tab of registry.getManualTabs().filter((t) => t.id !== 'concepts')) {
-      const sections = registry.getManualSectionsByTab(tab.id, 'ch5-cert', allBonusCleared);
+      const sections = registry.getManualSectionsByTab(tab.id, 'ch8-cert', allBonusCleared);
       expect(sections.length).toBeGreaterThan(0);
       expect(sections.every((s) => s.unlocked && !s.title.includes('🔒'))).toBe(true);
     }
@@ -496,8 +499,8 @@ describe('CurriculumRegistry', () => {
         }
       }
     }
-    expect(registry.getStage('4-2')?.defaultManualSectionId).toBe('mcu-exti');
-    expect(registry.getStage('4-3')?.defaultManualSectionId).toBe('mcu-wdt');
+    expect(registry.getStage('4-2')?.defaultManualSectionId).toBe('can-dbc-matrix');
+    expect(registry.getStage('4-3')?.defaultManualSectionId).toBe('e2e-profile-5');
   });
 
   it('provides Ch 1~Ch 5 concept glossary with Stage 1-2 core terms unlocked, sequential unlock, stage filter, and 5-section fields', () => {
@@ -515,7 +518,7 @@ describe('CurriculumRegistry', () => {
       'RMW',
       '비트 마스킹',
       'EVSE',
-      '컨택터 코일',
+      'S2 스위치',
       'HardFault',
       'Flash',
       'SRAM',
@@ -537,22 +540,24 @@ describe('CurriculumRegistry', () => {
     expect(uartConceptAt14?.unlocked).toBe(true);
     expect(uartConceptAt14?.displayTitle).not.toContain('🔒');
 
-    // Ch 5 + cleared bonus stages unlocks 100% of concepts
-    const allAtCh5 = registry.getConceptEntries('ch5-cert', 'all', {
+    // Ch 8 + cleared bonus stages unlocks 100% of concepts
+    const allAtCh8 = registry.getConceptEntries('ch8-cert', 'all', {
       b1: { status: 'cleared' },
       b2: { status: 'cleared' },
       b3: { status: 'cleared' },
+      b4: { status: 'cleared' },
+      b5: { status: 'cleared' },
     });
-    expect(allAtCh5.every((c) => c.unlocked && !c.displayTitle.includes('🔒'))).toBe(true);
+    expect(allAtCh8.every((c) => c.unlocked && !c.displayTitle.includes('🔒'))).toBe(true);
 
     // Every concept has 5-section fields and valid relatedManualSectionId if set
-    for (const c of allAtCh5) {
+    for (const c of allAtCh8) {
       expect(c.shortSummary.length).toBeGreaterThan(5);
       expect(c.analogy.length).toBeGreaterThan(5);
       expect(c.inGameContext.length).toBeGreaterThan(5);
       expect(c.example.length).toBeGreaterThan(5);
       if (c.relatedManualSectionId) {
-        expect(registry.resolveManualSection(c.relatedManualSectionId, 'ch5-cert')).toBeDefined();
+        expect(registry.resolveManualSection(c.relatedManualSectionId, 'ch8-cert')).toBeDefined();
       }
     }
   });
@@ -683,7 +688,7 @@ describe('CurriculumRegistry', () => {
     expect(linkedTestbed?.id).toBe('testbed-1-1');
     expect(linkedTestbed?.title).toContain('Testbed I/O 및 핀 배정');
 
-    const boardPartPattern = /CONTACTOR_COIL|STATUS_LED|FAULT_LED|CONTACTOR_AUX/i;
+    const boardPartPattern = /S2_SWITCH|INLET_LOCK_CMD|STATUS_LED|FAULT_LED|INLET_LOCK_FB/i;
     expect(gpio!.summary).not.toMatch(boardPartPattern);
     for (const paragraph of gpio!.paragraphs) {
       expect(paragraph).not.toMatch(boardPartPattern);
@@ -933,7 +938,7 @@ describe('CurriculumRegistry', () => {
     expect(resolveStageInitialFilePath(stage11, [])).toBe('src/main.c');
   });
 
-  it('includes valid Mermaid stateDiagram-v2 diagrams on iec-cp-states, iec-fault-latch, and iec-evse-state-machine', () => {
+  it('includes valid Mermaid stateDiagram-v2 diagrams on iec-cp-states, iec-fault-latch, and evcc-safety-interlocks', () => {
     const targets: Array<{ sectionId: string; stageId: string; requiredTokens: string[] }> = [
       {
         sectionId: 'iec-cp-states',
@@ -946,9 +951,9 @@ describe('CurriculumRegistry', () => {
         requiredTokens: ['stateDiagram-v2', 'Tier1TempFault', 'Tier2FaultLatch'],
       },
       {
-        sectionId: 'iec-evse-state-machine',
+        sectionId: 'evcc-safety-interlocks',
         stageId: '5-1',
-        requiredTokens: ['stateDiagram-v2', 'StateA', 'StateB', 'StateC', 'StateF'],
+        requiredTokens: ['stateDiagram-v2', 'SafeIdle', 'Charging', 'EmergencyCut'],
       },
     ];
 
@@ -1019,6 +1024,6 @@ describe('CurriculumRegistry', () => {
 
     const tree = registry.getTechTree({});
     const ch4 = tree.chapters.find((c) => c.id === 'ch4');
-    expect(ch4?.title).toBe('Chapter 4. 안전 보호 · 폴트 래치');
+    expect(ch4?.title).toBe('Chapter 4. 차량 CAN-FD · AUTOSAR E2E Profile 5');
   });
 });

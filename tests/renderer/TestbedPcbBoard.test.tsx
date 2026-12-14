@@ -347,7 +347,7 @@ describe('TestbedStage Stage 1-1 PCB Graphic Board', () => {
     rerender(buildStageElement({ auxInputOn: true, gpioIn: 1 << 8 }, { onToggleAux }));
 
     expect(screen.getByTestId('pcb-part-aux-sw')).toHaveAttribute('data-active', 'true');
-    expect(screen.getByTestId('pcb-part-aux-sw')).toHaveTextContent('AUX ON');
+    expect(screen.getByTestId('pcb-part-aux-sw')).toHaveTextContent('LOCK ON');
     expect(screen.getByTestId('testbed-aux-indicator')).toHaveAttribute('data-on', 'true');
     expect(screen.getByTestId('testbed-aux-toggle')).toHaveTextContent('ON');
   });

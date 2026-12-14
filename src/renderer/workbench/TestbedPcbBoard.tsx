@@ -148,12 +148,12 @@ const PCB_PART_TOOLTIPS: Record<PcbPartId, PcbPartTooltipInfo> = {
     mmioLabel: 'GPIO_DIR[2], GPIO_OUT[2] / GPIO_BSRR[2|18]',
   },
   'contactor-coil': {
-    title: 'CONTACTOR COIL',
+    title: 'S2 SWITCH',
     pinLabel: 'Pin 0 (PA0 · Output)',
     mmioLabel: 'GPIO_DIR[0], GPIO_OUT[0] / GPIO_BSRR[0|16]',
   },
   'aux-sw': {
-    title: 'AUX SW',
+    title: 'INLET LOCK FB',
     pinLabel: 'Pin 8 (PA8 · Input)',
     mmioLabel: 'GPIO_DIR[8]=0, GPIO_IN[8] (Click to toggle)',
   },
@@ -378,7 +378,7 @@ export function TestbedPcbBoard({ viewModel, onToggleAux }: TestbedPcbBoardProps
             className="cc-pcb-coil-arm"
           />
           <text x="282" y="22" textAnchor="middle" className="cc-pcb-part-label" fontSize={12}>
-            COIL ({coilClosed ? 'CLOSED' : 'OPEN'})
+            S2 ({coilClosed ? 'CLOSED' : 'OPEN'})
           </text>
         </g>
 
@@ -391,7 +391,7 @@ export function TestbedPcbBoard({ viewModel, onToggleAux }: TestbedPcbBoardProps
           role="button"
           tabIndex={0}
           aria-pressed={auxActive}
-          aria-label="Toggle AUX SW (Pin 8)"
+          aria-label="Toggle INLET LOCK FB (Pin 8)"
           onClick={() => onToggleAux?.()}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
@@ -403,7 +403,7 @@ export function TestbedPcbBoard({ viewModel, onToggleAux }: TestbedPcbBoardProps
         >
           <rect x="250" y="194" width="64" height="28" rx="5" className="cc-pcb-aux-box" />
           <text x="282" y="212" textAnchor="middle" className="cc-pcb-part-label" fontSize={12}>
-            AUX {auxActive ? 'ON' : 'OFF'}
+            LOCK {auxActive ? 'ON' : 'OFF'}
           </text>
         </g>
 

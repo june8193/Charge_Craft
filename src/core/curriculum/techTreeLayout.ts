@@ -83,15 +83,33 @@ const KNOWN_NODE_SLOTS: Record<string, { row: number; lane: number }> = {
   '4-1': { row: 15, lane: 0 },
   '4-2': { row: 15, lane: 1 },
   '4-3': { row: 15, lane: 2 },
+  b4: { row: 16, lane: 0 },
   'ch4-cert': { row: 16, lane: 1 },
   b3: { row: 16, lane: 2 },
   // Chapter 5
   '5-1': { row: 17, lane: 1 },
-  'ch5-cert': { row: 18, lane: 1 },
+  '5-2': { row: 18, lane: 1 },
+  '5-3': { row: 19, lane: 1 },
+  'ch5-cert': { row: 20, lane: 1 },
+  // Chapter 6
+  '6-1': { row: 21, lane: 1 },
+  '6-2': { row: 22, lane: 1 },
+  '6-3': { row: 23, lane: 1 },
+  'ch6-cert': { row: 24, lane: 1 },
+  // Chapter 7
+  '7-1': { row: 25, lane: 1 },
+  b5: { row: 25, lane: 2 },
+  '7-2': { row: 26, lane: 1 },
+  'ch7-cert': { row: 27, lane: 1 },
+  // Chapter 8
+  '8-1': { row: 28, lane: 1 },
+  '8-2': { row: 29, lane: 1 },
+  '8-3': { row: 30, lane: 1 },
+  'ch8-cert': { row: 31, lane: 1 },
 };
 
 export function isBonusStageId(stageId: string): boolean {
-  return stageId === 'b1' || stageId === 'b2' || stageId === 'b3';
+  return stageId === 'b1' || stageId === 'b2' || stageId === 'b3' || stageId === 'b4' || stageId === 'b5';
 }
 
 function buildPcbEdgePath(

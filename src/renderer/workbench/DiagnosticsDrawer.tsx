@@ -1,11 +1,21 @@
 import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
 import type { BottomPanelTab } from '../../core/persistence/DockedWorkbenchLayout';
+import type { CanFrameLogEntry, PlcFrameLogEntry } from '../../core/simulation/SimulationSession';
+import type { VehicleCanBusState } from '../../core/simulation/VehicleCanBusModel';
 import { InlineConceptText } from './InlineConceptText';
 import { ResizeSash } from './ResizeSash';
 import { WorkbenchIcon } from './WorkbenchIcons';
 
 export type DrawerTab = BottomPanelTab;
+
+function formatCanIdHex(id: number): string {
+  return `0x${id.toString(16).toUpperCase().padStart(3, '0')}`;
+}
+
+function formatEtherTypeHex(etherType: number): string {
+  return `0x${(etherType & 0xffff).toString(16).toUpperCase().padStart(4, '0')}`;
+}
 
 interface DiagnosticsDrawerProps {
   isOpen: boolean;
@@ -25,6 +35,13 @@ interface DiagnosticsDrawerProps {
   uartMonitorUnlocked?: boolean;
   uartLog?: string;
   onClearUartLog?: () => void;
+  canMonitorUnlocked?: boolean;
+  canFrames?: readonly CanFrameLogEntry[];
+  vehicleCanState?: VehicleCanBusState;
+  onClearCanFrames?: () => void;
+  plcV2gAnalyzerUnlocked?: boolean;
+  plcFrames?: readonly PlcFrameLogEntry[];
+  onClearPlcFrames?: () => void;
   onSelectTab: (tab: DrawerTab) => void;
   onToggleSplitWatch?: () => void;
   onChangeSplitRatio?: (ratio: number, commit: boolean) => void;
@@ -53,6 +70,13 @@ export function DiagnosticsDrawer({
   uartMonitorUnlocked = false,
   uartLog = '',
   onClearUartLog,
+  canMonitorUnlocked = false,
+  canFrames = [],
+  vehicleCanState,
+  onClearCanFrames,
+  plcV2gAnalyzerUnlocked = false,
+  plcFrames = [],
+  onClearPlcFrames,
   onSelectTab,
   onToggleSplitWatch,
   onChangeSplitRatio,
@@ -172,6 +196,48 @@ export function DiagnosticsDrawer({
             >
               <WorkbenchIcon name="lock" size={12} />
               <span>UART0</span>
+            </button>
+          )}
+          {canMonitorUnlocked ? (
+            <button
+              type="button"
+              className={`cc-diag-tab ${activeTab === 'canfd' ? 'is-active' : ''}`}
+              data-testid="drawer-tab-canfd"
+              onClick={() => onSelectTab('canfd')}
+            >
+              CAN-FD / E2E
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="cc-diag-tab is-locked"
+              data-testid="drawer-tab-canfd"
+              disabled
+              title="스테이지 4-1부터 해금됩니다"
+            >
+              <WorkbenchIcon name="lock" size={12} />
+              <span>CAN-FD / E2E</span>
+            </button>
+          )}
+          {plcV2gAnalyzerUnlocked ? (
+            <button
+              type="button"
+              className={`cc-diag-tab ${activeTab === 'plc-v2g' ? 'is-active' : ''}`}
+              data-testid="drawer-tab-plc-v2g"
+              onClick={() => onSelectTab('plc-v2g')}
+            >
+              PLC / V2G
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="cc-diag-tab is-locked"
+              data-testid="drawer-tab-plc-v2g"
+              disabled
+              title="스테이지 6-1부터 해금됩니다"
+            >
+              <WorkbenchIcon name="lock" size={12} />
+              <span>PLC / V2G</span>
             </button>
           )}
         </div>
@@ -361,6 +427,148 @@ export function DiagnosticsDrawer({
             <pre className="cc-diag-pre" data-testid="uart-serial-output">
               {uartLog || '(시리얼 출력 대기 중...)'}
             </pre>
+          </div>
+        )}
+
+        {activeTab === 'canfd' && canMonitorUnlocked && (
+          <div className="cc-canfd-monitor" data-testid="canfd-monitor">
+            <div className="cc-canfd-toolbar">
+              <span>CAN-FD / E2E Monitor (500 kbps / 2 Mbps BRS)</span>
+              {vehicleCanState?.e2eTimedOutIds && vehicleCanState.e2eTimedOutIds.length > 0 && (
+                <span className="cc-can-flag is-e2e-fail" data-testid="canfd-timeout-banner">
+                  TIMEOUT (
+                  {vehicleCanState.e2eTimedOutIds.map(formatCanIdHex).join(', ')}
+                  )
+                </span>
+              )}
+              {onClearCanFrames && (
+                <button
+                  type="button"
+                  className="cc-win-btn"
+                  data-testid="canfd-clear-btn"
+                  onClick={onClearCanFrames}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            {canFrames.length === 0 ? (
+              <div className="cc-diag-empty">(CAN-FD 프레임 대기 중...)</div>
+            ) : (
+              <div className="cc-canfd-table-wrap">
+                <table className="cc-canfd-table" data-testid="canfd-frame-table">
+                  <thead>
+                    <tr>
+                      <th>Time (ms)</th>
+                      <th>Dir</th>
+                      <th>CAN ID</th>
+                      <th>DLC</th>
+                      <th>Flags</th>
+                      <th>E2E (CRC / AC)</th>
+                      <th>Raw Hex Payload</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {canFrames.map((frame) => (
+                      <tr key={frame.seq}>
+                        <td>{frame.timestampMs.toFixed(2)}</td>
+                        <td>
+                          <span className={`cc-can-dir ${frame.direction === 'TX' ? 'is-tx' : 'is-rx'}`}>
+                            {frame.direction}
+                          </span>
+                        </td>
+                        <td>{formatCanIdHex(frame.id)}</td>
+                        <td>{`${frame.dlc} (${frame.byteLength}B)`}</td>
+                        <td>
+                          {frame.fdf ? (
+                            <>
+                              <span className="cc-can-flag">FDF</span>
+                              {frame.brs && <span className="cc-can-flag">BRS</span>}
+                            </>
+                          ) : (
+                            <span className="cc-can-flag">CAN 2.0</span>
+                          )}
+                        </td>
+                        <td>
+                          {frame.e2e ? (
+                            <>
+                              <span className={`cc-can-flag ${frame.e2e.crcOk ? 'is-e2e-ok' : 'is-e2e-fail'}`}>
+                                {frame.e2e.crcOk ? 'CRC OK' : 'CRC FAIL'}
+                              </span>
+                              <span
+                                className={`cc-can-flag ${
+                                  frame.e2e.deltaAc !== null && frame.e2e.deltaAc !== 1 ? 'is-e2e-warn' : ''
+                                }`}
+                              >
+                                {`AC ${frame.e2e.aliveCounter} (Δ=${frame.e2e.deltaAc === null ? '—' : frame.e2e.deltaAc})`}
+                              </span>
+                              {frame.e2e.timedOut && (
+                                <span className="cc-can-flag is-e2e-fail">TIMEOUT</span>
+                              )}
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="cc-can-hex">{frame.payloadHex || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'plc-v2g' && plcV2gAnalyzerUnlocked && (
+          <div className="cc-canfd-monitor" data-testid="plc-v2g-analyzer">
+            <div className="cc-canfd-toolbar">
+              <span>PLC / V2G Packet Analyzer (HomePlug GreenPHY L2 / ISO 15118)</span>
+              {onClearPlcFrames && (
+                <button
+                  type="button"
+                  className="cc-win-btn"
+                  data-testid="plc-v2g-clear-btn"
+                  onClick={onClearPlcFrames}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            {plcFrames.length === 0 ? (
+              <div className="cc-diag-empty">(PLC / V2G 패킷 대기 중...)</div>
+            ) : (
+              <div className="cc-canfd-table-wrap">
+                <table className="cc-canfd-table" data-testid="plc-v2g-frame-table">
+                  <thead>
+                    <tr>
+                      <th>Time (ms)</th>
+                      <th>Dir</th>
+                      <th>EtherType</th>
+                      <th>Length</th>
+                      <th>Summary</th>
+                      <th>Raw Hex</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {plcFrames.map((frame) => (
+                      <tr key={frame.seq}>
+                        <td>{frame.timestampMs.toFixed(2)}</td>
+                        <td>
+                          <span className={`cc-can-dir ${frame.direction === 'TX' ? 'is-tx' : 'is-rx'}`}>
+                            {frame.direction}
+                          </span>
+                        </td>
+                        <td>{formatEtherTypeHex(frame.etherType)}</td>
+                        <td>{`${frame.length}B`}</td>
+                        <td>{frame.summary ?? '—'}</td>
+                        <td className="cc-can-hex">{frame.payloadHex || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
           </>

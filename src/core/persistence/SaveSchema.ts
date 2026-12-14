@@ -102,7 +102,7 @@ export function createSeededWorkspaceVfs(
   return vfs;
 }
 
-export const CURRENT_SCHEMA_VERSION = 4 as const;
+export const CURRENT_SCHEMA_VERSION = 5 as const;
 export const SAVES_ROOT_PREFIX = 'saves';
 export const SAVES_INDEX_KEY = 'saves/index.json';
 export const BACKUPS_ROOT_PREFIX = 'backups';
@@ -132,8 +132,8 @@ export interface HardwareDomainState {
   stageCircuits?: Record<string, { path: string; rev?: number }>;
 }
 
-export interface SaveManifestV4 {
-  schemaVersion: 4;
+export interface SaveManifestV5 {
+  schemaVersion: 5;
   id: string;
   name: string;
   createdAt: string;
@@ -147,6 +147,12 @@ export interface SaveManifestV4 {
     hardware?: HardwareDomainState;
   };
 }
+
+export type SaveManifestV4 = Omit<SaveManifestV5, 'schemaVersion'> & {
+  schemaVersion: 4;
+};
+
+export type SaveManifest = SaveManifestV5;
 
 export interface SaveIndexEntry {
   id: string;
@@ -214,11 +220,11 @@ export function validateSchemaVersion(
   return { ok: true, version, isFuture: false };
 }
 
-export function isValidSaveManifestV4(candidate: unknown): candidate is SaveManifestV4 {
+export function isValidSaveManifestV5(candidate: unknown): candidate is SaveManifestV5 {
   if (!candidate || typeof candidate !== 'object') {
     return false;
   }
-  const m = candidate as Partial<SaveManifestV4>;
+  const m = candidate as Partial<SaveManifestV5>;
   return (
     m.schemaVersion === CURRENT_SCHEMA_VERSION &&
     typeof m.id === 'string' &&
@@ -252,10 +258,9 @@ export function resolveDockedLayoutWithStage(
  * Normalizes a SaveManifestV4's workbenchLayout to DockedWorkbenchLayout and
  * synchronizes activeStageId across the manifest and layout.
  */
-export function normalizeManifestDockedLayout(
-  manifest: SaveManifestV4,
-  viewport: ViewportSize,
-): SaveManifestV4 {
+export function normalizeManifestDockedLayout<
+  T extends { activeStageId: string; workbenchLayout: DockedWorkbenchLayout },
+>(manifest: T, viewport: ViewportSize): T {
   const { activeStageId, workbenchLayout } = resolveDockedLayoutWithStage(
     manifest.workbenchLayout,
     manifest.activeStageId,

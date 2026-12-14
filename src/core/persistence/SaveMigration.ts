@@ -9,7 +9,7 @@ import {
   SaveQuarantineError,
   applyScenarioRevisionMigration,
   cloneSourceFiles,
-  isValidSaveManifestV4,
+  isValidSaveManifestV5,
   normalizeManifestDockedLayout,
   resolveDockedLayoutWithStage,
   validateSchemaVersion,
@@ -18,6 +18,7 @@ import {
   type MilestoneSnapshotManifestEntry,
   type MilestoneSnapshotRecord,
   type SaveManifestV4,
+  type SaveManifestV5,
   type StageProgressEntry,
   type StageProgressStatus,
 } from './SaveSchema';
@@ -152,7 +153,29 @@ export interface MigrationStep<TFrom = unknown, TTo = unknown> {
   migrate: (data: TFrom, context: MigrationContext) => TTo;
 }
 
+const PRESERVED_CH0_TO_CH2_STAGE_IDS = new Set<string>([
+  '0-1',
+  '1-1',
+  '1-2',
+  '1-3',
+  '1-4',
+  '1-5',
+  'ch1-cert',
+  '2-1',
+  '2-2',
+  'b1',
+  '2-3',
+  '2-4',
+  'ch2-cert',
+]);
+
 export interface MigratedSaveBundle {
+  manifest: SaveManifestV5;
+  playerFiles: PlayerFileRecord[];
+  snapshotFiles: Record<string, PlayerFileRecord[]>;
+}
+
+interface IntermediateV4Bundle {
   manifest: SaveManifestV4;
   playerFiles: PlayerFileRecord[];
   snapshotFiles: Record<string, PlayerFileRecord[]>;
@@ -187,7 +210,7 @@ function normalizeV2Input(
 function upcastV3ToV4Bundle(
   rawV3: Partial<SaveEnvelopeV3> & { hardware?: HardwareDomainState },
   context: MigrationContext,
-): MigratedSaveBundle {
+): IntermediateV4Bundle {
   const saveId = validateSingleSegmentId(context.saveId, 'saveId');
   const playerFiles = cloneSourceFiles(Array.isArray(rawV3.playerFiles) ? rawV3.playerFiles : []);
   const fileMeta: Record<string, { mtimeSeq: number }> = {};
@@ -248,8 +271,109 @@ function upcastV3ToV4Bundle(
   };
 }
 
+function transitionCh3PlusClearedToNeedsReverify(
+  stageProgress: Record<string, StageProgressEntry>,
+): Record<string, StageProgressEntry> {
+  const next: Record<string, StageProgressEntry> = {};
+  for (const [stageId, entry] of Object.entries(stageProgress)) {
+    if (entry.status === 'cleared' && !PRESERVED_CH0_TO_CH2_STAGE_IDS.has(stageId)) {
+      next[stageId] = {
+        ...entry,
+        status: 'needs_reverify',
+      };
+    } else {
+      next[stageId] = entry;
+    }
+  }
+  return next;
+}
+
+function isIntermediateV4Bundle(input: unknown): input is IntermediateV4Bundle {
+  return (
+    !!input &&
+    typeof input === 'object' &&
+    'manifest' in input &&
+    'playerFiles' in input &&
+    Array.isArray((input as IntermediateV4Bundle).playerFiles)
+  );
+}
+
+function upcastV4ToV5Bundle(
+  input: IntermediateV4Bundle | Partial<SaveManifestV4>,
+  context: MigrationContext,
+): MigratedSaveBundle {
+  const bundle: IntermediateV4Bundle = isIntermediateV4Bundle(input)
+    ? input
+    : {
+        manifest: input as SaveManifestV4,
+        playerFiles: [],
+        snapshotFiles: {},
+      };
+
+  const rawManifest = bundle.manifest;
+  if (
+    !rawManifest ||
+    typeof rawManifest !== 'object' ||
+    !rawManifest.stageProgress ||
+    typeof rawManifest.stageProgress !== 'object'
+  ) {
+    throw new SaveQuarantineError(
+      context.saveId,
+      'corrupt',
+      `Invalid v4 manifest for "${context.saveId}"`,
+    );
+  }
+
+  const saveId = validateSingleSegmentId(
+    typeof rawManifest.id === 'string' && rawManifest.id.length > 0
+      ? rawManifest.id
+      : context.saveId,
+    'saveId',
+  );
+  const { activeStageId, workbenchLayout } = resolveDockedLayoutWithStage(
+    rawManifest.workbenchLayout,
+    rawManifest.activeStageId,
+    context.defaultViewport,
+  );
+
+  const manifest: SaveManifestV5 = {
+    schemaVersion: 5,
+    id: saveId,
+    name:
+      typeof rawManifest.name === 'string' && rawManifest.name.length > 0
+        ? rawManifest.name
+        : context.saveName,
+    createdAt:
+      typeof rawManifest.createdAt === 'string' ? rawManifest.createdAt : context.now,
+    updatedAt:
+      typeof rawManifest.updatedAt === 'string' ? rawManifest.updatedAt : context.now,
+    activeStageId,
+    stageProgress: transitionCh3PlusClearedToNeedsReverify(rawManifest.stageProgress),
+    milestoneSnapshots:
+      rawManifest.milestoneSnapshots && typeof rawManifest.milestoneSnapshots === 'object'
+        ? rawManifest.milestoneSnapshots
+        : {},
+    workbenchLayout,
+    domains:
+      rawManifest.domains && typeof rawManifest.domains === 'object'
+        ? rawManifest.domains
+        : {
+            firmware: {
+              schemaVersion: 1,
+              fileMeta: {},
+            },
+          },
+  };
+
+  return {
+    manifest,
+    playerFiles: bundle.playerFiles,
+    snapshotFiles: bundle.snapshotFiles,
+  };
+}
+
 /**
- * Declarative sequential schema migration registry (`v1 -> v2 -> v3 -> v4`).
+ * Declarative sequential schema migration registry (`v1 -> v2 -> v3 -> v4 -> v5`).
  */
 export class SaveMigrationRegistry {
   private readonly steps = new Map<number, MigrationStep<unknown, unknown>>();
@@ -302,17 +426,17 @@ export class SaveMigrationRegistry {
     const bundle: MigratedSaveBundle =
       version === CURRENT_SCHEMA_VERSION
         ? {
-            manifest: current as SaveManifestV4,
+            manifest: current as SaveManifestV5,
             playerFiles: [],
             snapshotFiles: {},
           }
         : (current as MigratedSaveBundle);
 
-    if (!isValidSaveManifestV4(bundle.manifest)) {
+    if (!isValidSaveManifestV5(bundle.manifest)) {
       throw new SaveQuarantineError(
         context.saveId,
         'corrupt',
-        `Migrated v4 manifest is missing required fields for "${context.saveId}"`,
+        `Migrated v5 manifest is missing required fields for "${context.saveId}"`,
       );
     }
 
@@ -346,9 +470,14 @@ export function createDefaultSaveMigrationRegistry(): SaveMigrationRegistry {
       toVersion: 3,
       migrate: (v2, ctx) => upcastV2ToV3(normalizeV2Input(v2, ctx.defaultViewport)),
     })
-    .register<Partial<SaveEnvelopeV3> & { hardware?: HardwareDomainState }, MigratedSaveBundle>({
+    .register<Partial<SaveEnvelopeV3> & { hardware?: HardwareDomainState }, IntermediateV4Bundle>({
       fromVersion: 3,
       toVersion: 4,
       migrate: (v3, ctx) => upcastV3ToV4Bundle(v3, ctx),
+    })
+    .register<IntermediateV4Bundle | Partial<SaveManifestV4>, MigratedSaveBundle>({
+      fromVersion: 4,
+      toVersion: 5,
+      migrate: (v4, ctx) => upcastV4ToV5Bundle(v4, ctx),
     });
 }

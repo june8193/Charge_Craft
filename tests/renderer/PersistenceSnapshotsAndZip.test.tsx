@@ -10,7 +10,7 @@ import {
 } from '../../src/core/persistence/MilestoneSnapshots';
 import { exportSaveV4Zip, importSaveV4Zip } from '../../src/core/persistence/ZipArchive';
 import { SaveDirectoryStore } from '../../src/core/persistence/SaveDirectoryStore';
-import { CURRENT_SCHEMA_VERSION, DEFAULT_SAVE_ID, type SaveManifestV4 } from '../../src/core/persistence/SaveSchema';
+import { CURRENT_SCHEMA_VERSION, DEFAULT_SAVE_ID, type SaveManifestV5 } from '../../src/core/persistence/SaveSchema';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
 import { createInMemoryWorkspaceBridge, createWorkspaceService } from '../../src/main/workspaceService';
 import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
@@ -305,7 +305,7 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
       stageCircuits: { '1-1': { path: 'circuits/stage-1-1.json', rev: 1 } },
     };
 
-    const initialManifest: SaveManifestV4 = {
+    const initialManifest: SaveManifestV5 = {
       schemaVersion: CURRENT_SCHEMA_VERSION,
       id: 'save-alpha',
       name: 'Alpha Campaign',
