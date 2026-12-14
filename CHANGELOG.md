@@ -5,6 +5,20 @@
 
 ---
 
+## [3.0.0] - 2026-12-14
+
+### Added
+- **Ch 4~5 차량용 CAN-FD · DBC 매트릭스 · AUTOSAR E2E Profile 5 · EVCC AC 완속 통합**: `CAN0` 64B CAN-FD 주변장치와 하단 `CAN-FD` 모니터 탭(`4-1`), 차량 CAN-FD DBC 매트릭스 및 보너스 `B4` Packed Struct(`4-2`, `b4`), AUTOSAR E2E Profile 5(CRC-16·Alive Counter·결함 주입 UI)(`4-3`, `ch4-cert`), EVCC 안전 인터록(과온도·Gear P·CP 손실)·WDT/2-Tier Fault Latch·AC 완속 통합(`5-1`~`5-3`, `ch5-cert`) 추가 ([상세 스펙](.backlog/done/m6-evcc-inlet-canfd-e2e-ac/spec.md))
+- **Ch 6~7 EVCC PLC · ISO 15118-3 SLAC · IPv6/UDP SDP · V2G EXI EIM**: `PLC0` L2 FIFO 주변장치·CP 5% HLC 분기·하단 `PLC / V2G` 분석기 탭(`6-1`), Ethernet II/HomePlug MME(`0x88E1`) 코덱(`6-2`), ISO 15118-3 SLAC 이니시에이터 및 크로스토크 주입(`6-3`, `ch6-cert`), IPv6/UDP SDP 응답기 및 보너스 `B5` 링버퍼 ISR(`7-1`, `b5`), `PLC0` TCP 소켓·`<v2g_exi.h>`·SECC V2G EIM 응답기(`7-2`, `ch7-cert`) 추가 ([상세 스펙](.backlog/done/m7-evcc-plc-slac-sdp-v2g/spec.md))
+- **Ch 8 EVCC DC 급속 충전 마스터 및 Final EVCC Master Cert (`ch8-cert`)**: DC 고전압(HV) 버스 모델·`<v2g_exi.h>` DC 코덱·Testbed HV UI 및 CableCheck(`8-1`), PreCharge ±20V 릴레이 폐쇄 가드·CurrentDemand 브리지·Testbed 스톨 토글(`8-2`), `<5A` 전류 감쇠·WeldingDetection·`<60V` 방전·비상 정지(`8-3`), AC 완속 + DC 급속 + 크로스토크 SLAC/SDP + CAN-FD E2E + `<60V` 언락 인터록을 단일 ELF로 검증하는 `ch8-cert` 추가(총 40개 플레이 가능 스테이지) ([상세 스펙](.backlog/done/m8-evcc-dc-fast-charge-master/spec.md))
+
+### Changed
+- **EVSE → EVCC 도메인 전면 전환 및 세이브 스키마 `v5` 마이그레이션**: ADR-0011 기준으로 도메인 용어·Ch 0~2 핀 할당·`TIM0` 입력 캡처(Input Capture) 및 Ch 3 EVCC 인렛/래치 커리큘럼·Testbed UI·`docs/ui-glossary.md`를 EVCC 차량 측 제어기 기준으로 개편하고 세이브 `v5` 자동 마이그레이션을 도입 ([상세 스펙](.backlog/done/m6-evcc-inlet-canfd-e2e-ac/spec.md))
+- **테스트 스위트 성능·안정성 최적화**: Vitest `unit` / `e2e` / `build-isolation` 프로젝트 격리 및 `promo` 빌드 검증 분리, 독립 C 컴파일 단계 제한 동시성 병렬화, Ch 4/Ch 5 `IncrementalBuildCache` 재사용 및 Electron 워크벤치 스모크 세션 통합 적용 ([상세 스펙](.backlog/done/test-suite-performance-and-stability/spec.md))
+
+### Fixed
+- **Windows 자식 프로세스 콘솔 창 숨김**: Windows 환경에서 `child_process` 스폰 시 순간적으로 콘솔 창이 표시되던 문제 수정 (`windowsHide: true`)
+
 ## [2.9.0] - 2026-12-13
 
 ### Added
