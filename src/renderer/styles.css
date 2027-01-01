@@ -37,44 +37,25 @@
   --cc-radius-sm: 4px;
   --cc-radius-md: 8px;
   --cc-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
+  --cc-scrollbar-thumb: #71717a;
+  --cc-scrollbar-track: transparent;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --cc-scrollbar-thumb: #f4f4f5;
+    --cc-scrollbar-track: #09090b;
+    --cc-border: #71717a;
+    --cc-border-strong: #a1a1aa;
+    --cc-muted: #d4d4d8;
+    --cc-text-muted: #d4d4d8;
+  }
 }
 
 * {
   box-sizing: border-box;
   scrollbar-width: thin;
-  scrollbar-color: rgba(161, 161, 170, 0.28) transparent;
-}
-
-*::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-*::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-*::-webkit-scrollbar-corner {
-  background: transparent;
-}
-
-*::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  border: 2px solid transparent;
-  background-color: rgba(161, 161, 170, 0.22);
-  background-clip: content-box;
-}
-
-*:hover::-webkit-scrollbar-thumb {
-  background-color: rgba(161, 161, 170, 0.38);
-}
-
-*::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(125, 180, 235, 0.65);
-}
-
-*::-webkit-scrollbar-thumb:active {
-  background-color: var(--cc-accent-border);
+  scrollbar-color: var(--cc-scrollbar-thumb) var(--cc-scrollbar-track);
 }
 
 html,
@@ -210,6 +191,16 @@ body,
   transform: translateY(1px);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .cc-hud-btn {
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+
+  .cc-hud-btn:active:not(:disabled) {
+    transform: none;
+  }
+}
+
 .cc-hud-btn.is-active {
   background: var(--cc-accent);
   border-color: var(--cc-accent-border);
@@ -241,6 +232,16 @@ body,
 
 .cc-win-btn:active:not(:disabled) {
   transform: translateY(1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-win-btn {
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+
+  .cc-win-btn:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 .cc-editor-body {
@@ -834,6 +835,16 @@ body,
 
 .cc-sandbox-btn:active:not(:disabled) {
   transform: translateY(1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-sandbox-btn {
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+
+  .cc-sandbox-btn:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 .cc-sandbox-btn.is-primary {
@@ -2065,12 +2076,24 @@ body,
   transition: width 0.2s ease;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .cc-tech-progress-fill {
+    transition: none;
+  }
+}
+
 .cc-tech-edge-path {
   stroke: var(--cc-border);
   stroke-width: 2;
   stroke-linecap: round;
   opacity: 0.52;
   transition: stroke 0.16s ease, opacity 0.16s ease, stroke-width 0.16s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-tech-edge-path {
+    transition: stroke 0.16s ease, opacity 0.16s ease;
+  }
 }
 
 .cc-tech-edge-pad {
@@ -2145,6 +2168,16 @@ body,
 .cc-tech-node:hover {
   transform: translateY(-2px);
   border-color: var(--cc-accent-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-tech-node {
+    transition: border-color 0.14s ease, opacity 0.16s ease, box-shadow 0.14s ease;
+  }
+
+  .cc-tech-node:hover {
+    transform: none;
+  }
 }
 
 .cc-tech-node.is-bonus {
@@ -2750,6 +2783,16 @@ body,
 
 .cc-preset-btn:active:not(:disabled) {
   transform: translateY(1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-preset-btn {
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+
+  .cc-preset-btn:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 .cc-preset-btn.is-active {
@@ -3641,6 +3684,16 @@ body,
   transform: translateY(1px);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .cc-editor-tab-btn {
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+
+  .cc-editor-tab-btn:active {
+    transform: none;
+  }
+}
+
 .cc-editor-tab.is-active .cc-editor-tab-btn {
   color: var(--cc-text-strong);
   font-weight: 500;
@@ -4019,6 +4072,12 @@ body,
   animation: cc-spin 0.8s linear infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .cc-update-spinner {
+    animation-duration: 6s;
+  }
+}
+
 @keyframes cc-spin {
   to {
     transform: rotate(360deg);
@@ -4085,6 +4144,12 @@ body,
   height: 100%;
   background: var(--cc-accent);
   transition: width 0.2s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-update-progress-fill {
+    transition: none;
+  }
 }
 
 .cc-update-banner-actions {
@@ -4995,6 +5060,13 @@ dialog::backdrop {
   animation: cc-pcb-flow 850ms linear infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .cc-pcb-trace-flow.is-active {
+    animation: none;
+    stroke-dasharray: none;
+  }
+}
+
 .cc-pcb-trace-flow.is-active.is-paused {
   animation-play-state: paused;
 }
@@ -5010,6 +5082,13 @@ dialog::backdrop {
   stroke: #a7f3d0;
   stroke-dasharray: 14 96;
   animation: cc-pcb-pulse 450ms ease-out 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-pcb-trace-pulse.is-pulsing {
+    animation: none;
+    stroke: transparent;
+  }
 }
 
 @keyframes cc-pcb-flow {
@@ -5127,6 +5206,12 @@ dialog::backdrop {
   stroke-width: 2.5;
   stroke-linecap: round;
   transition: all 140ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-pcb-coil-arm {
+    transition: stroke 140ms ease-out;
+  }
 }
 
 .cc-pcb-part.is-coil-closed .cc-pcb-coil-arm {
@@ -5247,6 +5332,12 @@ dialog::backdrop {
   transition: top 0.15s ease, left 0.15s ease, width 0.15s ease, height 0.15s ease;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .cc-spotlight-cutout {
+    transition: none;
+  }
+}
+
 .cc-spotlight-overlay.is-scrolling .cc-spotlight-cutout,
 .cc-spotlight-overlay.is-scrolling .cc-spotlight-tooltip {
   transition: none;
@@ -5353,6 +5444,16 @@ dialog::backdrop {
 
 .cc-spotlight-btn:active:not(:disabled) {
   transform: translateY(1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-spotlight-btn {
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+
+  .cc-spotlight-btn:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 .cc-spotlight-btn.is-primary {
@@ -5499,6 +5600,16 @@ dialog::backdrop {
 
 .cc-home-btn:active:not(:disabled) {
   transform: translateY(1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-home-btn {
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .cc-home-btn:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 .cc-home-btn:hover:not(:disabled) {
@@ -5707,6 +5818,12 @@ dialog::backdrop {
   background: rgba(59, 110, 165, 0.24);
   color: var(--cc-accent-text);
   animation: cc-verify-pulse 1.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-verify-tick-cell.is-running {
+    animation: none;
+  }
 }
 
 @keyframes cc-verify-pulse {
@@ -6751,6 +6868,12 @@ dialog::backdrop {
   justify-content: center;
   transform-origin: center center;
   transition: transform 40ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-mermaid-canvas {
+    transition: none;
+  }
 }
 
 .cc-mermaid-viewport.is-panning .cc-mermaid-canvas {

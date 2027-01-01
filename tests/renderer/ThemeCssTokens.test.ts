@@ -25,6 +25,42 @@ function collectRendererSourceFiles(dir: string): string[] {
   return files;
 }
 
+function srgbChannelToLinear(channel: number): number {
+  const c = channel / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+function relativeLuminance(hex: string): number {
+  const clean = hex.trim().replace(/^#/, '');
+  expect(clean).toMatch(/^[0-9a-f]{6}$/i);
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  return (
+    0.2126 * srgbChannelToLinear(r) +
+    0.7152 * srgbChannelToLinear(g) +
+    0.0722 * srgbChannelToLinear(b)
+  );
+}
+
+function contrastRatio(hexA: string, hexB: string): number {
+  const lumA = relativeLuminance(hexA);
+  const lumB = relativeLuminance(hexB);
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function readHexToken(block: string, tokenName: string): string {
+  const value = block.match(new RegExp(`${escapeRegExp(tokenName)}\\s*:\\s*(#[0-9a-f]{6})\\s*;`, 'i'))?.[1];
+  expect(value, `Expected ${tokenName} hex token`).toBeDefined();
+  return value!;
+}
+
 describe('Theme CSS tokens and dark color-scheme integrity', () => {
   it('declares color-scheme: dark in index.html and :root', () => {
     const html = readText(INDEX_HTML_PATH);
@@ -96,18 +132,41 @@ describe('Theme CSS tokens and dark color-scheme integrity', () => {
     expect(matches).toEqual([]);
   });
 
-  it('defines E1 slim capsule dark scrollbar rules across scrollable areas', () => {
+  it('uses standard scrollbar-color/scrollbar-width with >= 3:1 contrast and prefers-contrast: more overrides without conflicting ::-webkit-scrollbar rules', () => {
     const css = readText(STYLES_CSS_PATH);
+    const rootBlock = css.match(/:root\s*\{([^}]*)\}/s)?.[1] ?? '';
 
-    expect(css).toMatch(/::-webkit-scrollbar\s*\{[^}]*width:\s*8px\s*;[^}]*height:\s*8px\s*;/s);
-    expect(css).toMatch(/::-webkit-scrollbar-track\s*,?\s*[^{]*\{[^}]*background:\s*transparent\s*;/s);
-    expect(css).toMatch(/::-webkit-scrollbar-corner\s*\{[^}]*background:\s*transparent\s*;/s);
+    // No conflicting ::-webkit-scrollbar* rules anywhere in the stylesheet
+    expect(css).not.toMatch(/::-webkit-scrollbar/);
+
+    // Standard CSS-variable-driven scrollbar properties
     expect(css).toMatch(
-      /::-webkit-scrollbar-thumb\s*\{[^}]*border-radius:\s*999px\s*;[^}]*background-clip:\s*content-box\s*;/s,
+      /\*\s*\{[^}]*scrollbar-width:\s*thin\s*;[^}]*scrollbar-color:\s*var\(--cc-scrollbar-thumb\)\s+var\(--cc-scrollbar-track\)\s*;/s,
     );
-    expect(css).toMatch(/:hover::-webkit-scrollbar-thumb/);
-    expect(css).toMatch(/::-webkit-scrollbar-thumb:hover/);
-    expect(css).toMatch(/::-webkit-scrollbar-thumb:active/);
+    expect(css).not.toMatch(/transition[^;]*scrollbar-color/i);
+
+    const thumbHex = readHexToken(rootBlock, '--cc-scrollbar-thumb');
+    expect(rootBlock).toMatch(/--cc-scrollbar-track\s*:/);
+
+    // WCAG 1.4.11 Non-text Contrast (>= 3:1) against app dark background #18181b and core surfaces
+    expect(contrastRatio(thumbHex, '#18181b')).toBeGreaterThanOrEqual(3);
+    for (const surfaceToken of ['--cc-bg', '--cc-panel', '--cc-chrome']) {
+      expect(contrastRatio(thumbHex, readHexToken(rootBlock, surfaceToken))).toBeGreaterThanOrEqual(3);
+    }
+
+    // @media (prefers-contrast: more) overrides scrollbar & contrast tokens
+    const highContrastBlock =
+      css.match(/@media\s*\(\s*prefers-contrast\s*:\s*more\s*\)\s*\{([^}]*\{[^}]*\}[^}]*)\}/s)?.[1] ??
+      '';
+    expect(highContrastBlock).toMatch(/:root\s*\{/);
+    const hcThumb = readHexToken(highContrastBlock, '--cc-scrollbar-thumb');
+    const hcTrack = readHexToken(highContrastBlock, '--cc-scrollbar-track');
+    expect(contrastRatio(hcThumb, hcTrack)).toBeGreaterThanOrEqual(7);
+    expect(contrastRatio(hcThumb, '#18181b')).toBeGreaterThanOrEqual(7);
+    expect(highContrastBlock).toMatch(/--cc-border\s*:/);
+    expect(highContrastBlock).toMatch(/--cc-border-strong\s*:/);
+    expect(highContrastBlock).toMatch(/--cc-muted\s*:/);
+    expect(highContrastBlock).toMatch(/--cc-text-muted\s*:/);
   });
 
   it('unifies monospace font-family to --cc-font-mono, applies tabular-nums to numeric readouts, and adds 120ms button/tab micro-interactions', () => {
@@ -281,5 +340,88 @@ describe('Theme CSS tokens and dark color-scheme integrity', () => {
       /\.cc-diag-tab\[aria-selected="true"\]::after\s*\{[^}]*border-block-end:\s*2px\s+solid\s+var\(--cc-accent-border\)\s*;/s,
     );
     expect(css).toMatch(/\.cc-diag-tab\[aria-disabled="true"\]/);
+  });
+
+  it('handles all 4 keyframe animations and spatial transitions with individual prefers-reduced-motion rules without global 0.01ms hacks', () => {
+    const css = readText(STYLES_CSS_PATH);
+
+    // Forbid global 0.01ms reduced-motion hack
+    expect(css).not.toMatch(/0\.01ms/i);
+    expect(css).not.toMatch(/\*\s*,\s*\*::before/i);
+
+    const reducedMotionRules = Array.from(
+      css.matchAll(
+        /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{((?:[^{}]*\{[^{}]*\})+)\s*\}/gs,
+      ),
+      (m) => m[1],
+    ).join('\n');
+
+    expect(reducedMotionRules.length).toBeGreaterThan(0);
+
+    // 1. cc-spin (.cc-update-spinner): slowed down rather than stopped abruptly
+    expect(reducedMotionRules).toMatch(
+      /\.cc-update-spinner\s*\{[^}]*animation-duration:\s*[4-9]s\s*;/s,
+    );
+
+    // 2. cc-pcb-flow (.cc-pcb-trace-flow.is-active): stops marching while staying visibly active
+    expect(reducedMotionRules).toMatch(
+      /\.cc-pcb-trace-flow\.is-active\s*\{[^}]*animation:\s*none\s*;[^}]*stroke-dasharray:\s*none\s*;/s,
+    );
+
+    // 3. cc-pcb-pulse (.cc-pcb-trace-pulse.is-pulsing): stops pulse and avoids frozen dash
+    expect(reducedMotionRules).toMatch(
+      /\.cc-pcb-trace-pulse\.is-pulsing\s*\{[^}]*animation:\s*none\s*;[^}]*stroke:\s*transparent\s*;/s,
+    );
+
+    // 4. cc-verify-pulse (.cc-verify-tick-cell.is-running): stops opacity pulse
+    expect(reducedMotionRules).toMatch(
+      /\.cc-verify-tick-cell\.is-running\s*\{[^}]*animation:\s*none\s*;/s,
+    );
+
+    // Spatial + color hybrid transitions: drop spatial props while keeping color/background/border transitions
+    const colorPreservingSelectors = [
+      { selector: '.cc-hud-btn', keepProp: 'background-color', dropProp: 'transform', nudgeSelector: '.cc-hud-btn:active:not(:disabled)' },
+      { selector: '.cc-win-btn', keepProp: 'background-color', dropProp: 'transform', nudgeSelector: '.cc-win-btn:active:not(:disabled)' },
+      { selector: '.cc-sandbox-btn', keepProp: 'background-color', dropProp: 'transform', nudgeSelector: '.cc-sandbox-btn:active:not(:disabled)' },
+      { selector: '.cc-preset-btn', keepProp: 'background-color', dropProp: 'transform', nudgeSelector: '.cc-preset-btn:active:not(:disabled)' },
+      { selector: '.cc-editor-tab-btn', keepProp: 'background-color', dropProp: 'transform', nudgeSelector: '.cc-editor-tab-btn:active' },
+      { selector: '.cc-spotlight-btn', keepProp: 'background-color', dropProp: 'transform', nudgeSelector: '.cc-spotlight-btn:active:not(:disabled)' },
+      { selector: '.cc-home-btn', keepProp: 'background-color', dropProp: 'transform', nudgeSelector: '.cc-home-btn:active:not(:disabled)' },
+      { selector: '.cc-tech-node', keepProp: 'border-color', dropProp: 'transform', nudgeSelector: '.cc-tech-node:hover' },
+      { selector: '.cc-tech-edge-path', keepProp: 'stroke', dropProp: 'stroke-width', nudgeSelector: null },
+      { selector: '.cc-pcb-coil-arm', keepProp: 'stroke', dropProp: 'all', nudgeSelector: null },
+    ];
+    for (const { selector, keepProp, dropProp, nudgeSelector } of colorPreservingSelectors) {
+      const escaped = escapeRegExp(selector);
+      const match = reducedMotionRules.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, 's'));
+      expect(match, `Missing reduced-motion override for ${selector}`).not.toBeNull();
+      const transitionDecl = match![1].match(/transition\s*:\s*([^;]+);/)?.[1] ?? '';
+      expect(transitionDecl, `${selector} should preserve ${keepProp} transition`).toContain(
+        keepProp,
+      );
+      expect(transitionDecl, `${selector} should drop ${dropProp} transition`).not.toContain(
+        dropProp,
+      );
+
+      if (nudgeSelector) {
+        const escapedNudge = escapeRegExp(nudgeSelector);
+        expect(reducedMotionRules, `Missing transform: none for ${nudgeSelector}`).toMatch(
+          new RegExp(`${escapedNudge}\\s*\\{[^}]*transform:\\s*none\\s*;`, 's'),
+        );
+      }
+    }
+
+    // Pure geometric/spatial transitions disabled under reduced motion
+    for (const selector of [
+      '.cc-tech-progress-fill',
+      '.cc-update-progress-fill',
+      '.cc-spotlight-cutout',
+      '.cc-mermaid-canvas',
+    ]) {
+      const escaped = escapeRegExp(selector);
+      expect(reducedMotionRules, `Missing transition: none for ${selector}`).toMatch(
+        new RegExp(`${escaped}\\s*\\{[^}]*transition:\\s*none\\s*;`, 's'),
+      );
+    }
   });
 });
