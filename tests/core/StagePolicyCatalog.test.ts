@@ -182,14 +182,18 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
     expect(getCertStageLabel('ch8-cert')).toBe('Final EVCC Master Certified');
     expect(getCertStageLabel('unknown')).toBeUndefined();
 
+    for (const cert of certs) {
+      expect(getStagePolicy(cert.id).regressionGroup).toBeNull();
+    }
+
     expect(getRegressionGroupStageIds('ch1')).toEqual(['1-1', '1-2', '1-3', '1-4', '1-5']);
     expect(getRegressionGroupStageIds('ch2')).toEqual(['2-1', '2-2', '2-3', '2-4']);
     expect(getRegressionGroupStageIds('ch3')).toEqual(['3-1', '3-2', '3-3']);
     expect(getRegressionGroupStageIds('ch4')).toEqual(['4-1', '4-2', '4-3']);
     expect(getRegressionGroupStageIds('ch5')).toEqual(['5-1', '5-2', '5-3']);
-    expect(getRegressionGroupStageIds('ch6')).toEqual(['6-1', '6-2', '6-3', 'ch6-cert']);
-    expect(getRegressionGroupStageIds('ch7')).toEqual(['7-1', '7-2', 'ch7-cert']);
-    expect(getRegressionGroupStageIds('ch8')).toEqual(['8-1', '8-2', '8-3', 'ch8-cert']);
+    expect(getRegressionGroupStageIds('ch6')).toEqual(['6-1', '6-2', '6-3']);
+    expect(getRegressionGroupStageIds('ch7')).toEqual(['7-1', '7-2']);
+    expect(getRegressionGroupStageIds('ch8')).toEqual(['8-1', '8-2', '8-3']);
   });
 
   it('resolves progressive instrument and build capabilities across stages and stageProgress', () => {

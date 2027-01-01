@@ -46,7 +46,7 @@ describe('Dynamic chapter regression targets (Ch 1–8)', () => {
       for (const stageId of groupIds) {
         const policy = registry.getStagePolicy(stageId);
         expect(policy.regressionGroup).toBe(group);
-        expect(policy.category).not.toBe('bonus');
+        expect(policy.category).toBe('normal');
       }
     }
 
@@ -79,7 +79,7 @@ describe('Dynamic chapter regression targets (Ch 1–8)', () => {
           '6-3': { status: 'cleared', clearedAt: '2027-01-01T00:02:00Z' },
           'ch6-cert': { status: 'cleared', clearedAt: '2027-01-01T00:03:00Z' },
         },
-        expectedChecked: ['6-1', '6-2', 'ch6-cert'],
+        expectedChecked: ['6-1', '6-2'],
         failingStageId: '6-2',
       },
       {
@@ -90,7 +90,7 @@ describe('Dynamic chapter regression targets (Ch 1–8)', () => {
           '7-2': { status: 'cleared', clearedAt: '2027-01-01T00:01:00Z' },
           'ch7-cert': { status: 'cleared', clearedAt: '2027-01-01T00:02:00Z' },
         },
-        expectedChecked: ['7-1', 'ch7-cert'],
+        expectedChecked: ['7-1'],
         failingStageId: '7-1',
       },
       {
@@ -101,7 +101,7 @@ describe('Dynamic chapter regression targets (Ch 1–8)', () => {
           '8-3': { status: 'cleared', clearedAt: '2027-01-01T00:02:00Z' },
           'ch8-cert': { status: 'cleared', clearedAt: '2027-01-01T00:03:00Z' },
         },
-        expectedChecked: ['8-1', '8-3', 'ch8-cert'],
+        expectedChecked: ['8-1', '8-3'],
         failingStageId: '8-3',
       },
     ];
@@ -145,10 +145,30 @@ describe('Dynamic chapter regression targets (Ch 1–8)', () => {
       if (testCase.progress.b5) {
         expect(updated!.b5?.status).toBe('cleared');
       }
+      for (const certId of ['ch6-cert', 'ch7-cert', 'ch8-cert']) {
+        if (testCase.progress[certId]) {
+          expect(updated![certId]?.status).toBe('cleared');
+        }
+      }
     }
 
-    // Bonus stages and Ch 0 return null (no regression group)
-    for (const nonRegressionStage of ['0-1', 'b1', 'b2', 'b3', 'b4', 'b5']) {
+    // Bonus stages, Ch 0, and chapter cert stages return null (no regression group)
+    for (const nonRegressionStage of [
+      '0-1',
+      'b1',
+      'b2',
+      'b3',
+      'b4',
+      'b5',
+      'ch1-cert',
+      'ch2-cert',
+      'ch3-cert',
+      'ch4-cert',
+      'ch5-cert',
+      'ch6-cert',
+      'ch7-cert',
+      'ch8-cert',
+    ]) {
       const res = await recheckChapterRegression(
         nonRegressionStage,
         { '1-1': { status: 'cleared' }, '2-1': { status: 'cleared' } },
