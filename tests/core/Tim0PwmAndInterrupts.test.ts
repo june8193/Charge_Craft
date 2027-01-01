@@ -18,6 +18,7 @@ import {
   TIM0_SR_OFFSET,
 } from '../../src/core/simulation/MemoryMap';
 import { PeripheralBus } from '../../src/core/simulation/Peripherals';
+import { TestbedPlant } from '../../src/core/simulation/TestbedPlant';
 import { unpackAnalogScopeBuffer } from '../../src/core/simulation/OscilloscopeTrace';
 import { SimulationSession } from '../../src/core/simulation/SimulationSession';
 import {
@@ -76,35 +77,36 @@ describe('TIM0 Peripheral, 1kHz PWM & Oscilloscope Integration', () => {
 
   it('switches Testbed CP output deterministically between DC (+12V/-12V) and 1kHz PWM (+12V/+9V/+6V <-> -12V)', () => {
     const bus = new PeripheralBus();
+    const plant = new TestbedPlant(bus);
 
     // Default DC mode (PWM_EN=0, DC_LOW=0) -> +12V
-    expect(bus.getCpVoltageMv()).toBe(12000);
+    expect(plant.getCpVoltageMv()).toBe(12000);
 
     // DC_LOW=1 (bit 4) -> -12V
     bus.write32(TIM0_BASE + TIM0_CR_OFFSET, 1 << 4);
-    expect(bus.getCpVoltageMv()).toBe(-12000);
+    expect(plant.getCpVoltageMv()).toBe(-12000);
 
     // Back to +9V EV state and enable 25% PWM (PSC=9, ARR=1000, CCR=250)
-    bus.setCpVoltageMv(9000);
+    plant.setCpVoltageMv(9000);
     bus.write32(TIM0_BASE + TIM0_PSC_OFFSET, 9);
     bus.write32(TIM0_BASE + TIM0_ARR_OFFSET, 1000);
     bus.write32(TIM0_BASE + TIM0_CCR_OFFSET, 250);
     bus.write32(TIM0_BASE + TIM0_CR_OFFSET, 0x3); // EN | PWM_EN
 
     // CNT=0 (< 250) -> +9V
-    expect(bus.getCpVoltageMv()).toBe(9000);
+    expect(plant.getCpVoltageMv()).toBe(9000);
 
     // Advance 2499 cycles (CNT=249) -> still +9V
     for (let c = 1; c <= 2499; c++) {
       bus.setCycleCount(c);
     }
-    expect(bus.getCpVoltageMv()).toBe(9000);
+    expect(plant.getCpVoltageMv()).toBe(9000);
 
     // Cycle 2500 (CNT=250 >= CCR) starts falling edge; after 50-cycle (5us) settling -> -12V
     for (let c = 2500; c <= 2550; c++) {
       bus.setCycleCount(c);
     }
-    expect(bus.getCpVoltageMv()).toBe(-12000);
+    expect(plant.getCpVoltageMv()).toBe(-12000);
 
     // Verify ADC0 CH_CP samples the active PWM voltage (-12V)
     bus.write32(ADC0_BASE + ADC0_CR_OFFSET, ADC0_CH_CP | (1 << 4));
@@ -119,11 +121,11 @@ describe('TIM0 Peripheral, 1kHz PWM & Oscilloscope Integration', () => {
     for (let c = 2606; c <= 10050; c++) {
       bus.setCycleCount(c);
     }
-    expect(bus.getCpVoltageMv()).toBe(9000);
+    expect(plant.getCpVoltageMv()).toBe(9000);
 
     // Also verify +6V EV state
-    bus.setCpVoltageMv(6000);
-    expect(bus.getCpVoltageMv()).toBe(6000);
+    plant.setCpVoltageMv(6000);
+    expect(plant.getCpVoltageMv()).toBe(6000);
   });
 
   it('streams 1kHz CP PWM transitions into 60Hz Min-Max OscilloscopeDecimator without losing peaks', async () => {

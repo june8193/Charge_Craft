@@ -37,8 +37,6 @@ import {
   type SnapshotRingSummary,
 } from './OscilloscopeTrace';
 import {
-  getEvCpVoltageMv,
-  getPpCableVoltageMv,
   type EvCpState,
   type PpCableState,
 } from './EvseTestbedModel';
@@ -48,11 +46,10 @@ import {
   type CanFdFrame,
   type Plc0Frame,
 } from './Peripherals';
+import { TestbedPlant } from './TestbedPlant';
 import {
   computeE2eDeltaAc,
   isE2eTimedOut,
-  VEHICLE_CAN_ID_EVCC_BMS_CMD,
-  VehicleCanBusModel,
   verifyE2eProfile5Frame,
   type BmsStatusSignals,
   type ObcStatusSignals,
@@ -60,26 +57,14 @@ import {
   type VehicleCanE2eFaultConfig,
   type VcuStatusSignals,
 } from './VehicleCanBusModel';
+import { type SeccSlacFaultConfig, type SeccSlacState } from './SeccSlacModel';
+import { type SeccSdpFaultConfig, type SeccSdpState } from './SeccSdpModel';
 import {
-  SeccSlacModel,
-  type SeccSlacFaultConfig,
-  type SeccSlacState,
-} from './SeccSlacModel';
-import {
-  SECC_PRIMARY_IPV6_WORDS,
-  SECC_PRIMARY_TCP_PORT,
-  SeccSdpModel,
-  type SeccSdpFaultConfig,
-  type SeccSdpState,
-} from './SeccSdpModel';
-import {
-  SeccV2gModel,
   decodeV2gtpSummary,
   type SeccV2gFaultConfig,
   type SeccV2gState,
 } from './SeccV2gModel';
 import {
-  resolveStageTestbedPreset,
   type StageProgressMap,
   type TestbedStimulusPatch,
 } from './TestbedStimulus';
@@ -349,6 +334,7 @@ const MAX_WATCH_DUMP_BYTES = 64;
 
 export class SimulationSession {
   private readonly peripherals = new PeripheralBus();
+  private readonly plant = new TestbedPlant(this.peripherals);
   private readonly core = new Rv32imCore(this.peripherals);
   private readonly decimator = new OscilloscopeDecimator();
   private readonly snapshotRing = new SnapshotRingBuffer();
@@ -372,16 +358,6 @@ export class SimulationSession {
   private plcFramePendingCursor = 0;
   private plcFrameSeq = 1;
   private readonly lastCanE2eState = new Map<number, { ac: number; cycle: number }>();
-  private readonly vehicleCanBus = new VehicleCanBusModel();
-  private vehicleCanBusEnabled = false;
-  private readonly seccSlac = new SeccSlacModel();
-  private seccSlacEnabled = false;
-  private readonly seccSdp = new SeccSdpModel();
-  private seccSdpEnabled = false;
-  private readonly seccV2g = new SeccV2gModel();
-  private seccV2gEnabled = false;
-  private lastS2SwitchOn = false;
-  private lastInletLockCmdOn = false;
   private readonly ringRecordInput: SnapshotRecordInput = {
     cycleCount: 0,
     pc: 0,
@@ -413,24 +389,14 @@ export class SimulationSession {
   };
 
   constructor() {
-    this.peripherals.setOnGpioWrite(() => {
-      const pins = this.peripherals.getTestbedPins();
-      const s2On = Boolean(pins.s2SwitchOn);
-      const lockCmdOn = Boolean(pins.inletLockCmdOn);
-      if (this.seccV2gEnabled) {
-        if (this.lastS2SwitchOn && !s2On) {
-          this.seccV2g.evaluatePowerTeardown();
-        }
-        if (this.lastInletLockCmdOn && !lockCmdOn) {
-          this.seccV2g.evaluateInletUnlock();
-        }
-      }
-      this.lastS2SwitchOn = s2On;
-      this.lastInletLockCmdOn = lockCmdOn;
-      this.handleSignalChange(SNAPSHOT_REASON_GPIO);
-    });
-    this.peripherals.setOnCpVoltageChange((cycle, cpMv, ppMv) => {
-      this.decimator.recordAnalogChange(cycle, cpMv, ppMv);
+    this.plant.setObservers({
+      onGpioWrite: () => this.handleSignalChange(SNAPSHOT_REASON_GPIO),
+      onContactorStateChange: () => this.handleSignalChange(SNAPSHOT_REASON_AUX),
+      onCpVoltageChange: (cycle, cpMv, ppMv) => this.decimator.recordAnalogChange(cycle, cpMv, ppMv),
+      onAnalogPresetChange: () => this.recordAnalogPresetChange(),
+      onCanFrame: (direction, frame, cycle) => this.recordCanFrame(direction, frame, cycle),
+      onPlcFrame: (direction, frame, cycle) => this.recordPlcFrame(direction, frame, cycle),
+      onPlcTcpPayload: (direction, payload, cycle) => this.recordPlcTcpPayload(direction, payload, cycle),
     });
     this.peripherals.setOnUartTx((byte, cycle) => {
       this.handleUartTx(byte, cycle);
@@ -441,77 +407,6 @@ export class SimulationSession {
     this.peripherals.setOnWatchdogTimeout(() => {
       this.handleWatchdogReset();
     });
-    this.peripherals.setOnContactorStateChange(() => {
-      this.handleSignalChange(SNAPSHOT_REASON_AUX);
-    });
-    this.peripherals.setOnCanTxFrame((frame, cycle) => {
-      this.recordCanFrame('TX', frame, cycle);
-      if (this.vehicleCanBusEnabled) {
-        const wasRelayOpen = this.vehicleCanBus.getState().bms.dcRelayState === 0;
-        this.vehicleCanBus.handleEvccTxFrame(frame);
-        if (this.seccV2gEnabled && (frame.id & 0x7ff) === VEHICLE_CAN_ID_EVCC_BMS_CMD) {
-          const canState = this.vehicleCanBus.getState();
-          if (wasRelayOpen && canState.evccBmsCmd?.dcRelayReq) {
-            this.seccV2g.evaluateDcRelayClose(canState.bms.packVoltage01V / 10);
-          }
-          if (!wasRelayOpen && canState.evccBmsCmd && !canState.evccBmsCmd.dcRelayReq) {
-            this.seccV2g.evaluatePowerTeardown();
-          }
-        }
-      }
-    });
-    this.peripherals.setOnCanRxFrame((frame, cycle) => {
-      this.recordCanFrame('RX', frame, cycle);
-    });
-    this.peripherals.setOnPlcTxFrame((frame, cycle) => {
-      this.recordPlcFrame('TX', frame, cycle);
-      if (this.seccSlacEnabled) {
-        const out = this.seccSlac.handleEvccTxFrame(frame, cycle);
-        for (const rx of out.rxFrames) {
-          this.peripherals.injectPlcRxFrame(rx);
-        }
-        this.peripherals.setPlcLinkUp(out.linkUp);
-      }
-      if (this.seccSdpEnabled) {
-        const sdpOut = this.seccSdp.handleEvccTxFrame(frame);
-        for (const rx of sdpOut) {
-          this.peripherals.injectPlcRxFrame(rx);
-        }
-      }
-    });
-    this.peripherals.setOnPlcRxFrame((frame, cycle) => {
-      this.recordPlcFrame('RX', frame, cycle);
-    });
-    this.peripherals.setOnPlcTcpConnect((ip, port, cycle) => {
-      if (this.seccV2gEnabled) {
-        const ipMatches = SECC_PRIMARY_IPV6_WORDS.every((word, idx) => (ip[idx] ?? 0) === (word >>> 0));
-        if (!ipMatches || port !== SECC_PRIMARY_TCP_PORT) {
-          return false;
-        }
-        this.seccV2g.onTcpConnect(cycle);
-      }
-      return true;
-    });
-    this.peripherals.setOnPlcTcpTxPayload((payload, cycle) => {
-      this.recordPlcTcpPayload('TX', payload, cycle);
-      if (this.seccV2gEnabled) {
-        const resPayloads = this.seccV2g.handleEvccTcpPayload(payload, cycle);
-        for (const rx of resPayloads) {
-          this.deliverV2gTcpRx(rx, cycle);
-        }
-      }
-    });
-    this.peripherals.setOnPlcTcpClose((cycle) => {
-      if (this.seccV2gEnabled) {
-        this.seccV2g.onTcpClose(cycle);
-      }
-    });
-  }
-
-  private deliverV2gTcpRx(payload: Uint8Array, cycle: number): void {
-    if (this.peripherals.injectPlcTcpRxPayload(payload)) {
-      this.recordPlcTcpPayload('RX', payload, cycle);
-    }
   }
 
   private summarizePlcL2Frame(etherType: number, bytes: readonly number[]): string | undefined {
@@ -630,6 +525,7 @@ export class SimulationSession {
     this.cpuHung = false;
     const cycle = this.core.cycleCount;
     this.peripherals.watchdogReset(cycle);
+    this.plant.onWatchdogReset(cycle);
     this.core.hardwareReset(this.loadedElf ? this.loadedElf.entryPoint : FLASH_BASE);
     this.handleSignalChange(SNAPSHOT_REASON_GPIO);
   }
@@ -670,6 +566,7 @@ export class SimulationSession {
   reset(): void {
     this.cpuHung = false;
     this.peripherals.reset();
+    this.plant.reset();
     this.snapshotRing.clear();
     this.uartTxBytes = [];
     this.uartTxPendingCursor = 0;
@@ -680,13 +577,6 @@ export class SimulationSession {
     this.plcFramePendingCursor = 0;
     this.plcFrameSeq = 1;
     this.lastCanE2eState.clear();
-    this.vehicleCanBus.reset();
-    this.seccSlac.reset();
-    this.seccSdp.reset();
-    this.resetSeccV2gState();
-    if (this.seccSlacEnabled) {
-      this.peripherals.setPlcLinkUp(false);
-    }
     if (!this.loadedElf) {
       this.core.reset(FLASH_BASE);
       this.status = 'idle';
@@ -696,8 +586,8 @@ export class SimulationSession {
     }
     this.lastObservedMask = this.readCurrentPinMask();
     this.frameInitialMask = this.lastObservedMask;
-    this.frameInitialCpMv = this.peripherals.getCpVoltageMv();
-    this.frameInitialPpMv = this.peripherals.getPpVoltageMv();
+    this.frameInitialCpMv = this.plant.getCpVoltageMv();
+    this.frameInitialPpMv = this.plant.getPpVoltageMv();
     this.decimator.reset(
       this.lastObservedMask,
       this.core.cycleCount,
@@ -707,8 +597,7 @@ export class SimulationSession {
   }
 
   setAuxInput(on: boolean): void {
-    this.peripherals.setAuxInput(on);
-    this.handleSignalChange(SNAPSHOT_REASON_AUX);
+    this.plant.setAuxInput(on);
   }
 
   /**
@@ -716,145 +605,58 @@ export class SimulationSession {
    * deterministic dependency order (mode/enable flags before dependent values and faults).
    */
   applyTestbedStimulus(patch: TestbedStimulusPatch): void {
-    // 1. Mode & protocol enable flags first so subsequent updates see target modes
-    //    and model resets do not wipe faults/patches in the same patch.
-    if (patch.evccInletMode !== undefined) {
-      this.setEvccInletMode(patch.evccInletMode);
-    }
-    if (patch.vehicleCanBusEnabled !== undefined) {
-      this.setVehicleCanBusEnabled(patch.vehicleCanBusEnabled);
-    }
-    if (patch.seccSlacEnabled !== undefined) {
-      this.setSeccSlacEnabled(patch.seccSlacEnabled);
-    }
-    if (patch.seccSdpEnabled !== undefined) {
-      this.setSeccSdpEnabled(patch.seccSdpEnabled);
-    }
-    if (patch.seccV2gEnabled !== undefined) {
-      this.setSeccV2gEnabled(patch.seccV2gEnabled);
-    }
-
-    // 2. Physical electrical/mechanical stimuli and fault toggles.
-    if (patch.evState !== undefined) {
-      this.setEvState(patch.evState);
-    } else if (patch.cpMv !== undefined) {
-      this.setCpVoltageMv(patch.cpMv);
-    }
-    if (patch.ppState !== undefined) {
-      this.setPpCableState(patch.ppState);
-    } else if (patch.ppMv !== undefined) {
-      this.setPpVoltageMv(patch.ppMv);
-    }
-    if (patch.auxOn !== undefined) {
-      this.setAuxInput(patch.auxOn);
-    }
-    if (patch.diodeShort !== undefined) {
-      this.setDiodeShort(patch.diodeShort);
-    }
-    if (patch.rcdTrip !== undefined) {
-      this.setRcdTrip(patch.rcdTrip);
-    }
-    if (patch.relayWelded !== undefined) {
-      this.setRelayWelded(patch.relayWelded);
-    }
-    if (patch.evseCpDutyPermille !== undefined) {
-      this.setEvseCpPwmDutyPermille(patch.evseCpDutyPermille);
-    }
-    if (patch.inletLockStall !== undefined) {
-      this.setInletLockStall(patch.inletLockStall);
-    }
-    if (patch.currentMa !== undefined) {
-      this.setCurrentMa(patch.currentMa);
-    }
-    if (patch.tempC !== undefined) {
-      this.setTempC(patch.tempC);
-    }
-    if (patch.glitch !== undefined) {
-      this.injectCpGlitch(patch.glitch.mv, patch.glitch.durationCycles);
-    }
-    if (patch.canBusOff !== undefined) {
-      this.setCanBusOff(patch.canBusOff);
-    }
-
-    // 3. Protocol peer status patches & fault configurations.
-    if (patch.bmsStatusPatch !== undefined) {
-      this.setVehicleBmsStatus(patch.bmsStatusPatch);
-    }
-    if (patch.vcuStatusPatch !== undefined) {
-      this.setVehicleVcuStatus(patch.vcuStatusPatch);
-    }
-    if (patch.vehicleCanE2eFaults !== undefined) {
-      this.setVehicleCanE2eFaults(patch.vehicleCanE2eFaults);
-    }
-    if (patch.seccSlacFaults !== undefined) {
-      this.setSeccSlacFaults(patch.seccSlacFaults);
-    }
-    if (patch.seccSdpFaults !== undefined) {
-      this.setSeccSdpFaults(patch.seccSdpFaults);
-    }
-    if (patch.seccV2gFaults !== undefined) {
-      this.setSeccV2gFaults(patch.seccV2gFaults);
-    }
+    this.plant.applyStimulus(patch);
   }
 
   /**
    * Resolves and applies the curriculum stage's initial Testbed preset.
    */
   applyStagePreset(stageId: string, stageProgress?: StageProgressMap): void {
-    this.applyTestbedStimulus(resolveStageTestbedPreset(stageId, stageProgress));
+    this.plant.applyStagePreset(stageId, stageProgress);
   }
 
   setCpVoltageMv(mv: number): void {
-    this.peripherals.setCpVoltageMv(mv);
-    if (this.seccSlacEnabled && mv >= 10_500) {
-      this.seccSlac.handleUnplug();
-      this.peripherals.setPlcLinkUp(false);
-    }
-    this.recordAnalogPresetChange();
+    this.plant.setCpVoltageMv(mv);
   }
 
   setPpVoltageMv(mv: number): void {
-    this.peripherals.setPpVoltageMv(mv);
-    this.recordAnalogPresetChange();
+    this.plant.setPpVoltageMv(mv);
   }
 
   setEvState(state: EvCpState): void {
-    this.setCpVoltageMv(getEvCpVoltageMv(state));
+    this.plant.setEvState(state);
   }
 
   setPpCableState(state: PpCableState): void {
-    this.setPpVoltageMv(getPpCableVoltageMv(state));
+    this.plant.setPpCableState(state);
   }
 
   setDiodeShort(shorted: boolean): void {
-    this.peripherals.setDiodeShort(shorted);
-    this.recordAnalogPresetChange();
+    this.plant.setDiodeShort(shorted);
   }
 
   isDiodeShort(): boolean {
-    return this.peripherals.isDiodeShort();
+    return this.plant.isDiodeShort();
   }
 
   injectCpGlitch(glitchMv: number, durationCycles: number, startCycle?: number): void {
-    this.peripherals.injectCpGlitch(glitchMv, durationCycles, startCycle);
-    this.recordAnalogPresetChange();
+    this.plant.injectCpGlitch(glitchMv, durationCycles, startCycle);
   }
 
   isCpGlitchActive(): boolean {
-    return this.peripherals.isCpGlitchActive();
+    return this.plant.isCpGlitchActive();
   }
 
   setRcdTrip(tripped: boolean): void {
-    this.peripherals.setRcdTrip(tripped);
-    this.recordAnalogPresetChange();
+    this.plant.setRcdTrip(tripped);
   }
 
   injectCanRxFrame(frame: CanFdFrame): boolean {
-    return this.peripherals.injectCanRxFrame(frame);
+    return this.plant.injectCanRxFrame(frame);
   }
 
   setCanBusOff(busOff: boolean, errCnt?: number): void {
-    this.peripherals.setCanBusOff(busOff, errCnt);
+    this.plant.setCanBusOff(busOff, errCnt);
   }
 
   setStrictAlignment(enabled: boolean): void {
@@ -862,34 +664,31 @@ export class SimulationSession {
   }
 
   setVehicleCanBusEnabled(enabled: boolean): void {
-    this.vehicleCanBusEnabled = enabled;
-    if (enabled) {
-      this.vehicleCanBus.reset();
-    }
+    this.plant.setVehicleCanBusEnabled(enabled);
   }
 
   isVehicleCanBusEnabled(): boolean {
-    return this.vehicleCanBusEnabled;
+    return this.plant.isVehicleCanBusEnabled();
   }
 
   setVehicleVcuStatus(patch: Partial<VcuStatusSignals>): void {
-    this.vehicleCanBus.setVcuStatus(patch);
+    this.plant.setVehicleVcuStatus(patch);
   }
 
   setVehicleBmsStatus(patch: Partial<BmsStatusSignals>): void {
-    this.vehicleCanBus.setBmsStatus(patch);
+    this.plant.setVehicleBmsStatus(patch);
   }
 
   setVehicleObcStatus(patch: Partial<ObcStatusSignals>): void {
-    this.vehicleCanBus.setObcStatus(patch);
+    this.plant.setVehicleObcStatus(patch);
   }
 
   setVehicleCanE2eFaults(patch: Partial<VehicleCanE2eFaultConfig>): void {
-    this.vehicleCanBus.patchE2eFaults(patch);
+    this.plant.setVehicleCanE2eFaults(patch);
   }
 
   getVehicleCanState(): VehicleCanBusState {
-    return this.vehicleCanBus.getState();
+    return this.plant.getVehicleCanState();
   }
 
   getCanFrameLog(): readonly CanFrameLogEntry[] {
@@ -911,58 +710,51 @@ export class SimulationSession {
   }
 
   injectPlcRxFrame(frame: Plc0Frame): boolean {
-    return this.peripherals.injectPlcRxFrame(frame);
+    return this.plant.injectPlcRxFrame(frame);
   }
 
   setPlcLinkUp(up: boolean): void {
-    this.peripherals.setPlcLinkUp(up);
+    this.plant.setPlcLinkUp(up);
   }
 
   setSeccSlacEnabled(enabled: boolean): void {
-    this.seccSlacEnabled = enabled;
-    this.seccSlac.reset();
-    this.seccSdp.reset();
-    this.resetSeccV2gState();
-    this.peripherals.setPlcLinkUp(!enabled);
+    this.plant.setSeccSlacEnabled(enabled);
   }
 
   isSeccSlacEnabled(): boolean {
-    return this.seccSlacEnabled;
+    return this.plant.isSeccSlacEnabled();
   }
 
   setSeccSlacFaults(patch: Partial<SeccSlacFaultConfig>): void {
-    this.seccSlac.patchFaults(patch);
+    this.plant.setSeccSlacFaults(patch);
   }
 
   getSeccSlacState(): SeccSlacState {
-    return this.seccSlac.getState();
+    return this.plant.getSeccSlacState();
   }
 
   setSeccSdpEnabled(enabled: boolean): void {
-    this.seccSdpEnabled = enabled;
-    this.seccSdp.reset();
-    this.resetSeccV2gState();
+    this.plant.setSeccSdpEnabled(enabled);
   }
 
   setSeccSdpFaults(patch: Partial<SeccSdpFaultConfig>): void {
-    this.seccSdp.patchFaults(patch);
+    this.plant.setSeccSdpFaults(patch);
   }
 
   getSeccSdpState(): SeccSdpState {
-    return this.seccSdp.getState();
+    return this.plant.getSeccSdpState();
   }
 
   setSeccV2gEnabled(enabled: boolean): void {
-    this.seccV2gEnabled = enabled;
-    this.resetSeccV2gState();
+    this.plant.setSeccV2gEnabled(enabled);
   }
 
   setSeccV2gFaults(patch: Partial<SeccV2gFaultConfig>): void {
-    this.seccV2g.patchFaults(patch);
+    this.plant.setSeccV2gFaults(patch);
   }
 
   getSeccV2gState(): SeccV2gState {
-    return this.seccV2g.getState();
+    return this.plant.getSeccV2gState();
   }
 
   getPlcFrameLog(): readonly PlcFrameLogEntry[] {
@@ -984,55 +776,47 @@ export class SimulationSession {
   }
 
   isRcdTripped(): boolean {
-    return this.peripherals.isRcdTripped();
+    return this.plant.isRcdTripped();
   }
 
   setCurrentMa(ma: number): void {
-    this.peripherals.setCurrentMa(ma);
+    this.plant.setCurrentMa(ma);
   }
 
   setTempC(tempC: number): void {
-    this.peripherals.setTempC(tempC);
+    this.plant.setTempC(tempC);
   }
 
   setRelayWelded(welded: boolean): void {
-    this.peripherals.setRelayWelded(welded);
-    this.handleSignalChange(SNAPSHOT_REASON_AUX);
+    this.plant.setRelayWelded(welded);
   }
 
   isRelayWelded(): boolean {
-    return this.peripherals.isRelayWelded();
+    return this.plant.isRelayWelded();
   }
 
   setEvccInletMode(enabled: boolean): void {
-    this.peripherals.setEvccInletMode(enabled);
-    this.recordAnalogPresetChange();
+    this.plant.setEvccInletMode(enabled);
   }
 
   isEvccInletMode(): boolean {
-    return this.peripherals.isEvccInletMode();
+    return this.plant.isEvccInletMode();
   }
 
   setEvseCpPwmDutyPermille(dutyPermille: number | null, periodCycles = 10_000): void {
-    this.peripherals.setEvseCpPwmDutyPermille(dutyPermille, periodCycles);
-    if (this.seccSlacEnabled && dutyPermille !== 50) {
-      this.seccSlac.handleUnplug();
-      this.peripherals.setPlcLinkUp(false);
-    }
-    this.recordAnalogPresetChange();
+    this.plant.setEvseCpPwmDutyPermille(dutyPermille, periodCycles);
   }
 
   setInletLockStall(stalled: boolean): void {
-    this.peripherals.setInletLockStall(stalled);
-    this.handleSignalChange(SNAPSHOT_REASON_AUX);
+    this.plant.setInletLockStall(stalled);
   }
 
   isInletLockStalled(): boolean {
-    return this.peripherals.isInletLockStalled();
+    return this.plant.isInletLockStalled();
   }
 
   isInletLocked(): boolean {
-    return this.peripherals.isInletLocked();
+    return this.plant.isInletLocked();
   }
 
   raiseIrq(irqNum: number): void {
@@ -1046,8 +830,8 @@ export class SimulationSession {
   private recordAnalogPresetChange(): void {
     this.decimator.recordAnalogChange(
       this.core.cycleCount,
-      this.peripherals.getCpVoltageMv(),
-      this.peripherals.getPpVoltageMv(),
+      this.plant.getCpVoltageMv(),
+      this.plant.getPpVoltageMv(),
     );
     this.recordRingSnapshot(this.core.cycleCount, this.readCurrentPinMask(), SNAPSHOT_REASON_AUX);
   }
@@ -1055,8 +839,8 @@ export class SimulationSession {
   beginScopeFrame(): void {
     this.frameInitialMask = this.readCurrentPinMask();
     this.lastObservedMask = this.frameInitialMask;
-    this.frameInitialCpMv = this.peripherals.getCpVoltageMv();
-    this.frameInitialPpMv = this.peripherals.getPpVoltageMv();
+    this.frameInitialCpMv = this.plant.getCpVoltageMv();
+    this.frameInitialPpMv = this.plant.getPpVoltageMv();
     this.decimator.beginFrame(
       this.core.cycleCount,
       this.frameInitialMask,
@@ -1122,15 +906,15 @@ export class SimulationSession {
       tim0Cnt: entry.tim0Cnt,
       cpVoltageMv: entry.cpVoltageMv,
       ppVoltageMv: entry.ppVoltageMv,
-      currentMa: this.peripherals.getCurrentMa(),
-      tempC: this.peripherals.getTempC(),
+      currentMa: this.plant.getCurrentMa(),
+      tempC: this.plant.getTempC(),
       contactorCoilOn: (entry.pinMask & SCOPE_CH_COIL) !== 0,
       statusLedOn: (entry.pinMask & SCOPE_CH_STATUS) !== 0,
       faultLedOn: (entry.pinMask & SCOPE_CH_FAULT) !== 0,
       auxInputOn: (entry.pinMask & SCOPE_CH_AUX) !== 0,
-      diodeShort: this.peripherals.isDiodeShort(),
+      diodeShort: this.plant.isDiodeShort(),
       cpGlitchActive: false,
-      rcdTripped: this.peripherals.isRcdTripped(),
+      rcdTripped: this.plant.isRcdTripped(),
       hardFault: null,
       watchVariables,
     };
@@ -1190,18 +974,8 @@ export class SimulationSession {
     stopReason: StopReason,
   ): StepResult {
     this.peripherals.setCycleCount(this.core.cycleCount);
-    this.pumpPeerSchedules();
-    if (this.seccSlacEnabled && this.seccSlac.getState().phase === 'MATCH_CNF_SENT') {
-      const plc0 = this.peripherals.getPlc0Registers();
-      if (
-        this.seccSlac.confirmMatchCnfApplied(
-          [plc0.nid0, plc0.nid1],
-          [plc0.nmk0, plc0.nmk1, plc0.nmk2, plc0.nmk3],
-        )
-      ) {
-        this.peripherals.setPlcLinkUp(true);
-      }
-    }
+    this.plant.advancePeers(this.core.cycleCount);
+    this.plant.confirmPendingSlacMatch();
     this.status = nextStatus;
     if (nextStatus === 'paused' || nextStatus === 'halted' || nextStatus === 'fault') {
       const reasonCode =
@@ -1223,7 +997,7 @@ export class SimulationSession {
   }
 
   private readCurrentPinMask(): number {
-    const pins = this.peripherals.getTestbedPins();
+    const pins = this.plant.getTestbedPins();
     return packPinMask(
       pins.contactorCoilOn,
       pins.statusLedOn,
@@ -1309,8 +1083,8 @@ export class SimulationSession {
     input.tim0Sr = tim0.sr;
     input.tim0Ier = tim0.ier;
     input.tim0Cnt = tim0.cnt;
-    input.cpVoltageMv = this.peripherals.getCpVoltageMv();
-    input.ppVoltageMv = this.peripherals.getPpVoltageMv();
+    input.cpVoltageMv = this.plant.getCpVoltageMv();
+    input.ppVoltageMv = this.plant.getPpVoltageMv();
     input.pinMask = pinMask;
     input.reason = reason;
     this.snapshotRing.record(input, (dest, destOffset, maxBytes) => {
@@ -1353,27 +1127,6 @@ export class SimulationSession {
     return result;
   }
 
-  private pumpPeerSchedules(): void {
-    // Tick SECC V2G first so CAN-FD frames emitted on the same cycle carry fresh BMS current.
-    this.pumpSeccV2gResponses();
-    if (this.vehicleCanBusEnabled) {
-      const dueFrames = this.vehicleCanBus.collectDueTxFrames(this.core.cycleCount);
-      for (const frame of dueFrames) {
-        this.peripherals.injectCanRxFrame(frame);
-      }
-    }
-  }
-
-  private getNextPeerDueCycle(): number {
-    const canDue = this.vehicleCanBusEnabled
-      ? this.vehicleCanBus.getNextDueCycle()
-      : Number.MAX_SAFE_INTEGER;
-    const v2gDue = this.seccV2gEnabled
-      ? this.seccV2g.getNextWakeCycle(this.core.cycleCount)
-      : Number.MAX_SAFE_INTEGER;
-    return Math.min(canDue, v2gDue);
-  }
-
   private advanceLockstepCycles(
     maxCycles: number,
     options: { checkBreakpoints: boolean },
@@ -1387,7 +1140,7 @@ export class SimulationSession {
 
     while (remaining > 0) {
       this.peripherals.setCycleCount(this.core.cycleCount);
-      this.pumpPeerSchedules();
+      this.plant.advancePeers(this.core.cycleCount);
 
       if (this.cpuHung) {
         this.core.cycleCount++;
@@ -1398,7 +1151,7 @@ export class SimulationSession {
 
       let chunk = 1;
       if (!options.checkBreakpoints) {
-        const nextDue = this.getNextPeerDueCycle();
+        const nextDue = this.plant.getNextDueCycle(this.core.cycleCount);
         const untilNextDue =
           nextDue === Number.MAX_SAFE_INTEGER
             ? remaining
@@ -1557,34 +1310,9 @@ export class SimulationSession {
     return result;
   }
 
-  private resetSeccV2gState(): void {
-    this.seccV2g.reset();
-    this.lastS2SwitchOn = false;
-    this.lastInletLockCmdOn = false;
-  }
-
-  private pumpSeccV2gResponses(): void {
-    if (!this.seccV2gEnabled) return;
-    this.seccV2g.tick(this.core.cycleCount);
-    const seccState = this.seccV2g.getState();
-    if (
-      this.vehicleCanBusEnabled &&
-      (seccState.phase === 'CURRENT_DEMAND' ||
-        seccState.phase === 'POWER_DELIVERY_STOPPED' ||
-        seccState.phase === 'WELDING_DETECTION')
-    ) {
-      this.vehicleCanBus.setBmsStatus({
-        packCurrent01A: Math.round(seccState.dcBusCurrentA * 10),
-      });
-    }
-    const due = this.seccV2g.popReadyResponses(this.core.cycleCount);
-    for (const rx of due) {
-      this.deliverV2gTcpRx(rx, this.core.cycleCount);
-    }
-  }
-
   getSnapshot(): SimulationSnapshot {
-    const pins = this.peripherals.getTestbedPins();
+    const plantState = this.plant.getState();
+    const { pins } = plantState;
     const gpio = this.peripherals.getGpioRegisters();
     const sys = this.peripherals.getSysRegisters();
     const uart0 = this.peripherals.getUart0Registers();
@@ -1658,30 +1386,30 @@ export class SimulationSession {
       plc0Nid0: plc0.nid0,
       plc0TcpPeerIp: plc0.tcpPeerIp,
       plc0TcpPeerPort: plc0.tcpPeerPort,
-      cpVoltageMv: this.peripherals.getCpVoltageMv(),
-      evCpVoltageMv: this.peripherals.getBaseCpVoltageMv(),
-      ppVoltageMv: this.peripherals.getPpVoltageMv(),
-      currentMa: this.peripherals.getCurrentMa(),
-      tempC: this.peripherals.getTempC(),
+      cpVoltageMv: plantState.cpVoltageMv,
+      evCpVoltageMv: plantState.evCpVoltageMv,
+      ppVoltageMv: plantState.ppVoltageMv,
+      currentMa: plantState.currentMa,
+      tempC: plantState.tempC,
       contactorCoilOn: pins.contactorCoilOn,
       contactorClosed: pins.contactorClosed,
       statusLedOn: pins.statusLedOn,
       faultLedOn: pins.faultLedOn,
       auxInputOn: pins.auxInputOn,
-      diodeShort: this.peripherals.isDiodeShort(),
-      cpGlitchActive: this.peripherals.isCpGlitchActive(),
-      rcdTripped: this.peripherals.isRcdTripped(),
+      diodeShort: plantState.diodeShort,
+      cpGlitchActive: plantState.cpGlitchActive,
+      rcdTripped: plantState.rcdTripped,
       relayWelded: pins.relayWelded,
-      evccInletMode: this.peripherals.isEvccInletMode(),
-      evseCpPwmDutyPermille: this.peripherals.getEvseCpPwmDutyPermille(),
+      evccInletMode: plantState.evccInletMode,
+      evseCpPwmDutyPermille: plantState.evseCpPwmDutyPermille,
       s2SwitchOn: pins.s2SwitchOn,
       inletLockCmdOn: pins.inletLockCmdOn,
       inletLocked: pins.inletLocked,
       inletLockStalled: pins.inletLockStalled,
-      vehicleCanState: this.vehicleCanBusEnabled ? this.vehicleCanBus.getState() : undefined,
-      seccSlacState: this.seccSlacEnabled ? this.seccSlac.getState() : undefined,
-      seccSdpState: this.seccSdpEnabled ? this.seccSdp.getState() : undefined,
-      seccV2gState: this.seccV2gEnabled ? this.seccV2g.getState() : undefined,
+      vehicleCanState: plantState.vehicleCanState,
+      seccSlacState: plantState.seccSlacState,
+      seccSdpState: plantState.seccSdpState,
+      seccV2gState: plantState.seccV2gState,
       hardFault: this.buildHardFaultInfo(),
       watchVariables,
     };

@@ -48,9 +48,6 @@ import {
   CAN0_TX_FIFO_CAPACITY,
   CAN0_TX_FRAME_CYCLES,
   CAN0_TX_ID_OFFSET,
-  CONTACTOR_DELAY_CYCLES,
-  CP_LOW_VOLTAGE_MV,
-  CP_SETTLING_CYCLES,
   DEFAULT_CP_VOLTAGE_MV,
   DEFAULT_CURRENT_MA,
   DEFAULT_PP_VOLTAGE_MV,
@@ -68,7 +65,6 @@ import {
   GPIO_DIR_OFFSET,
   GPIO_IN_OFFSET,
   GPIO_OUT_OFFSET,
-  INLET_LOCK_DELAY_CYCLES,
   IRQ_COUNT,
   IRQ_CTRL_BASE,
   IRQ_CTRL_GIE_OFFSET,
@@ -81,13 +77,6 @@ import {
   IRQ_NUM_PLC0,
   IRQ_NUM_TIM0,
   PERIPHERAL_WINDOW_SIZE,
-  PIN_CONTACTOR_AUX,
-  PIN_CONTACTOR_COIL,
-  PIN_FAULT_LED,
-  PIN_INLET_LOCK_CMD,
-  PIN_INLET_LOCK_FB,
-  PIN_S2_SWITCH,
-  PIN_STATUS_LED,
   PLC0_BASE,
   PLC0_CR_EN,
   PLC0_CR_LOOPBACK,
@@ -653,30 +642,19 @@ export class IrqCtrlPeripheral implements MmioDevice {
   }
 }
 
-function computeCpSettlingVoltageMv(fromMv: number, toMv: number, elapsedCycles: number): number {
-  if (elapsedCycles <= 0) {
-    return fromMv;
-  }
-  if (elapsedCycles >= CP_SETTLING_CYCLES) {
-    return toMv;
-  }
-  const delta = toMv - fromMv;
-  if (elapsedCycles < 20) {
-    return Math.round(fromMv + (delta * elapsedCycles) / 20);
-  }
-  // Deterministic damped ringing during 2..5 us (cycles 20..49)
-  let ringRatio = 0;
-  if (elapsedCycles < 30) {
-    const phase = 1 - Math.abs(elapsedCycles - 25) / 5;
-    ringRatio = 0.16 * phase;
-  } else if (elapsedCycles < 40) {
-    const phase = 1 - Math.abs(elapsedCycles - 35) / 5;
-    ringRatio = -0.1 * phase;
-  } else {
-    const phase = 1 - Math.abs(elapsedCycles - 45) / 5;
-    ringRatio = 0.05 * phase;
-  }
-  return Math.round(toMv + delta * ringRatio);
+export interface Tim0PwmState {
+  pwmEnabled: boolean;
+  dcLow: boolean;
+  pwmHigh: boolean;
+}
+
+export type Tim0OutputEvent =
+  | { kind: 'edge'; cycle: number; fromHigh: boolean }
+  | { kind: 'post_edge_tick'; cycle: number }
+  | { kind: 'config_change'; cycle: number };
+
+export function normalizePwmPeriodCycles(periodCycles: number): number {
+  return Math.max(1, Math.round(periodCycles));
 }
 
 export class Tim0Peripheral implements MmioDevice {
@@ -695,24 +673,30 @@ export class Tim0Peripheral implements MmioDevice {
   private externalPhaseCycles = 0;
   private pscCounter = 0;
   private lastCycle = 0;
-  private lastEdgeCycle = -CP_SETTLING_CYCLES;
-  private lastEdgeFromHigh = true;
-  private hasEdgeTransition = false;
+  private postEdgeWindowCycles = 0;
+  private postEdgeStepCycles = 1;
+  private lastPwmEdgeCycle = -1;
+  private hasPwmEdge = false;
   private onIrqActive?: () => void;
-  private onStateChange?: (cycle: number) => void;
+  private onOutputEvent?: (event: Tim0OutputEvent) => void;
   private onTrgo?: (cycle: number) => void;
 
   setExternalCpPwmDutyPermille(dutyPermille: number | null, periodCycles = 10_000): void {
     this.externalDutyPermille = dutyPermille;
-    this.externalPeriodCycles = Math.max(1, Math.round(periodCycles));
+    this.externalPeriodCycles = normalizePwmPeriodCycles(periodCycles);
+  }
+
+  setPostEdgeNotify(windowCycles: number, stepCycles = 1): void {
+    this.postEdgeWindowCycles = Math.max(0, Math.round(windowCycles));
+    this.postEdgeStepCycles = Math.max(1, Math.round(stepCycles));
   }
 
   setOnIrqActive(cb?: () => void): void {
     this.onIrqActive = cb;
   }
 
-  setOnStateChange(cb?: (cycle: number) => void): void {
-    this.onStateChange = cb;
+  setOnOutputEvent(cb?: (event: Tim0OutputEvent) => void): void {
+    this.onOutputEvent = cb;
   }
 
   setOnTrgo(cb?: (cycle: number) => void): void {
@@ -733,9 +717,8 @@ export class Tim0Peripheral implements MmioDevice {
     this.externalPhaseCycles = 0;
     this.pscCounter = 0;
     this.lastCycle = 0;
-    this.lastEdgeCycle = -CP_SETTLING_CYCLES;
-    this.lastEdgeFromHigh = true;
-    this.hasEdgeTransition = false;
+    this.lastPwmEdgeCycle = -1;
+    this.hasPwmEdge = false;
   }
 
   private checkIrq(): void {
@@ -769,10 +752,9 @@ export class Tim0Peripheral implements MmioDevice {
       this.onTrgo?.(cycle);
     }
     if ((this.cr & TIM0_CR_PWM_EN) !== 0 && this.isPwmHigh() !== prevHigh) {
-      this.lastEdgeCycle = cycle;
-      this.lastEdgeFromHigh = prevHigh;
-      this.hasEdgeTransition = true;
-      this.onStateChange?.(cycle);
+      this.lastPwmEdgeCycle = cycle;
+      this.hasPwmEdge = true;
+      this.onOutputEvent?.({ kind: 'edge', cycle, fromHigh: prevHigh });
     }
   }
 
@@ -813,14 +795,14 @@ export class Tim0Peripheral implements MmioDevice {
       } else {
         this.checkIrq();
       }
-      if ((this.cr & TIM0_CR_PWM_EN) !== 0 && this.hasEdgeTransition) {
-        const elapsed = current - this.lastEdgeCycle;
+      if ((this.cr & TIM0_CR_PWM_EN) !== 0 && this.hasPwmEdge && this.postEdgeWindowCycles > 0) {
+        const elapsed = current - this.lastPwmEdgeCycle;
         if (
           elapsed > 0 &&
-          elapsed <= CP_SETTLING_CYCLES &&
-          (elapsed % 5 === 0 || elapsed === CP_SETTLING_CYCLES)
+          elapsed <= this.postEdgeWindowCycles &&
+          (elapsed % this.postEdgeStepCycles === 0 || elapsed === this.postEdgeWindowCycles)
         ) {
-          this.onStateChange?.(current);
+          this.onOutputEvent?.({ kind: 'post_edge_tick', cycle: current });
         }
       }
     }
@@ -837,27 +819,12 @@ export class Tim0Peripheral implements MmioDevice {
     return this.cnt < this.ccr;
   }
 
-  getEffectiveCpVoltageMv(baseCpMv: number, diodeShort = false): number {
-    if ((this.cr & TIM0_CR_PWM_EN) === 0) {
-      return (this.cr & TIM0_CR_DC_LOW) !== 0 ? CP_LOW_VOLTAGE_MV : baseCpMv;
-    }
-    if (baseCpMv === 0) {
-      return 0;
-    }
-    if (baseCpMv < 0) {
-      return CP_LOW_VOLTAGE_MV;
-    }
-    const highMv = baseCpMv;
-    const lowMv = diodeShort ? highMv : CP_LOW_VOLTAGE_MV;
-    const targetMv = this.isPwmHigh() ? highMv : lowMv;
-    if (this.hasEdgeTransition) {
-      const elapsed = this.lastCycle - this.lastEdgeCycle;
-      if (elapsed >= 0 && elapsed < CP_SETTLING_CYCLES) {
-        const fromMv = this.lastEdgeFromHigh ? highMv : lowMv;
-        return computeCpSettlingVoltageMv(fromMv, targetMv, elapsed);
-      }
-    }
-    return targetMv;
+  getPwmState(): Tim0PwmState {
+    return {
+      pwmEnabled: (this.cr & TIM0_CR_PWM_EN) !== 0,
+      dcLow: (this.cr & TIM0_CR_DC_LOW) !== 0,
+      pwmHigh: this.isPwmHigh(),
+    };
   }
 
   getRegisterSnapshot(): {
@@ -921,7 +888,7 @@ export class Tim0Peripheral implements MmioDevice {
         if ((this.cr & TIM0_CR_EN) === 0) {
           this.pscCounter = 0;
         }
-        this.onStateChange?.(this.lastCycle);
+        this.onOutputEvent?.({ kind: 'config_change', cycle: this.lastCycle });
         return true;
       case TIM0_PSC_OFFSET:
         this.psc = uval & 0xffff;
@@ -929,11 +896,11 @@ export class Tim0Peripheral implements MmioDevice {
         return true;
       case TIM0_ARR_OFFSET:
         this.arr = uval & 0xffff;
-        this.onStateChange?.(this.lastCycle);
+        this.onOutputEvent?.({ kind: 'config_change', cycle: this.lastCycle });
         return true;
       case TIM0_CCR_OFFSET:
         this.ccr = uval & 0xffff;
-        this.onStateChange?.(this.lastCycle);
+        this.onOutputEvent?.({ kind: 'config_change', cycle: this.lastCycle });
         return true;
       case TIM0_SR_OFFSET:
         this.sr = (this.sr & ~uval) & 0x03;
@@ -2039,33 +2006,12 @@ export class PeripheralBus {
   private readonly plc0 = new Plc0Peripheral();
   private onGpioWrite?: () => void;
   private onWatchdogTimeout?: () => void;
-  private onContactorStateChange?: () => void;
-  private onCpVoltageChange?: (cycle: number, cpMv: number, ppMv: number) => void;
+  private onCycleAdvance?: (cycle: number) => void;
   private lastCycleCount = -1;
-  private lastNotifiedCpMv = DEFAULT_CP_VOLTAGE_MV;
-  private diodeShort = false;
-  private glitchStartCycle = -1;
-  private glitchEndCycle = -1;
-  private glitchMv = 0;
-  private contactorMainClosed = false;
-  private contactorTransitionActive = false;
-  private contactorTargetClosed = false;
-  private contactorTransitionDoneCycle = 0;
-  private relayWelded = false;
-  private evccInletMode = false;
-  private evseCpPwmDutyPermille: number | null = null;
-  private evseCpPwmPeriodCycles = 10_000;
-  private inletLocked = false;
-  private inletLockTransitionActive = false;
-  private inletLockTarget = false;
-  private inletLockTransitionDoneCycle = 0;
-  private inletLockStall = false;
 
   constructor() {
-    this.adc0.setCpVoltageProvider(() => this.getCpVoltageMv());
     this.adc0.setOnIrqActive(() => this.irqCtrl.raiseIrq(IRQ_NUM_ADC0));
     this.tim0.setOnIrqActive(() => this.irqCtrl.raiseIrq(IRQ_NUM_TIM0));
-    this.tim0.setOnStateChange((cycle) => this.notifyIfCpChanged(cycle));
     this.tim0.setOnTrgo((cycle) => this.adc0.triggerFromTim0(cycle));
     this.exti.setOnIrqActive(() => this.irqCtrl.raiseIrq(IRQ_NUM_EXTI));
     this.wdt.setOnTimeout(() => this.onWatchdogTimeout?.());
@@ -2073,20 +2019,8 @@ export class PeripheralBus {
     this.plc0.setOnIrqActive(() => this.irqCtrl.raiseIrq(IRQ_NUM_PLC0));
   }
 
-  private notifyIfCpChanged(cycle: number): void {
-    const nextCp = this.getCpVoltageMv();
-    if (nextCp !== this.lastNotifiedCpMv) {
-      this.lastNotifiedCpMv = nextCp;
-      this.onCpVoltageChange?.(cycle, nextCp, this.adc0.getPpVoltageMv());
-    }
-  }
-
   setOnGpioWrite(cb?: () => void): void {
     this.onGpioWrite = cb;
-  }
-
-  setOnCpVoltageChange(cb?: (cycle: number, cpMv: number, ppMv: number) => void): void {
-    this.onCpVoltageChange = cb;
   }
 
   setOnUartTx(cb?: (byte: number, cycle: number) => void): void {
@@ -2101,58 +2035,44 @@ export class PeripheralBus {
     this.onWatchdogTimeout = cb;
   }
 
-  setOnContactorStateChange(cb?: () => void): void {
-    this.onContactorStateChange = cb;
+  setOnCycleAdvance(cb?: (cycle: number) => void): void {
+    this.onCycleAdvance = cb;
   }
 
-  private scheduleContactorFromCoil(currentCycle: number): void {
-    if (this.evccInletMode) {
-      this.scheduleInletLockFromCmd(currentCycle);
-      return;
-    }
-    const coilOn = this.gpio.isOutputPinHigh(PIN_CONTACTOR_COIL);
-    if (this.contactorTransitionActive) {
-      if (coilOn === this.contactorMainClosed) {
-        this.contactorTransitionActive = false;
-      } else if (coilOn !== this.contactorTargetClosed) {
-        this.contactorTargetClosed = coilOn;
-        this.contactorTransitionDoneCycle = Math.max(0, currentCycle) + CONTACTOR_DELAY_CYCLES;
-      }
-      return;
-    }
-    if (coilOn !== this.contactorMainClosed) {
-      this.contactorTargetClosed = coilOn;
-      this.contactorTransitionActive = true;
-      this.contactorTransitionDoneCycle = Math.max(0, currentCycle) + CONTACTOR_DELAY_CYCLES;
-    }
+  setOnTim0OutputEvent(cb?: (event: Tim0OutputEvent) => void): void {
+    this.tim0.setOnOutputEvent(cb);
   }
 
-  private scheduleInletLockFromCmd(currentCycle: number): void {
-    const cmdOn = this.gpio.isOutputPinHigh(PIN_INLET_LOCK_CMD);
-    if (this.inletLockTransitionActive) {
-      if (cmdOn === this.inletLocked && !this.inletLockStall) {
-        this.inletLockTransitionActive = false;
-      } else if (cmdOn !== this.inletLockTarget) {
-        this.inletLockTarget = cmdOn;
-        this.inletLockTransitionDoneCycle = Math.max(0, currentCycle) + INLET_LOCK_DELAY_CYCLES;
-      }
-      return;
-    }
-    if (cmdOn !== this.inletLocked || (cmdOn && this.inletLockStall)) {
-      this.inletLockTarget = cmdOn;
-      this.inletLockTransitionActive = true;
-      this.inletLockTransitionDoneCycle = Math.max(0, currentCycle) + INLET_LOCK_DELAY_CYCLES;
-    }
+  setTim0PostEdgeNotify(windowCycles: number, stepCycles = 1): void {
+    this.tim0.setPostEdgeNotify(windowCycles, stepCycles);
   }
 
-  private applyEffectiveAux(): void {
-    if (this.evccInletMode) {
-      const fbOn = this.inletLockStall ? false : this.inletLocked;
-      this.gpio.setExternalPin(PIN_INLET_LOCK_FB, fbOn);
-      return;
-    }
-    const auxOn = this.relayWelded ? true : this.contactorMainClosed;
-    this.gpio.setExternalPin(PIN_CONTACTOR_AUX, auxOn);
+  setExternalCpPwmDutyPermille(dutyPermille: number | null, periodCycles = 10_000): void {
+    this.tim0.setExternalCpPwmDutyPermille(dutyPermille, periodCycles);
+  }
+
+  getTim0PwmState(): Tim0PwmState {
+    return this.tim0.getPwmState();
+  }
+
+  setCpVoltageProvider(provider?: () => number): void {
+    this.adc0.setCpVoltageProvider(provider);
+  }
+
+  setExternalPin(pin: number, high: boolean): void {
+    this.gpio.setExternalPin(pin, high);
+  }
+
+  isOutputPinHigh(pin: number): boolean {
+    return this.gpio.isOutputPinHigh(pin);
+  }
+
+  isExternalPinHigh(pin: number): boolean {
+    return this.gpio.isExternalPinHigh(pin);
+  }
+
+  getCycleCount(): number {
+    return Math.max(0, this.lastCycleCount);
   }
 
   private resetCorePeripherals(wdtCycle: number): void {
@@ -2171,19 +2091,6 @@ export class PeripheralBus {
     this.sys.reset();
     this.resetCorePeripherals(0);
     this.lastCycleCount = -1;
-    this.glitchStartCycle = -1;
-    this.glitchEndCycle = -1;
-    this.contactorMainClosed = false;
-    this.contactorTransitionActive = false;
-    this.contactorTargetClosed = false;
-    this.contactorTransitionDoneCycle = 0;
-    this.relayWelded = false;
-    this.inletLocked = false;
-    this.inletLockTransitionActive = false;
-    this.inletLockTarget = false;
-    this.inletLockTransitionDoneCycle = 0;
-    this.inletLockStall = false;
-    this.lastNotifiedCpMv = this.getCpVoltageMv();
   }
 
   watchdogReset(currentCycle: number): void {
@@ -2191,8 +2098,6 @@ export class PeripheralBus {
     this.sys.setCycleCount(currentCycle);
     this.resetCorePeripherals(currentCycle);
     this.lastCycleCount = currentCycle;
-    this.scheduleContactorFromCoil(currentCycle);
-    this.lastNotifiedCpMv = this.getCpVoltageMv();
   }
 
   raiseIrq(irqNum: number): void {
@@ -2215,84 +2120,11 @@ export class PeripheralBus {
     this.wdt.setCycleCount(cycles);
     this.can0.setCycleCount(cycles);
     this.plc0.setCycleCount(cycles);
-    if (this.contactorTransitionActive && cycles >= this.contactorTransitionDoneCycle) {
-      this.contactorTransitionActive = false;
-      this.contactorMainClosed = this.contactorTargetClosed;
-      this.applyEffectiveAux();
-      this.onContactorStateChange?.();
-    }
-    if (this.inletLockTransitionActive && cycles >= this.inletLockTransitionDoneCycle) {
-      this.inletLockTransitionActive = false;
-      this.inletLocked = this.inletLockStall ? false : this.inletLockTarget;
-      this.applyEffectiveAux();
-      this.onContactorStateChange?.();
-    }
-    this.notifyIfCpChanged(cycles);
-  }
-
-  setEvccInletMode(enabled: boolean): void {
-    this.evccInletMode = enabled;
-    if (enabled) {
-      this.applyEffectiveAux();
-      this.notifyIfCpChanged(Math.max(0, this.lastCycleCount));
-    }
-  }
-
-  isEvccInletMode(): boolean {
-    return this.evccInletMode;
-  }
-
-  setEvseCpPwmDutyPermille(dutyPermille: number | null, periodCycles = 10_000): void {
-    this.evseCpPwmDutyPermille = dutyPermille;
-    this.evseCpPwmPeriodCycles = Math.max(1, Math.round(periodCycles));
-    this.tim0.setExternalCpPwmDutyPermille(dutyPermille, this.evseCpPwmPeriodCycles);
-    this.notifyIfCpChanged(Math.max(0, this.lastCycleCount));
-  }
-
-  getEvseCpPwmDutyPermille(): number | null {
-    return this.evseCpPwmDutyPermille;
-  }
-
-  setInletLockStall(stalled: boolean): void {
-    this.inletLockStall = stalled;
-    if (stalled) {
-      this.inletLocked = false;
-    }
-    if (this.evccInletMode) {
-      this.applyEffectiveAux();
-      this.onContactorStateChange?.();
-    }
-  }
-
-  isInletLockStalled(): boolean {
-    return this.inletLockStall;
-  }
-
-  isInletLocked(): boolean {
-    return this.inletLocked;
-  }
-
-  setAuxInput(on: boolean): void {
-    this.gpio.setExternalPin(PIN_CONTACTOR_AUX, this.relayWelded ? true : on);
-  }
-
-  setRelayWelded(welded: boolean): void {
-    this.relayWelded = welded;
-    this.applyEffectiveAux();
-    this.onContactorStateChange?.();
-  }
-
-  isRelayWelded(): boolean {
-    return this.relayWelded;
-  }
-
-  isContactorClosed(): boolean {
-    return this.contactorMainClosed;
+    this.onCycleAdvance?.(cycles);
   }
 
   setCpVoltageMv(mv: number): void {
     this.adc0.setCpVoltageMv(mv);
-    this.lastNotifiedCpMv = this.getCpVoltageMv();
   }
 
   setPpVoltageMv(mv: number): void {
@@ -2313,60 +2145,6 @@ export class PeripheralBus {
 
   getTempC(): number {
     return this.adc0.getTempC();
-  }
-
-  setDiodeShort(shorted: boolean): void {
-    this.diodeShort = shorted;
-    this.notifyIfCpChanged(Math.max(0, this.lastCycleCount));
-  }
-
-  isDiodeShort(): boolean {
-    return this.diodeShort;
-  }
-
-  injectCpGlitch(glitchMv: number, durationCycles: number, startCycle?: number): void {
-    const current = Math.max(0, this.lastCycleCount);
-    const start = startCycle ?? current;
-    const duration = Math.max(1, Math.round(durationCycles));
-    this.glitchStartCycle = start;
-    this.glitchEndCycle = start + duration;
-    this.glitchMv = Math.round(glitchMv);
-    this.notifyIfCpChanged(current);
-  }
-
-  isCpGlitchActive(): boolean {
-    if (this.glitchEndCycle <= this.glitchStartCycle) {
-      return false;
-    }
-    const current = Math.max(0, this.lastCycleCount);
-    return current >= this.glitchStartCycle && current < this.glitchEndCycle;
-  }
-
-  getCpVoltageMv(): number {
-    if (this.isCpGlitchActive()) {
-      return this.glitchMv;
-    }
-    if (this.evccInletMode && (this.tim0.getRegisterSnapshot().cr & TIM0_CR_PWM_EN) === 0) {
-      let highMv = this.adc0.getCpVoltageMv();
-      if (highMv === 9000 && this.gpio.isOutputPinHigh(PIN_S2_SWITCH)) {
-        highMv = 6000;
-      }
-      if (highMv <= 0) {
-        return highMv;
-      }
-      const duty = this.evseCpPwmDutyPermille;
-      if (duty === null || duty >= 1000) {
-        return highMv;
-      }
-      if (duty <= 0) {
-        return CP_LOW_VOLTAGE_MV;
-      }
-      const pos = Math.max(0, this.lastCycleCount) % this.evseCpPwmPeriodCycles;
-      const highCycles = Math.round((this.evseCpPwmPeriodCycles * duty) / 1000);
-      const lowMv = this.diodeShort ? highMv : CP_LOW_VOLTAGE_MV;
-      return pos < highCycles ? highMv : lowMv;
-    }
-    return this.tim0.getEffectiveCpVoltageMv(this.adc0.getCpVoltageMv(), this.diodeShort);
   }
 
   getBaseCpVoltageMv(): number {
@@ -2484,32 +2262,6 @@ export class PeripheralBus {
     return this.tim0.getRegisterSnapshot();
   }
 
-  getTestbedPins(): {
-    contactorCoilOn: boolean;
-    contactorClosed: boolean;
-    s2SwitchOn: boolean;
-    inletLockCmdOn: boolean;
-    inletLocked: boolean;
-    inletLockStalled: boolean;
-    statusLedOn: boolean;
-    faultLedOn: boolean;
-    auxInputOn: boolean;
-    relayWelded: boolean;
-  } {
-    return {
-      contactorCoilOn: this.gpio.isOutputPinHigh(PIN_CONTACTOR_COIL),
-      contactorClosed: this.contactorMainClosed,
-      s2SwitchOn: this.gpio.isOutputPinHigh(PIN_S2_SWITCH),
-      inletLockCmdOn: this.gpio.isOutputPinHigh(PIN_INLET_LOCK_CMD),
-      inletLocked: this.inletLocked,
-      inletLockStalled: this.inletLockStall,
-      statusLedOn: this.gpio.isOutputPinHigh(PIN_STATUS_LED),
-      faultLedOn: this.gpio.isOutputPinHigh(PIN_FAULT_LED),
-      auxInputOn: this.gpio.isExternalPinHigh(PIN_CONTACTOR_AUX),
-      relayWelded: this.relayWelded,
-    };
-  }
-
   private resolveDevice(addr: number): { device: MmioDevice; offset: number } | null {
     const uaddr = addr >>> 0;
     if (uaddr >= SYS_BASE && uaddr < SYS_BASE + PERIPHERAL_WINDOW_SIZE) {
@@ -2557,7 +2309,6 @@ export class PeripheralBus {
     }
     const ok = target.device.write(target.offset, value);
     if (ok && target.device === this.gpio) {
-      this.scheduleContactorFromCoil(Math.max(0, this.lastCycleCount));
       this.onGpioWrite?.();
     }
     return ok;

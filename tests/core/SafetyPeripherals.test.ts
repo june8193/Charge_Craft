@@ -39,6 +39,7 @@ import {
 } from '../../src/core/simulation/MemoryMap';
 import { buildLiveMmioRegisterMap } from '../../src/core/simulation/MmioBitfields';
 import { PeripheralBus } from '../../src/core/simulation/Peripherals';
+import { TestbedPlant } from '../../src/core/simulation/TestbedPlant';
 import { SimulationSession } from '../../src/core/simulation/SimulationSession';
 import { BUILD_STAGE_2_OVERLAY_FILES, SYSTEM_OVERLAY_FILES } from '../../src/core/starter/systemOverlay';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
@@ -313,48 +314,49 @@ int main(void) {
   it('applies 20ms (200_000 cycles) mechanical delay to main/Aux contacts and latches Aux closed on relay weld', () => {
     expect(CONTACTOR_DELAY_CYCLES).toBe(200_000);
     const bus = new PeripheralBus();
+    const plant = new TestbedPlant(bus);
     bus.setCycleCount(0);
 
     // Turn ON contactor coil at cycle 0
     bus.write32(GPIO_BASE + GPIO_DIR_OFFSET, 0x1);
     bus.write32(GPIO_BASE + GPIO_OUT_OFFSET, 0x1);
-    expect(bus.getTestbedPins().contactorCoilOn).toBe(true);
-    expect(bus.getTestbedPins().contactorClosed).toBe(false);
-    expect(bus.getTestbedPins().auxInputOn).toBe(false);
+    expect(plant.getTestbedPins().contactorCoilOn).toBe(true);
+    expect(plant.getTestbedPins().contactorClosed).toBe(false);
+    expect(plant.getTestbedPins().auxInputOn).toBe(false);
 
     // At 199,999 cycles: still open
     bus.setCycleCount(199_999);
-    expect(bus.getTestbedPins().contactorClosed).toBe(false);
-    expect(bus.getTestbedPins().auxInputOn).toBe(false);
+    expect(plant.getTestbedPins().contactorClosed).toBe(false);
+    expect(plant.getTestbedPins().auxInputOn).toBe(false);
 
     // At 200,000 cycles: closed
     bus.setCycleCount(200_000);
-    expect(bus.getTestbedPins().contactorClosed).toBe(true);
-    expect(bus.getTestbedPins().auxInputOn).toBe(true);
+    expect(plant.getTestbedPins().contactorClosed).toBe(true);
+    expect(plant.getTestbedPins().auxInputOn).toBe(true);
     expect((bus.read32(GPIO_BASE + GPIO_IN_OFFSET).value >>> PIN_CONTACTOR_AUX) & 1).toBe(1);
 
     // Turn OFF contactor coil at cycle 200,000 -> opens after 200,000 cycles
     bus.write32(GPIO_BASE + GPIO_OUT_OFFSET, 0x0);
-    expect(bus.getTestbedPins().contactorCoilOn).toBe(false);
+    expect(plant.getTestbedPins().contactorCoilOn).toBe(false);
     bus.setCycleCount(399_999);
-    expect(bus.getTestbedPins().contactorClosed).toBe(true);
-    expect(bus.getTestbedPins().auxInputOn).toBe(true);
+    expect(plant.getTestbedPins().contactorClosed).toBe(true);
+    expect(plant.getTestbedPins().auxInputOn).toBe(true);
 
     bus.setCycleCount(400_000);
-    expect(bus.getTestbedPins().contactorClosed).toBe(false);
-    expect(bus.getTestbedPins().auxInputOn).toBe(false);
+    expect(plant.getTestbedPins().contactorClosed).toBe(false);
+    expect(plant.getTestbedPins().auxInputOn).toBe(false);
 
     // Close again, inject relay weld, then turn OFF coil -> Aux stays stuck HIGH
     bus.write32(GPIO_BASE + GPIO_OUT_OFFSET, 0x1);
     bus.setCycleCount(600_000);
-    expect(bus.getTestbedPins().auxInputOn).toBe(true);
+    expect(plant.getTestbedPins().auxInputOn).toBe(true);
 
-    bus.setRelayWelded(true);
+    plant.setRelayWelded(true);
     bus.write32(GPIO_BASE + GPIO_OUT_OFFSET, 0x0);
     bus.setCycleCount(900_000);
-    expect(bus.getTestbedPins().contactorCoilOn).toBe(false);
-    expect(bus.getTestbedPins().relayWelded).toBe(true);
-    expect(bus.getTestbedPins().auxInputOn).toBe(true);
+    expect(plant.getTestbedPins().contactorCoilOn).toBe(false);
+    expect(plant.getTestbedPins().relayWelded).toBe(true);
+    expect(plant.getTestbedPins().auxInputOn).toBe(true);
     expect((bus.read32(GPIO_BASE + GPIO_IN_OFFSET).value >>> PIN_CONTACTOR_AUX) & 1).toBe(1);
   });
 });

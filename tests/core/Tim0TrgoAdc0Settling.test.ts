@@ -30,6 +30,7 @@ import {
 } from '../../src/core/simulation/MmioBitfields';
 import { OscilloscopeDecimator, unpackAnalogScopeBuffer } from '../../src/core/simulation/OscilloscopeTrace';
 import { PeripheralBus } from '../../src/core/simulation/Peripherals';
+import { TestbedPlant } from '../../src/core/simulation/TestbedPlant';
 import { SimulationSession } from '../../src/core/simulation/SimulationSession';
 import { VerificationRunner } from '../../src/core/simulation/VerificationRunner';
 import {
@@ -42,7 +43,8 @@ import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 describe('Testbed CP PWM 5us Edge Settling Transient', () => {
   it('models a deterministic ~50-cycle (5us) settling transient after PWM edges before reaching target +V_pos / -12V', () => {
     const bus = new PeripheralBus();
-    bus.setCpVoltageMv(9000);
+    const plant = new TestbedPlant(bus);
+    plant.setCpVoltageMv(9000);
     bus.write32(TIM0_BASE + TIM0_PSC_OFFSET, 9);
     bus.write32(TIM0_BASE + TIM0_ARR_OFFSET, 1000);
     bus.write32(TIM0_BASE + TIM0_CCR_OFFSET, 250);
@@ -57,21 +59,21 @@ describe('Testbed CP PWM 5us Edge Settling Transient', () => {
     for (let c = 2501; c <= 2510; c++) {
       bus.setCycleCount(c);
     }
-    const at1us = bus.getCpVoltageMv();
+    const at1us = plant.getCpVoltageMv();
     expect(at1us).not.toBe(-12000);
     expect(at1us).not.toBe(9000);
 
     for (let c = 2511; c <= 2525; c++) {
       bus.setCycleCount(c);
     }
-    const at2_5us = bus.getCpVoltageMv();
+    const at2_5us = plant.getCpVoltageMv();
     expect(at2_5us).not.toBe(-12000);
 
     // After 50 cycles (cycle 2550 = 5us), CP settles deterministically at -12000 mV
     for (let c = 2526; c <= 2550; c++) {
       bus.setCycleCount(c);
     }
-    expect(bus.getCpVoltageMv()).toBe(-12000);
+    expect(plant.getCpVoltageMv()).toBe(-12000);
 
     // Async ADC0 polling triggered right before the edge (e.g. at cycle 2475 -> completes at 2525, inside 5us transient)
     // Re-verify on next rising edge at cycle 10000:
@@ -92,16 +94,19 @@ describe('Testbed CP PWM 5us Edge Settling Transient', () => {
     for (let c = 10026; c <= 10000 + CP_SETTLING_CYCLES; c++) {
       bus.setCycleCount(c);
     }
-    expect(bus.getCpVoltageMv()).toBe(9000);
+    expect(plant.getCpVoltageMv()).toBe(9000);
   });
 
   it('captures CP PWM 5us edge overshoot/ringing in OscilloscopeDecimator analog trace', () => {
     const bus = new PeripheralBus();
+    const plant = new TestbedPlant(bus);
     const decimator = new OscilloscopeDecimator();
-    bus.setCpVoltageMv(9000);
+    plant.setCpVoltageMv(9000);
     decimator.beginFrame(0, 0, 9000, 3300);
-    bus.setOnCpVoltageChange((cycle, cpMv, ppMv) => {
-      decimator.recordAnalogChange(cycle, cpMv, ppMv);
+    plant.setObservers({
+      onCpVoltageChange: (cycle, cpMv, ppMv) => {
+        decimator.recordAnalogChange(cycle, cpMv, ppMv);
+      },
     });
 
     bus.write32(TIM0_BASE + TIM0_PSC_OFFSET, 9);
@@ -124,7 +129,8 @@ describe('Testbed CP PWM 5us Edge Settling Transient', () => {
 
   it('triggers ADC0 automatic 50-cycle conversion via TIM0 TRGO and raises ADC0 IRQ when EOCIE=1', () => {
     const bus = new PeripheralBus();
-    bus.setCpVoltageMv(9000);
+    const plant = new TestbedPlant(bus);
+    plant.setCpVoltageMv(9000);
 
     // Configure ADC0: CH_CP, EOCIE=1, TRIG_SRC=TIM0_TRGO (01) without setting START (bit 4)
     bus.write32(

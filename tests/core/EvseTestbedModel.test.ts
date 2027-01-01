@@ -22,6 +22,7 @@ import {
   getPpCableVoltageMv,
 } from '../../src/core/simulation/EvseTestbedModel';
 import { PeripheralBus } from '../../src/core/simulation/Peripherals';
+import { TestbedPlant } from '../../src/core/simulation/TestbedPlant';
 
 function readAdcChannel(bus: PeripheralBus, channel: number, startCycle: number): number {
   bus.write32(ADC0_BASE + ADC0_CR_OFFSET, ADC0_CR_START | (channel & 0x0f));
@@ -66,50 +67,52 @@ describe('EVSE CP/PP Quasi-Physical Testbed Model', () => {
 
   it('models D1 diode short by eliminating the -12V negative PWM half-cycle', () => {
     const bus = new PeripheralBus();
-    bus.setCpVoltageMv(getEvCpVoltageMv('B')); // +9000 mV
+    const plant = new TestbedPlant(bus);
+    plant.setCpVoltageMv(getEvCpVoltageMv('B')); // +9000 mV
     bus.write32(TIM0_BASE + TIM0_PSC_OFFSET, 9);
     bus.write32(TIM0_BASE + TIM0_ARR_OFFSET, 1000);
     bus.write32(TIM0_BASE + TIM0_CCR_OFFSET, 250); // 25% duty
     bus.write32(TIM0_BASE + TIM0_CR_OFFSET, 0x3); // EN | PWM_EN
 
     // Normal: CNT=0 (<250) -> +9000 mV, CNT=300 (>=250) -> -12000 mV
-    expect(bus.getCpVoltageMv()).toBe(9000);
+    expect(plant.getCpVoltageMv()).toBe(9000);
     for (let c = 1; c <= 3000; c++) {
       bus.setCycleCount(c);
     }
-    expect(bus.getCpVoltageMv()).toBe(-12000);
+    expect(plant.getCpVoltageMv()).toBe(-12000);
 
     // Enable D1 diode short: negative half-cycle -12V is lost -> stays at +9000 mV
-    bus.setDiodeShort(true);
-    expect(bus.getCpVoltageMv()).toBe(9000);
+    plant.setDiodeShort(true);
+    expect(plant.getCpVoltageMv()).toBe(9000);
     expect(readAdcChannel(bus, ADC0_CH_CP, 3000)).toBe(Math.round(9000 / 8 + 2048));
 
     // State E (0V) stays 0V even during PWM
-    bus.setDiodeShort(false);
-    bus.setCpVoltageMv(getEvCpVoltageMv('E'));
-    expect(bus.getCpVoltageMv()).toBe(0);
+    plant.setDiodeShort(false);
+    plant.setCpVoltageMv(getEvCpVoltageMv('E'));
+    expect(plant.getCpVoltageMv()).toBe(0);
   });
 
   it('injects deterministic spike glitch pulses over CP voltage and restores cleanly', () => {
     const bus = new PeripheralBus();
-    bus.setCpVoltageMv(getEvCpVoltageMv('B')); // +9000 mV
+    const plant = new TestbedPlant(bus);
+    plant.setCpVoltageMv(getEvCpVoltageMv('B')); // +9000 mV
     bus.setCycleCount(1000);
-    expect(bus.getCpVoltageMv()).toBe(9000);
+    expect(plant.getCpVoltageMv()).toBe(9000);
 
     // Inject a 0 mV glitch for 500 cycles starting at cycle 1000
-    bus.injectCpGlitch(0, 500);
-    expect(bus.isCpGlitchActive()).toBe(true);
-    expect(bus.getCpVoltageMv()).toBe(0);
+    plant.injectCpGlitch(0, 500);
+    expect(plant.isCpGlitchActive()).toBe(true);
+    expect(plant.getCpVoltageMv()).toBe(0);
     expect(readAdcChannel(bus, ADC0_CH_CP, 1000)).toBe(2048);
 
     // At cycle 1499 -> still active
     bus.setCycleCount(1499);
-    expect(bus.isCpGlitchActive()).toBe(true);
-    expect(bus.getCpVoltageMv()).toBe(0);
+    expect(plant.isCpGlitchActive()).toBe(true);
+    expect(plant.getCpVoltageMv()).toBe(0);
 
     // At cycle 1500 -> glitch ended, restored to +9000 mV
     bus.setCycleCount(1500);
-    expect(bus.isCpGlitchActive()).toBe(false);
-    expect(bus.getCpVoltageMv()).toBe(9000);
+    expect(plant.isCpGlitchActive()).toBe(false);
+    expect(plant.getCpVoltageMv()).toBe(9000);
   });
 });
