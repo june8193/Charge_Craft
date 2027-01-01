@@ -5,7 +5,7 @@ import {
   getScenarioPassCounts,
   type NextStageRecommendation,
   type VerifyFeedbackState,
-} from './verifyFeedbackModel';
+} from '../../core/session/verifyFeedbackModel';
 
 interface VerifyClearModalProps {
   feedback: VerifyFeedbackState | null;

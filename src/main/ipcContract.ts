@@ -1,25 +1,37 @@
 import type { BuildConfiguration } from '../core/build/BuildConfig';
-import type { BuildResult, VerifyBuildProgressPhase } from '../core/build/BuildEngine';
-import type { BuildDiagnostic } from '../core/build/DiagnosticsParser';
-import type { NavigationLocation } from '../core/editor/NavigationHistory';
+import type { BuildResult } from '../core/build/BuildEngine';
+import type { ViewportSize } from '../core/persistence/DockedWorkbenchLayout';
 import type { ListSavesResult } from '../core/persistence/SaveDirectoryStore';
 import type { SaveSummary } from '../core/persistence/SaveSchema';
 import type {
-  DockedWorkbenchLayout,
-  EditorDocTab,
-  ViewportSize,
-} from '../core/persistence/DockedWorkbenchLayout';
-import type {
-  MilestoneSnapshotRecord,
-  StageProgressEntry,
-} from '../core/persistence/SaveSchema';
-import type {
-  SimulationSnapshot,
-  SimulationStatus,
-  SourceBreakpoint,
-} from '../core/simulation/SimulationSession';
+  AuxiliaryClosedEvent,
+  AuxiliaryCommand,
+  AuxiliaryOpenResult,
+  AuxiliarySyncState,
+  AuxiliaryWindowTarget,
+  BuildVerifyOptions,
+  CreateSavePayload,
+  VerifyBuildProgressEvent,
+  WorkspaceSavePayload,
+  WorkspaceSnapshotDto,
+} from '../core/session/workspaceContracts';
 import type { PlayerFileRecord } from '../core/vfs/WorkspaceVfs';
-import type { ScopeWaveformFrame } from '../core/simulation/OscilloscopeTrace';
+
+export type { ListSavesResult, SaveSummary };
+export {
+  formatAuxiliaryResourceKey,
+  type AuxiliaryClosedEvent,
+  type AuxiliaryCommand,
+  type AuxiliaryJumpLocation,
+  type AuxiliaryOpenResult,
+  type AuxiliarySyncState,
+  type AuxiliaryWindowTarget,
+  type BuildVerifyOptions,
+  type CreateSavePayload,
+  type VerifyBuildProgressEvent,
+  type WorkspaceSavePayload,
+  type WorkspaceSnapshotDto,
+} from '../core/session/workspaceContracts';
 
 export const IPC_CHANNELS = {
   WORKSPACE_LOAD: 'charge-craft:workspace:load',
@@ -65,82 +77,6 @@ export type AppUpdateStatus =
   | { state: 'unsupported'; reason: 'not-packaged'; source: AppUpdateSource }
   | { state: 'error'; message: string; source: AppUpdateSource };
 
-export type AuxiliaryWindowTarget =
-  | { kind: 'file'; path: string }
-  | { kind: 'doc'; tab: EditorDocTab; sectionId: string }
-  | { kind: 'scope' };
-
-export function formatAuxiliaryResourceKey(target: AuxiliaryWindowTarget): string {
-  if (target.kind === 'file') {
-    return `file:${target.path}`;
-  }
-  if (target.kind === 'doc') {
-    return `doc:${target.tab}:${target.sectionId}`;
-  }
-  return 'scope';
-}
-
-export interface AuxiliaryOpenResult {
-  windowId: string;
-  resourceKey: string;
-  reused: boolean;
-}
-
-export interface AuxiliaryClosedEvent {
-  windowId: string;
-  resourceKey: string;
-  target: AuxiliaryWindowTarget;
-}
-
-export interface AuxiliaryJumpLocation {
-  filePath: string;
-  line: number;
-  column?: number | null;
-  seq: number;
-}
-
-export interface AuxiliarySyncState {
-  activeStageId: string;
-  playerFiles: readonly PlayerFileRecord[];
-  dirtyPaths: readonly string[];
-  breakpoints: readonly SourceBreakpoint[];
-  simStatus: SimulationStatus;
-  displayedSnapshot: SimulationSnapshot;
-  cursorSnapshot: SimulationSnapshot | null;
-  isSnapshotCursorActive: boolean;
-  scopeFrames: readonly ScopeWaveformFrame[];
-  includeDirs: readonly string[];
-  diagnostics: readonly BuildDiagnostic[];
-  auxJumpToLocation?: AuxiliaryJumpLocation | null;
-}
-
-export type AuxiliaryCommand =
-  | { type: 'code-change'; filePath: string; content: string }
-  | { type: 'toggle-breakpoint'; filePath: string; line: number }
-  | { type: 'select-snapshot-cycle'; cycle: number | null }
-  | { type: 'open-manual-section'; manualSectionId: string }
-  | {
-      type: 'navigate-to-location';
-      target: NavigationLocation;
-      origin?: NavigationLocation | null;
-    };
-
-export interface WorkspaceSnapshotDto {
-  hasSavedWorkspace: boolean;
-  activeSaveId?: string;
-  activeSaveName?: string;
-  playerFiles: PlayerFileRecord[];
-  layout: DockedWorkbenchLayout;
-  stageProgress: Record<string, StageProgressEntry>;
-  milestoneSnapshots?: Record<string, MilestoneSnapshotRecord>;
-  buildConfig?: BuildConfiguration;
-}
-
-export interface CreateSavePayload {
-  name?: string;
-  viewport?: ViewportSize;
-}
-
 export interface ExportSaveZipResult {
   fileName: string;
   zipBytes: Uint8Array;
@@ -153,23 +89,6 @@ export interface ImportSaveZipPayload {
   saveName?: string;
   viewport?: ViewportSize;
 }
-
-export type { ListSavesResult, SaveSummary };
-
-export interface BuildVerifyOptions {
-  verifyRunId?: string;
-  overlayStageId?: string;
-}
-
-export interface VerifyBuildProgressEvent {
-  verifyRunId: string;
-  stageId: string;
-  phase: VerifyBuildProgressPhase;
-}
-
-export type WorkspaceSavePayload = Omit<WorkspaceSnapshotDto, 'hasSavedWorkspace'> & {
-  hasSavedWorkspace?: boolean;
-};
 
 export interface WorkspaceBridgeApi {
   loadWorkspace(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;

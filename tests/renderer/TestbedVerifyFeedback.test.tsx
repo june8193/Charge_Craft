@@ -13,7 +13,7 @@ import {
   createVerifyBuildingState,
   startVerifyScenarioTesting,
   type VerifyFeedbackState,
-} from '../../src/renderer/workbench/verifyFeedbackModel';
+} from '../../src/core/session/verifyFeedbackModel';
 
 const BASE_SNAPSHOT: SimulationSnapshot = {
   ...createInitialSimulationSnapshot(),

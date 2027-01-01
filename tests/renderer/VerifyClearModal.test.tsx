@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { VerifyClearModal } from '../../src/renderer/workbench/VerifyClearModal';
-import type { VerifyFeedbackState } from '../../src/renderer/workbench/verifyFeedbackModel';
+import type { VerifyFeedbackState } from '../../src/core/session/verifyFeedbackModel';
 
 const PASS_FEEDBACK: VerifyFeedbackState = {
   stageId: '0-1',

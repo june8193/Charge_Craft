@@ -1,4 +1,4 @@
-import { getEditableWorkspaceDomain } from '../../core/vfs/WorkspaceVfs';
+import { getEditableWorkspaceDomain } from './WorkspaceVfs';
 
 export type ExplorerNodeKind = 'folder' | 'file' | 'locked';
 

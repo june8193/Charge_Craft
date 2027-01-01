@@ -28,7 +28,7 @@ import {
   type VerifyBuildStepState,
   type VerifyFeedbackOutcome,
   type VerifyFeedbackState,
-} from './verifyFeedbackModel';
+} from '../../core/session/verifyFeedbackModel';
 
 const VCU_GEAR_LABELS = ['P', 'R', 'N', 'D'] as const;
 const BMS_RELAY_LABELS = ['OPEN', 'CLOSED', 'WELDED'] as const;

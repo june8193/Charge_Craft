@@ -1,5 +1,8 @@
 import { useEffect, useRef } from 'react';
-import type { VerifyFeedbackScenario, VerifyScenarioItemStatus } from './verifyFeedbackModel';
+import type {
+  VerifyFeedbackScenario,
+  VerifyScenarioItemStatus,
+} from '../../core/session/verifyFeedbackModel';
 
 const SCENARIO_STATUS_ICON: Record<VerifyScenarioItemStatus, string> = {
   passed: '✓',

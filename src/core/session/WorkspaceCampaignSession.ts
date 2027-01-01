@@ -51,14 +51,14 @@ import type {
   VerifyBuildProgressEvent,
   WorkspaceSavePayload,
   WorkspaceSnapshotDto,
-} from '../../main/ipcContract';
+} from './workspaceContracts';
 import {
   isProtectedExplorerPath,
   planExplorerMove,
   planFolderDelete,
   planFolderRename,
   resolveNewFolderPath,
-} from '../../renderer/workbench/explorerTreeModel';
+} from '../vfs/explorerTreeModel';
 import {
   VERIFY_CLEAR_MODAL_DELAY_MS,
   advanceVerifyBuildPhase,
@@ -76,7 +76,7 @@ import {
   startVerifyScenarioTesting,
   type VerifyFeedbackScenario,
   type VerifyFeedbackState,
-} from '../../renderer/workbench/verifyFeedbackModel';
+} from './verifyFeedbackModel';
 
 export const DEFAULT_SAVE_DEBOUNCE_MS = 150;
 

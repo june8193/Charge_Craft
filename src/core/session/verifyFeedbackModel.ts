@@ -1,16 +1,16 @@
-import { isBuildStage4Active } from '../../core/build/BuildConfig';
-import type { VerifyBuildProgressPhase } from '../../core/build/BuildEngine';
-import type { BuildDiagnostic, BuildStage } from '../../core/build/DiagnosticsParser';
+import { isBuildStage4Active } from '../build/BuildConfig';
+import type { VerifyBuildProgressPhase } from '../build/BuildEngine';
+import type { BuildDiagnostic, BuildStage } from '../build/DiagnosticsParser';
 import {
   CurriculumRegistry,
   type TechTreeNodeState,
-} from '../../core/curriculum/CurriculumRegistry';
-import { normalizeStageId } from '../../core/curriculum/curriculumData';
-import type { StageProgressEntry } from '../../core/persistence/SaveSchema';
+} from '../curriculum/CurriculumRegistry';
+import { normalizeStageId } from '../curriculum/curriculumData';
+import type { StageProgressEntry } from '../persistence/SaveSchema';
 import {
   getStageVerificationScenarios,
   type VerificationResult,
-} from '../../core/simulation/VerificationRunner';
+} from '../simulation/VerificationRunner';
 
 export type { VerifyBuildProgressPhase };
 export type VerifyFeedbackPhase = 'building' | 'testing' | 'done';

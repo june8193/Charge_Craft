@@ -15,7 +15,7 @@ import {
   resolveNewFilePath,
   resolveNewFolderPath,
   resolveTargetFolder,
-} from '../../src/renderer/workbench/explorerTreeModel';
+} from '../../src/core/vfs/explorerTreeModel';
 
 describe('explorerTreeModel', () => {
   it('always includes docs, include, and src folders even when empty, and places locked Makefile below folders', () => {

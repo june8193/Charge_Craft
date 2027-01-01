@@ -16,7 +16,7 @@ import {
   type ExplorerDiagnosticInput,
   type ExplorerDiagnosticSummary,
   type FlatExplorerRow,
-} from './explorerTreeModel';
+} from '../../core/vfs/explorerTreeModel';
 
 interface ExplorerSidebarProps {
   filePaths: readonly string[];

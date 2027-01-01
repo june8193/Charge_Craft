@@ -7,7 +7,7 @@ import {
   type WorkspaceSimulationPort,
 } from '../../src/core/session/WorkspaceCampaignSession';
 import { SYSTEM_OVERLAY_FILES } from '../../src/core/starter/systemOverlay';
-import type { WorkspaceSnapshotDto } from '../../src/main/ipcContract';
+import type { WorkspaceSnapshotDto } from '../../src/core/session/workspaceContracts';
 import { InProcessSimulationTransport, SimulationClient } from '../../src/renderer/simulation/SimulationClient';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 import { InMemoryStorage } from '../../src/core/persistence/StorageBackend';

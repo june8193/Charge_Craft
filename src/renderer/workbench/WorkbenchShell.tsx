@@ -83,7 +83,7 @@ import { SaveManagerModal } from './SaveManagerModal';
 import { formatCertLabel, useSaveManager } from './useSaveManager';
 import { TestbedStage } from './TestbedStage';
 import { VerifyClearModal } from './VerifyClearModal';
-import { recommendNextStage } from './verifyFeedbackModel';
+import { recommendNextStage } from '../../core/session/verifyFeedbackModel';
 import { TitleBar, type TitleBarMenu } from './TitleBar';
 import { formatUpdateProgressLabel, UpdateBanner } from './UpdateBanner';
 import { formatWindowTitle } from '../../main/windowChrome';

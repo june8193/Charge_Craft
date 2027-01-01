@@ -20,7 +20,7 @@ import {
   openVerifyFeedbackModal,
   recommendNextStage,
   startVerifyScenarioTesting,
-} from '../../src/renderer/workbench/verifyFeedbackModel';
+} from '../../src/core/session/verifyFeedbackModel';
 
 function makeVerificationResult(
   overrides: Partial<VerificationResult> = {},
