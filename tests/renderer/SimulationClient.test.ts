@@ -110,8 +110,7 @@ describe('SimulationClient correlated background verification', () => {
       received.push(snap);
     });
 
-    client.setSeccSdpEnabled(true);
-    client.setSeccV2gEnabled(true);
+    client.applyTestbedStimulus({ seccSdpEnabled: true, seccV2gEnabled: true });
 
     const latest = received[received.length - 1]!;
     expect(latest.seccSdpState).toBeDefined();

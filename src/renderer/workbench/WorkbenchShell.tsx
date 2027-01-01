@@ -741,10 +741,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     simClientRef.current?.setSpeed(nextSpeed);
   }, []);
 
-  const handleToggleAux = useCallback(() => {
-    simClientRef.current?.applyTestbedStimulus({ auxOn: !simSnapshot.auxInputOn });
-  }, [simSnapshot.auxInputOn]);
-
   const handleToggleBreakpoint = useCallback(
     (targetPath: string, line: number) => {
       session.toggleBreakpoint(targetPath, line);
@@ -1969,7 +1965,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                   onReset={handleSandboxReset}
                   onVerify={() => void handleVerify()}
                   onChangeSpeed={handleChangeSpeed}
-                  onToggleAux={handleToggleAux}
                   onCollapse={() =>
                     updateLayout((prev) => toggleRightSidebar(prev, getViewportSize()))
                   }

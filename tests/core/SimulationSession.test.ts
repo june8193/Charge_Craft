@@ -117,7 +117,7 @@ int main(void) {
     expect(snap.auxInputOn).toBe(false);
 
     // Toggle Aux input high -> Pin 8 reflected in GPIO_IN and mirrored to Pin 0
-    session.setAuxInput(true);
+    session.applyTestbedStimulus({ auxOn: true });
     session.step(200);
     snap = session.getSnapshot();
     expect(snap.auxInputOn).toBe(true);
@@ -299,14 +299,13 @@ int main(void) {
 
     const session = new SimulationSession();
     session.loadElf(adcElf);
-    session.setCpVoltageMv(12000);
-    session.setPpVoltageMv(1980);
+    session.applyTestbedStimulus({ cpMv: 12000, ppMv: 1980 });
     session.beginScopeFrame();
 
     // Run partway, switch CP to -12V mid-frame to verify Min-Max analog peak preservation
     const part1 = session.step(300);
     expect(part1.status).toBe('running');
-    session.setCpVoltageMv(-12000);
+    session.applyTestbedStimulus({ cpMv: -12000 });
     const part2 = session.step(5000);
     const scopeFrame = session.finishScopeFrame();
 

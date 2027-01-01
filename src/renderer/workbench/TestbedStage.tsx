@@ -425,7 +425,6 @@ interface TestbedStageProps {
   onReset: () => void;
   onVerify: () => void;
   onChangeSpeed: (speed: number) => void;
-  onToggleAux: () => void;
   onApplyStimulus?: (patch: TestbedStimulusPatch) => void;
   verifyFeedback?: VerifyFeedbackState | null;
   recommendedNextStage?: NextStageRecommendation | null;
@@ -463,7 +462,6 @@ export function TestbedStage({
   onReset,
   onVerify,
   onChangeSpeed,
-  onToggleAux,
   onApplyStimulus,
   verifyFeedback = null,
   recommendedNextStage = null,
@@ -473,6 +471,9 @@ export function TestbedStage({
   onDismissVerifyFeedback,
 }: TestbedStageProps) {
   const [showUsageGuide, setShowUsageGuide] = useState(false);
+  const handleToggleAux = () => {
+    onApplyStimulus?.({ auxOn: !snapshot.auxInputOn });
+  };
   const isRunning = snapshot.status === 'running';
   const capabilities = getStageCapabilities({ activeStageId: stageId, stageProgress });
   const showAnalogPresets = capabilities.analogPresetsUnlocked;
@@ -631,7 +632,7 @@ export function TestbedStage({
               />
             )}
 
-            <TestbedPcbBoard viewModel={boardViewModel} onToggleAux={onToggleAux} />
+            <TestbedPcbBoard viewModel={boardViewModel} onToggleAux={handleToggleAux} />
 
             <div className="cc-testbed-leds">
               <div
@@ -670,7 +671,7 @@ export function TestbedStage({
                   className={`cc-aux-toggle ${snapshot.auxInputOn ? 'is-active' : ''}`}
                   data-testid="testbed-aux-toggle"
                   aria-pressed={snapshot.auxInputOn}
-                  onClick={onToggleAux}
+                  onClick={handleToggleAux}
                 >
                   {snapshot.auxInputOn ? 'ON' : 'OFF'}
                 </button>

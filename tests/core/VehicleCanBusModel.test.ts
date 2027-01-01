@@ -305,7 +305,7 @@ describe('VehicleCanBusModel (VCU/BMS/OBC DBC Matrix)', () => {
     for (let i = 0; i < 5; i++) {
       session.stepInstruction();
     }
-    session.setVehicleCanBusEnabled(true);
+    session.applyTestbedStimulus({ vehicleCanBusEnabled: true });
     session.injectCanRxFrame(
       stampE2eProfile5Frame(
         encodeVcuStatusFrame({ gearPos: 0, chargePermission: true, vehicleSpeed01Kph: 0 }),
@@ -329,7 +329,7 @@ describe('VehicleCanBusModel (VCU/BMS/OBC DBC Matrix)', () => {
     expect(log[1]?.e2e?.aliveCounter).toBe(11);
     expect(log[1]?.e2e?.deltaAc).toBe(1);
 
-    session.setVehicleCanE2eFaults({ corruptCrc: true, freezeAc: true });
+    session.applyTestbedStimulus({ vehicleCanE2eFaults: { corruptCrc: true, freezeAc: true } });
     expect(session.getVehicleCanState().e2eFaults).toEqual({
       corruptCrc: true,
       freezeAc: true,

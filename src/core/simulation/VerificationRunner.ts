@@ -745,7 +745,7 @@ export class VerificationRunner {
         const ecall = session.consumeEcall();
         if (ecall) {
           if (ecall.syscallId === VERIFY_SYSCALL_SET_AUX) {
-            session.setAuxInput(ecall.arg0 !== 0);
+            session.applyTestbedStimulus({ auxOn: ecall.arg0 !== 0 });
           } else if (ecall.syscallId === VERIFY_SYSCALL_UART_GET_LEN) {
             session.setEcallReturn(session.getUartByteLength());
           } else if (ecall.syscallId === VERIFY_SYSCALL_UART_GET_BYTE) {
@@ -753,9 +753,9 @@ export class VerificationRunner {
           } else if (ecall.syscallId === VERIFY_SYSCALL_UART_CLEAR) {
             session.clearUartOutput();
           } else if (ecall.syscallId === VERIFY_SYSCALL_SET_CP_MV) {
-            session.setCpVoltageMv(ecall.arg0 | 0);
+            session.applyTestbedStimulus({ cpMv: ecall.arg0 | 0 });
           } else if (ecall.syscallId === VERIFY_SYSCALL_SET_PP_MV) {
-            session.setPpVoltageMv(ecall.arg0 | 0);
+            session.applyTestbedStimulus({ ppMv: ecall.arg0 | 0 });
           } else if (ecall.syscallId === VERIFY_SYSCALL_SCENARIO_PASS) {
             const scenarioId = ecall.arg0 >>> 0;
             passedSnapshots.set(scenarioId, session.getSnapshot());

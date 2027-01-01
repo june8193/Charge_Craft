@@ -192,8 +192,10 @@ describe('SeccSdpModel', () => {
 
   it('integrates with SimulationSession snapshot', () => {
     const session = new SimulationSession();
-    session.setSeccSdpEnabled(true);
-    session.setSeccSdpFaults({ dropSdpResOnce: true });
+    session.applyTestbedStimulus({
+      seccSdpEnabled: true,
+      seccSdpFaults: { dropSdpResOnce: true },
+    });
     const snap = session.getSnapshot();
     expect(snap.seccSdpState?.sdpResponseCount).toBe(0);
     expect(snap.seccSdpState?.faults.dropSdpResOnce).toBe(true);

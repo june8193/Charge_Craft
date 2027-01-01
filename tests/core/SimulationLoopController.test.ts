@@ -61,7 +61,7 @@ int main(void) {
     expect(snap1.contactorCoilOn).toBe(false);
 
     // Toggle Aux input and speed 2x
-    controller.handleCommand({ type: 'set_aux_input', on: true });
+    controller.handleCommand({ type: 'apply_testbed_stimulus', patch: { auxOn: true } });
     controller.handleCommand({ type: 'set_speed', speed: 2 });
     const frame2 = controller.tickFrame(16);
     const snap2 = unpackSimulationFrameDelta(frame2);

@@ -37,10 +37,6 @@ import {
   type SnapshotRingSummary,
 } from './OscilloscopeTrace';
 import {
-  type EvCpState,
-  type PpCableState,
-} from './EvseTestbedModel';
-import {
   canDlcToBytes,
   PeripheralBus,
   type CanFdFrame,
@@ -51,17 +47,12 @@ import {
   computeE2eDeltaAc,
   isE2eTimedOut,
   verifyE2eProfile5Frame,
-  type BmsStatusSignals,
-  type ObcStatusSignals,
   type VehicleCanBusState,
-  type VehicleCanE2eFaultConfig,
-  type VcuStatusSignals,
 } from './VehicleCanBusModel';
-import { type SeccSlacFaultConfig, type SeccSlacState } from './SeccSlacModel';
-import { type SeccSdpFaultConfig, type SeccSdpState } from './SeccSdpModel';
+import { type SeccSlacState } from './SeccSlacModel';
+import { type SeccSdpState } from './SeccSdpModel';
 import {
   decodeV2gtpSummary,
-  type SeccV2gFaultConfig,
   type SeccV2gState,
 } from './SeccV2gModel';
 import {
@@ -596,10 +587,6 @@ export class SimulationSession {
     );
   }
 
-  setAuxInput(on: boolean): void {
-    this.plant.setAuxInput(on);
-  }
-
   /**
    * Applies a unified physical/fault/protocol Testbed stimulus patch in
    * deterministic dependency order (mode/enable flags before dependent values and faults).
@@ -615,42 +602,6 @@ export class SimulationSession {
     this.plant.applyStagePreset(stageId, stageProgress);
   }
 
-  setCpVoltageMv(mv: number): void {
-    this.plant.setCpVoltageMv(mv);
-  }
-
-  setPpVoltageMv(mv: number): void {
-    this.plant.setPpVoltageMv(mv);
-  }
-
-  setEvState(state: EvCpState): void {
-    this.plant.setEvState(state);
-  }
-
-  setPpCableState(state: PpCableState): void {
-    this.plant.setPpCableState(state);
-  }
-
-  setDiodeShort(shorted: boolean): void {
-    this.plant.setDiodeShort(shorted);
-  }
-
-  isDiodeShort(): boolean {
-    return this.plant.isDiodeShort();
-  }
-
-  injectCpGlitch(glitchMv: number, durationCycles: number, startCycle?: number): void {
-    this.plant.injectCpGlitch(glitchMv, durationCycles, startCycle);
-  }
-
-  isCpGlitchActive(): boolean {
-    return this.plant.isCpGlitchActive();
-  }
-
-  setRcdTrip(tripped: boolean): void {
-    this.plant.setRcdTrip(tripped);
-  }
-
   injectCanRxFrame(frame: CanFdFrame): boolean {
     return this.plant.injectCanRxFrame(frame);
   }
@@ -661,30 +612,6 @@ export class SimulationSession {
 
   setStrictAlignment(enabled: boolean): void {
     this.core.setStrictAlignment(enabled);
-  }
-
-  setVehicleCanBusEnabled(enabled: boolean): void {
-    this.plant.setVehicleCanBusEnabled(enabled);
-  }
-
-  isVehicleCanBusEnabled(): boolean {
-    return this.plant.isVehicleCanBusEnabled();
-  }
-
-  setVehicleVcuStatus(patch: Partial<VcuStatusSignals>): void {
-    this.plant.setVehicleVcuStatus(patch);
-  }
-
-  setVehicleBmsStatus(patch: Partial<BmsStatusSignals>): void {
-    this.plant.setVehicleBmsStatus(patch);
-  }
-
-  setVehicleObcStatus(patch: Partial<ObcStatusSignals>): void {
-    this.plant.setVehicleObcStatus(patch);
-  }
-
-  setVehicleCanE2eFaults(patch: Partial<VehicleCanE2eFaultConfig>): void {
-    this.plant.setVehicleCanE2eFaults(patch);
   }
 
   getVehicleCanState(): VehicleCanBusState {
@@ -717,40 +644,12 @@ export class SimulationSession {
     this.plant.setPlcLinkUp(up);
   }
 
-  setSeccSlacEnabled(enabled: boolean): void {
-    this.plant.setSeccSlacEnabled(enabled);
-  }
-
-  isSeccSlacEnabled(): boolean {
-    return this.plant.isSeccSlacEnabled();
-  }
-
-  setSeccSlacFaults(patch: Partial<SeccSlacFaultConfig>): void {
-    this.plant.setSeccSlacFaults(patch);
-  }
-
   getSeccSlacState(): SeccSlacState {
     return this.plant.getSeccSlacState();
   }
 
-  setSeccSdpEnabled(enabled: boolean): void {
-    this.plant.setSeccSdpEnabled(enabled);
-  }
-
-  setSeccSdpFaults(patch: Partial<SeccSdpFaultConfig>): void {
-    this.plant.setSeccSdpFaults(patch);
-  }
-
   getSeccSdpState(): SeccSdpState {
     return this.plant.getSeccSdpState();
-  }
-
-  setSeccV2gEnabled(enabled: boolean): void {
-    this.plant.setSeccV2gEnabled(enabled);
-  }
-
-  setSeccV2gFaults(patch: Partial<SeccV2gFaultConfig>): void {
-    this.plant.setSeccV2gFaults(patch);
   }
 
   getSeccV2gState(): SeccV2gState {
@@ -773,50 +672,6 @@ export class SimulationSession {
     const drained = this.plcFrameLog.slice(this.plcFramePendingCursor);
     this.plcFramePendingCursor = this.plcFrameLog.length;
     return drained;
-  }
-
-  isRcdTripped(): boolean {
-    return this.plant.isRcdTripped();
-  }
-
-  setCurrentMa(ma: number): void {
-    this.plant.setCurrentMa(ma);
-  }
-
-  setTempC(tempC: number): void {
-    this.plant.setTempC(tempC);
-  }
-
-  setRelayWelded(welded: boolean): void {
-    this.plant.setRelayWelded(welded);
-  }
-
-  isRelayWelded(): boolean {
-    return this.plant.isRelayWelded();
-  }
-
-  setEvccInletMode(enabled: boolean): void {
-    this.plant.setEvccInletMode(enabled);
-  }
-
-  isEvccInletMode(): boolean {
-    return this.plant.isEvccInletMode();
-  }
-
-  setEvseCpPwmDutyPermille(dutyPermille: number | null, periodCycles = 10_000): void {
-    this.plant.setEvseCpPwmDutyPermille(dutyPermille, periodCycles);
-  }
-
-  setInletLockStall(stalled: boolean): void {
-    this.plant.setInletLockStall(stalled);
-  }
-
-  isInletLockStalled(): boolean {
-    return this.plant.isInletLockStalled();
-  }
-
-  isInletLocked(): boolean {
-    return this.plant.isInletLocked();
   }
 
   raiseIrq(irqNum: number): void {

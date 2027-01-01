@@ -58,63 +58,6 @@ export class SimulationLoopController {
       case 'apply_stage_preset':
         this.session.applyStagePreset(command.stageId, command.stageProgress);
         break;
-      case 'set_aux_input':
-        this.session.setAuxInput(command.on);
-        break;
-      case 'set_cp_voltage':
-        this.session.setCpVoltageMv(command.mv);
-        break;
-      case 'set_pp_voltage':
-        this.session.setPpVoltageMv(command.mv);
-        break;
-      case 'set_diode_short':
-        this.session.setDiodeShort(command.shorted);
-        break;
-      case 'inject_cp_glitch':
-        this.session.injectCpGlitch(command.mv, command.durationCycles);
-        break;
-      case 'set_rcd_trip':
-        this.session.setRcdTrip(command.tripped);
-        break;
-      case 'set_relay_welded':
-        this.session.setRelayWelded(command.welded);
-        break;
-      case 'set_evcc_inlet_mode':
-        this.session.setEvccInletMode(command.enabled);
-        break;
-      case 'set_vehicle_can_bus_enabled':
-        this.session.setVehicleCanBusEnabled(command.enabled);
-        break;
-      case 'set_vehicle_can_e2e_faults':
-        this.session.setVehicleCanE2eFaults(command.faults);
-        break;
-      case 'set_secc_slac_enabled':
-        this.session.setSeccSlacEnabled(command.enabled);
-        break;
-      case 'set_secc_slac_faults':
-        this.session.setSeccSlacFaults(command.faults);
-        break;
-      case 'set_secc_sdp_enabled':
-        this.session.setSeccSdpEnabled(command.enabled);
-        break;
-      case 'set_secc_v2g_enabled':
-        this.session.setSeccV2gEnabled(command.enabled);
-        break;
-      case 'set_secc_v2g_faults':
-        this.session.setSeccV2gFaults(command.faults);
-        break;
-      case 'set_evse_cp_pwm_duty':
-        this.session.setEvseCpPwmDutyPermille(command.dutyPermille, command.periodCycles);
-        break;
-      case 'set_inlet_lock_stall':
-        this.session.setInletLockStall(command.stalled);
-        break;
-      case 'set_current_ma':
-        this.session.setCurrentMa(command.ma);
-        break;
-      case 'set_temp_c':
-        this.session.setTempC(command.tempC);
-        break;
       case 'set_breakpoints':
         this.session.setBreakpoints(command.breakpoints);
         break;

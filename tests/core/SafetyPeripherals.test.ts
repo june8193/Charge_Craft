@@ -150,7 +150,7 @@ int main(void) {
     expect(inTim0).toBe(1);
 
     // Inject RCD trip -> ISR_EXTI must immediately preempt ISR_TIM0 and cut off coil
-    session.setRcdTrip(true);
+    session.applyTestbedStimulus({ rcdTrip: true });
     session.step(80);
     const afterTrip = session.getSnapshot();
     expect(afterTrip.contactorCoilOn).toBe(false);
@@ -289,8 +289,7 @@ int main(void) {
     expect(session.getSnapshot().currentMa).toBe(0);
     expect(session.getSnapshot().tempC).toBe(25);
 
-    session.setCurrentMa(32000);
-    session.setTempC(95);
+    session.applyTestbedStimulus({ currentMa: 32000, tempC: 95 });
     expect(session.getSnapshot().currentMa).toBe(32000);
     expect(session.getSnapshot().tempC).toBe(95);
 

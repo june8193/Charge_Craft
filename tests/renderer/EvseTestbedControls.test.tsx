@@ -67,7 +67,6 @@ describe('TestbedStage EVSE CP/PP & Fault Injection Controls', () => {
         onReset={vi.fn()}
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
-        onToggleAux={vi.fn()}
         onApplyStimulus={onApplyStimulus}
       />,
     );
@@ -111,7 +110,6 @@ describe('TestbedStage EVSE CP/PP & Fault Injection Controls', () => {
         onReset={vi.fn()}
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
-        onToggleAux={vi.fn()}
         onApplyStimulus={onApplyStimulus}
       />,
     );
@@ -160,7 +158,6 @@ describe('TestbedStage EVSE CP/PP & Fault Injection Controls', () => {
         onReset={vi.fn()}
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
-        onToggleAux={vi.fn()}
         onApplyStimulus={onApplyStimulus}
       />,
     );

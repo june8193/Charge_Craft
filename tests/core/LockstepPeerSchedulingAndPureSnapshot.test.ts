@@ -315,7 +315,7 @@ describe('Lockstep peer scheduling with breakpoints & pure getSnapshot()', () =>
     const run = (withBreakpoint: boolean) => {
       const session = new SimulationSession();
       session.loadElf(elf);
-      session.setVehicleCanBusEnabled(true);
+      session.applyTestbedStimulus({ vehicleCanBusEnabled: true });
       if (withBreakpoint) {
         session.setBreakpoints([{ file: 'src/main.c', line: 99 }]);
       }
@@ -340,8 +340,10 @@ describe('Lockstep peer scheduling with breakpoints & pure getSnapshot()', () =>
     const run = (withBreakpoint: boolean) => {
       const session = new SimulationSession();
       session.loadElf(elf);
-      session.setSeccV2gEnabled(true);
-      session.setSeccV2gFaults({ responseDelayMs: delayMs });
+      session.applyTestbedStimulus({
+        seccV2gEnabled: true,
+        seccV2gFaults: { responseDelayMs: delayMs },
+      });
       if (withBreakpoint) {
         // Break on line 30 right after PLC0_SR_TCP_RXNE becomes set in firmware.
         session.setBreakpoints([{ file: 'src/main.c', line: 30 }]);
@@ -372,9 +374,11 @@ describe('Lockstep peer scheduling with breakpoints & pure getSnapshot()', () =>
     // 1. stepInstruction advances CAN-FD and delayed V2G on exact lockstep cycles.
     const sInstr = new SimulationSession();
     sInstr.loadElf(elf);
-    sInstr.setVehicleCanBusEnabled(true);
-    sInstr.setSeccV2gEnabled(true);
-    sInstr.setSeccV2gFaults({ responseDelayMs: delayMs });
+    sInstr.applyTestbedStimulus({
+      vehicleCanBusEnabled: true,
+      seccV2gEnabled: true,
+      seccV2gFaults: { responseDelayMs: delayMs },
+    });
     // Advance until right after TX send via breakpoints, then single-step across delay boundary.
     sInstr.setBreakpoints([{ file: 'src/main.c', line: 20 }]);
     const atTx = sInstr.step(5_000);
@@ -413,7 +417,7 @@ describe('Lockstep peer scheduling with breakpoints & pure getSnapshot()', () =>
     for (const mode of ['over', 'into'] as const) {
       const sStep = new SimulationSession();
       sStep.loadElf(sourceElf);
-      sStep.setVehicleCanBusEnabled(true);
+      sStep.applyTestbedStimulus({ vehicleCanBusEnabled: true });
       sStep.setBreakpoints([{ file: 'src/main.c', line: 20 }]);
       sStep.step(10_000);
       // Move breakpoint off the loop back-edge so the source step traverses all 220k cycles.
@@ -428,8 +432,10 @@ describe('Lockstep peer scheduling with breakpoints & pure getSnapshot()', () =>
     for (const mode of ['over', 'into'] as const) {
       const sV2g = new SimulationSession();
       sV2g.loadElf(elf);
-      sV2g.setSeccV2gEnabled(true);
-      sV2g.setSeccV2gFaults({ responseDelayMs: delayMs });
+      sV2g.applyTestbedStimulus({
+        seccV2gEnabled: true,
+        seccV2gFaults: { responseDelayMs: delayMs },
+      });
       sV2g.setBreakpoints([{ file: 'src/main.c', line: 25 }]);
       sV2g.step(5_000);
       const tx = sV2g.getPlcFrameLog().find((e) => e.direction === 'TX' && e.transport === 'TCP')!;
@@ -450,7 +456,7 @@ describe('Lockstep peer scheduling with breakpoints & pure getSnapshot()', () =>
     const canElf = buildSyntheticElf(canInsns);
     const sHung = new SimulationSession();
     sHung.loadElf(canElf);
-    sHung.setVehicleCanBusEnabled(true);
+    sHung.applyTestbedStimulus({ vehicleCanBusEnabled: true });
     sHung.step(100);
     sHung.setCpuHang(true);
     sHung.step(210_000);
@@ -474,8 +480,7 @@ describe('Lockstep peer scheduling with breakpoints & pure getSnapshot()', () =>
     const runStop = (withBreakpoint: boolean) => {
       const s = new SimulationSession();
       s.loadElf(stopElf);
-      s.setSeccV2gEnabled(true);
-      s.setVehicleCanBusEnabled(true);
+      s.applyTestbedStimulus({ seccV2gEnabled: true, vehicleCanBusEnabled: true });
       if (withBreakpoint) {
         s.setBreakpoints([{ file: 'src/main.c', line: 99 }]);
       }
@@ -502,7 +507,7 @@ describe('Lockstep peer scheduling with breakpoints & pure getSnapshot()', () =>
     const elf = buildPlcV2gSendSequenceProgram(makeCurrentDemandHandshakePackets());
     const session = new SimulationSession();
     session.loadElf(elf);
-    session.setSeccV2gEnabled(true);
+    session.applyTestbedStimulus({ seccV2gEnabled: true });
 
     // Advance into CURRENT_DEMAND with dcBusCurrentA === 100 while vehicleCanBus is disabled.
     const halted = session.step(10_000);
@@ -512,7 +517,7 @@ describe('Lockstep peer scheduling with breakpoints & pure getSnapshot()', () =>
 
     // Re-enable vehicleCanBus (resets BMS packCurrent01A to 0).
     // Calling getSnapshot() must NOT pump SECC V2G or overwrite BMS current.
-    session.setVehicleCanBusEnabled(true);
+    session.applyTestbedStimulus({ vehicleCanBusEnabled: true });
     expect(session.getVehicleCanState().bms.packCurrent01A).toBe(0);
 
     const plcLogLenBefore = session.getPlcFrameLog().length;
@@ -535,8 +540,10 @@ describe('Lockstep peer scheduling with breakpoints & pure getSnapshot()', () =>
     // leaves PLC RX queue and V2G responseCount untouched.
     const pendingSession = new SimulationSession();
     pendingSession.loadElf(buildPlcV2gSendProgram(makeSapReqPacket()));
-    pendingSession.setSeccV2gEnabled(true);
-    pendingSession.setSeccV2gFaults({ responseDelayMs: 5 });
+    pendingSession.applyTestbedStimulus({
+      seccV2gEnabled: true,
+      seccV2gFaults: { responseDelayMs: 5 },
+    });
     pendingSession.setBreakpoints([{ file: 'src/main.c', line: 20 }]);
     pendingSession.step(5_000);
     const pendingLogBefore = pendingSession.getPlcFrameLog().length;

@@ -61,7 +61,6 @@ describe('TestbedStage VCU / BMS / OBC Live Status Cards (M6-04)', () => {
         onReset={vi.fn()}
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
-        onToggleAux={vi.fn()}
       />,
     );
 
@@ -104,7 +103,6 @@ describe('TestbedStage VCU / BMS / OBC Live Status Cards (M6-04)', () => {
         onReset={vi.fn()}
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
-        onToggleAux={vi.fn()}
       />,
     );
 
@@ -150,7 +148,6 @@ describe('TestbedStage VCU / BMS / OBC Live Status Cards (M6-04)', () => {
         onReset={vi.fn()}
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
-        onToggleAux={vi.fn()}
         onApplyStimulus={onApplyStimulus}
       />,
     );

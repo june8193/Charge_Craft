@@ -7,9 +7,6 @@ import type {
   SourceBreakpoint,
 } from './SimulationSession';
 import type { VerificationResult } from './VerificationRunner';
-import type { VehicleCanE2eFaultConfig } from './VehicleCanBusModel';
-import type { SeccSlacFaultConfig } from './SeccSlacModel';
-import type { SeccV2gFaultConfig } from './SeccV2gModel';
 import type {
   StageProgressMap,
   TestbedStimulusPatch,
@@ -48,25 +45,6 @@ export type SimulationWorkerCommand =
       stageId: string;
       stageProgress?: StageProgressMap;
     }
-  | { type: 'set_aux_input'; on: boolean }
-  | { type: 'set_cp_voltage'; mv: number }
-  | { type: 'set_pp_voltage'; mv: number }
-  | { type: 'set_diode_short'; shorted: boolean }
-  | { type: 'inject_cp_glitch'; mv: number; durationCycles: number }
-  | { type: 'set_rcd_trip'; tripped: boolean }
-  | { type: 'set_relay_welded'; welded: boolean }
-  | { type: 'set_evcc_inlet_mode'; enabled: boolean }
-  | { type: 'set_vehicle_can_bus_enabled'; enabled: boolean }
-  | { type: 'set_vehicle_can_e2e_faults'; faults: Partial<VehicleCanE2eFaultConfig> }
-  | { type: 'set_secc_slac_enabled'; enabled: boolean }
-  | { type: 'set_secc_slac_faults'; faults: Partial<SeccSlacFaultConfig> }
-  | { type: 'set_secc_sdp_enabled'; enabled: boolean }
-  | { type: 'set_secc_v2g_enabled'; enabled: boolean }
-  | { type: 'set_secc_v2g_faults'; faults: Partial<SeccV2gFaultConfig> }
-  | { type: 'set_evse_cp_pwm_duty'; dutyPermille: number | null; periodCycles?: number }
-  | { type: 'set_inlet_lock_stall'; stalled: boolean }
-  | { type: 'set_current_ma'; ma: number }
-  | { type: 'set_temp_c'; tempC: number }
   | { type: 'set_breakpoints'; breakpoints: SourceBreakpoint[] }
   | { type: 'step_instruction' }
   | { type: 'step_into' }

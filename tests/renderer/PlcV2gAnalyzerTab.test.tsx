@@ -151,7 +151,6 @@ describe('DiagnosticsDrawer PLC / V2G Packet Analyzer Tab (M7-01)', () => {
         onReset={vi.fn()}
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
-        onToggleAux={vi.fn()}
         onApplyStimulus={onApplyStimulus}
       />,
     );
@@ -205,7 +204,6 @@ describe('DiagnosticsDrawer PLC / V2G Packet Analyzer Tab (M7-01)', () => {
         onReset={vi.fn()}
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
-        onToggleAux={vi.fn()}
         onApplyStimulus={onApplyStimulus}
       />,
     );
@@ -294,7 +292,6 @@ describe('DiagnosticsDrawer PLC / V2G Packet Analyzer Tab (M7-01)', () => {
         onReset={vi.fn()}
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
-        onToggleAux={vi.fn()}
         onApplyStimulus={vi.fn()}
       />,
     );

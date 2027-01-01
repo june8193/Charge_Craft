@@ -52,7 +52,7 @@ function buildStageElement(
     stageId?: string;
     speed?: number;
     isSnapshotCursorActive?: boolean;
-    onToggleAux?: () => void;
+    onApplyStimulus?: (patch: { auxOn?: boolean }) => void;
   } = {},
 ) {
   return (
@@ -68,7 +68,7 @@ function buildStageElement(
       onReset={vi.fn()}
       onVerify={vi.fn()}
       onChangeSpeed={vi.fn()}
-      onToggleAux={props.onToggleAux ?? vi.fn()}
+      onApplyStimulus={props.onApplyStimulus}
     />
   );
 }
@@ -79,7 +79,7 @@ function renderTestbed(
     stageId?: string;
     speed?: number;
     isSnapshotCursorActive?: boolean;
-    onToggleAux?: () => void;
+    onApplyStimulus?: (patch: { auxOn?: boolean }) => void;
   } = {},
 ) {
   return render(buildStageElement(snapshotOverrides, props));
@@ -330,11 +330,11 @@ describe('TestbedStage Stage 1-1 PCB Graphic Board', () => {
     expect(faultBadge).toHaveTextContent('FAULT');
   });
 
-  it('calls onToggleAux when clicking AUX SW (Pin 8) directly on the PCB board and stays synchronized with AUX INPUT card', () => {
-    const onToggleAux = vi.fn();
+  it('calls onApplyStimulus with toggled auxOn when clicking AUX SW (Pin 8) directly on the PCB board and stays synchronized with AUX INPUT card', () => {
+    const onApplyStimulus = vi.fn();
     const { rerender } = renderTestbed(
       { auxInputOn: false, gpioIn: 0 },
-      { onToggleAux },
+      { onApplyStimulus },
     );
 
     const auxPart = screen.getByTestId('pcb-part-aux-sw');
@@ -342,9 +342,10 @@ describe('TestbedStage Stage 1-1 PCB Graphic Board', () => {
     expect(screen.getByTestId('testbed-aux-indicator')).toHaveAttribute('data-on', 'false');
 
     fireEvent.click(auxPart);
-    expect(onToggleAux).toHaveBeenCalledTimes(1);
+    expect(onApplyStimulus).toHaveBeenCalledTimes(1);
+    expect(onApplyStimulus).toHaveBeenCalledWith({ auxOn: true });
 
-    rerender(buildStageElement({ auxInputOn: true, gpioIn: 1 << 8 }, { onToggleAux }));
+    rerender(buildStageElement({ auxInputOn: true, gpioIn: 1 << 8 }, { onApplyStimulus }));
 
     expect(screen.getByTestId('pcb-part-aux-sw')).toHaveAttribute('data-active', 'true');
     expect(screen.getByTestId('pcb-part-aux-sw')).toHaveTextContent('LOCK ON');

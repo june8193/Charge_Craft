@@ -64,7 +64,6 @@ function renderTestbed(overrides: Partial<React.ComponentProps<typeof TestbedSta
       onReset={vi.fn()}
       onVerify={vi.fn()}
       onChangeSpeed={vi.fn()}
-      onToggleAux={vi.fn()}
       {...overrides}
     />,
   );
@@ -254,7 +253,6 @@ describe('TestbedStage inline verify feedback card', () => {
         onReset={vi.fn()}
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
-        onToggleAux={vi.fn()}
         verifyFeedback={{ ...baseFeedback, regressedStageIds: ['1-1'] }}
         onNavigateToStage={onNavigateToStage}
         onOpenTechTree={onOpenTechTree}
@@ -300,7 +298,6 @@ describe('TestbedStage inline verify feedback card', () => {
           onReset={vi.fn()}
           onVerify={vi.fn()}
           onChangeSpeed={vi.fn()}
-          onToggleAux={vi.fn()}
           verifyFeedback={building}
         />,
       );
@@ -359,7 +356,6 @@ describe('TestbedStage inline verify feedback card', () => {
           onReset={vi.fn()}
           onVerify={vi.fn()}
           onChangeSpeed={vi.fn()}
-          onToggleAux={vi.fn()}
           verifyFeedback={step2}
         />,
       );
@@ -391,7 +387,6 @@ describe('TestbedStage inline verify feedback card', () => {
         onReset={vi.fn()}
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
-        onToggleAux={vi.fn()}
         verifyFeedback={feedback}
       />
     );

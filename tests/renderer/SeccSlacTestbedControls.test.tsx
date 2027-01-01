@@ -62,7 +62,6 @@ describe('TestbedStage SECC SLAC & Crosstalk Injection Controls (M7-03)', () => 
         onReset={vi.fn()}
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
-        onToggleAux={vi.fn()}
         onApplyStimulus={onApplyStimulus}
       />,
     );
@@ -94,7 +93,6 @@ describe('TestbedStage SECC SLAC & Crosstalk Injection Controls (M7-03)', () => 
         onReset={vi.fn()}
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
-        onToggleAux={vi.fn()}
         onApplyStimulus={onApplyStimulus}
       />,
     );

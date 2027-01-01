@@ -36,6 +36,7 @@ import {
   PLC0_BASE,
   PLC0_CR_EN,
   PLC0_CR_OFFSET,
+  PLC0_SR_LINK_UP,
   PLC0_SR_OFFSET,
   PLC0_SR_TCP_CONN,
   PLC0_SR_TCP_RXNE,
@@ -68,6 +69,7 @@ import {
   V2G_MSG_SERVICE_DISCOVERY_REQ,
   V2G_MSG_SESSION_SETUP_REQ,
   V2G_MSG_SUPPORTED_APP_PROTOCOL_REQ,
+  V2G_MSG_WELDING_DETECTION_REQ,
   V2G_PAYMENT_EIM,
 } from '../../src/core/simulation/SeccV2gModel';
 import { VEHICLE_CAN_ID_EVCC_BMS_CMD, VEHICLE_CAN_PERIOD_20MS_CYCLES } from '../../src/core/simulation/VehicleCanBusModel';
@@ -232,6 +234,71 @@ function connectSeccTcp(bus: PeripheralBus): void {
   bus.write32(PLC0_BASE + PLC0_TCP_CMD_OFFSET, PLC0_TCP_CMD_CONNECT);
 }
 
+const TEST_V2G_SESSION_ID = [0x15, 0x11, 0x82, 0x00, 0x00, 0x00, 0x00, 0x01] as const;
+
+function u16be(value: number): [number, number] {
+  return [(value >>> 8) & 0xff, value & 0xff];
+}
+
+function writeBmsRelayCmd(bus: PeripheralBus, close: boolean, cycle: number): void {
+  const cmd = new Uint8Array(12);
+  cmd[3] = close ? 0x02 | 0x04 : 0x02; // chargeMode=DC, dcRelayReq
+  writeCanTxBytes(bus, VEHICLE_CAN_ID_EVCC_BMS_CMD, 9, cmd);
+  bus.setCycleCount(cycle);
+}
+
+function setupPreChargedV2gSession(packVoltageV: number): { bus: PeripheralBus; plant: TestbedPlant } {
+  const bus = new PeripheralBus();
+  const plant = new TestbedPlant(bus);
+  plant.applyStimulus({
+    evccInletMode: true,
+    vehicleCanBusEnabled: true,
+    seccV2gEnabled: true,
+    bmsStatusPatch: { packVoltage01V: packVoltageV * 10, targetVoltage01V: packVoltageV * 10 },
+  });
+  bus.write32(CAN0_BASE + CAN0_CR_OFFSET, CAN0_CR_EN);
+  connectSeccTcp(bus);
+  bus.write32(GPIO_BASE + GPIO_DIR_OFFSET, (1 << PIN_S2_SWITCH) | (1 << PIN_INLET_LOCK_CMD));
+  bus.write32(GPIO_BASE + GPIO_OUT_OFFSET, (1 << PIN_S2_SWITCH) | (1 << PIN_INLET_LOCK_CMD));
+
+  sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_SUPPORTED_APP_PROTOCOL_REQ, new Array(8).fill(0)));
+  sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_SESSION_SETUP_REQ, new Array(6).fill(0)));
+  sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_SERVICE_DISCOVERY_REQ, [...TEST_V2G_SESSION_ID, 0, 0]));
+  sendPlcTcp(
+    bus,
+    buildV2gExiRequest(V2G_MSG_PAYMENT_SERVICE_SEL_REQ, [...TEST_V2G_SESSION_ID, V2G_PAYMENT_EIM, 0x00, 0x01]),
+  );
+  sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_AUTHORIZATION_REQ, [...TEST_V2G_SESSION_ID, 0]));
+  sendPlcTcp(
+    bus,
+    buildV2gExiRequest(V2G_MSG_CHARGE_PARAM_DISCOVERY_REQ, [...TEST_V2G_SESSION_ID, V2G_ETM_DC_EXTENDED, 0, 0, 0, 0, 0, 0]),
+  );
+  sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_CABLE_CHECK_REQ, [...TEST_V2G_SESSION_ID, 0, 0, 0]));
+  sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_CABLE_CHECK_REQ, [...TEST_V2G_SESSION_ID, 0, 0, 0]));
+  return { bus, plant };
+}
+
+function preChargeTo(bus: PeripheralBus, targetV: number): void {
+  const steps = Math.max(1, Math.ceil(targetV / 100));
+  for (let i = 0; i < steps; i++) {
+    sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_PRE_CHARGE_REQ, [...TEST_V2G_SESSION_ID, 0, 0, 0, ...u16be(targetV), 0, 0]));
+  }
+}
+
+function startCurrentDemand(bus: PeripheralBus, voltageV: number, currentA: number): void {
+  sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_POWER_DELIVERY_REQ, [...TEST_V2G_SESSION_ID, 0, 0, 0, 0]));
+  sendPlcTcp(
+    bus,
+    buildV2gExiRequest(V2G_MSG_CURRENT_DEMAND_REQ, [
+      ...TEST_V2G_SESSION_ID,
+      0, 0, 0,
+      ...u16be(voltageV),
+      ...u16be(currentA),
+      0, 0, 0, 0, 0, 0, 0,
+    ]),
+  );
+}
+
 describe('TestbedPlant Protocol Peers, Interlocks & Scheduling Seam', () => {
   it('owns CAN-FD / SLAC / SDP / V2G peers, unified getNextDueCycle, and stimulus presets', () => {
     const bus = new PeripheralBus();
@@ -282,30 +349,26 @@ describe('TestbedPlant Protocol Peers, Interlocks & Scheduling Seam', () => {
     bus.write32(GPIO_BASE + GPIO_OUT_OFFSET, (1 << PIN_S2_SWITCH) | (1 << PIN_INLET_LOCK_CMD));
 
     // Advance V2G through full DC handshake via pure TestbedPlant + PeripheralBus
-    const sid = [0x15, 0x11, 0x82, 0x00, 0x00, 0x00, 0x00, 0x01];
     sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_SUPPORTED_APP_PROTOCOL_REQ, new Array(8).fill(0)));
     sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_SESSION_SETUP_REQ, new Array(6).fill(0)));
-    sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_SERVICE_DISCOVERY_REQ, [...sid, 0, 0]));
+    sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_SERVICE_DISCOVERY_REQ, [...TEST_V2G_SESSION_ID, 0, 0]));
     sendPlcTcp(
       bus,
-      buildV2gExiRequest(V2G_MSG_PAYMENT_SERVICE_SEL_REQ, [...sid, V2G_PAYMENT_EIM, 0x00, 0x01]),
+      buildV2gExiRequest(V2G_MSG_PAYMENT_SERVICE_SEL_REQ, [...TEST_V2G_SESSION_ID, V2G_PAYMENT_EIM, 0x00, 0x01]),
     );
-    sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_AUTHORIZATION_REQ, [...sid, 0]));
+    sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_AUTHORIZATION_REQ, [...TEST_V2G_SESSION_ID, 0]));
     sendPlcTcp(
       bus,
-      buildV2gExiRequest(V2G_MSG_CHARGE_PARAM_DISCOVERY_REQ, [...sid, V2G_ETM_DC_EXTENDED, 0, 0, 0, 0, 0, 0]),
+      buildV2gExiRequest(V2G_MSG_CHARGE_PARAM_DISCOVERY_REQ, [...TEST_V2G_SESSION_ID, V2G_ETM_DC_EXTENDED, 0, 0, 0, 0, 0, 0]),
     );
-    sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_CABLE_CHECK_REQ, [...sid, 0, 0, 0]));
-    sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_CABLE_CHECK_REQ, [...sid, 0, 0, 0]));
-    sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_PRE_CHARGE_REQ, [...sid, 0, 0, 0, 0x01, 0x90, 0, 0])); // 100V
+    sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_CABLE_CHECK_REQ, [...TEST_V2G_SESSION_ID, 0, 0, 0]));
+    sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_CABLE_CHECK_REQ, [...TEST_V2G_SESSION_ID, 0, 0, 0]));
+    sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_PRE_CHARGE_REQ, [...TEST_V2G_SESSION_ID, 0, 0, 0, ...u16be(400), 0, 0])); // 100V
     expect(plant.getSeccV2gState().phase).toBe('PRE_CHARGE');
     expect(plant.getSeccV2gState().dcBusVoltageV).toBe(100);
 
     // Early BMS DC relay close before PreCharge voltage matches (100V vs pack 400V)
-    const cmd = new Uint8Array(12);
-    cmd[3] = 0x02 | 0x04; // chargeMode=DC, dcRelayReq=true
-    writeCanTxBytes(bus, VEHICLE_CAN_ID_EVCC_BMS_CMD, 9, cmd);
-    bus.setCycleCount(CAN0_TX_FRAME_CYCLES);
+    writeBmsRelayCmd(bus, true, CAN0_TX_FRAME_CYCLES);
     expect(plant.getSeccV2gState().prematureDcRelayClose).toBe(true);
 
     // Pure getState() must NOT pop delayed V2G responses into PLC0 RX queue
@@ -321,21 +384,11 @@ describe('TestbedPlant Protocol Peers, Interlocks & Scheduling Seam', () => {
     plant.advancePeers(snapCycle);
     expect(plant.getState().seccV2gState?.responseCount).toBeGreaterThan(0);
 
-    // Ramp PreCharge to 400V, start PowerDelivery, enter CurrentDemand (400V, 20A)
+    // Ramp PreCharge from 100V to 400V, start PowerDelivery, enter CurrentDemand (400V, 20A)
     for (let i = 0; i < 3; i++) {
-      sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_PRE_CHARGE_REQ, [...sid, 0, 0, 0, 0x01, 0x90, 0, 0]));
+      sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_PRE_CHARGE_REQ, [...TEST_V2G_SESSION_ID, 0, 0, 0, ...u16be(400), 0, 0]));
     }
-    sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_POWER_DELIVERY_REQ, [...sid, 0, 0, 0, 0])); // Start
-    sendPlcTcp(
-      bus,
-      buildV2gExiRequest(V2G_MSG_CURRENT_DEMAND_REQ, [
-        ...sid,
-        0, 0, 0,
-        0x01, 0x90, // 400V
-        0x00, 0x14, // 20A
-        0, 0, 0, 0, 0, 0, 0,
-      ]),
-    );
+    startCurrentDemand(bus, 400, 20);
     expect(plant.getSeccV2gState().phase).toBe('CURRENT_DEMAND');
     expect(plant.getSeccV2gState().dcBusVoltageV).toBe(400);
     expect(plant.getSeccV2gState().dcBusCurrentA).toBe(20);
@@ -344,5 +397,140 @@ describe('TestbedPlant Protocol Peers, Interlocks & Scheduling Seam', () => {
     bus.write32(GPIO_BASE + GPIO_OUT_OFFSET, 0);
     expect(plant.getSeccV2gState().hotRelayOpen).toBe(true);
     expect(plant.getSeccV2gState().prematureInletUnlock).toBe(true);
+  });
+
+  it('allows safe DC relay close at ±20V boundary, blocks at 21V diff, and trips hotRelayOpen on BMS CAN relay drop under load', () => {
+    const within20V = setupPreChargedV2gSession(380);
+    preChargeTo(within20V.bus, 400);
+    expect(within20V.plant.getSeccV2gState().dcBusVoltageV).toBe(400);
+    writeBmsRelayCmd(within20V.bus, true, CAN0_TX_FRAME_CYCLES);
+    expect(within20V.plant.getSeccV2gState().prematureDcRelayClose).toBe(false);
+
+    const over20V = setupPreChargedV2gSession(379);
+    preChargeTo(over20V.bus, 400);
+    writeBmsRelayCmd(over20V.bus, true, CAN0_TX_FRAME_CYCLES);
+    expect(over20V.plant.getSeccV2gState().prematureDcRelayClose).toBe(true);
+
+    startCurrentDemand(within20V.bus, 400, 30);
+    expect(within20V.plant.getSeccV2gState().dcBusCurrentA).toBe(30);
+
+    // Opening BMS DC relay over CAN while 30A flows trips hotRelayOpen
+    writeBmsRelayCmd(within20V.bus, false, CAN0_TX_FRAME_CYCLES * 2);
+    expect(within20V.plant.getSeccV2gState().hotRelayOpen).toBe(true);
+  });
+
+  it('permits clean teardown and inlet unlock after current ramps below 5A and HV bus discharges below 60V', () => {
+    const { bus, plant } = setupPreChargedV2gSession(400);
+    preChargeTo(bus, 400);
+    writeBmsRelayCmd(bus, true, CAN0_TX_FRAME_CYCLES);
+    startCurrentDemand(bus, 400, 20);
+
+    sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_POWER_DELIVERY_REQ, [...TEST_V2G_SESSION_ID, 1, 0, 0, 0])); // Stop
+    const afterStopCycle = CAN0_TX_FRAME_CYCLES + 10 * CYCLES_PER_MS;
+    bus.setCycleCount(afterStopCycle);
+    plant.advancePeers(afterStopCycle); // 20A - 25A -> 0A
+    expect(plant.getSeccV2gState().dcBusCurrentA).toBe(0);
+
+    writeBmsRelayCmd(bus, false, afterStopCycle + CAN0_TX_FRAME_CYCLES);
+    sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_WELDING_DETECTION_REQ, [...TEST_V2G_SESSION_ID, 0, 0, 0]));
+    // Decay 50ms: 400V - 5 * 80V = 0V (< 60V)
+    const afterDischargeCycle = afterStopCycle + CAN0_TX_FRAME_CYCLES + 50 * CYCLES_PER_MS;
+    bus.setCycleCount(afterDischargeCycle);
+    plant.advancePeers(afterDischargeCycle);
+    expect(plant.getSeccV2gState().dcBusVoltageV).toBe(0);
+
+    bus.write32(GPIO_BASE + GPIO_OUT_OFFSET, 0);
+    expect(plant.getSeccV2gState().hotRelayOpen).toBe(false);
+    expect(plant.getSeccV2gState().prematureInletUnlock).toBe(false);
+  });
+
+  it('enforces the exact >=60V vs <60V inlet unlock guard boundary', () => {
+    const at60V = setupPreChargedV2gSession(60);
+    preChargeTo(at60V.bus, 60);
+    expect(at60V.plant.getSeccV2gState().dcBusVoltageV).toBe(60);
+    at60V.bus.write32(GPIO_BASE + GPIO_OUT_OFFSET, 1 << PIN_S2_SWITCH);
+    expect(at60V.plant.getSeccV2gState().prematureInletUnlock).toBe(true);
+
+    const at59V = setupPreChargedV2gSession(59);
+    preChargeTo(at59V.bus, 59);
+    expect(at59V.plant.getSeccV2gState().dcBusVoltageV).toBe(59);
+    at59V.bus.write32(GPIO_BASE + GPIO_OUT_OFFSET, 1 << PIN_S2_SWITCH);
+    expect(at59V.plant.getSeccV2gState().prematureInletUnlock).toBe(false);
+  });
+
+  it('clamps HV bus >=300V under dcContactorWeld during WeldingDetection so unlock stays guarded', () => {
+    const { bus, plant } = setupPreChargedV2gSession(400);
+    plant.applyStimulus({ seccV2gFaults: { dcContactorWeld: true } });
+    preChargeTo(bus, 400);
+    sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_POWER_DELIVERY_REQ, [...TEST_V2G_SESSION_ID, 0, 0, 0, 0]));
+    sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_POWER_DELIVERY_REQ, [...TEST_V2G_SESSION_ID, 1, 0, 0, 0]));
+    sendPlcTcp(bus, buildV2gExiRequest(V2G_MSG_WELDING_DETECTION_REQ, [...TEST_V2G_SESSION_ID, 0, 0, 0]));
+    const afterWait = 80 * CYCLES_PER_MS;
+    bus.setCycleCount(afterWait);
+    plant.advancePeers(afterWait);
+    expect(plant.getSeccV2gState().dcBusVoltageV).toBeGreaterThanOrEqual(300);
+
+    bus.write32(GPIO_BASE + GPIO_OUT_OFFSET, 1 << PIN_S2_SWITCH);
+    expect(plant.getSeccV2gState().prematureInletUnlock).toBe(true);
+  });
+
+  it('drops SLAC and PLC0 link on CP >= 10.5V or PWM duty != 5% and applies compound AC/DC stimulus patches cleanly', () => {
+    const bus = new PeripheralBus();
+    const plant = new TestbedPlant(bus);
+
+    plant.applyStimulus({
+      evccInletMode: true,
+      vehicleCanBusEnabled: true,
+      seccSlacEnabled: true,
+      seccSdpEnabled: true,
+      seccV2gEnabled: true,
+      evState: 'B',
+      ppState: '32A',
+      evseCpDutyPermille: 50,
+      diodeShort: true,
+      rcdTrip: true,
+      relayWelded: true,
+      inletLockStall: true,
+      currentMa: 35_000,
+      tempC: 90,
+      seccSlacFaults: { crosstalkEnabled: true },
+      seccSdpFaults: { dropSdpResOnce: true },
+      seccV2gFaults: { responseDelayMs: 3, injectFailedResponseAt: 'none' },
+      vehicleCanE2eFaults: { corruptCrc: true, freezeAc: false, dropFrames: true },
+    });
+
+    const state = plant.getState();
+    expect(state.evccInletMode).toBe(true);
+    expect(state.evCpVoltageMv).toBe(getEvCpVoltageMv('B'));
+    expect(state.ppVoltageMv).toBe(getPpCableVoltageMv('32A'));
+    expect(state.evseCpPwmDutyPermille).toBe(50);
+    expect(state.diodeShort).toBe(true);
+    expect(state.rcdTripped).toBe(true);
+    expect(state.pins.relayWelded).toBe(true);
+    expect(state.pins.inletLockStalled).toBe(true);
+    expect(state.currentMa).toBe(35_000);
+    expect(state.tempC).toBe(90);
+    expect(state.vehicleCanState?.e2eFaults?.corruptCrc).toBe(true);
+    expect(state.vehicleCanState?.e2eFaults?.freezeAc).toBe(false);
+    expect(state.vehicleCanState?.e2eFaults?.dropFrames).toBe(true);
+    expect(state.seccSlacState?.faults.crosstalkEnabled).toBe(true);
+    expect(state.seccSdpState?.faults.dropSdpResOnce).toBe(true);
+    expect(state.seccV2gState?.faults.responseDelayMs).toBe(3);
+
+    // SLAC unplug via CP >= 10.5V (State A) clears PLC0_SR_LINK_UP
+    bus.write32(PLC0_BASE + PLC0_CR_OFFSET, PLC0_CR_EN);
+    plant.setPlcLinkUp(true);
+    expect(bus.read32(PLC0_BASE + PLC0_SR_OFFSET).value & PLC0_SR_LINK_UP).toBe(PLC0_SR_LINK_UP);
+    plant.applyStimulus({ evState: 'A' });
+    expect(plant.getSeccSlacState().phase).toBe('IDLE');
+    expect(bus.read32(PLC0_BASE + PLC0_SR_OFFSET).value & PLC0_SR_LINK_UP).toBe(0);
+
+    // SLAC unplug via PWM duty != 5% (e.g. 16% AC) also clears PLC0_SR_LINK_UP
+    plant.applyStimulus({ evState: 'B', evseCpDutyPermille: 50 });
+    plant.setPlcLinkUp(true);
+    expect(bus.read32(PLC0_BASE + PLC0_SR_OFFSET).value & PLC0_SR_LINK_UP).toBe(PLC0_SR_LINK_UP);
+    plant.applyStimulus({ evseCpDutyPermille: 160 });
+    expect(plant.getSeccSlacState().phase).toBe('IDLE');
+    expect(bus.read32(PLC0_BASE + PLC0_SR_OFFSET).value & PLC0_SR_LINK_UP).toBe(0);
   });
 });
