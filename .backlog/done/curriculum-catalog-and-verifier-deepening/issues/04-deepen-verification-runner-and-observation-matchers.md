@@ -16,3 +16,4 @@
 ## Comments
 
 - **Verification note (macOS arm64 host):** `npm run typecheck`, `npm test` (`98/98` suites, `584/584` tests including direct `VerificationRunnerUnit.test.ts` covering harness + physical subsystem matchers and simultaneous-failure precedence), and byte-exact scenario parity checks passed. Compiler-backed native E2E suites (`All22StagesGoldenRegression` and `--project e2e` tests invoking `clang` + `ld.lld` + RV32IM `libclang_rt.builtins.a`) remain pending verification on a host with `CHARGECRAFT_LLVM_BIN`.
+- **Follow-up verification (macOS arm64 darwin LLVM 23.1.6-1 sidecar):** After adding `darwin` (`arm64`/`x64`) support to `scripts/setup-llvm-sidecar.mjs`, full native `npm run test:e2e` passed **58/58 suites (317/317 tests)**, including `All22StagesGoldenRegression.test.ts`, `VerificationRunner.test.ts`, and `PhysicalPinVerification.test.ts`.

@@ -15,3 +15,4 @@
 ## Comments
 
 - **Verification note (macOS arm64 host):** In-process Ch 4/7/8 `Snapshot Cursor` E2E test (`tests/renderer/SnapshotCursorE2e.test.tsx`), `npm run typecheck`, `npm test` (`95/95` suites, `566/566` tests), and non-clang `--project e2e` renderer checks (`DebuggerWorkflow`/`OscilloscopeWorkflow`, `3 passed | 2 skipped`) passed. Compiler-backed native E2E suites requiring `clang` + `ld.lld` + RV32IM `libclang_rt.builtins.a` remain pending verification on a host with `CHARGECRAFT_LLVM_BIN`.
+- **Follow-up verification (macOS arm64 darwin LLVM 23.1.6-1 sidecar):** After adding `darwin` (`arm64`/`x64`) support to `scripts/setup-llvm-sidecar.mjs`, full native `npm run test:e2e` passed **58/58 suites (317/317 tests)**, including `OscilloscopeAndRingBuffer`, `OscilloscopeWorkflow`, and `DebuggerWorkflow`.

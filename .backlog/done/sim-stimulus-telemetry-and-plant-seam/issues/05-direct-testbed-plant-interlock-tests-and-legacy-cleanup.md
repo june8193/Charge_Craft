@@ -15,3 +15,4 @@
 ## Comments
 
 - **Verification note (macOS arm64 host):** `npm run typecheck`, `npm test` (`92/92` suites, `554/554` tests), and non-clang `--project e2e` tests (`7` files, `19 passed | 14 skipped`) passed. Compiler-backed native E2E suites (including `All22StagesGoldenRegression` and all `--project e2e` tests invoking `clang` + `ld.lld` + RV32IM `libclang_rt.builtins.a`) remain pending verification on a host with `CHARGECRAFT_LLVM_BIN`.
+- **Follow-up verification (macOS arm64 darwin LLVM 23.1.6-1 sidecar):** After adding `darwin` (`arm64`/`x64`) support to `scripts/setup-llvm-sidecar.mjs`, full native `npm run test:e2e` passed **58/58 suites (317/317 tests)**, including all 40 stages in `All22StagesGoldenRegression.test.ts`.
