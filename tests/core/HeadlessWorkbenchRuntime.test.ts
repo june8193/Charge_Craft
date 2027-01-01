@@ -6,6 +6,7 @@ import {
 import {
   createInitialSimulationSnapshot,
   type HardFaultInfo,
+  type SimulationSnapshot,
 } from '../../src/core/simulation/SimulationSession';
 import {
   WorkspaceCampaignSession,
@@ -20,7 +21,10 @@ import {
   UART0_BASE,
   UART0_TXDR_OFFSET,
 } from '../../src/core/simulation/MemoryMap';
-import { packSimulationFrameDelta } from '../../src/core/simulation/SimulationProtocol';
+import {
+  packSimulationFrameDelta,
+  type SimulationFrameDelta,
+} from '../../src/core/simulation/SimulationProtocol';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import {
   InProcessSimulationTransport,
@@ -764,6 +768,104 @@ describe('Headless workbench runtime (WorkspaceCampaignSession)', () => {
     expect(session.getSnapshot().rawLog).toBe('');
     expect(session.getSnapshot().diagnostics).toEqual([]);
     expect(simReset).toHaveBeenCalled();
+
+    session.dispose();
+  });
+
+  it('normalizes DWARF temp build paths in live HardFault diagnostics and editor jump requests', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    let frameListener:
+      | ((snapshot: SimulationSnapshot, delta: SimulationFrameDelta) => void)
+      | null = null;
+
+    const session = new WorkspaceCampaignSession({
+      persistence: bridge,
+      build: {
+        buildProject: async () => makeBuildSuccess(createLoopElf(), 'build ok'),
+        buildVerify: async () => makeBuildSuccess(createLoopElf(), 'verify ok'),
+      },
+      simulation: {
+        subscribe(listener) {
+          frameListener = listener;
+          return () => {
+            if (frameListener === listener) {
+              frameListener = null;
+            }
+          };
+        },
+        reset: vi.fn(),
+        setSpeed: vi.fn(),
+        setBreakpoints: vi.fn(),
+        verifyElf: async () => {
+          throw new Error('unexpected');
+        },
+        verifyElfBackground: async () => {
+          throw new Error('unexpected');
+        },
+      },
+    });
+
+    await session.loadWorkspace();
+    expect(frameListener).not.toBeNull();
+
+    const makeDelta = (): SimulationFrameDelta => ({
+      snapshot: createInitialSimulationSnapshot(),
+      uartTxText: '',
+      canFrames: [],
+      plcFrames: [],
+      scopeFrameStartCycle: 0,
+      scopeFrameEndCycle: 0,
+      scopeBuffer: new ArrayBuffer(0),
+      analogScopeBuffer: new ArrayBuffer(0),
+    });
+
+    const tempMainPath = '/var/folders/xx/chargecraft-build-123/src/main.c';
+    const matchedFaultSnapshot: SimulationSnapshot = {
+      ...createInitialSimulationSnapshot(),
+      status: 'fault',
+      cycleCount: 100,
+      hardFault: {
+        kind: 'unmapped_access',
+        pc: 0x08000010,
+        faultAddress: 0x00000100,
+        reason: 'HardFault: 미매핑 또는 NULL 영역(0x00000100) 접근',
+        file: tempMainPath,
+        line: 4,
+        column: 3,
+      },
+    };
+    frameListener!(matchedFaultSnapshot, makeDelta());
+
+    expect(session.getSnapshot().diagnostics[0]?.file).toBe('src/main.c');
+    expect(session.getSnapshot().editorJumpRequest).toMatchObject({
+      file: 'src/main.c',
+      line: 4,
+      column: 3,
+    });
+
+    const unknownPath = '/var/folders/xx/chargecraft-build-123/src/unknown_file.c';
+    const unmatchedFaultSnapshot: SimulationSnapshot = {
+      ...createInitialSimulationSnapshot(),
+      status: 'fault',
+      cycleCount: 200,
+      hardFault: {
+        kind: 'unmapped_access',
+        pc: 0x08000020,
+        faultAddress: 0x00000200,
+        reason: 'HardFault: 미매핑 또는 NULL 영역(0x00000200) 접근',
+        file: unknownPath,
+        line: 9,
+        column: 1,
+      },
+    };
+    frameListener!(unmatchedFaultSnapshot, makeDelta());
+
+    expect(session.getSnapshot().diagnostics[0]?.file).toBe(unknownPath);
+    expect(session.getSnapshot().editorJumpRequest).toMatchObject({
+      file: unknownPath,
+      line: 9,
+      column: 1,
+    });
 
     session.dispose();
   });

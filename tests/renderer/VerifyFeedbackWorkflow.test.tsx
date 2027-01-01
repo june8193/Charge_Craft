@@ -288,9 +288,12 @@ describe('WorkbenchShell Verify Feedback Inline Card Integration', () => {
       { timeout: 10000 },
     );
 
-    // Dismiss via Escape -> modal closes, inline card remains
+    // Dismiss via Escape (native <dialog> cancel event) -> modal closes, inline card remains
     await act(async () => {});
-    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent(
+      screen.getByTestId('verify-clear-modal'),
+      new Event('cancel', { cancelable: true }),
+    );
     expect(screen.queryByTestId('verify-clear-modal')).not.toBeInTheDocument();
     expect(screen.getByTestId('testbed-verify-feedback-card')).toHaveTextContent('PASS');
 

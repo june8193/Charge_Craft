@@ -1,6 +1,6 @@
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../build/DiagnosticsParser';
 import type { BuildResult, BuildSuccessResult } from '../build/BuildEngine';
-import type { MemoryUsageSummary, ParsedElf } from '../build/ElfParser';
+import { debugPathsMatch, type MemoryUsageSummary, type ParsedElf } from '../build/ElfParser';
 import {
   addSourceToBuildConfig,
   applyStageStarterFiles,
@@ -1825,11 +1825,24 @@ export class WorkspaceCampaignSession {
     }
   }
 
+  private resolveDiagnosticFilePath(
+    file: string | null | undefined,
+  ): string | null | undefined {
+    if (!file) {
+      return file;
+    }
+    const matched = this.vfs.getPlayerFiles().find((pf) => debugPathsMatch(file, pf.path));
+    return matched ? matched.path : file;
+  }
+
   private presentFailureDiagnostic(diag: BuildDiagnostic): boolean {
-    this.diagnostics = [diag];
+    const normalizedFile = this.resolveDiagnosticFilePath(diag.file);
+    const normalizedDiag: BuildDiagnostic =
+      normalizedFile === diag.file ? diag : { ...diag, file: normalizedFile ?? null };
+    this.diagnostics = [normalizedDiag];
     const layoutChanged = this.openBottomTabInternal('diag');
-    if (diag.line) {
-      this.emitEditorJumpRequest(diag.file, diag.line, diag.column);
+    if (normalizedDiag.line) {
+      this.emitEditorJumpRequest(normalizedDiag.file, normalizedDiag.line, normalizedDiag.column);
     }
     return layoutChanged;
   }

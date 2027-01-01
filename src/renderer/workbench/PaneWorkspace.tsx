@@ -14,6 +14,7 @@ import {
   type EditorSplitDirection,
   type EditorTabKind,
 } from '../../core/persistence/DockedWorkbenchLayout';
+import { debugPathsMatch } from '../../core/build/ElfParser';
 import { DEFAULT_STAGE_ID, type CurriculumRegistry } from '../../core/curriculum/CurriculumRegistry';
 import {
   EMPTY_EDITOR_FILE_VIEW_STATE,
@@ -676,7 +677,8 @@ export function PaneWorkspace({
               const effectiveJumpLocation =
                 isActivePane &&
                 jumpToLocation &&
-                (!jumpToLocation.filePath || jumpToLocation.filePath === activeFilePath)
+                (!jumpToLocation.filePath ||
+                  debugPathsMatch(jumpToLocation.filePath, activeFilePath))
                   ? jumpToLocation
                   : null;
               const isReadOnly = isSnapshotCursorActive || isActivePublicHeader;
