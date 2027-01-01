@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { WorkbenchIcon } from './WorkbenchIcons';
 import {
   addSourceToBuildConfig,
@@ -34,6 +34,9 @@ interface BuildPipelineOverlayProps {
 function toggleListItem(list: readonly string[], item: string): string[] {
   return list.includes(item) ? list.filter((entry) => entry !== item) : [...list, item];
 }
+
+const OBJECT_SYMBOL_TABLE_COLUMNS = ['Kind', 'Symbol', 'Size'] as const;
+const ELF_MEMORY_MAP_COLUMNS = ['Section', 'Region', 'Address', 'Size'] as const;
 
 interface FlagTagEditorProps {
   label: string;
@@ -116,6 +119,7 @@ export function BuildPipelineOverlay({
   onBuild,
   onReturnToLab,
 }: BuildPipelineOverlayProps) {
+  const idPrefix = useId();
   const [inspected, setInspected] = useState<InspectedArtifact>(null);
 
   const displayedBuildConfig = useMemo(
@@ -453,36 +457,48 @@ export function BuildPipelineOverlay({
                 <div data-testid="artifact-inspector-o">
                   <h3>.o Symbol Table — {inspected.objectPath}</h3>
                   {lastBuild?.objectSymbolsByPath[inspected.objectPath] ? (
-                    <table className="cc-pipeline-table">
-                      <thead>
-                        <tr>
-                          <th>Kind</th>
-                          <th>Symbol</th>
-                          <th>Size</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {lastBuild.objectSymbolsByPath[inspected.objectPath].map((sym, idx) => (
-                          <tr key={`${sym.name}-${sym.kind}-${idx}`}>
-                            <td>
-                              <span className={`cc-sym-badge is-${sym.kind}`}>{sym.kind}</span>
-                            </td>
-                            <td>
-                              <span>{sym.name}</span>
-                              {isSoftFloatHelperSymbol(sym.name) && (
-                                <span
-                                  className="cc-sym-badge is-soft-float"
-                                  data-testid={`soft-float-badge-${sym.name}`}
-                                >
-                                  Soft-Float
-                                </span>
-                              )}
-                            </td>
-                            <td>{sym.size} B</td>
+                    <div
+                      className="cc-table-wrap"
+                      tabIndex={0}
+                      role="region"
+                      aria-labelledby={`${idPrefix}-obj-sym-caption`}
+                    >
+                      <table className="cc-pipeline-table cc-responsive-table">
+                        <caption id={`${idPrefix}-obj-sym-caption`} className="cc-sr-only">
+                          {inspected.objectPath} 심볼 테이블
+                        </caption>
+                        <thead>
+                          <tr>
+                            {OBJECT_SYMBOL_TABLE_COLUMNS.map((label) => (
+                              <th key={label} scope="col">
+                                {label}
+                              </th>
+                            ))}
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody>
+                          {lastBuild.objectSymbolsByPath[inspected.objectPath].map((sym, idx) => (
+                            <tr key={`${sym.name}-${sym.kind}-${idx}`}>
+                              <td data-label={OBJECT_SYMBOL_TABLE_COLUMNS[0]}>
+                                <span className={`cc-sym-badge is-${sym.kind}`}>{sym.kind}</span>
+                              </td>
+                              <td data-label={OBJECT_SYMBOL_TABLE_COLUMNS[1]}>
+                                <span>{sym.name}</span>
+                                {isSoftFloatHelperSymbol(sym.name) && (
+                                  <span
+                                    className="cc-sym-badge is-soft-float"
+                                    data-testid={`soft-float-badge-${sym.name}`}
+                                  >
+                                    Soft-Float
+                                  </span>
+                                )}
+                              </td>
+                              <td data-label={OBJECT_SYMBOL_TABLE_COLUMNS[2]}>{sym.size} B</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   ) : (
                     <p className="cc-pipeline-empty">
                       빌드를 실행하면 .o 심볼 테이블(T/U/t)을 확인할 수 있습니다.
@@ -506,26 +522,39 @@ export function BuildPipelineOverlay({
                           {lastBuild.memoryMap.sramTotalBytes} B
                         </span>
                       </div>
-                      <table className="cc-pipeline-table">
-                        <thead>
-                          <tr>
-                            <th>Section</th>
-                            <th>Region</th>
-                            <th>Address</th>
-                            <th>Size</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {lastBuild.memoryMap.sections.map((sec) => (
-                            <tr key={sec.name}>
-                              <td>{sec.name}</td>
-                              <td>{sec.region.toUpperCase()}</td>
-                              <td>0x{sec.addr.toString(16).padStart(8, '0')}</td>
-                              <td>{sec.size} B</td>
+                      <div
+                        className="cc-table-wrap"
+                        tabIndex={0}
+                        role="region"
+                        aria-labelledby={`${idPrefix}-elf-map-caption`}
+                      >
+                        <table className="cc-pipeline-table cc-responsive-table">
+                          <caption id={`${idPrefix}-elf-map-caption`} className="cc-sr-only">
+                            .elf 섹션 메모리 맵
+                          </caption>
+                          <thead>
+                            <tr>
+                              {ELF_MEMORY_MAP_COLUMNS.map((label) => (
+                                <th key={label} scope="col">
+                                  {label}
+                                </th>
+                              ))}
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody>
+                            {lastBuild.memoryMap.sections.map((sec) => (
+                              <tr key={sec.name}>
+                                <td data-label={ELF_MEMORY_MAP_COLUMNS[0]}>{sec.name}</td>
+                                <td data-label={ELF_MEMORY_MAP_COLUMNS[1]}>{sec.region.toUpperCase()}</td>
+                                <td data-label={ELF_MEMORY_MAP_COLUMNS[2]}>
+                                  0x{sec.addr.toString(16).padStart(8, '0')}
+                                </td>
+                                <td data-label={ELF_MEMORY_MAP_COLUMNS[3]}>{sec.size} B</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </>
                   ) : (
                     <p className="cc-pipeline-empty">

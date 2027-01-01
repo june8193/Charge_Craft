@@ -13,6 +13,7 @@ import {
   SimulationClient,
   WorkerSimulationTransport,
 } from '../../src/renderer/simulation/SimulationClient';
+import { expectAccessibleResponsiveTable } from './tableA11yAssertions';
 
 const SAMPLE_PLC_FRAMES: PlcFrameLogEntry[] = [
   {
@@ -136,6 +137,29 @@ describe('DiagnosticsDrawer PLC / V2G Packet Analyzer Tab (M7-01)', () => {
     expect(table.textContent).toContain('Summary');
     expect(table.textContent).toContain('ChargeParameterDiscoveryRes (OK 500V/125A)');
     expect(table.textContent).toContain('0x8001');
+  });
+
+  it('provides semantic caption, th[scope="col"], and keyboard-scrollable labelled region wrapper', () => {
+    render(
+      <DiagnosticsDrawer
+        isOpen={true}
+        activeTab="plc-v2g"
+        onSelectTab={vi.fn()}
+        onClose={vi.fn()}
+        diagnostics={[]}
+        rawLog=""
+        preprocessedSource={null}
+        scopeUnlocked={true}
+        uartMonitorUnlocked={true}
+        canMonitorUnlocked={true}
+        plcV2gAnalyzerUnlocked={true}
+        plcFrames={SAMPLE_PLC_FRAMES}
+        onSelectDiagnostic={vi.fn()}
+      />,
+    );
+
+    const table = screen.getByTestId('plc-v2g-frame-table') as HTMLTableElement;
+    expectAccessibleResponsiveTable(table, 6);
   });
 
   it('renders SECC V2G delay and auth-fail injection controls in TestbedStage at stage 7-2', () => {

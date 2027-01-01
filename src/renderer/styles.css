@@ -1139,21 +1139,29 @@ body,
 }
 
 .cc-ds-table-wrap {
-  overflow-x: auto;
   margin: 10px 0;
 }
 
 .cc-ds-table {
   width: 100%;
-  border-collapse: collapse;
   font-size: 12px;
 }
 
 .cc-ds-table th,
 .cc-ds-table td {
-  border: 1px solid var(--cc-border-subtle);
+  border-inline-end: 1px solid var(--cc-border-subtle);
+  border-block-end: 1px solid var(--cc-border-subtle);
   padding: 5px 8px;
   text-align: left;
+}
+
+.cc-ds-table th:first-child,
+.cc-ds-table td:first-child {
+  border-inline-start: 1px solid var(--cc-border-subtle);
+}
+
+.cc-ds-table thead tr:first-child th {
+  border-block-start: 1px solid var(--cc-border-subtle);
 }
 
 .cc-ds-table th {
@@ -3108,7 +3116,6 @@ body,
 
 .cc-pipeline-table {
   width: 100%;
-  border-collapse: collapse;
   font-size: 12px;
 }
 
@@ -7029,4 +7036,125 @@ dialog::backdrop {
   height: 3px;
   border-radius: 999px;
   background: var(--cc-border-strong);
+}
+
+/* ==========================================================================
+   Semantic, Sticky, Container-Query Responsive Tables & Off-screen Deferral
+   ========================================================================== */
+
+.cc-table-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(420px, 65vh);
+  container-type: inline-size;
+  border-radius: var(--cc-radius-sm);
+}
+
+.cc-table-wrap:focus-visible {
+  outline: 2px solid var(--cc-accent-border);
+  outline-offset: -2px;
+}
+
+.cc-responsive-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.cc-responsive-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+.cc-responsive-table thead th {
+  background: var(--cc-panel-alt);
+}
+
+.cc-canfd-monitor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  block-size: 100%;
+  min-block-size: 0;
+}
+
+.cc-canfd-monitor > .cc-table-wrap {
+  flex: 1;
+  min-block-size: 0;
+  max-block-size: none;
+}
+
+.cc-canfd-table {
+  font-family: var(--cc-font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cc-canfd-table th,
+.cc-canfd-table td {
+  padding: 4px 8px;
+  text-align: left;
+  border-block-end: 1px solid var(--cc-border-subtle);
+  white-space: nowrap;
+}
+
+.cc-canfd-table th {
+  font-family: var(--cc-font-ui);
+  font-weight: 600;
+  color: var(--cc-muted);
+}
+
+/* Strictly off-screen heavy sections only (never above-the-fold) */
+.cc-offscreen-deferred {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 280px;
+}
+
+.cc-diag-card.cc-offscreen-deferred {
+  contain-intrinsic-size: auto none auto 72px;
+}
+
+@container (width < 520px) {
+  .cc-responsive-table,
+  .cc-responsive-table thead,
+  .cc-responsive-table tbody,
+  .cc-responsive-table tr,
+  .cc-responsive-table td {
+    display: block;
+  }
+
+  .cc-responsive-table thead {
+    display: none;
+  }
+
+  .cc-responsive-table tbody tr {
+    margin-block-end: 8px;
+    padding: 6px 8px;
+    border: 1px solid var(--cc-border);
+    border-radius: var(--cc-radius-sm);
+    background: var(--cc-panel-alt);
+  }
+
+  .cc-responsive-table tbody td,
+  .cc-responsive-table tbody td:first-child {
+    padding: 2px 0;
+    border: none;
+    white-space: normal;
+  }
+
+  .cc-responsive-table td[data-label]::before {
+    content: attr(data-label) ": ";
+    display: inline-block;
+    min-inline-size: 96px;
+    margin-inline-end: 6px;
+    color: var(--cc-muted);
+    font-family: var(--cc-font-ui);
+    font-weight: 500;
+  }
+
+  .cc-canfd-table tbody tr:nth-child(n + 21) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 150px;
+  }
 }

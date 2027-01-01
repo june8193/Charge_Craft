@@ -463,4 +463,73 @@ describe('Theme CSS tokens and dark color-scheme integrity', () => {
     expect(baseTooltipMatch![1]).not.toMatch(/\binset\s*:\s*auto\b/);
     expect(css).toMatch(/\.cc-concept-tooltip::before\s*\{[^}]*inset\s*:/s);
   });
+
+  it('styles responsive sticky tables with container queries and applies content-visibility: auto only to off-screen bulk sections', () => {
+    const css = readText(STYLES_CSS_PATH);
+
+    // Table wrapper provides keyboard-scrollable container query context
+    const tableWrapMatch = css.match(/\.cc-table-wrap\s*\{([^}]*)\}/s);
+    expect(tableWrapMatch).not.toBeNull();
+    expect(tableWrapMatch![1]).toMatch(/overflow\s*:\s*auto\s*;/);
+    expect(tableWrapMatch![1]).toMatch(/container-type\s*:\s*inline-size\s*;/);
+    expect(tableWrapMatch![1]).toMatch(/max-block-size\s*:/);
+    expect(css).toMatch(/\.cc-table-wrap:focus-visible\s*\{[^}]*outline\s*:/s);
+
+    // Sticky thead with separate border-collapse and opaque header background
+    const tableRuleMatch = css.match(/\.cc-responsive-table\s*\{([^}]*)\}/s);
+    expect(tableRuleMatch).not.toBeNull();
+    expect(tableRuleMatch![1]).toMatch(/border-collapse\s*:\s*separate\s*;/);
+    expect(tableRuleMatch![1]).toMatch(/border-spacing\s*:\s*0\s*;/);
+
+    const stickyTheadMatch = css.match(/\.cc-responsive-table\s+thead\s*\{([^}]*)\}/s);
+    expect(stickyTheadMatch).not.toBeNull();
+    expect(stickyTheadMatch![1]).toMatch(/position\s*:\s*sticky\s*;/);
+    expect(stickyTheadMatch![1]).toMatch(/inset-block-start\s*:\s*0\s*;/);
+    expect(css).toMatch(/\.cc-responsive-table\s+thead\s+th\s*\{[^}]*background\s*:/s);
+
+    // @container stacked layout hides thead and injects accessible cell labels
+    const containerRuleMatch = css.match(
+      /@container\s*\(\s*width\s*<\s*520px\s*\)\s*\{((?:[^{}]*\{[^{}]*\})+)\s*\}/s,
+    );
+    expect(containerRuleMatch).not.toBeNull();
+    const containerBody = containerRuleMatch![1];
+    expect(containerBody).toMatch(/\.cc-responsive-table\s+thead\s*\{[^}]*display:\s*none\s*;/s);
+    expect(containerBody).toMatch(/\.cc-responsive-table,\s*\.cc-responsive-table\s+thead,\s*\.cc-responsive-table\s+tbody,\s*\.cc-responsive-table\s+tr,\s*\.cc-responsive-table\s+td\s*\{[^}]*display:\s*block\s*;/s);
+    expect(containerBody).not.toMatch(/\.cc-responsive-table\s+tbody\s+td\s*\{[^}]*display:\s*grid\s*;/s);
+    expect(containerBody).toMatch(/\.cc-responsive-table\s+tbody\s+td:first-child\s*\{[^}]*border:\s*none\s*;/s);
+    expect(css).toMatch(/\.cc-canfd-monitor\s*\{[^}]*block-size:\s*100%\s*;/s);
+    expect(css).toMatch(/\.cc-canfd-monitor\s*>\s*\.cc-table-wrap\s*\{[^}]*flex:\s*1\s*;[^}]*min-block-size:\s*0\s*;/s);
+    expect(containerBody).toMatch(
+      /\.cc-responsive-table\s+td\[data-label\]::before\s*\{[^}]*content:\s*attr\(data-label\)/s,
+    );
+
+    // Off-screen bulk deferral pairs content-visibility: auto with contain-intrinsic-size
+    const deferredMatch = css.match(/\.cc-offscreen-deferred\s*\{([^}]*)\}/s);
+    expect(deferredMatch).not.toBeNull();
+    expect(deferredMatch![1]).toMatch(/content-visibility\s*:\s*auto\s*;/);
+    expect(deferredMatch![1]).toMatch(/contain-intrinsic-size\s*:/);
+
+    // Stacked frame log rows beyond initial fold also defer rendering
+    expect(containerBody).toMatch(
+      /\.cc-canfd-table\s+tbody\s+tr:nth-child\(n\s*\+\s*21\)\s*\{[^}]*content-visibility:\s*auto\s*;[^}]*contain-intrinsic-size\s*:/s,
+    );
+
+    // Above-the-fold base containers must NOT use content-visibility: auto
+    for (const selector of [
+      '\\.cc-ds-article',
+      '\\.cc-ds-reg-card',
+      '\\.cc-table-wrap',
+      '\\.cc-canfd-monitor',
+      '\\.cc-diag-body',
+      '\\.cc-editor-doc-view',
+      '\\.cc-pipeline-overlay',
+    ]) {
+      const ruleMatch = css.match(new RegExp(`\\n${selector}\\s*\\{([^}]*)\\}`, 's'));
+      if (ruleMatch) {
+        expect(ruleMatch[1], `${selector} must not apply content-visibility: auto`).not.toMatch(
+          /content-visibility\s*:\s*auto/i,
+        );
+      }
+    }
+  });
 });

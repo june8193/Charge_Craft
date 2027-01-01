@@ -6,6 +6,7 @@ import type { BuildSuccessResult } from '../../src/core/build/BuildEngine';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import { BuildPipelineOverlay } from '../../src/renderer/workbench/BuildPipelineOverlay';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
+import { expectAccessibleResponsiveTable } from './tableA11yAssertions';
 
 function createMockBuildSuccess(): BuildSuccessResult {
   return {
@@ -228,5 +229,30 @@ describe('BuildPipelineOverlay & HUD Mode Switch', () => {
     expect(screen.getByTestId('soft-float-badge-__mulsf3')).toHaveTextContent('Soft-Float');
     expect(screen.getByTestId('soft-float-badge-__muldf3')).toHaveTextContent('Soft-Float');
     expect(screen.queryByTestId('soft-float-badge-main')).not.toBeInTheDocument();
+  });
+
+  it('provides semantic caption, th[scope="col"], and keyboard-scrollable labelled region wrappers for .o symbol and .elf memory map tables', () => {
+    render(
+      <BuildPipelineOverlay
+        availableSources={['src/main.c', 'src/hal.c']}
+        buildConfig={createDefaultBuildConfiguration([{ path: 'src/main.c' }, { path: 'src/hal.c' }])}
+        lastBuild={createMockBuildSuccess()}
+        isBuilding={false}
+        o2Unlocked={true}
+        onChangeBuildConfig={vi.fn()}
+        onBuild={vi.fn()}
+        onReturnToLab={vi.fn()}
+      />,
+    );
+
+    // .o Symbol Table
+    fireEvent.click(screen.getByTestId('artifact-node-o-build/src/main.o'));
+    const oTable = screen.getByTestId('artifact-inspector-o').querySelector('table')!;
+    expectAccessibleResponsiveTable(oTable, 3, { captionIncludes: 'build/src/main.o' });
+
+    // .elf Memory Map Table
+    fireEvent.click(screen.getByTestId('artifact-node-elf'));
+    const elfTable = screen.getByTestId('artifact-inspector-elf').querySelector('table')!;
+    expectAccessibleResponsiveTable(elfTable, 4);
   });
 });

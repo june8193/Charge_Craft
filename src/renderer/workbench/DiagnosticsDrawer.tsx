@@ -40,6 +40,27 @@ function formatEtherTypeHex(etherType: number): string {
   return `0x${(etherType & 0xffff).toString(16).toUpperCase().padStart(4, '0')}`;
 }
 
+const CANFD_TABLE_COLUMNS = [
+  'Time (ms)',
+  'Dir',
+  'CAN ID',
+  'DLC',
+  'Flags',
+  'E2E (CRC / AC)',
+  'Raw Hex Payload',
+] as const;
+
+const PLC_V2G_TABLE_COLUMNS = [
+  'Time (ms)',
+  'Dir',
+  'EtherType',
+  'Length',
+  'Summary',
+  'Raw Hex',
+] as const;
+
+const DEFERRED_DIAG_CARD_START_INDEX = 10;
+
 interface DiagnosticsDrawerProps {
   isOpen: boolean;
   isMaximized?: boolean;
@@ -429,7 +450,11 @@ export function DiagnosticsDrawer({
                 return (
                   <article
                     key={`${diag.stage}-${locText}-${idx}`}
-                    className="cc-diag-card"
+                    className={
+                      idx >= DEFERRED_DIAG_CARD_START_INDEX
+                        ? 'cc-diag-card cc-offscreen-deferred'
+                        : 'cc-diag-card'
+                    }
                     data-testid={`diagnostic-card-${idx}`}
                     onClick={(event) => {
                       if (
@@ -553,31 +578,37 @@ export function DiagnosticsDrawer({
             {canFrames.length === 0 ? (
               <div className="cc-diag-empty">(CAN-FD 프레임 대기 중...)</div>
             ) : (
-              <div className="cc-canfd-table-wrap">
-                <table className="cc-canfd-table" data-testid="canfd-frame-table">
+              <div
+                className="cc-table-wrap cc-canfd-table-wrap"
+                tabIndex={0}
+                role="region"
+                aria-labelledby={`${idPrefix}-canfd-caption`}
+              >
+                <table className="cc-canfd-table cc-responsive-table" data-testid="canfd-frame-table">
+                  <caption id={`${idPrefix}-canfd-caption`} className="cc-sr-only">
+                    CAN-FD / E2E 프레임 로그
+                  </caption>
                   <thead>
                     <tr>
-                      <th>Time (ms)</th>
-                      <th>Dir</th>
-                      <th>CAN ID</th>
-                      <th>DLC</th>
-                      <th>Flags</th>
-                      <th>E2E (CRC / AC)</th>
-                      <th>Raw Hex Payload</th>
+                      {CANFD_TABLE_COLUMNS.map((label) => (
+                        <th key={label} scope="col">
+                          {label}
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
                     {canFrames.map((frame) => (
                       <tr key={frame.seq}>
-                        <td>{frame.timestampMs.toFixed(2)}</td>
-                        <td>
+                        <td data-label={CANFD_TABLE_COLUMNS[0]}>{frame.timestampMs.toFixed(2)}</td>
+                        <td data-label={CANFD_TABLE_COLUMNS[1]}>
                           <span className={`cc-can-dir ${frame.direction === 'TX' ? 'is-tx' : 'is-rx'}`}>
                             {frame.direction}
                           </span>
                         </td>
-                        <td>{formatCanIdHex(frame.id)}</td>
-                        <td>{`${frame.dlc} (${frame.byteLength}B)`}</td>
-                        <td>
+                        <td data-label={CANFD_TABLE_COLUMNS[2]}>{formatCanIdHex(frame.id)}</td>
+                        <td data-label={CANFD_TABLE_COLUMNS[3]}>{`${frame.dlc} (${frame.byteLength}B)`}</td>
+                        <td data-label={CANFD_TABLE_COLUMNS[4]}>
                           {frame.fdf ? (
                             <>
                               <span className="cc-can-flag">FDF</span>
@@ -587,7 +618,7 @@ export function DiagnosticsDrawer({
                             <span className="cc-can-flag">CAN 2.0</span>
                           )}
                         </td>
-                        <td>
+                        <td data-label={CANFD_TABLE_COLUMNS[5]}>
                           {frame.e2e ? (
                             <>
                               <span className={`cc-can-flag ${frame.e2e.crcOk ? 'is-e2e-ok' : 'is-e2e-fail'}`}>
@@ -608,7 +639,9 @@ export function DiagnosticsDrawer({
                             '—'
                           )}
                         </td>
-                        <td className="cc-can-hex">{frame.payloadHex || '—'}</td>
+                        <td data-label={CANFD_TABLE_COLUMNS[6]} className="cc-can-hex">
+                          {frame.payloadHex || '—'}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -636,31 +669,40 @@ export function DiagnosticsDrawer({
             {plcFrames.length === 0 ? (
               <div className="cc-diag-empty">(PLC / V2G 패킷 대기 중...)</div>
             ) : (
-              <div className="cc-canfd-table-wrap">
-                <table className="cc-canfd-table" data-testid="plc-v2g-frame-table">
+              <div
+                className="cc-table-wrap cc-canfd-table-wrap"
+                tabIndex={0}
+                role="region"
+                aria-labelledby={`${idPrefix}-plc-v2g-caption`}
+              >
+                <table className="cc-canfd-table cc-responsive-table" data-testid="plc-v2g-frame-table">
+                  <caption id={`${idPrefix}-plc-v2g-caption`} className="cc-sr-only">
+                    PLC / V2G 패킷 로그
+                  </caption>
                   <thead>
                     <tr>
-                      <th>Time (ms)</th>
-                      <th>Dir</th>
-                      <th>EtherType</th>
-                      <th>Length</th>
-                      <th>Summary</th>
-                      <th>Raw Hex</th>
+                      {PLC_V2G_TABLE_COLUMNS.map((label) => (
+                        <th key={label} scope="col">
+                          {label}
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
                     {plcFrames.map((frame) => (
                       <tr key={frame.seq}>
-                        <td>{frame.timestampMs.toFixed(2)}</td>
-                        <td>
+                        <td data-label={PLC_V2G_TABLE_COLUMNS[0]}>{frame.timestampMs.toFixed(2)}</td>
+                        <td data-label={PLC_V2G_TABLE_COLUMNS[1]}>
                           <span className={`cc-can-dir ${frame.direction === 'TX' ? 'is-tx' : 'is-rx'}`}>
                             {frame.direction}
                           </span>
                         </td>
-                        <td>{formatEtherTypeHex(frame.etherType)}</td>
-                        <td>{`${frame.length}B`}</td>
-                        <td>{frame.summary ?? '—'}</td>
-                        <td className="cc-can-hex">{frame.payloadHex || '—'}</td>
+                        <td data-label={PLC_V2G_TABLE_COLUMNS[2]}>{formatEtherTypeHex(frame.etherType)}</td>
+                        <td data-label={PLC_V2G_TABLE_COLUMNS[3]}>{`${frame.length}B`}</td>
+                        <td data-label={PLC_V2G_TABLE_COLUMNS[4]}>{frame.summary ?? '—'}</td>
+                        <td data-label={PLC_V2G_TABLE_COLUMNS[5]} className="cc-can-hex">
+                          {frame.payloadHex || '—'}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

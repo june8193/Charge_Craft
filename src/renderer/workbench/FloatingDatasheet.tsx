@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type {
   ConceptFilterMode,
   CurriculumRegistry,
@@ -178,6 +178,111 @@ function ManualMermaidBlock({ label, code }: { label: string; code: string }) {
   );
 }
 
+const MEMORY_MAP_TABLE_COLUMNS = [
+  'Base',
+  'End',
+  'Region',
+  'Size',
+  'Attr',
+  'Description',
+] as const;
+
+const REGISTER_BITFIELD_COLUMNS = [
+  {
+    label: 'Bits (31..0)',
+    title: '비트 위치 (31=MSB ~ 0=LSB). C에서는 (1u << n)으로 해당 비트를 지정합니다.',
+  },
+  {
+    label: 'Field',
+    title: '레지스터 내 비트필드 이름',
+  },
+  {
+    label: 'Access',
+    title: '접근 권한: RW(읽기/쓰기), R(읽기 전용), W(쓰기 전용), R/W1C(1을 써서 클리어)',
+  },
+  {
+    label: 'Reset',
+    title: 'MCU 리셋 직후 해당 비트의 기본값',
+  },
+  {
+    label: 'Description',
+    title: '비트필드 기능 및 제어 설명',
+  },
+] as const;
+
+const DEFERRED_REGISTER_CARD_START_INDEX = 2;
+
+function RegisterSpecCard({
+  reg,
+  sectionId,
+  deferred,
+}: {
+  reg: NonNullable<ManualSection['registers']>[number];
+  sectionId: string;
+  deferred: boolean;
+}) {
+  const captionId = useId();
+  return (
+    <section
+      className={deferred ? 'cc-ds-reg-card cc-offscreen-deferred' : 'cc-ds-reg-card'}
+    >
+      <header className="cc-ds-reg-head">
+        <span className="cc-ds-reg-name">{reg.name}</span>
+        <span className="cc-mono">
+          {reg.address} ({reg.offset})
+        </span>
+        <span className="cc-ds-attr">{reg.access}</span>
+        <span className="cc-mono">Reset: {reg.resetValue}</span>
+      </header>
+      <p className="cc-ds-reg-summary">{reg.summary}</p>
+      <div
+        className="cc-table-wrap cc-ds-table-wrap"
+        tabIndex={0}
+        role="region"
+        aria-labelledby={captionId}
+      >
+        <table className="cc-ds-table cc-responsive-table">
+          <caption id={captionId} className="cc-sr-only">
+            {reg.name} 레지스터 비트필드
+          </caption>
+          <thead>
+            <tr>
+              {REGISTER_BITFIELD_COLUMNS.map((col) => (
+                <th key={col.label} scope="col" title={col.title}>
+                  {col.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {reg.bitfields.map((bf) => (
+              <tr key={`${reg.name}-${bf.bits}`}>
+                <td data-label={REGISTER_BITFIELD_COLUMNS[0].label} className="cc-mono">
+                  {bf.bits}
+                </td>
+                <td data-label={REGISTER_BITFIELD_COLUMNS[1].label} className="cc-mono">
+                  {bf.name}
+                </td>
+                <td data-label={REGISTER_BITFIELD_COLUMNS[2].label} className="cc-mono">
+                  {bf.access}
+                </td>
+                <td data-label={REGISTER_BITFIELD_COLUMNS[3].label} className="cc-mono">
+                  {bf.resetValue}
+                </td>
+                <td data-label={REGISTER_BITFIELD_COLUMNS[4].label}>{bf.description}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {sectionId === 'mcu-gpio' &&
+        (reg.name === 'DIR' || reg.name === 'OUT' || reg.name === 'IN' || reg.name === 'BSRR') && (
+          <Gpio32BitDiagram regName={reg.name} />
+        )}
+    </section>
+  );
+}
+
 export function SectionDetailView({
   section,
   relatedSection,
@@ -188,6 +293,7 @@ export function SectionDetailView({
   onOpenRelatedSection?: (section: ManualSection) => void;
 }) {
   const [isGuideOpen, setIsGuideOpen] = useState(false);
+  const memoryMapCaptionId = useId();
 
   if (!section.unlocked) {
     return (
@@ -252,27 +358,40 @@ export function SectionDetailView({
       ))}
 
       {section.memoryMap && (
-        <div className="cc-ds-table-wrap">
-          <table className="cc-ds-table">
+        <div
+          className="cc-table-wrap cc-ds-table-wrap"
+          tabIndex={0}
+          role="region"
+          aria-labelledby={memoryMapCaptionId}
+        >
+          <table className="cc-ds-table cc-responsive-table">
+            <caption id={memoryMapCaptionId} className="cc-sr-only">
+              {section.title} 메모리 맵
+            </caption>
             <thead>
               <tr>
-                <th>Base</th>
-                <th>End</th>
-                <th>Region</th>
-                <th>Size</th>
-                <th>Attr</th>
-                <th>Description</th>
+                {MEMORY_MAP_TABLE_COLUMNS.map((label) => (
+                  <th key={label} scope="col">
+                    {label}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {section.memoryMap.map((region) => (
                 <tr key={region.baseAddress}>
-                  <td className="cc-mono">{region.baseAddress}</td>
-                  <td className="cc-mono">{region.endAddress}</td>
-                  <td>{region.name}</td>
-                  <td>{region.size}</td>
-                  <td className="cc-mono">{region.permissions}</td>
-                  <td>{region.description}</td>
+                  <td data-label={MEMORY_MAP_TABLE_COLUMNS[0]} className="cc-mono">
+                    {region.baseAddress}
+                  </td>
+                  <td data-label={MEMORY_MAP_TABLE_COLUMNS[1]} className="cc-mono">
+                    {region.endAddress}
+                  </td>
+                  <td data-label={MEMORY_MAP_TABLE_COLUMNS[2]}>{region.name}</td>
+                  <td data-label={MEMORY_MAP_TABLE_COLUMNS[3]}>{region.size}</td>
+                  <td data-label={MEMORY_MAP_TABLE_COLUMNS[4]} className="cc-mono">
+                    {region.permissions}
+                  </td>
+                  <td data-label={MEMORY_MAP_TABLE_COLUMNS[5]}>{region.description}</td>
                 </tr>
               ))}
             </tbody>
@@ -322,46 +441,13 @@ export function SectionDetailView({
         </section>
       )}
 
-      {section.registers?.map((reg) => (
-        <section key={reg.name} className="cc-ds-reg-card">
-          <header className="cc-ds-reg-head">
-            <span className="cc-ds-reg-name">{reg.name}</span>
-            <span className="cc-mono">{reg.address} ({reg.offset})</span>
-            <span className="cc-ds-attr">{reg.access}</span>
-            <span className="cc-mono">Reset: {reg.resetValue}</span>
-          </header>
-          <p className="cc-ds-reg-summary">{reg.summary}</p>
-          <table className="cc-ds-table">
-            <thead>
-              <tr>
-                <th title="비트 위치 (31=MSB ~ 0=LSB). C에서는 (1u << n)으로 해당 비트를 지정합니다.">
-                  Bits (31..0)
-                </th>
-                <th title="레지스터 내 비트필드 이름">Field</th>
-                <th title="접근 권한: RW(읽기/쓰기), R(읽기 전용), W(쓰기 전용), R/W1C(1을 써서 클리어)">
-                  Access
-                </th>
-                <th title="MCU 리셋 직후 해당 비트의 기본값">Reset</th>
-                <th title="비트필드 기능 및 제어 설명">Description</th>
-              </tr>
-            </thead>
-            <tbody>
-              {reg.bitfields.map((bf) => (
-                <tr key={`${reg.name}-${bf.bits}`}>
-                  <td className="cc-mono">{bf.bits}</td>
-                  <td className="cc-mono">{bf.name}</td>
-                  <td className="cc-mono">{bf.access}</td>
-                  <td className="cc-mono">{bf.resetValue}</td>
-                  <td>{bf.description}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {section.id === 'mcu-gpio' &&
-            (reg.name === 'DIR' || reg.name === 'OUT' || reg.name === 'IN' || reg.name === 'BSRR') && (
-              <Gpio32BitDiagram regName={reg.name} />
-            )}
-        </section>
+      {section.registers?.map((reg, regIdx) => (
+        <RegisterSpecCard
+          key={reg.name}
+          reg={reg}
+          sectionId={section.id}
+          deferred={regIdx >= DEFERRED_REGISTER_CARD_START_INDEX}
+        />
       ))}
     </article>
   );

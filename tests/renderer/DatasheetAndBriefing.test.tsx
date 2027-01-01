@@ -5,6 +5,7 @@ import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 import { MissionBriefingPanel } from '../../src/renderer/workbench/MissionBriefingPanel';
 import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
+import { expectAccessibleResponsiveTable } from './tableA11yAssertions';
 
 describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-Link', () => {
   it('toggles floating Datasheet, persists open state across remount, displays 3 tabs, memory map, GPIO bitfields, locked TOC, and keyword search', async () => {
@@ -587,5 +588,38 @@ describe('Floating Datasheet, Mission Briefing, 3-Tier Hints, Tech Tree & Deep-L
       expect(onOpenManualSection).toHaveBeenCalledWith(testCase.expectedSectionId);
       unmount();
     }
+  });
+
+  it('provides semantic captions, th[scope="col"], keyboard-scrollable labelled regions, and defers lower register cards', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    render(<WorkbenchShell bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('docked-workbench-shell')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('activity-bar-docs'));
+    const docsPane = await screen.findByTestId('docs-sidebar-pane');
+
+    // Memory map table (1. 메모리 맵)
+    fireEvent.click(within(docsPane).getByRole('button', { name: /1\. 메모리 맵/i }));
+    const memView = await screen.findByTestId('editor-doc-view-primary');
+    const memTable = memView.querySelector('table')!;
+    expectAccessibleResponsiveTable(memTable, 6, { captionIncludes: '메모리 맵' });
+
+    // Register bitfield tables (3. GPIO has 4 register cards)
+    fireEvent.click(within(docsPane).getByRole('button', { name: /3\. GPIO/i }));
+    const gpioView = await screen.findByTestId('editor-doc-view-primary');
+    const regCards = Array.from(gpioView.querySelectorAll('.cc-ds-reg-card'));
+    expect(regCards.length).toBeGreaterThanOrEqual(4);
+    // Above-the-fold first two register cards stay eager; lower cards (idx >= 2) are deferred
+    expect(regCards[0]).not.toHaveClass('cc-offscreen-deferred');
+    expect(regCards[1]).not.toHaveClass('cc-offscreen-deferred');
+    for (let i = 2; i < regCards.length; i += 1) {
+      expect(regCards[i]).toHaveClass('cc-offscreen-deferred');
+    }
+
+    const firstRegTable = regCards[0].querySelector('table')!;
+    expectAccessibleResponsiveTable(firstRegTable, 5);
   });
 });
