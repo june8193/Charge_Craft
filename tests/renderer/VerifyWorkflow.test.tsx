@@ -416,7 +416,7 @@ describe('Stage 1-4 Serial Monitor Unlock, Persistence & Oscilloscope UART_TX', 
       fireEvent.click(screen.getByTestId('hud-toggle-bottom'));
     }
     await waitFor(() => {
-      expect(screen.getByTestId('drawer-tab-uart0')).toBeEnabled();
+      expect(screen.getByTestId('drawer-tab-uart0')).not.toHaveAttribute('aria-disabled');
     });
 
     fireEvent.click(screen.getByTestId('drawer-tab-uart0'));

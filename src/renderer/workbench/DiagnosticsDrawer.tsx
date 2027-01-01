@@ -1,4 +1,12 @@
-import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
 import type { BottomPanelTab } from '../../core/persistence/DockedWorkbenchLayout';
 import type { CanFrameLogEntry, PlcFrameLogEntry } from '../../core/simulation/SimulationSession';
@@ -8,6 +16,21 @@ import { ResizeSash } from './ResizeSash';
 import { WorkbenchIcon } from './WorkbenchIcons';
 
 export type DrawerTab = BottomPanelTab;
+
+interface DrawerTabItem {
+  id: DrawerTab;
+  label: string;
+  testId?: string;
+  locked: boolean;
+  lockReason?: string;
+}
+
+function scrollTabIntoView(el: HTMLButtonElement | null | undefined): void {
+  el?.scrollIntoView?.({
+    block: 'nearest',
+    inline: 'nearest',
+  });
+}
 
 function formatCanIdHex(id: number): string {
   return `0x${id.toString(16).toUpperCase().padStart(3, '0')}`;
@@ -87,10 +110,126 @@ export function DiagnosticsDrawer({
   onOpenManualSection,
 }: DiagnosticsDrawerProps) {
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
+  const tabRefs = useRef<Partial<Record<DrawerTab, HTMLButtonElement | null>>>({});
+  const idPrefix = useId();
+  const [focusedTab, setFocusedTab] = useState<DrawerTab | null>(null);
+
+  const lockedByTab: Record<DrawerTab, boolean> = {
+    scope: !scopeUnlocked,
+    diag: false,
+    raw: false,
+    preprocessed: false,
+    watch: false,
+    uart0: !uartMonitorUnlocked,
+    canfd: !canMonitorUnlocked,
+    'plc-v2g': !plcV2gAnalyzerUnlocked,
+  };
+  const resolvedActiveTab: DrawerTab = lockedByTab[activeTab] ? 'diag' : activeTab;
+
+  useEffect(() => {
+    if (!isOpen) {
+      setFocusedTab(null);
+      return;
+    }
+    scrollTabIntoView(tabRefs.current[resolvedActiveTab]);
+  }, [isOpen, resolvedActiveTab]);
 
   if (!isOpen) {
     return null;
   }
+
+  const tabs: readonly DrawerTabItem[] = [
+    {
+      id: 'scope',
+      label: 'Oscilloscope',
+      testId: 'drawer-tab-scope',
+      locked: lockedByTab.scope,
+      lockReason: '스테이지 1-3부터 해금됩니다',
+    },
+    {
+      id: 'diag',
+      label: `Auto-Error / Diag (${diagnostics.length})`,
+      locked: lockedByTab.diag,
+    },
+    {
+      id: 'raw',
+      label: 'Raw Log',
+      locked: lockedByTab.raw,
+    },
+    {
+      id: 'preprocessed',
+      label: '.i Preview',
+      locked: lockedByTab.preprocessed,
+    },
+    {
+      id: 'watch',
+      label: 'Watch & MMIO',
+      testId: 'drawer-tab-watch',
+      locked: lockedByTab.watch,
+    },
+    {
+      id: 'uart0',
+      label: 'UART0',
+      testId: 'drawer-tab-uart0',
+      locked: lockedByTab.uart0,
+      lockReason: '스테이지 1-4 클리어 시 해금됩니다',
+    },
+    {
+      id: 'canfd',
+      label: 'CAN-FD / E2E',
+      testId: 'drawer-tab-canfd',
+      locked: lockedByTab.canfd,
+      lockReason: '스테이지 4-1부터 해금됩니다',
+    },
+    {
+      id: 'plc-v2g',
+      label: 'PLC / V2G',
+      testId: 'drawer-tab-plc-v2g',
+      locked: lockedByTab['plc-v2g'],
+      lockReason: '스테이지 6-1부터 해금됩니다',
+    },
+  ];
+
+  const getTabElementId = (tabId: DrawerTab) => `${idPrefix}-tab-${tabId}`;
+  const getLockDescId = (tabId: DrawerTab) => `${idPrefix}-lock-${tabId}`;
+  const rovingTabId: DrawerTab = focusedTab ?? resolvedActiveTab;
+  const focusedTabItem = focusedTab ? tabs.find((tab) => tab.id === focusedTab) : undefined;
+  const activeLockedHint = focusedTabItem?.locked ? focusedTabItem.lockReason ?? null : null;
+
+  const handleTabKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    index: number,
+    tab: DrawerTabItem,
+  ) => {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (index + 1) % tabs.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (index - 1 + tabs.length) % tabs.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = tabs.length - 1;
+    } else if (tab.locked && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      setFocusedTab(tab.id);
+      return;
+    }
+
+    if (nextIndex === null) {
+      return;
+    }
+
+    event.preventDefault();
+    const nextTab = tabs[nextIndex];
+    setFocusedTab(nextTab.id);
+    const nextEl = tabRefs.current[nextTab.id];
+    nextEl?.focus();
+    scrollTabIntoView(nextEl);
+    if (!nextTab.locked) {
+      onSelectTab(nextTab.id);
+    }
+  };
 
   const showSplitWatch = isSplitWatchOpen && scopeUnlocked;
   const renderedScopeSlot = isScopePoppedOut ? (
@@ -126,123 +265,54 @@ export function DiagnosticsDrawer({
   return (
     <section className="cc-diag-drawer" data-testid="diagnostics-drawer" aria-label="Build Diagnostics Drawer">
       <header className="cc-diag-tabs">
-        <div className="cc-diag-tab-list">
-          {scopeUnlocked ? (
-            <button
-              type="button"
-              className={`cc-diag-tab ${activeTab === 'scope' ? 'is-active' : ''}`}
-              data-testid="drawer-tab-scope"
-              onClick={() => onSelectTab('scope')}
-            >
-              Oscilloscope
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="cc-diag-tab is-locked"
-              data-testid="drawer-tab-scope"
-              disabled
-              title="스테이지 1-3부터 해금됩니다"
-            >
-              <WorkbenchIcon name="lock" size={12} />
-              <span>Oscilloscope</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className={`cc-diag-tab ${activeTab === 'diag' ? 'is-active' : ''}`}
-            onClick={() => onSelectTab('diag')}
-          >
-            Auto-Error / Diag ({diagnostics.length})
-          </button>
-          <button
-            type="button"
-            className={`cc-diag-tab ${activeTab === 'raw' ? 'is-active' : ''}`}
-            onClick={() => onSelectTab('raw')}
-          >
-            Raw Log
-          </button>
-          <button
-            type="button"
-            className={`cc-diag-tab ${activeTab === 'preprocessed' ? 'is-active' : ''}`}
-            onClick={() => onSelectTab('preprocessed')}
-          >
-            .i Preview
-          </button>
-          <button
-            type="button"
-            className={`cc-diag-tab ${activeTab === 'watch' ? 'is-active' : ''}`}
-            data-testid="drawer-tab-watch"
-            onClick={() => onSelectTab('watch')}
-          >
-            Watch &amp; MMIO
-          </button>
-          {uartMonitorUnlocked ? (
-            <button
-              type="button"
-              className={`cc-diag-tab ${activeTab === 'uart0' ? 'is-active' : ''}`}
-              data-testid="drawer-tab-uart0"
-              onClick={() => onSelectTab('uart0')}
-            >
-              UART0
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="cc-diag-tab is-locked"
-              data-testid="drawer-tab-uart0"
-              disabled
-              title="스테이지 1-4 클리어 시 해금됩니다"
-            >
-              <WorkbenchIcon name="lock" size={12} />
-              <span>UART0</span>
-            </button>
-          )}
-          {canMonitorUnlocked ? (
-            <button
-              type="button"
-              className={`cc-diag-tab ${activeTab === 'canfd' ? 'is-active' : ''}`}
-              data-testid="drawer-tab-canfd"
-              onClick={() => onSelectTab('canfd')}
-            >
-              CAN-FD / E2E
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="cc-diag-tab is-locked"
-              data-testid="drawer-tab-canfd"
-              disabled
-              title="스테이지 4-1부터 해금됩니다"
-            >
-              <WorkbenchIcon name="lock" size={12} />
-              <span>CAN-FD / E2E</span>
-            </button>
-          )}
-          {plcV2gAnalyzerUnlocked ? (
-            <button
-              type="button"
-              className={`cc-diag-tab ${activeTab === 'plc-v2g' ? 'is-active' : ''}`}
-              data-testid="drawer-tab-plc-v2g"
-              onClick={() => onSelectTab('plc-v2g')}
-            >
-              PLC / V2G
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="cc-diag-tab is-locked"
-              data-testid="drawer-tab-plc-v2g"
-              disabled
-              title="스테이지 6-1부터 해금됩니다"
-            >
-              <WorkbenchIcon name="lock" size={12} />
-              <span>PLC / V2G</span>
-            </button>
-          )}
+        <div
+          className="cc-diag-tab-list"
+          role="tablist"
+          aria-label="Build Diagnostics Tabs"
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+              setFocusedTab(null);
+            }
+          }}
+        >
+          {tabs.map((tab, index) => {
+            const isSelected = !tab.locked && resolvedActiveTab === tab.id;
+            const isRoving = tab.id === rovingTabId;
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[tab.id] = el;
+                }}
+                id={getTabElementId(tab.id)}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                aria-disabled={tab.locked ? 'true' : undefined}
+                aria-describedby={tab.locked ? getLockDescId(tab.id) : undefined}
+                tabIndex={isRoving ? 0 : -1}
+                className={`cc-diag-tab ${isSelected ? 'is-active' : ''}`}
+                data-testid={tab.testId}
+                title={tab.locked ? tab.lockReason : undefined}
+                onFocus={() => setFocusedTab(tab.id)}
+                onKeyDown={(event) => handleTabKeyDown(event, index, tab)}
+                onClick={(event) => {
+                  setFocusedTab(tab.id);
+                  if (tab.locked) {
+                    event.preventDefault();
+                    return;
+                  }
+                  onSelectTab(tab.id);
+                }}
+              >
+                {tab.locked && <WorkbenchIcon name="lock" size={12} />}
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
         <div className="cc-diag-header-actions">
-          {scopeUnlocked && (activeTab === 'scope' || showSplitWatch) && onPopOutScope && (
+          {scopeUnlocked && (resolvedActiveTab === 'scope' || showSplitWatch) && onPopOutScope && (
             <button
               type="button"
               className="cc-win-btn"
@@ -294,7 +364,27 @@ export function DiagnosticsDrawer({
         </div>
       </header>
 
-      <div className="cc-diag-body">
+      {tabs
+        .filter((tab) => tab.locked && tab.lockReason)
+        .map((tab) => (
+          <span key={tab.id} id={getLockDescId(tab.id)} className="cc-sr-only">
+            {tab.lockReason}
+          </span>
+        ))}
+
+      {activeLockedHint && (
+        <div className="cc-diag-locked-hint" role="status" data-testid="drawer-locked-hint">
+          <WorkbenchIcon name="lock" size={11} />
+          <span>{activeLockedHint}</span>
+        </div>
+      )}
+
+      <div
+        className="cc-diag-body"
+        role="tabpanel"
+        aria-labelledby={getTabElementId(resolvedActiveTab)}
+        tabIndex={0}
+      >
         {showSplitWatch ? (
           <div
             ref={splitContainerRef}
@@ -324,9 +414,9 @@ export function DiagnosticsDrawer({
           </div>
         ) : (
           <>
-            {activeTab === 'scope' && scopeUnlocked && renderedScopeSlot}
+            {resolvedActiveTab === 'scope' && scopeUnlocked && renderedScopeSlot}
 
-            {activeTab === 'diag' && (
+            {resolvedActiveTab === 'diag' && (
           <div className="cc-diag-card-list">
             {diagnostics.length === 0 ? (
               <div className="cc-diag-empty">빌드 오류가 없습니다.</div>
@@ -337,23 +427,31 @@ export function DiagnosticsDrawer({
                     ? `${diag.file}:${diag.line}${diag.column ? `:${diag.column}` : ''}`
                     : diag.file ?? 'linker';
                 return (
-                  <div
+                  <article
                     key={`${diag.stage}-${locText}-${idx}`}
                     className="cc-diag-card"
                     data-testid={`diagnostic-card-${idx}`}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => onSelectDiagnostic(diag)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onSelectDiagnostic(diag);
+                    onClick={(event) => {
+                      if (
+                        (event.target as HTMLElement | null)?.closest(
+                          'button, a, input, select, textarea',
+                        )
+                      ) {
+                        return;
                       }
+                      onSelectDiagnostic(diag);
                     }}
                   >
                     <div className="cc-diag-card-head">
-                      <span className={`cc-stage-badge is-${diag.stage}`}>{diag.stageLabel}</span>
-                      <span className="cc-diag-loc">{locText}</span>
+                      <button
+                        type="button"
+                        className="cc-diag-card-trigger"
+                        data-testid={`diagnostic-card-jump-${idx}`}
+                        onClick={() => onSelectDiagnostic(diag)}
+                      >
+                        <span className={`cc-stage-badge is-${diag.stage}`}>{diag.stageLabel}</span>
+                        <span className="cc-diag-loc">{locText}</span>
+                      </button>
                       <button
                         type="button"
                         className="cc-diag-manual cc-diag-manual-link"
@@ -388,28 +486,28 @@ export function DiagnosticsDrawer({
                         </button>
                       </div>
                     )}
-                  </div>
+                  </article>
                 );
               })
             )}
           </div>
         )}
 
-        {activeTab === 'raw' && (
+        {resolvedActiveTab === 'raw' && (
           <pre className="cc-diag-pre" data-testid="diagnostics-raw-log">
             {rawLog || '(로그 없음)'}
           </pre>
         )}
 
-        {activeTab === 'preprocessed' && (
+        {resolvedActiveTab === 'preprocessed' && (
           <pre className="cc-diag-pre" data-testid="preprocessed-preview">
             {preprocessedSource ?? '(성공한 빌드의 .i 전처리 결과가 여기에 표시됩니다)'}
           </pre>
         )}
 
-        {activeTab === 'watch' && watchPanelSlot}
+        {resolvedActiveTab === 'watch' && watchPanelSlot}
 
-        {activeTab === 'uart0' && uartMonitorUnlocked && (
+        {resolvedActiveTab === 'uart0' && uartMonitorUnlocked && (
           <div className="cc-uart-monitor" data-testid="uart-serial-monitor">
             <div className="cc-uart-toolbar">
               <span>UART0 Serial Console (10 MHz TX)</span>
@@ -430,7 +528,7 @@ export function DiagnosticsDrawer({
           </div>
         )}
 
-        {activeTab === 'canfd' && canMonitorUnlocked && (
+        {resolvedActiveTab === 'canfd' && canMonitorUnlocked && (
           <div className="cc-canfd-monitor" data-testid="canfd-monitor">
             <div className="cc-canfd-toolbar">
               <span>CAN-FD / E2E Monitor (500 kbps / 2 Mbps BRS)</span>
@@ -520,7 +618,7 @@ export function DiagnosticsDrawer({
           </div>
         )}
 
-        {activeTab === 'plc-v2g' && plcV2gAnalyzerUnlocked && (
+        {resolvedActiveTab === 'plc-v2g' && plcV2gAnalyzerUnlocked && (
           <div className="cc-canfd-monitor" data-testid="plc-v2g-analyzer">
             <div className="cc-canfd-toolbar">
               <span>PLC / V2G Packet Analyzer (HomePlug GreenPHY L2 / ISO 15118)</span>

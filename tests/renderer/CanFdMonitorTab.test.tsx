@@ -52,7 +52,8 @@ describe('DiagnosticsDrawer CAN-FD / E2E Monitor Tab (M6-03)', () => {
     );
 
     const canTab = screen.getByTestId('drawer-tab-canfd') as HTMLButtonElement;
-    expect(canTab.disabled).toBe(true);
+    expect(canTab.disabled).toBe(false);
+    expect(canTab).toHaveAttribute('aria-disabled', 'true');
     expect(canTab.textContent).toContain('CAN-FD / E2E');
   });
 

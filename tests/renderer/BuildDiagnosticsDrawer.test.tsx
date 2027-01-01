@@ -66,7 +66,7 @@ describe('Editor Build & Dual-View Diagnostics Drawer', () => {
       expect(screen.getByTestId('diagnostics-drawer')).toBeInTheDocument();
     });
     const drawer = screen.getByTestId('diagnostics-drawer');
-    fireEvent.click(within(drawer).getByRole('button', { name: /\.i Preview/i }));
+    fireEvent.click(within(drawer).getByRole('tab', { name: /\.i Preview/i }));
     expect(screen.getByTestId('preprocessed-preview')).toHaveTextContent(
       'typedef unsigned int uint32_t;',
     );
@@ -106,9 +106,9 @@ describe('Editor Build & Dual-View Diagnostics Drawer', () => {
     });
 
     // Tabs: Auto-Error / Diag, Raw Log, locked UART0
-    expect(screen.getByRole('button', { name: /Auto-Error \/ Diag/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Raw Log/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /UART0/i })).toBeDisabled();
+    expect(screen.getByRole('tab', { name: /Auto-Error \/ Diag/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Raw Log/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /UART0/i })).toHaveAttribute('aria-disabled', 'true');
 
     // Diagnostic card details
     const card = await screen.findByTestId('diagnostic-card-0');
@@ -124,7 +124,7 @@ describe('Editor Build & Dual-View Diagnostics Drawer', () => {
     });
 
     // Switch to Raw Log
-    fireEvent.click(screen.getByRole('button', { name: /Raw Log/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Raw Log/i }));
     expect(screen.getByTestId('diagnostics-raw-log')).toHaveTextContent(
       "src/main.c:12:5: error: expected ';' after expression",
     );

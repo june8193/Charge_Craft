@@ -257,4 +257,29 @@ describe('Theme CSS tokens and dark color-scheme integrity', () => {
     expect(saveManagerRule).not.toMatch(/\bdisplay\s*:/);
     expect(css).toMatch(/\.cc-save-manager-modal\[open\]\s*\{[^}]*display:\s*flex\s*;/s);
   });
+
+  it('styles DiagnosticsDrawer tablist with forced-colors-safe underline, single-row horizontal scroll, and fade hint', () => {
+    const css = readText(STYLES_CSS_PATH);
+
+    // Scoped @property declarations for scroll-driven edge fades
+    expect(css).toMatch(/@property\s+--cc-diag-fade-start\s*\{/);
+    expect(css).toMatch(/@property\s+--cc-diag-fade-end\s*\{/);
+
+    const tabListRule = css.match(/\.cc-diag-tab-list\s*\{([^}]*)\}/s)?.[1] ?? '';
+    expect(tabListRule).toMatch(/flex-wrap:\s*nowrap\s*;/);
+    expect(tabListRule).toMatch(/overflow-x:\s*auto\s*;/);
+    expect(tabListRule).toMatch(/animation-timeline:\s*scroll\(self inline\)\s*;/);
+    expect(tabListRule).toMatch(/mask\s*:/);
+    expect(tabListRule).not.toMatch(/scrollbar-width:\s*none\s*;/);
+
+    const tabRule = css.match(/\.cc-diag-tab\s*\{([^}]*)\}/s)?.[1] ?? '';
+    expect(tabRule).toMatch(/flex:\s*none\s*;/);
+    expect(tabRule).toMatch(/white-space:\s*nowrap\s*;/);
+
+    // Non-color active indicator via pseudo-element border underline (Forced Colors safe)
+    expect(css).toMatch(
+      /\.cc-diag-tab\[aria-selected="true"\]::after\s*\{[^}]*border-block-end:\s*2px\s+solid\s+var\(--cc-accent-border\)\s*;/s,
+    );
+    expect(css).toMatch(/\.cc-diag-tab\[aria-disabled="true"\]/);
+  });
 });

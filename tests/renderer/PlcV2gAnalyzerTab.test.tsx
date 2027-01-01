@@ -57,7 +57,8 @@ describe('DiagnosticsDrawer PLC / V2G Packet Analyzer Tab (M7-01)', () => {
     );
 
     const plcTab = screen.getByTestId('drawer-tab-plc-v2g') as HTMLButtonElement;
-    expect(plcTab.disabled).toBe(true);
+    expect(plcTab.disabled).toBe(false);
+    expect(plcTab).toHaveAttribute('aria-disabled', 'true');
     expect(plcTab.textContent).toContain('PLC / V2G');
   });
 

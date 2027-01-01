@@ -361,17 +361,20 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
     expect(screen.getByTestId('bottom-panel')).toBeInTheDocument();
 
     const scopeTab = screen.getByTestId('drawer-tab-scope');
-    expect(scopeTab).toBeDisabled();
+    expect(scopeTab).not.toBeDisabled();
+    expect(scopeTab).toHaveAttribute('aria-disabled', 'true');
     expect(scopeTab).toHaveTextContent(/^Oscilloscope$/);
     expect(scopeTab.querySelector('svg[data-icon="lock"][aria-hidden="true"]')).not.toBeNull();
 
     const uartTab = screen.getByTestId('drawer-tab-uart0');
-    expect(uartTab).toBeDisabled();
+    expect(uartTab).not.toBeDisabled();
+    expect(uartTab).toHaveAttribute('aria-disabled', 'true');
     expect(uartTab).toHaveTextContent(/^UART0$/);
     expect(uartTab.querySelector('svg[data-icon="lock"][aria-hidden="true"]')).not.toBeNull();
 
     // Diag is active by default
-    const diagTab = screen.getByRole('button', { name: /Auto-Error \/ Diag/i });
+    const diagTab = screen.getByRole('tab', { name: /Auto-Error \/ Diag/i });
+    expect(diagTab).toHaveAttribute('aria-selected', 'true');
     expect(diagTab).toHaveClass('is-active');
   });
 
