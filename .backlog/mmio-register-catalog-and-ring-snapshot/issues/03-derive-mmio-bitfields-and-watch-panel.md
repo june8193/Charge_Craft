@@ -6,9 +6,9 @@
 
 **Blocked by:** 01-mmio-register-descriptor-catalog, 02-indexed-zero-gc-snapshot-ring-buffer
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `MmioBitfields`가 수동 문자열 맵 없이 카탈로그에서 주소/비트필드 조회를 파생하며 `PLC0` TCP 레지스터까지 지원한다.
-- [ ] `DebugWatchPanel`이 중복 레지스터·비트필드 상수 정의 대신 카탈로그 메타데이터를 사용해 행을 렌더링한다.
-- [ ] 초기 스냅샷 기본값이 카탈로그 리셋 값과 일치한다.
-- [ ] 디버거/오실로스코프 워크플로 UI 테스트가 모두 통과하고 UI 설명 변경 시 `docs/ui-glossary.md`를 동기화한다.
+- [x] `MmioBitfields`가 수동 문자열 맵 없이 카탈로그에서 주소/비트필드 조회를 파생하며 `PLC0` TCP 레지스터까지 지원한다.
+- [x] `DebugWatchPanel`이 중복 레지스터·비트필드 상수 정의 대신 카탈로그 메타데이터를 사용해 행을 렌더링한다.
+- [x] 초기 스냅샷 기본값이 카탈로그 리셋 값과 일치한다.
+- [x] 디버거/오실로스코프 워크플로 UI 테스트가 모두 통과하고 UI 설명 변경 시 `docs/ui-glossary.md`를 동기화한다.
