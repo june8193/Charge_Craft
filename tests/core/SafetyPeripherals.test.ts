@@ -38,6 +38,10 @@ import {
   WDT_SR_OFFSET,
 } from '../../src/core/simulation/MemoryMap';
 import { buildLiveMmioRegisterMap } from '../../src/core/simulation/MmioBitfields';
+import {
+  createMmioRegisterBlock,
+  MMIO_REGISTER_INDEX,
+} from '../../src/core/simulation/MmioRegisterCatalog';
 import { PeripheralBus } from '../../src/core/simulation/Peripherals';
 import { TestbedPlant } from '../../src/core/simulation/TestbedPlant';
 import { SimulationSession } from '../../src/core/simulation/SimulationSession';
@@ -65,11 +69,13 @@ describe('Safety Peripherals & Quasi-Physical Contactor', () => {
     expect(bus.write32(EXTI_BASE + EXTI_SR_OFFSET, EXTI_SR_RCD)).toBe(true);
     expect(bus.read32(EXTI_BASE + EXTI_SR_OFFSET)).toEqual({ ok: true, value: 0 });
 
+    const mmio = createMmioRegisterBlock();
+    mmio[MMIO_REGISTER_INDEX.EXTI_CR] = 0x3;
+    mmio[MMIO_REGISTER_INDEX.EXTI_SR] = 0x1;
+    mmio[MMIO_REGISTER_INDEX.EXTI_IER] = 0x1;
     const snap = {
       ...new SimulationSession().getSnapshot(),
-      extiCr: 0x3,
-      extiSr: 0x1,
-      extiIer: 0x1,
+      mmioRegisters: mmio,
     };
     const regMap = buildLiveMmioRegisterMap(snap);
     expect(regMap['0x4000_6000']).toBe(0x3);
@@ -190,11 +196,13 @@ int main(void) {
     expect(timeouts).toBe(1);
 
     // MmioBitfields mapping
+    const wdtMmio = createMmioRegisterBlock();
+    wdtMmio[MMIO_REGISTER_INDEX.WDT_PR] = 1;
+    wdtMmio[MMIO_REGISTER_INDEX.WDT_RLR] = 200;
+    wdtMmio[MMIO_REGISTER_INDEX.WDT_SR] = WDT_SR_EN;
     const regMap = buildLiveMmioRegisterMap({
       ...new SimulationSession().getSnapshot(),
-      wdtPr: 1,
-      wdtRlr: 200,
-      wdtSr: WDT_SR_EN,
+      mmioRegisters: wdtMmio,
     });
     expect(regMap['0x4000_7000']).toBe(0);
     expect(regMap['0x4000_7004']).toBe(1);

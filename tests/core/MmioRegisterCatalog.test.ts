@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import * as MemoryMap from '../../src/core/simulation/MemoryMap';
 import {
+  buildLiveMmioRegisterMap,
   extractBitfieldValue,
+  getMmioRegisterValue,
   parseBitfieldResetValue,
 } from '../../src/core/simulation/MmioBitfields';
 import {
@@ -11,7 +13,21 @@ import {
   MMIO_REGISTER_INDEX,
   resetMmioRegisterBlock,
 } from '../../src/core/simulation/MmioRegisterCatalog';
+import {
+  PLC0_BASE,
+  PLC0_TCP_CMD_CONNECT,
+  PLC0_TCP_CMD_OFFSET,
+  PLC0_TCP_PEER_IP0_OFFSET,
+  PLC0_TCP_PEER_IP3_OFFSET,
+  PLC0_TCP_PEER_PORT_OFFSET,
+  PLC0_TCP_TX_LEN_OFFSET,
+} from '../../src/core/simulation/MemoryMap';
 import { PeripheralBus } from '../../src/core/simulation/Peripherals';
+import {
+  createInitialSimulationSnapshot,
+  SimulationSession,
+} from '../../src/core/simulation/SimulationSession';
+import { buildProgramElf, emitWriteMmio } from './rv32TestElf';
 
 const EXPECTED_PERIPHERALS = [
   'SYS',
@@ -181,5 +197,73 @@ describe('MmioRegisterCatalog', () => {
     expect(() => resetMmioRegisterBlock(new Uint32Array(MMIO_REGISTER_COUNT - 1))).toThrow(RangeError);
     expect(() => resetMmioRegisterBlock(arena, stride * 2 + 1)).toThrow(RangeError);
     expect(() => resetMmioRegisterBlock(arena, -1)).toThrow(RangeError);
+  });
+
+  it('derives createInitialSimulationSnapshot defaults and flat fields from MMIO catalog reset values', () => {
+    const initial = createInitialSimulationSnapshot();
+    expect(initial.status).toBe('idle');
+    expect(initial.mmioRegisters).toBeInstanceOf(Uint32Array);
+    expect(initial.mmioRegisters.length).toBe(MMIO_REGISTER_COUNT);
+
+    for (const reg of MMIO_REGISTER_CATALOG) {
+      expect(initial.mmioRegisters[reg.index], `initial mmio[${reg.id}]`).toBe(reg.resetValue);
+    }
+
+    // Spot-check flat fields match catalog reset literals
+    expect(initial.sysRstSr).toBe(0x0000_0001);
+    expect(initial.uart0Sr).toBe(0x0000_0001);
+    expect(initial.tim0Arr).toBe(1000);
+    expect(initial.tim0Ccr).toBe(500);
+    expect(initial.wdtRlr).toBe(0x0fff);
+    expect(initial.can0Sr).toBe(0x0000_0002);
+    expect(initial.plc0Sr).toBe(0x0000_0010);
+    expect(initial.plc0MacLo).toBe(0x0000_0001);
+    expect(initial.plc0MacHi).toBe(0x0000_02cc);
+    expect(initial.plc0TcpPeerIp).toEqual([0, 0, 0, 0]);
+    expect(initial.plc0TcpPeerPort).toBe(0);
+    expect(initial.cpVoltageMv).toBe(12000);
+    expect(initial.ppVoltageMv).toBe(3300);
+
+    // Mutating the returned snapshot's mmioRegisters does not corrupt subsequent calls
+    initial.mmioRegisters[MMIO_REGISTER_INDEX.TIM0_ARR] = 9999;
+    expect(createInitialSimulationSnapshot().mmioRegisters[MMIO_REGISTER_INDEX.TIM0_ARR]).toBe(1000);
+  });
+
+  it('derives buildLiveMmioRegisterMap and getMmioRegisterValue from catalog including PLC0 TCP registers', () => {
+    const initial = createInitialSimulationSnapshot();
+    const initialMap = buildLiveMmioRegisterMap(initial);
+    expect(Object.keys(initialMap).length).toBe(MMIO_REGISTER_COUNT);
+    for (const reg of MMIO_REGISTER_CATALOG) {
+      expect(initialMap[reg.addressKey], `map[${reg.id}]`).toBe(reg.resetValue);
+      expect(getMmioRegisterValue(initial, reg)).toBe(reg.resetValue);
+    }
+
+    // Verify PLC0 TCP registers propagate from live firmware writes through SimulationSession public seam
+    const insns: number[] = [];
+    emitWriteMmio(insns, PLC0_BASE + PLC0_TCP_PEER_IP0_OFFSET, 0xfe80_0000);
+    emitWriteMmio(insns, PLC0_BASE + PLC0_TCP_PEER_IP3_OFFSET, 0xfe15_1182);
+    emitWriteMmio(insns, PLC0_BASE + PLC0_TCP_PEER_PORT_OFFSET, 15118);
+    emitWriteMmio(insns, PLC0_BASE + PLC0_TCP_TX_LEN_OFFSET, 32);
+    emitWriteMmio(insns, PLC0_BASE + PLC0_TCP_CMD_OFFSET, PLC0_TCP_CMD_CONNECT);
+    insns.push(0x0010_0073); // ebreak
+
+    const session = new SimulationSession();
+    session.loadElf(buildProgramElf(insns));
+    session.step(100);
+
+    const liveSnap = session.getSnapshot();
+    const liveMap = buildLiveMmioRegisterMap(liveSnap);
+    expect(liveMap['0x4000_9040']).toBe(PLC0_TCP_CMD_CONNECT);
+    expect(liveMap['0x4000_9044']).toBe(0xfe80_0000);
+    expect(liveMap['0x4000_9050']).toBe(0xfe15_1182);
+    expect(liveMap['0x4000_9054']).toBe(15118);
+    expect(liveMap['0x4000_9058']).toBe(32);
+
+    // Fail fast on a truncated MMIO register block rather than silently returning 0
+    const truncated = { ...liveSnap, mmioRegisters: new Uint32Array(1) };
+    expect(() =>
+      getMmioRegisterValue(truncated, MMIO_REGISTER_CATALOG[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_PORT]!),
+    ).toThrow(RangeError);
+    expect(() => buildLiveMmioRegisterMap(truncated)).toThrow(RangeError);
   });
 });

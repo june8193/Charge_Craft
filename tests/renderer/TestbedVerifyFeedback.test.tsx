@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import type { SimulationSnapshot } from '../../src/core/simulation/SimulationSession';
+import {
+  createInitialSimulationSnapshot,
+  type SimulationSnapshot,
+} from '../../src/core/simulation/SimulationSession';
 import { TestbedStage } from '../../src/renderer/workbench/TestbedStage';
 import { VerifyScenarioList } from '../../src/renderer/workbench/VerifyScenarioList';
 import {
@@ -13,42 +16,17 @@ import {
 } from '../../src/renderer/workbench/verifyFeedbackModel';
 
 const BASE_SNAPSHOT: SimulationSnapshot = {
+  ...createInitialSimulationSnapshot(),
   status: 'halted',
   elapsedMs: 1.2,
   cycleCount: 12000,
   pc: 0x08000040,
-  location: null,
-  sysRstSr: 1,
-  sysCycleLo: 0,
-  sysCycleHi: 0,
   gpioDir: 0x2,
   gpioOut: 0x2,
-  gpioIn: 0,
-  uart0Sr: 1,
-  adc0Cr: 0,
-  adc0Sr: 0,
-  adc0Dr: 0,
-  irqCtrlIer: 0,
-  irqCtrlIpr: 0,
-  irqCtrlPrio0: 0,
-  irqCtrlGie: 0,
-  tim0Cr: 0,
-  tim0Psc: 0,
   tim0Arr: 0,
   tim0Ccr: 0,
-  tim0Sr: 0,
-  tim0Ier: 0,
-  tim0Cnt: 0,
-  cpVoltageMv: 12000,
   ppVoltageMv: 0,
-  contactorCoilOn: false,
   statusLedOn: true,
-  faultLedOn: false,
-  auxInputOn: false,
-  diodeShort: false,
-  cpGlitchActive: false,
-  hardFault: null,
-  watchVariables: [],
 };
 
 function renderTestbed(overrides: Partial<React.ComponentProps<typeof TestbedStage>> = {}) {

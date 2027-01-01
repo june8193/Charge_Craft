@@ -10,10 +10,11 @@ import {
   getCertStageMetas,
   getStageCapabilities,
 } from '../../core/curriculum/CurriculumRegistry';
-import type {
-  CanFrameLogEntry,
-  PlcFrameLogEntry,
-  SimulationSnapshot,
+import {
+  createInitialSimulationSnapshot,
+  type CanFrameLogEntry,
+  type PlcFrameLogEntry,
+  type SimulationSnapshot,
 } from '../../core/simulation/SimulationSession';
 import {
   BOTTOM_PANEL_DEFAULT_HEIGHT,
@@ -110,44 +111,7 @@ import {
 } from './spotlightWalkthroughModel';
 import type { NavigationLocation } from '../../core/editor/NavigationHistory';
 
-export const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = {
-  status: 'idle',
-  cycleCount: 0,
-  elapsedMs: 0,
-  pc: 0,
-  location: null,
-  sysRstSr: 1,
-  sysCycleLo: 0,
-  sysCycleHi: 0,
-  gpioDir: 0,
-  gpioOut: 0,
-  gpioIn: 0,
-  uart0Sr: 1,
-  adc0Cr: 0,
-  adc0Sr: 0,
-  adc0Dr: 0,
-  irqCtrlIer: 0,
-  irqCtrlIpr: 0,
-  irqCtrlPrio0: 0,
-  irqCtrlGie: 0,
-  tim0Cr: 0,
-  tim0Psc: 0,
-  tim0Arr: 1000,
-  tim0Ccr: 500,
-  tim0Sr: 0,
-  tim0Ier: 0,
-  tim0Cnt: 0,
-  cpVoltageMv: 12000,
-  ppVoltageMv: 3300,
-  contactorCoilOn: false,
-  statusLedOn: false,
-  faultLedOn: false,
-  auxInputOn: false,
-  diodeShort: false,
-  cpGlitchActive: false,
-  hardFault: null,
-  watchVariables: [],
-};
+export const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = createInitialSimulationSnapshot();
 
 function toDrawerTab(tab: BottomPanelTab, isScopeUnlocked: boolean): DrawerTab {
   if (tab === 'scope' && !isScopeUnlocked) {

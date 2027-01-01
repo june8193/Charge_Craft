@@ -1,47 +1,19 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import type { SimulationSnapshot } from '../../src/core/simulation/SimulationSession';
+import {
+  createInitialSimulationSnapshot,
+  type SimulationSnapshot,
+} from '../../src/core/simulation/SimulationSession';
 import { TestbedStage } from '../../src/renderer/workbench/TestbedStage';
 
 function createSnapshot(overrides: Partial<SimulationSnapshot> = {}): SimulationSnapshot {
   return {
-    status: 'idle',
-    cycleCount: 0,
-    elapsedMs: 0,
+    ...createInitialSimulationSnapshot(),
     pc: 0x08000000,
-    location: null,
-    sysRstSr: 1,
-    sysCycleLo: 0,
-    sysCycleHi: 0,
-    gpioDir: 0,
-    gpioOut: 0,
-    gpioIn: 0,
-    uart0Sr: 1,
-    adc0Cr: 0,
-    adc0Sr: 0,
-    adc0Dr: 0,
-    irqCtrlIer: 0,
-    irqCtrlIpr: 0,
-    irqCtrlPrio0: 0,
-    irqCtrlGie: 0,
-    tim0Cr: 0,
-    tim0Psc: 0,
     tim0Arr: 0,
     tim0Ccr: 0,
-    tim0Sr: 0,
-    tim0Ier: 0,
-    tim0Cnt: 0,
-    cpVoltageMv: 12000,
     ppVoltageMv: 726,
-    contactorCoilOn: false,
-    statusLedOn: false,
-    faultLedOn: false,
-    auxInputOn: false,
-    diodeShort: false,
-    cpGlitchActive: false,
-    hardFault: null,
-    watchVariables: [],
     ...overrides,
   };
 }

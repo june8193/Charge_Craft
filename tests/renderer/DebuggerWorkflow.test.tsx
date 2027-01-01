@@ -6,7 +6,11 @@ import type { WorkspaceBridgeApi } from '../../src/main/ipcContract';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
 import { DebugWatchPanel } from '../../src/renderer/workbench/DebugWatchPanel';
-import type { SimulationSnapshot } from '../../src/core/simulation/SimulationSession';
+import {
+  MMIO_REGISTER_CATALOG,
+  MMIO_REGISTER_INDEX,
+} from '../../src/core/simulation/MmioRegisterCatalog';
+import { createInitialSimulationSnapshot } from '../../src/core/simulation/SimulationSession';
 
 function createDebuggerTestBridge(initialCode: string): WorkspaceBridgeApi {
   const base = createInMemoryWorkspaceBridge({
@@ -183,42 +187,14 @@ describe('Step Debugger, Gutter Breakpoints, MMIO Bitfields & Global Watch (Rend
     const f64Buf = new ArrayBuffer(8);
     new DataView(f64Buf).setFloat64(0, 3.141592653589793, true);
 
-    const snapshot: SimulationSnapshot = {
-      status: 'paused',
+    const snapshot = {
+      ...createInitialSimulationSnapshot(),
+      status: 'paused' as const,
       cycleCount: 10,
       elapsedMs: 0.001,
-      pc: 0,
       location: { file: 'src/main.c', line: 5, column: 1 },
-      sysRstSr: 1,
       sysCycleLo: 10,
-      sysCycleHi: 0,
-      gpioDir: 0,
-      gpioOut: 0,
-      gpioIn: 0,
-      uart0Sr: 1,
-      adc0Cr: 0,
-      adc0Sr: 0,
-      adc0Dr: 0,
-      irqCtrlIer: 0,
-      irqCtrlIpr: 0,
-      irqCtrlPrio0: 0,
-      irqCtrlGie: 0,
-      tim0Cr: 0,
-      tim0Psc: 0,
-      tim0Arr: 1000,
-      tim0Ccr: 500,
-      tim0Sr: 0,
-      tim0Ier: 0,
-      tim0Cnt: 0,
-      cpVoltageMv: 12000,
       ppVoltageMv: 4500,
-      contactorCoilOn: false,
-      statusLedOn: false,
-      faultLedOn: false,
-      auxInputOn: false,
-      diodeShort: false,
-      cpGlitchActive: false,
-      hardFault: null,
       watchVariables: [
         { name: 'g_flt', address: 0x20000000, size: 4, rawBytes: [...new Uint8Array(f32Buf)], isScalar: true },
         { name: 'g_dbl', address: 0x20000008, size: 8, rawBytes: [...new Uint8Array(f64Buf)], isScalar: true },
@@ -258,5 +234,68 @@ describe('Step Debugger, Gutter Breakpoints, MMIO Bitfields & Global Watch (Rend
     fireEvent.click(byteBtn);
     fireEvent.click(byteBtn);
     expect(byteBtn).toHaveTextContent('uint');
+  });
+
+  it('renders all readable MMIO catalog registers including PLC0 TCP and TIM0 IC with accurate bitfields and active states', () => {
+    const snapshot = createInitialSimulationSnapshot();
+    const mmio = snapshot.mmioRegisters;
+    mmio[MMIO_REGISTER_INDEX.SYS_RST_SR] = 0x0000_0003; // WDT_FLAG | POR_FLAG
+    mmio[MMIO_REGISTER_INDEX.IRQ_CTRL_IER] = 0x0000_0018; // PLC0 | CAN0
+    mmio[MMIO_REGISTER_INDEX.TIM0_IC_PERIOD] = 10_000;
+    mmio[MMIO_REGISTER_INDEX.TIM0_IC_HIGH] = 5_330;
+    mmio[MMIO_REGISTER_INDEX.TIM0_IC_SR] = 1;
+    mmio[MMIO_REGISTER_INDEX.PLC0_SR] = 0x0000_0016; // L2_TX_EMPTY | TCP_CONN | LINK_UP
+    mmio[MMIO_REGISTER_INDEX.PLC0_TCP_CMD] = 1;
+    mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP0] = 0xfe80_0000;
+    mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP3] = 0xfe15_1182;
+    mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_PORT] = 15118;
+    mmio[MMIO_REGISTER_INDEX.PLC0_TCP_TX_LEN] = 64;
+    mmio[MMIO_REGISTER_INDEX.PLC0_TCP_RX_LEN] = 48;
+
+    render(<DebugWatchPanel snapshot={snapshot} />);
+
+    // Every non-write-only catalog register is rendered; write-only ports are excluded
+    for (const reg of MMIO_REGISTER_CATALOG) {
+      if (reg.access === 'W') {
+        expect(screen.queryByTestId(`mmio-reg-${reg.id}`)).not.toBeInTheDocument();
+      } else {
+        expect(screen.getByTestId(`mmio-reg-${reg.id}`)).toBeInTheDocument();
+      }
+    }
+
+    // Updated bitfields on existing registers
+    const sysRst = screen.getByTestId('mmio-reg-SYS_RST_SR');
+    expect(sysRst).toHaveTextContent('WDT_FLAG[1]=1');
+    expect(sysRst).toHaveTextContent('POR_FLAG[0]=1');
+
+    const irqIer = screen.getByTestId('mmio-reg-IRQ_CTRL_IER');
+    expect(irqIer).toHaveTextContent('PLC0[4]=1');
+    expect(irqIer).toHaveTextContent('CAN0[3]=1');
+
+    // TIM0 Input Capture registers
+    expect(screen.getByTestId('mmio-reg-TIM0_IC_PERIOD')).toHaveTextContent('0x00002710');
+    expect(screen.getByTestId('mmio-reg-TIM0_IC_HIGH')).toHaveTextContent('0x000014d2');
+    expect(screen.getByTestId('mmio-reg-TIM0_IC_SR')).toHaveTextContent('CAP_FLAG[0]=1');
+
+    // PLC0 SR & TCP registers
+    const plc0Sr = screen.getByTestId('mmio-reg-PLC0_SR');
+    expect(plc0Sr).toHaveTextContent('L2_TX_FULL[5]=0');
+    expect(plc0Sr).toHaveTextContent('L2_TX_EMPTY[4]=1');
+    expect(plc0Sr).toHaveTextContent('TCP_RXNE[3]=0');
+    expect(plc0Sr).toHaveTextContent('TCP_CONN[2]=1');
+    expect(plc0Sr).toHaveTextContent('LINK_UP[1]=1');
+    expect(plc0Sr).toHaveTextContent('L2_RXNE[0]=0');
+    expect(plc0Sr.querySelector('.cc-mmio-bit.is-active')).not.toBeNull();
+
+    expect(screen.getByTestId('mmio-reg-PLC0_TCP_CMD')).toHaveTextContent('CMD[31:0]=1');
+    expect(screen.getByTestId('mmio-reg-PLC0_TCP_PEER_IP0')).toHaveTextContent('0xfe800000');
+    expect(screen.getByTestId('mmio-reg-PLC0_TCP_PEER_IP3')).toHaveTextContent('0xfe151182');
+    const portCard = screen.getByTestId('mmio-reg-PLC0_TCP_PEER_PORT');
+    expect(portCard).toHaveTextContent('0x00003b0e');
+    expect(portCard).toHaveTextContent('PORT[15:0]=15118');
+    expect(portCard.querySelector('.cc-mmio-bit.is-active')).not.toBeNull();
+    expect(screen.getByTestId('mmio-reg-PLC0_TCP_TX_LEN')).toHaveTextContent('TX_LEN[15:0]=64');
+    expect(screen.getByTestId('mmio-reg-PLC0_TCP_RX_LEN')).toHaveTextContent('RX_LEN[15:0]=48');
+    expect(screen.getByTestId('mmio-reg-PLC0_TCP_RX_FIFO')).toBeInTheDocument();
   });
 });

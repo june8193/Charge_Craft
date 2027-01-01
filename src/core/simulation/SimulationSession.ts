@@ -17,7 +17,10 @@ import {
   SRAM_BASE,
   SRAM_END,
 } from './MemoryMap';
-import { MMIO_REGISTER_INDEX } from './MmioRegisterCatalog';
+import {
+  createMmioRegisterBlock,
+  MMIO_REGISTER_INDEX,
+} from './MmioRegisterCatalog';
 import {
   OscilloscopeDecimator,
   packPinMask,
@@ -267,6 +270,7 @@ export interface SimulationSnapshot {
   plc0Nid0?: number;
   plc0TcpPeerIp?: readonly number[];
   plc0TcpPeerPort?: number;
+  mmioRegisters: Uint32Array;
   cpVoltageMv: number;
   evCpVoltageMv?: number;
   ppVoltageMv: number;
@@ -293,6 +297,92 @@ export interface SimulationSnapshot {
   seccV2gState?: SeccV2gState;
   hardFault: HardFaultInfo | null;
   watchVariables: WatchVariableEntry[];
+}
+
+function mmioBlockToSnapshotFields(mmio: Uint32Array) {
+  return {
+    sysRstSr: mmio[MMIO_REGISTER_INDEX.SYS_RST_SR]!,
+    sysCycleLo: mmio[MMIO_REGISTER_INDEX.SYS_CYCLE_LO]!,
+    sysCycleHi: mmio[MMIO_REGISTER_INDEX.SYS_CYCLE_HI]!,
+    gpioDir: mmio[MMIO_REGISTER_INDEX.GPIO_DIR]!,
+    gpioOut: mmio[MMIO_REGISTER_INDEX.GPIO_OUT]!,
+    gpioIn: mmio[MMIO_REGISTER_INDEX.GPIO_IN]!,
+    uart0Sr: mmio[MMIO_REGISTER_INDEX.UART0_SR]!,
+    adc0Cr: mmio[MMIO_REGISTER_INDEX.ADC0_CR]!,
+    adc0Sr: mmio[MMIO_REGISTER_INDEX.ADC0_SR]!,
+    adc0Dr: mmio[MMIO_REGISTER_INDEX.ADC0_DR]!,
+    irqCtrlIer: mmio[MMIO_REGISTER_INDEX.IRQ_CTRL_IER]!,
+    irqCtrlIpr: mmio[MMIO_REGISTER_INDEX.IRQ_CTRL_IPR]!,
+    irqCtrlPrio0: mmio[MMIO_REGISTER_INDEX.IRQ_CTRL_PRIO0]!,
+    irqCtrlGie: mmio[MMIO_REGISTER_INDEX.IRQ_CTRL_GIE]!,
+    tim0Cr: mmio[MMIO_REGISTER_INDEX.TIM0_CR]!,
+    tim0Psc: mmio[MMIO_REGISTER_INDEX.TIM0_PSC]!,
+    tim0Arr: mmio[MMIO_REGISTER_INDEX.TIM0_ARR]!,
+    tim0Ccr: mmio[MMIO_REGISTER_INDEX.TIM0_CCR]!,
+    tim0Sr: mmio[MMIO_REGISTER_INDEX.TIM0_SR]!,
+    tim0Ier: mmio[MMIO_REGISTER_INDEX.TIM0_IER]!,
+    tim0Cnt: mmio[MMIO_REGISTER_INDEX.TIM0_CNT]!,
+    tim0IcPeriod: mmio[MMIO_REGISTER_INDEX.TIM0_IC_PERIOD]!,
+    tim0IcHigh: mmio[MMIO_REGISTER_INDEX.TIM0_IC_HIGH]!,
+    tim0IcSr: mmio[MMIO_REGISTER_INDEX.TIM0_IC_SR]!,
+    extiCr: mmio[MMIO_REGISTER_INDEX.EXTI_CR]!,
+    extiSr: mmio[MMIO_REGISTER_INDEX.EXTI_SR]!,
+    extiIer: mmio[MMIO_REGISTER_INDEX.EXTI_IER]!,
+    wdtPr: mmio[MMIO_REGISTER_INDEX.WDT_PR]!,
+    wdtRlr: mmio[MMIO_REGISTER_INDEX.WDT_RLR]!,
+    wdtSr: mmio[MMIO_REGISTER_INDEX.WDT_SR]!,
+    can0Cr: mmio[MMIO_REGISTER_INDEX.CAN0_CR]!,
+    can0Sr: mmio[MMIO_REGISTER_INDEX.CAN0_SR]!,
+    can0Ier: mmio[MMIO_REGISTER_INDEX.CAN0_IER]!,
+    can0Isr: mmio[MMIO_REGISTER_INDEX.CAN0_ISR]!,
+    can0Btim: mmio[MMIO_REGISTER_INDEX.CAN0_BTIM]!,
+    can0Filt0Id: mmio[MMIO_REGISTER_INDEX.CAN0_FILT0_ID]!,
+    can0Filt0Mask: mmio[MMIO_REGISTER_INDEX.CAN0_FILT0_MASK]!,
+    can0TxId: mmio[MMIO_REGISTER_INDEX.CAN0_TX_ID]!,
+    can0TxDlc: mmio[MMIO_REGISTER_INDEX.CAN0_TX_DLC]!,
+    can0RxId: mmio[MMIO_REGISTER_INDEX.CAN0_RX_ID]!,
+    can0RxDlc: mmio[MMIO_REGISTER_INDEX.CAN0_RX_DLC]!,
+    plc0Cr: mmio[MMIO_REGISTER_INDEX.PLC0_CR]!,
+    plc0Sr: mmio[MMIO_REGISTER_INDEX.PLC0_SR]!,
+    plc0Ier: mmio[MMIO_REGISTER_INDEX.PLC0_IER]!,
+    plc0Isr: mmio[MMIO_REGISTER_INDEX.PLC0_ISR]!,
+    plc0MacLo: mmio[MMIO_REGISTER_INDEX.PLC0_MAC_LO]!,
+    plc0MacHi: mmio[MMIO_REGISTER_INDEX.PLC0_MAC_HI]!,
+    plc0TxLen: mmio[MMIO_REGISTER_INDEX.PLC0_TX_LEN]!,
+    plc0RxLen: mmio[MMIO_REGISTER_INDEX.PLC0_RX_LEN]!,
+    plc0Nmk0: mmio[MMIO_REGISTER_INDEX.PLC0_NMK0]!,
+    plc0Nid0: mmio[MMIO_REGISTER_INDEX.PLC0_NID0]!,
+    plc0TcpPeerIp: [
+      mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP0]!,
+      mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP1]!,
+      mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP2]!,
+      mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP3]!,
+    ],
+    plc0TcpPeerPort: mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_PORT]!,
+    mmioRegisters: mmio,
+  };
+}
+
+export function createInitialSimulationSnapshot(): SimulationSnapshot {
+  const mmio = createMmioRegisterBlock();
+  return {
+    status: 'idle',
+    cycleCount: 0,
+    elapsedMs: 0,
+    pc: 0,
+    location: null,
+    ...mmioBlockToSnapshotFields(mmio),
+    cpVoltageMv: DEFAULT_CP_VOLTAGE_MV,
+    ppVoltageMv: DEFAULT_PP_VOLTAGE_MV,
+    contactorCoilOn: false,
+    statusLedOn: false,
+    faultLedOn: false,
+    auxInputOn: false,
+    diodeShort: false,
+    cpGlitchActive: false,
+    hardFault: null,
+    watchVariables: [],
+  };
 }
 
 export interface VerifyReportRegisters {
@@ -755,64 +845,7 @@ export class SimulationSession {
       elapsedMs: entry.cycleCount / CYCLES_PER_MS,
       pc: entry.pc,
       location: this.loadedElf ? resolveAddressToLocation(this.lineTable, entry.pc) : null,
-      sysRstSr: mmio[MMIO_REGISTER_INDEX.SYS_RST_SR]!,
-      sysCycleLo: mmio[MMIO_REGISTER_INDEX.SYS_CYCLE_LO]!,
-      sysCycleHi: mmio[MMIO_REGISTER_INDEX.SYS_CYCLE_HI]!,
-      gpioDir: mmio[MMIO_REGISTER_INDEX.GPIO_DIR]!,
-      gpioOut: mmio[MMIO_REGISTER_INDEX.GPIO_OUT]!,
-      gpioIn: mmio[MMIO_REGISTER_INDEX.GPIO_IN]!,
-      uart0Sr: mmio[MMIO_REGISTER_INDEX.UART0_SR]!,
-      adc0Cr: mmio[MMIO_REGISTER_INDEX.ADC0_CR]!,
-      adc0Sr: mmio[MMIO_REGISTER_INDEX.ADC0_SR]!,
-      adc0Dr: mmio[MMIO_REGISTER_INDEX.ADC0_DR]!,
-      irqCtrlIer: mmio[MMIO_REGISTER_INDEX.IRQ_CTRL_IER]!,
-      irqCtrlIpr: mmio[MMIO_REGISTER_INDEX.IRQ_CTRL_IPR]!,
-      irqCtrlPrio0: mmio[MMIO_REGISTER_INDEX.IRQ_CTRL_PRIO0]!,
-      irqCtrlGie: mmio[MMIO_REGISTER_INDEX.IRQ_CTRL_GIE]!,
-      tim0Cr: mmio[MMIO_REGISTER_INDEX.TIM0_CR]!,
-      tim0Psc: mmio[MMIO_REGISTER_INDEX.TIM0_PSC]!,
-      tim0Arr: mmio[MMIO_REGISTER_INDEX.TIM0_ARR]!,
-      tim0Ccr: mmio[MMIO_REGISTER_INDEX.TIM0_CCR]!,
-      tim0Sr: mmio[MMIO_REGISTER_INDEX.TIM0_SR]!,
-      tim0Ier: mmio[MMIO_REGISTER_INDEX.TIM0_IER]!,
-      tim0Cnt: mmio[MMIO_REGISTER_INDEX.TIM0_CNT]!,
-      tim0IcPeriod: mmio[MMIO_REGISTER_INDEX.TIM0_IC_PERIOD]!,
-      tim0IcHigh: mmio[MMIO_REGISTER_INDEX.TIM0_IC_HIGH]!,
-      tim0IcSr: mmio[MMIO_REGISTER_INDEX.TIM0_IC_SR]!,
-      extiCr: mmio[MMIO_REGISTER_INDEX.EXTI_CR]!,
-      extiSr: mmio[MMIO_REGISTER_INDEX.EXTI_SR]!,
-      extiIer: mmio[MMIO_REGISTER_INDEX.EXTI_IER]!,
-      wdtPr: mmio[MMIO_REGISTER_INDEX.WDT_PR]!,
-      wdtRlr: mmio[MMIO_REGISTER_INDEX.WDT_RLR]!,
-      wdtSr: mmio[MMIO_REGISTER_INDEX.WDT_SR]!,
-      can0Cr: mmio[MMIO_REGISTER_INDEX.CAN0_CR]!,
-      can0Sr: mmio[MMIO_REGISTER_INDEX.CAN0_SR]!,
-      can0Ier: mmio[MMIO_REGISTER_INDEX.CAN0_IER]!,
-      can0Isr: mmio[MMIO_REGISTER_INDEX.CAN0_ISR]!,
-      can0Btim: mmio[MMIO_REGISTER_INDEX.CAN0_BTIM]!,
-      can0Filt0Id: mmio[MMIO_REGISTER_INDEX.CAN0_FILT0_ID]!,
-      can0Filt0Mask: mmio[MMIO_REGISTER_INDEX.CAN0_FILT0_MASK]!,
-      can0TxId: mmio[MMIO_REGISTER_INDEX.CAN0_TX_ID]!,
-      can0TxDlc: mmio[MMIO_REGISTER_INDEX.CAN0_TX_DLC]!,
-      can0RxId: mmio[MMIO_REGISTER_INDEX.CAN0_RX_ID]!,
-      can0RxDlc: mmio[MMIO_REGISTER_INDEX.CAN0_RX_DLC]!,
-      plc0Cr: mmio[MMIO_REGISTER_INDEX.PLC0_CR]!,
-      plc0Sr: mmio[MMIO_REGISTER_INDEX.PLC0_SR]!,
-      plc0Ier: mmio[MMIO_REGISTER_INDEX.PLC0_IER]!,
-      plc0Isr: mmio[MMIO_REGISTER_INDEX.PLC0_ISR]!,
-      plc0MacLo: mmio[MMIO_REGISTER_INDEX.PLC0_MAC_LO]!,
-      plc0MacHi: mmio[MMIO_REGISTER_INDEX.PLC0_MAC_HI]!,
-      plc0TxLen: mmio[MMIO_REGISTER_INDEX.PLC0_TX_LEN]!,
-      plc0RxLen: mmio[MMIO_REGISTER_INDEX.PLC0_RX_LEN]!,
-      plc0Nmk0: mmio[MMIO_REGISTER_INDEX.PLC0_NMK0]!,
-      plc0Nid0: mmio[MMIO_REGISTER_INDEX.PLC0_NID0]!,
-      plc0TcpPeerIp: [
-        mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP0]!,
-        mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP1]!,
-        mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP2]!,
-        mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP3]!,
-      ],
-      plc0TcpPeerPort: mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_PORT]!,
+      ...mmioBlockToSnapshotFields(mmio),
       cpVoltageMv: entry.cpVoltageMv,
       evCpVoltageMv: entry.evCpVoltageMv,
       ppVoltageMv: entry.ppVoltageMv,
@@ -1214,16 +1247,8 @@ export class SimulationSession {
   getSnapshot(): SimulationSnapshot {
     const plantState = this.plant.getState();
     const { pins } = plantState;
-    const gpio = this.peripherals.getGpioRegisters();
-    const sys = this.peripherals.getSysRegisters();
-    const uart0 = this.peripherals.getUart0Registers();
-    const adc0 = this.peripherals.getAdc0Registers();
-    const irqCtrl = this.peripherals.getIrqCtrlRegisters();
-    const can0 = this.peripherals.getCan0Registers();
-    const plc0 = this.peripherals.getPlc0Registers();
-    const tim0 = this.peripherals.getTim0Registers();
-    const exti = this.peripherals.getExtiRegisters();
-    const wdt = this.peripherals.getWdtRegisters();
+    const mmio = createMmioRegisterBlock();
+    this.peripherals.writeMmioSnapshot(mmio);
     const pc = this.core.pc >>> 0;
     const location = this.loadedElf ? resolveAddressToLocation(this.lineTable, pc) : null;
     const watchVariables =
@@ -1234,59 +1259,7 @@ export class SimulationSession {
       elapsedMs: this.core.cycleCount / CYCLES_PER_MS,
       pc,
       location,
-      sysRstSr: sys.rstSr,
-      sysCycleLo: sys.cycleLo,
-      sysCycleHi: sys.cycleHi,
-      gpioDir: gpio.dir,
-      gpioOut: gpio.out,
-      gpioIn: gpio.in,
-      uart0Sr: uart0.sr,
-      adc0Cr: adc0.cr,
-      adc0Sr: adc0.sr,
-      adc0Dr: adc0.dr,
-      irqCtrlIer: irqCtrl.ier,
-      irqCtrlIpr: irqCtrl.ipr,
-      irqCtrlPrio0: irqCtrl.prio0,
-      irqCtrlGie: irqCtrl.gie,
-      tim0Cr: tim0.cr,
-      tim0Psc: tim0.psc,
-      tim0Arr: tim0.arr,
-      tim0Ccr: tim0.ccr,
-      tim0Sr: tim0.sr,
-      tim0Ier: tim0.ier,
-      tim0Cnt: tim0.cnt,
-      tim0IcPeriod: tim0.icPeriod,
-      tim0IcHigh: tim0.icHigh,
-      tim0IcSr: tim0.icSr,
-      extiCr: exti.cr,
-      extiSr: exti.sr,
-      extiIer: exti.ier,
-      wdtPr: wdt.pr,
-      wdtRlr: wdt.rlr,
-      wdtSr: wdt.sr,
-      can0Cr: can0.cr,
-      can0Sr: can0.sr,
-      can0Ier: can0.ier,
-      can0Isr: can0.isr,
-      can0Btim: can0.btim,
-      can0Filt0Id: can0.filt0Id,
-      can0Filt0Mask: can0.filt0Mask,
-      can0TxId: can0.txId,
-      can0TxDlc: can0.txDlc,
-      can0RxId: can0.rxId,
-      can0RxDlc: can0.rxDlc,
-      plc0Cr: plc0.cr,
-      plc0Sr: plc0.sr,
-      plc0Ier: plc0.ier,
-      plc0Isr: plc0.isr,
-      plc0MacLo: plc0.macLo,
-      plc0MacHi: plc0.macHi,
-      plc0TxLen: plc0.txLen,
-      plc0RxLen: plc0.rxLen,
-      plc0Nmk0: plc0.nmk0,
-      plc0Nid0: plc0.nid0,
-      plc0TcpPeerIp: plc0.tcpPeerIp,
-      plc0TcpPeerPort: plc0.tcpPeerPort,
+      ...mmioBlockToSnapshotFields(mmio),
       cpVoltageMv: plantState.cpVoltageMv,
       evCpVoltageMv: plantState.evCpVoltageMv,
       ppVoltageMv: plantState.ppVoltageMv,

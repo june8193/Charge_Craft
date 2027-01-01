@@ -11,6 +11,10 @@ import {
   IRQ_NUM_TIM0,
 } from '../../src/core/simulation/MemoryMap';
 import { buildLiveMmioRegisterMap } from '../../src/core/simulation/MmioBitfields';
+import {
+  createMmioRegisterBlock,
+  MMIO_REGISTER_INDEX,
+} from '../../src/core/simulation/MmioRegisterCatalog';
 import { PeripheralBus } from '../../src/core/simulation/Peripherals';
 import { Rv32imCore } from '../../src/core/simulation/Rv32imCore';
 import { SimulationSession } from '../../src/core/simulation/SimulationSession';
@@ -65,12 +69,14 @@ describe('IRQ_CTRL Peripheral & Priority Evaluation', () => {
     expect(bus.getHighestPendingIrq(null)).toEqual({ irq: IRQ_NUM_TIM0, priority: 3 });
 
     // Snapshot & MmioBitfields mapping
+    const irqMmio = createMmioRegisterBlock();
+    irqMmio[MMIO_REGISTER_INDEX.IRQ_CTRL_IER] = 0x03;
+    irqMmio[MMIO_REGISTER_INDEX.IRQ_CTRL_IPR] = 0x01;
+    irqMmio[MMIO_REGISTER_INDEX.IRQ_CTRL_PRIO0] = 0x12;
+    irqMmio[MMIO_REGISTER_INDEX.IRQ_CTRL_GIE] = 0x01;
     const snap = {
       ...new SimulationSession().getSnapshot(),
-      irqCtrlIer: 0x03,
-      irqCtrlIpr: 0x01,
-      irqCtrlPrio0: 0x12,
-      irqCtrlGie: 0x01,
+      mmioRegisters: irqMmio,
     };
     const regMap = buildLiveMmioRegisterMap(snap);
     expect(regMap['0x4000_4000']).toBe(0x03);
