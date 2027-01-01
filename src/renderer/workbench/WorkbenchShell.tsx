@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { WorkbenchIcon } from './WorkbenchIcons';
-import type { BuildSuccessResult } from '../../core/build/BuildEngine';
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
-import type { MemoryUsageSummary } from '../../core/build/ElfParser';
 import {
   CurriculumRegistry,
   DEFAULT_STAGE_ID,
@@ -12,8 +10,6 @@ import {
 } from '../../core/curriculum/CurriculumRegistry';
 import {
   createInitialSimulationSnapshot,
-  type CanFrameLogEntry,
-  type PlcFrameLogEntry,
   type SimulationSnapshot,
 } from '../../core/simulation/SimulationSession';
 import {
@@ -44,10 +40,6 @@ import {
 } from '../../core/persistence/DockedWorkbenchLayout';
 import { WorkspaceCampaignSession } from '../../core/session/WorkspaceCampaignSession';
 import { downloadZipBlob } from './zipDownload';
-import {
-  unpackAnalogScopeBuffer,
-  unpackScopeBuffer,
-} from '../../core/simulation/OscilloscopeTrace';
 import { isPublicSystemHeaderPath } from '../../core/starter/systemOverlay';
 import {
   formatAuxiliaryResourceKey,
@@ -62,7 +54,7 @@ import { PaneWorkspace } from './PaneWorkspace';
 import { useCWorkspaceIntelligence } from './useCWorkspaceIntelligence';
 import { DiagnosticsDrawer, type DrawerTab } from './DiagnosticsDrawer';
 import { DebugWatchPanel } from './DebugWatchPanel';
-import { OscilloscopePanel, type ScopeWaveformFrame } from './OscilloscopePanel';
+import { OscilloscopePanel } from './OscilloscopePanel';
 import { ResizeSash } from './ResizeSash';
 import { getViewportSize } from './viewport';
 import { ExplorerSidebar } from './ExplorerSidebar';
@@ -130,23 +122,11 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const registry = useMemo(() => new CurriculumRegistry(), []);
   const playableStageIds = useMemo(() => new Set(registry.getPlayableStageIds()), [registry]);
 
-  const [isBuilding, setIsBuilding] = useState(false);
-  const [memoryUsage, setMemoryUsage] = useState<MemoryUsageSummary | null>(null);
-  const [rawLog, setRawLog] = useState('');
-  const [preprocessedSource, setPreprocessedSource] = useState<string | null>(null);
-  const [lastBuildSuccess, setLastBuildSuccess] = useState<BuildSuccessResult | null>(null);
   const [jumpToLocation, setJumpToLocation] = useState<EditorJumpLocation | null>(null);
   const [searchFocusSeq, setSearchFocusSeq] = useState(0);
-  const [simSnapshot, setSimSnapshot] = useState<SimulationSnapshot>(INITIAL_SIM_SNAPSHOT);
-  const [cursorSnapshot, setCursorSnapshot] = useState<SimulationSnapshot | null>(null);
-  const [scopeFrames, setScopeFrames] = useState<ScopeWaveformFrame[]>([]);
   const [isScopePoppedOut, setIsScopePoppedOut] = useState(false);
   const [openAuxCount, setOpenAuxCount] = useState(0);
   const poppedOutTabsRef = useRef<Map<string, { paneId: EditorPaneId; tab: EditorTabKind }>>(new Map());
-  const [uartLog, setUartLog] = useState('');
-  const [canFrames, setCanFrames] = useState<CanFrameLogEntry[]>([]);
-  const [plcFrames, setPlcFrames] = useState<PlcFrameLogEntry[]>([]);
-  const [simSpeed, setSimSpeed] = useState(1);
   const [appVersion, setAppVersion] = useState('');
   const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus>({ state: 'idle' });
   const [isUpdateBannerDismissed, setIsUpdateBannerDismissed] = useState(false);
@@ -170,16 +150,12 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       persistence: bridge,
       build: {
         buildProject: (files, stageId, config) => bridge.buildProject(files, stageId, config),
-        buildVerify: async (files, stageId, config, options) => {
-          const res = await bridge.buildVerify(files, stageId, config, options);
-          setRawLog(res.rawLog);
-          return res;
-        },
+        buildVerify: (files, stageId, config, options) =>
+          bridge.buildVerify(files, stageId, config, options),
         onBuildVerifyProgress: (listener) => bridge.onBuildVerifyProgress(listener),
       },
       simulation: simClientRef.current,
       getViewport: getViewportSize,
-      onVerifyScenarioSnapshot: (snap) => setSimSnapshot(snap),
     });
   }
   const session = sessionRef.current;
@@ -203,9 +179,22 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     buildConfig,
     breakpoints,
     dirtyPaths,
+    isBuilding,
+    memoryUsage,
+    rawLog,
+    preprocessedSource,
+    lastBuildSuccess,
     isVerifying,
     diagnostics,
     verifyFeedback,
+    simSnapshot,
+    cursorSnapshot,
+    scopeFrames,
+    uartLog,
+    canFrames,
+    plcFrames,
+    simSpeed,
+    editorJumpRequest,
   } = sessionSnapshot;
 
   const stageCapabilities = useMemo(
@@ -227,7 +216,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     }
   }, [layout?.activeMode]);
 
-  const lastFaultCycleRef = useRef<number | null>(null);
   const sidebarStartWidthRef = useRef<Record<'left' | 'right', number>>({
     left: LEFT_SIDEBAR_DEFAULT_WIDTH,
     right: RIGHT_SIDEBAR_DEFAULT_WIDTH,
@@ -238,43 +226,22 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     return () => {
       session.dispose();
       sessionRef.current = null;
+      simClientRef.current?.dispose();
+      simClientRef.current = null;
     };
   }, [session]);
 
-  const resetSimulationTelemetry = useCallback(() => {
-    lastFaultCycleRef.current = null;
-    setCursorSnapshot(null);
-    setScopeFrames([]);
-    setUartLog('');
-    setCanFrames([]);
-    setPlcFrames([]);
-  }, []);
-
-  const resetSimulationSession = useCallback(() => {
-    resetSimulationTelemetry();
-    setSimSnapshot(INITIAL_SIM_SNAPSHOT);
-    simClientRef.current?.reset();
-  }, [resetSimulationTelemetry]);
-
-  const resetSimulationAndFeedbackState = useCallback(() => {
-    resetSimulationSession();
-    session.invalidateVerifyRun({ clearFeedback: true });
-    setStageGoalDialogState(INITIAL_STAGE_GOAL_DIALOG_STATE);
-  }, [resetSimulationSession, session]);
-
-  const resetTransientUiState = useCallback(() => {
-    setIsBuilding(false);
-    setMemoryUsage(null);
-    setRawLog('');
-    setPreprocessedSource(null);
-    setLastBuildSuccess(null);
+  const clearLocalUiState = useCallback(() => {
     setJumpToLocation(null);
-    setSimSpeed(1);
-    simClientRef.current?.setBreakpoints([]);
+    setStageGoalDialogState(INITIAL_STAGE_GOAL_DIALOG_STATE);
     resetNavigationStateRef.current();
     cursorLocationsRef.current.clear();
-    resetSimulationAndFeedbackState();
-  }, [resetSimulationAndFeedbackState]);
+  }, []);
+
+  const resetTransientUiState = useCallback(() => {
+    session.resetSessionRuntime();
+    clearLocalUiState();
+  }, [clearLocalUiState, session]);
 
   const handleRenameActiveSave = useCallback(
     (name: string) => {
@@ -400,90 +367,17 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   );
 
   useEffect(() => {
-    const client = simClientRef.current!;
-    const unsubscribe = client.subscribe((snapshot, delta) => {
-      setSimSnapshot(snapshot);
-      if (delta.uartTxText) {
-        setUartLog((prev) => prev + delta.uartTxText);
-      }
-      if (delta.canFrames && delta.canFrames.length > 0) {
-        setCanFrames((prev) => [...prev, ...delta.canFrames!].slice(-512));
-      }
-      if (delta.plcFrames && delta.plcFrames.length > 0) {
-        setPlcFrames((prev) => [...prev, ...delta.plcFrames!].slice(-512));
-      }
-      if (delta.scopeBuffer.byteLength > 0) {
-        const unpacked = unpackScopeBuffer(delta.scopeBuffer);
-        const analog =
-          delta.analogScopeBuffer.byteLength > 0
-            ? unpackAnalogScopeBuffer(delta.analogScopeBuffer)
-            : null;
-        if (unpacked.bucketCount > 0) {
-          setScopeFrames((prev) => {
-            const next = [
-              ...prev,
-              {
-                startCycle: delta.scopeFrameStartCycle,
-                endCycle: delta.scopeFrameEndCycle,
-                bucketCount: unpacked.bucketCount,
-                minMasks: unpacked.minMasks,
-                maxMasks: unpacked.maxMasks,
-                cpMinMv: analog?.cpMinMv,
-                cpMaxMv: analog?.cpMaxMv,
-                ppMinMv: analog?.ppMinMv,
-                ppMaxMv: analog?.ppMaxMv,
-              },
-            ];
-            return next.length > 240 ? next.slice(next.length - 240) : next;
-          });
-        }
-      }
-      if (snapshot.status === 'paused' && snapshot.cycleCount > 0) {
-        session.updateLayout((prev) => ({
-          ...prev,
-          bottomPanel: {
-            ...prev.bottomPanel,
-            isOpen: true,
-            activeTab: prev.bottomPanel.activeTab === 'diag' ? 'watch' : prev.bottomPanel.activeTab,
-          },
-        }));
-      }
-      if (snapshot.hardFault && lastFaultCycleRef.current !== snapshot.cycleCount) {
-        lastFaultCycleRef.current = snapshot.cycleCount;
-        const fault = snapshot.hardFault;
-        const faultDiag: BuildDiagnostic = {
-          stage: 'runtime',
-          stageLabel: 'HardFault',
-          severity: 'error',
-          message: fault.reason,
-          explanation: `PC=0x${fault.pc.toString(16).padStart(8, '0')}, 접근 주소=0x${fault.faultAddress.toString(16).padStart(8, '0')}`,
-          file: fault.file,
-          line: fault.line,
-          column: fault.column,
-          manualSectionId: 'mcu-memory-map',
-        };
-        session.setDiagnostics([faultDiag]);
-        openBottomTab('diag');
-        if (fault.line) {
-          setJumpToLocation((prev) => ({
-            line: fault.line!,
-            column: fault.column,
-            seq: (prev?.seq ?? 0) + 1,
-          }));
-        }
-      }
-    });
-
-    const unsubCursor = client.subscribeSnapshotCursor((snap) => {
-      setCursorSnapshot(snap);
-    });
-
-    return () => {
-      unsubscribe();
-      unsubCursor();
-      client.dispose();
-    };
-  }, [openBottomTab, session]);
+    if (!editorJumpRequest) {
+      return;
+    }
+    setJumpToLocation((prev) => ({
+      line: editorJumpRequest.line,
+      column: editorJumpRequest.column,
+      ...(editorJumpRequest.file ? { filePath: editorJumpRequest.file } : {}),
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+    session.consumeEditorJumpRequest(editorJumpRequest.seq);
+  }, [editorJumpRequest, session]);
 
   useEffect(() => {
     let active = true;
@@ -493,7 +387,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       }
       const isStage01Cleared = loaded.stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared';
       setSpotlightState(createInitialSpotlightState(loaded.activeStageId, isStage01Cleared));
-      simClientRef.current?.applyStagePreset(loaded.activeStageId, loaded.stageProgress);
       void refreshSaveList();
     });
 
@@ -618,120 +511,62 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   );
 
   const handleBuild = useCallback(async (): Promise<boolean> => {
-    setIsBuilding(true);
-    try {
-      const result = await session.buildActiveStage();
-      setRawLog(result.rawLog);
-      if (result.ok) {
-        setLastBuildSuccess(result);
-        setMemoryUsage(result.elf.memoryUsage);
-        setPreprocessedSource(result.preprocessedSource);
-        const buildWarnings = result.diagnostics ?? [];
-        session.updateLayout((prev) =>
-          buildWarnings.length === 0 &&
-          prev.bottomPanel.activeTab === 'diag' &&
-          !prev.bottomPanel.isSplitWatchOpen
-            ? { ...prev, bottomPanel: { ...prev.bottomPanel, isOpen: false } }
-            : prev,
-        );
-        resetSimulationTelemetry();
-        simClientRef.current?.loadElf(result.elf);
-        const snap = session.getSnapshot();
-        simClientRef.current?.applyStagePreset(snap.activeStageId, snap.stageProgress);
-        simClientRef.current?.setBreakpoints([...snap.breakpoints]);
-        return true;
-      }
-      setLastBuildSuccess(null);
-      setMemoryUsage(null);
-      setPreprocessedSource(null);
-      openBottomTab('diag');
-      return false;
-    } finally {
-      setIsBuilding(false);
-    }
-  }, [openBottomTab, session]);
+    const result = await session.buildActiveStage();
+    return result.ok;
+  }, [session]);
 
   const handleSandboxRun = useCallback(async () => {
-    setCursorSnapshot(null);
-    if (session.getSnapshot().elfDirty || simSnapshot.status === 'idle') {
-      const built = await handleBuild();
-      if (!built) {
-        return;
-      }
-    } else if (simSnapshot.status === 'fault' || simSnapshot.status === 'halted') {
-      resetSimulationTelemetry();
-      simClientRef.current?.reset();
-    }
-    simClientRef.current?.run();
-    if (session.getSnapshot().activeStageId === SPOTLIGHT_STAGE_ID) {
+    const started = await session.runSandbox();
+    if (started && session.getSnapshot().activeStageId === SPOTLIGHT_STAGE_ID) {
       setSpotlightState((prev) => advanceSpotlightStep(prev, 'run-sandbox'));
     }
-  }, [handleBuild, session, simSnapshot.status]);
+  }, [session]);
 
   const handleSandboxPause = useCallback(() => {
-    simClientRef.current?.pause();
-  }, []);
+    session.pauseSandbox();
+  }, [session]);
 
   const handleSandboxReset = useCallback(() => {
-    session.invalidateVerifyRun();
-    resetSimulationTelemetry();
-    simClientRef.current?.reset();
-  }, [resetSimulationTelemetry, session]);
+    session.resetSandbox();
+  }, [session]);
 
   const handleVerify = useCallback(async () => {
     setStageGoalDialogState((prev) => closeStageGoalDialog(prev));
-    setCursorSnapshot(null);
-    setScopeFrames([]);
-    lastFaultCycleRef.current = null;
     const outcome = await session.verifyActiveStage();
-    if (outcome?.status === 'build_error') {
-      openBottomTab('diag');
-    } else if (outcome?.status === 'failed' && outcome.result.failureDiagnostic) {
-      openBottomTab('diag');
-      if (outcome.result.failureDiagnostic.line) {
-        setJumpToLocation((prev) => ({
-          line: outcome.result.failureDiagnostic!.line!,
-          column: outcome.result.failureDiagnostic!.column,
-          seq: (prev?.seq ?? 0) + 1,
-        }));
-      }
-    } else if (outcome?.status === 'passed' && outcome.result.stageId === SPOTLIGHT_STAGE_ID) {
+    if (outcome?.status === 'passed' && outcome.result.stageId === SPOTLIGHT_STAGE_ID) {
       setSpotlightState((prev) => completeSpotlightTour(prev));
     }
-  }, [openBottomTab, session]);
+  }, [session]);
 
-  const handleChangeSpeed = useCallback((nextSpeed: number) => {
-    setSimSpeed(nextSpeed);
-    simClientRef.current?.setSpeed(nextSpeed);
-  }, []);
+  const handleChangeSpeed = useCallback(
+    (nextSpeed: number) => {
+      session.setSimulationSpeed(nextSpeed);
+    },
+    [session],
+  );
 
   const handleToggleBreakpoint = useCallback(
     (targetPath: string, line: number) => {
       session.toggleBreakpoint(targetPath, line);
-      simClientRef.current?.setBreakpoints([...session.getSnapshot().breakpoints]);
     },
     [session],
   );
 
   const handleDebugContinue = useCallback(() => {
-    setCursorSnapshot(null);
-    simClientRef.current?.run();
-  }, []);
+    session.debugContinue();
+  }, [session]);
 
   const handleDebugStepOver = useCallback(() => {
-    setCursorSnapshot(null);
-    simClientRef.current?.stepOver();
-  }, []);
+    session.debugStepOver();
+  }, [session]);
 
   const handleDebugStepInto = useCallback(() => {
-    setCursorSnapshot(null);
-    simClientRef.current?.stepInto();
-  }, []);
+    session.debugStepInto();
+  }, [session]);
 
   const handleDebugStepInstruction = useCallback(() => {
-    setCursorSnapshot(null);
-    simClientRef.current?.stepInstruction();
-  }, []);
+    session.debugStepInstruction();
+  }, [session]);
 
   const displayedSnapshot = cursorSnapshot ?? simSnapshot;
 
@@ -802,7 +637,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       } else if (cmd.type === 'toggle-breakpoint') {
         handleToggleBreakpoint(cmd.filePath, cmd.line);
       } else if (cmd.type === 'select-snapshot-cycle') {
-        simClientRef.current?.querySnapshotAtCycle(cmd.cycle);
+        session.querySnapshotAtCycle(cmd.cycle);
       } else if (cmd.type === 'open-manual-section') {
         openManualSection(cmd.manualSectionId);
       } else if (cmd.type === 'navigate-to-location') {
@@ -1045,7 +880,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         return;
       }
       setManualSectionId(nextStage.defaultManualSectionId ?? 'mcu-gpio');
-      simClientRef.current?.applyStagePreset(stageId, session.getSnapshot().stageProgress);
       setSpotlightState(
         createInitialSpotlightState(
           stageId,
@@ -1274,9 +1108,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const enterSaveInTechTree = useCallback(
     async (saveId: string) => {
       await bridge.closeAllAuxiliaryWindows();
-      resetTransientUiState();
+      clearLocalUiState();
       const loaded = await session.loadSave(saveId);
-      simClientRef.current?.applyStagePreset(loaded.activeStageId, loaded.stageProgress);
       session.updateLayout((prev) => ({
         ...prev,
         activeMode: 'tech_tree',
@@ -1291,7 +1124,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       setScreen('workbench');
       return true;
     },
-    [bridge, refreshSaveList, resetTransientUiState, session],
+    [bridge, clearLocalUiState, refreshSaveList, session],
   );
 
   const handleContinueFromHome = useCallback(async () => {
@@ -1308,7 +1141,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const handleStartNewGameFromHome = useCallback(
     async (saveName?: string) => {
-      resetTransientUiState();
+      clearLocalUiState();
       const viewport = getViewportSize();
       await session.createSave({
         ...(saveName ? { name: saveName } : {}),
@@ -1323,7 +1156,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       await refreshSaveList();
       setScreen('workbench');
     },
-    [refreshSaveList, resetTransientUiState, session],
+    [clearLocalUiState, refreshSaveList, session],
   );
 
   const handleLoadSaveFromManager = useCallback(
@@ -1337,7 +1170,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   );
 
   const handleReturnToHome = useCallback(async () => {
-    resetSimulationAndFeedbackState();
+    resetTransientUiState();
 
     const pendingPopped = [...poppedOutTabsRef.current.values()];
     await bridge.closeAllAuxiliaryWindows();
@@ -1360,7 +1193,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     await session.flushPendingSave({ force: true });
     await refreshSaveList();
     setScreen('home');
-  }, [bridge, refreshSaveList, resetSimulationAndFeedbackState, session]);
+  }, [bridge, refreshSaveList, resetTransientUiState, session]);
 
   const titleBarMenus: TitleBarMenu[] = useMemo(() => {
     const helpMenuItems: TitleBarMenu['items'] = [
@@ -1861,22 +1694,20 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                         simStatus={simSnapshot.status}
                         frames={scopeFrames}
                         cursorSnapshot={cursorSnapshot}
-                        onSelectSnapshotCycle={(cycle) =>
-                          simClientRef.current?.querySnapshotAtCycle(cycle)
-                        }
+                        onSelectSnapshotCycle={(cycle) => session.querySnapshotAtCycle(cycle)}
                       />
                     }
                     watchPanelSlot={<DebugWatchPanel snapshot={displayedSnapshot} />}
                     uartMonitorUnlocked={stageCapabilities.uartMonitorUnlocked}
                     uartLog={uartLog}
-                    onClearUartLog={() => setUartLog('')}
+                    onClearUartLog={() => session.clearUartLog()}
                     canMonitorUnlocked={stageCapabilities.canMonitorUnlocked}
                     canFrames={canFrames}
                     vehicleCanState={displayedSnapshot.vehicleCanState}
-                    onClearCanFrames={() => setCanFrames([])}
+                    onClearCanFrames={() => session.clearCanFrames()}
                     plcV2gAnalyzerUnlocked={stageCapabilities.plcV2gAnalyzerUnlocked}
                     plcFrames={plcFrames}
-                    onClearPlcFrames={() => setPlcFrames([])}
+                    onClearPlcFrames={() => session.clearPlcFrames()}
                     onSelectTab={(tab) => openBottomTab(tab)}
                     onToggleSplitWatch={() =>
                       updateLayout((prev) =>
@@ -1932,9 +1763,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                   onCollapse={() =>
                     updateLayout((prev) => toggleRightSidebar(prev, getViewportSize()))
                   }
-                  onApplyStimulus={(patch) =>
-                    simClientRef.current?.applyTestbedStimulus(patch)
-                  }
+                  onApplyStimulus={(patch) => session.applyTestbedStimulus(patch)}
                   verifyFeedback={verifyFeedback}
                   recommendedNextStage={recommendedNextStage}
                   onNavigateToStage={handleSelectStage}
@@ -2001,7 +1830,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                   targetSaveId: mode === 'overwrite' ? (activeSaveId ?? undefined) : undefined,
                   viewport: getViewportSize(),
                 });
-                resetTransientUiState();
+                clearLocalUiState();
                 const loaded = await session.applyImportedSnapshot({
                   ...imported,
                   layout: {

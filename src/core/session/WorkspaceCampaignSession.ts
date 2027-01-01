@@ -1,6 +1,6 @@
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../build/DiagnosticsParser';
-import type { BuildResult } from '../build/BuildEngine';
-import type { ParsedElf } from '../build/ElfParser';
+import type { BuildResult, BuildSuccessResult } from '../build/BuildEngine';
+import type { MemoryUsageSummary, ParsedElf } from '../build/ElfParser';
 import {
   addSourceToBuildConfig,
   applyStageStarterFiles,
@@ -14,6 +14,7 @@ import {
 import {
   CurriculumRegistry,
   DEFAULT_STAGE_ID,
+  getStageCapabilities,
   getStagePolicy,
   resolveStageInitialFilePath,
 } from '../curriculum/CurriculumRegistry';
@@ -23,6 +24,8 @@ import {
   removeFilesFromDockedLayout,
   renameFilesInDockedLayout,
   resetEditorToTab,
+  selectBottomPanelTab,
+  type BottomPanelTab,
   type DockedWorkbenchLayout,
   type ViewportSize,
 } from '../persistence/DockedWorkbenchLayout';
@@ -32,11 +35,28 @@ import {
   type MilestoneSnapshotRecord,
   type StageProgressEntry,
 } from '../persistence/SaveSchema';
-import type { SourceBreakpoint, SimulationSnapshot } from '../simulation/SimulationSession';
+import {
+  unpackAnalogScopeBuffer,
+  unpackScopeBuffer,
+  type ScopeWaveformFrame,
+} from '../simulation/OscilloscopeTrace';
+import type { SimulationFrameDelta } from '../simulation/SimulationProtocol';
+import {
+  createInitialSimulationSnapshot,
+  type CanFrameLogEntry,
+  type PlcFrameLogEntry,
+  type SimulationSnapshot,
+  type SourceBreakpoint,
+} from '../simulation/SimulationSession';
+import type {
+  StageProgressMap,
+  TestbedStimulusPatch,
+} from '../simulation/TestbedStimulus';
 import {
   recheckChapterRegression,
   type VerificationResult,
 } from '../simulation/VerificationRunner';
+import { buildHardFaultDiagnostic } from '../simulation/verificationResults';
 import { SYSTEM_OVERLAY_FILES } from '../starter/systemOverlay';
 import {
   VfsError,
@@ -79,6 +99,13 @@ import {
 } from './verifyFeedbackModel';
 
 export const DEFAULT_SAVE_DEBOUNCE_MS = 150;
+const MAX_SCOPE_FRAMES = 240;
+const MAX_BUS_LOG_FRAMES = 512;
+
+function appendCapped<T>(current: readonly T[], added: readonly T[], max: number): T[] {
+  const merged = [...current, ...added];
+  return merged.length > max ? merged.slice(merged.length - max) : merged;
+}
 
 export interface WorkspacePersistencePort {
   loadWorkspace(viewport: ViewportSize): Promise<WorkspaceSnapshotDto>;
@@ -106,6 +133,31 @@ export interface WorkspaceBuildPort {
 export interface WorkspaceSimulationPort {
   verifyElf(elf: ParsedElf, stageId: string): Promise<VerificationResult>;
   verifyElfBackground(elf: ParsedElf, stageId: string): Promise<VerificationResult>;
+  loadElf?(elf: ParsedElf): void;
+  run?(): void;
+  pause?(): void;
+  reset?(): void;
+  setSpeed?(speed: number): void;
+  applyTestbedStimulus?(patch: TestbedStimulusPatch): void;
+  applyStagePreset?(stageId: string, stageProgress?: StageProgressMap): void;
+  setBreakpoints?(breakpoints: SourceBreakpoint[]): void;
+  stepInstruction?(): void;
+  stepInto?(): void;
+  stepOver?(): void;
+  querySnapshotAtCycle?(cycle: number | null): void;
+  subscribe?(
+    listener: (snapshot: SimulationSnapshot, delta: SimulationFrameDelta) => void,
+  ): () => void;
+  subscribeSnapshotCursor?(
+    listener: (snapshot: SimulationSnapshot | null) => void,
+  ): () => void;
+}
+
+export interface EditorJumpRequest {
+  file?: string | null;
+  line: number;
+  column?: number | null;
+  seq: number;
 }
 
 export type VerifyRunOutcome =
@@ -120,7 +172,6 @@ export interface WorkspaceCampaignSessionOptions {
   overlayFiles?: Record<string, string>;
   getViewport?: () => ViewportSize;
   saveDebounceMs?: number;
-  onVerifyScenarioSnapshot?: (snapshot: SimulationSnapshot) => void;
 }
 
 export interface WorkspaceCampaignSessionSnapshot {
@@ -138,9 +189,22 @@ export interface WorkspaceCampaignSessionSnapshot {
   dirtyPaths: ReadonlySet<string>;
   elfDirty: boolean;
   cachedElf: ParsedElf | null;
+  isBuilding: boolean;
+  memoryUsage: MemoryUsageSummary | null;
+  rawLog: string;
+  preprocessedSource: string | null;
+  lastBuildSuccess: BuildSuccessResult | null;
   isVerifying: boolean;
   diagnostics: readonly BuildDiagnostic[];
   verifyFeedback: VerifyFeedbackState | null;
+  simSnapshot: SimulationSnapshot;
+  cursorSnapshot: SimulationSnapshot | null;
+  scopeFrames: readonly ScopeWaveformFrame[];
+  uartLog: string;
+  canFrames: readonly CanFrameLogEntry[];
+  plcFrames: readonly PlcFrameLogEntry[];
+  simSpeed: number;
+  editorJumpRequest: EditorJumpRequest | null;
 }
 
 export type SessionMutationResult = { ok: true } | { ok: false; error: string };
@@ -158,7 +222,6 @@ export class WorkspaceCampaignSession {
   private readonly overlayFiles: Record<string, string>;
   private readonly getViewport: () => ViewportSize;
   private readonly saveDebounceMs: number;
-  private readonly onVerifyScenarioSnapshot?: (snapshot: SimulationSnapshot) => void;
   private readonly registry = new CurriculumRegistry();
   private readonly listeners = new Set<(snapshot: WorkspaceCampaignSessionSnapshot) => void>();
 
@@ -175,14 +238,33 @@ export class WorkspaceCampaignSession {
   private dirtyPaths = new Set<string>();
   private elfDirty = true;
   private cachedElf: ParsedElf | null = null;
+  private isBuilding = false;
+  private memoryUsage: MemoryUsageSummary | null = null;
+  private rawLog = '';
+  private preprocessedSource: string | null = null;
+  private lastBuildSuccess: BuildSuccessResult | null = null;
   private isVerifying = false;
+  private awaitingVerifyRunSeq: number | null = null;
   private diagnostics: BuildDiagnostic[] = [];
   private verifyFeedback: VerifyFeedbackState | null = null;
+  private simSnapshot: SimulationSnapshot = createInitialSimulationSnapshot();
+  private cursorSnapshot: SimulationSnapshot | null = null;
+  private scopeFrames: ScopeWaveformFrame[] = [];
+  private uartLog = '';
+  private canFrames: CanFrameLogEntry[] = [];
+  private plcFrames: PlcFrameLogEntry[] = [];
+  private simSpeed = 1;
+  private lastFaultCycle: number | null = null;
+  private editorJumpSeq = 0;
+  private editorJumpRequest: EditorJumpRequest | null = null;
+  private suppressTelemetryAndNotify = false;
   private verifyRunSeq = 0;
   private activeVerifyRunId: string | null = null;
   private verifyPlaybackTimers = new Set<ReturnType<typeof setTimeout>>();
   private verifyPlaybackCancelResolvers = new Set<() => void>();
   private unsubscribeBuildVerifyProgress: (() => void) | null = null;
+  private unsubscribeSimFrame: (() => void) | null = null;
+  private unsubscribeSimCursor: (() => void) | null = null;
 
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingPersistPromise: Promise<WorkspaceSnapshotDto | null> = Promise.resolve(null);
@@ -196,7 +278,6 @@ export class WorkspaceCampaignSession {
     this.overlayFiles = options.overlayFiles ?? SYSTEM_OVERLAY_FILES;
     this.getViewport = options.getViewport ?? (() => DEFAULT_FALLBACK_VIEWPORT);
     this.saveDebounceMs = options.saveDebounceMs ?? DEFAULT_SAVE_DEBOUNCE_MS;
-    this.onVerifyScenarioSnapshot = options.onVerifyScenarioSnapshot;
     this.vfs = new WorkspaceVfs({ overlayFiles: this.overlayFiles });
     this.cachedSnapshot = this.buildSnapshot();
     this.unsubscribeBuildVerifyProgress =
@@ -207,6 +288,20 @@ export class WorkspaceCampaignSession {
         const next = advanceVerifyBuildPhase(this.verifyFeedback, event.phase);
         if (next !== this.verifyFeedback) {
           this.verifyFeedback = next;
+          this.commitAndNotify();
+        }
+      }) ?? null;
+    this.unsubscribeSimFrame =
+      this.simulation?.subscribe?.((snapshot, delta) => {
+        this.handleSimulationFrame(snapshot, delta);
+      }) ?? null;
+    this.unsubscribeSimCursor =
+      this.simulation?.subscribeSnapshotCursor?.((snapshot) => {
+        if (this.isDisposed) {
+          return;
+        }
+        this.cursorSnapshot = snapshot;
+        if (!this.suppressTelemetryAndNotify) {
           this.commitAndNotify();
         }
       }) ?? null;
@@ -321,6 +416,7 @@ export class WorkspaceCampaignSession {
     this.activeSaveId = null;
     this.activeSaveName = undefined;
     this.hasSavedWorkspace = hasSavedWorkspace;
+    this.resetSessionRuntimeInternal();
     this.commitAndNotify();
   }
 
@@ -562,11 +658,127 @@ export class WorkspaceCampaignSession {
     this.breakpoints = exists
       ? this.breakpoints.filter((bp) => !(bp.file === filePath && bp.line === line))
       : [...this.breakpoints, { file: filePath, line }];
+    this.syncBreakpointsToSimulation();
     this.commitAndNotify();
   }
 
   setBreakpoints(breakpoints: readonly SourceBreakpoint[]): void {
     this.breakpoints = breakpoints.map((bp) => ({ file: bp.file, line: bp.line }));
+    this.syncBreakpointsToSimulation();
+    this.commitAndNotify();
+  }
+
+  consumeEditorJumpRequest(seq: number): void {
+    if (this.editorJumpRequest?.seq !== seq) {
+      return;
+    }
+    this.editorJumpRequest = null;
+    this.commitAndNotify();
+  }
+
+  clearUartLog(): void {
+    if (this.uartLog === '') {
+      return;
+    }
+    this.uartLog = '';
+    this.commitAndNotify();
+  }
+
+  clearCanFrames(): void {
+    if (this.canFrames.length === 0) {
+      return;
+    }
+    this.canFrames = [];
+    this.commitAndNotify();
+  }
+
+  clearPlcFrames(): void {
+    if (this.plcFrames.length === 0) {
+      return;
+    }
+    this.plcFrames = [];
+    this.commitAndNotify();
+  }
+
+  setSimulationSpeed(speed: number): void {
+    this.simSpeed = speed;
+    this.simulation?.setSpeed?.(speed);
+    this.commitAndNotify();
+  }
+
+  applyTestbedStimulus(patch: TestbedStimulusPatch): void {
+    this.simulation?.applyTestbedStimulus?.(patch);
+  }
+
+  querySnapshotAtCycle(cycle: number | null): void {
+    this.simulation?.querySnapshotAtCycle?.(cycle);
+  }
+
+  pauseSandbox(): void {
+    this.simulation?.pause?.();
+  }
+
+  resetSandbox(): void {
+    this.cancelActiveVerifyRun();
+    this.resetTelemetryInternal();
+    this.simSnapshot = createInitialSimulationSnapshot();
+    this.runCapturingSnapshotOnly(() => {
+      this.simulation?.reset?.();
+    });
+    this.commitAndNotify();
+  }
+
+  /**
+   * Single authoritative runtime reset transition (ADR-0010) clearing build artifacts,
+   * telemetry, waveforms, logs, diagnostics, breakpoints, verify feedback, and sim state.
+   */
+  resetSessionRuntime(): void {
+    this.resetSessionRuntimeInternal();
+    this.commitAndNotify();
+  }
+
+  async runSandbox(): Promise<boolean> {
+    if (this.cursorSnapshot !== null) {
+      this.cursorSnapshot = null;
+    }
+    if (this.elfDirty || this.simSnapshot.status === 'idle') {
+      const result = await this.buildActiveStage();
+      if (!result.ok) {
+        return false;
+      }
+    } else if (this.simSnapshot.status === 'fault' || this.simSnapshot.status === 'halted') {
+      this.resetTelemetryInternal();
+      this.runCapturingSnapshotOnly(() => {
+        this.simulation?.reset?.();
+      });
+      this.commitAndNotify();
+    }
+    this.simulation?.run?.();
+    this.commitAndNotify();
+    return true;
+  }
+
+  debugContinue(): void {
+    this.cursorSnapshot = null;
+    this.simulation?.run?.();
+    this.commitAndNotify();
+  }
+
+  debugStepOver(): void {
+    this.cursorSnapshot = null;
+    this.simulation?.stepOver?.();
+    this.commitAndNotify();
+  }
+
+  debugStepInto(): void {
+    this.cursorSnapshot = null;
+    this.simulation?.stepInto?.();
+    this.commitAndNotify();
+  }
+
+  debugStepInstruction(): void {
+    this.cursorSnapshot = null;
+    this.simulation?.stepInstruction?.();
     this.commitAndNotify();
   }
 
@@ -635,11 +847,10 @@ export class WorkspaceCampaignSession {
         viewport,
       );
 
-      this.clearVerifyPlaybackTimers();
-      this.verifyRunSeq += 1;
-      this.activeVerifyRunId = null;
-      this.isVerifying = false;
-      this.verifyFeedback = null;
+      this.cancelActiveVerifyRun({ clearFeedback: true });
+      this.runCapturingSnapshotOnly(() => {
+        this.simulation?.applyStagePreset?.(targetStageId, this.stageProgress);
+      });
       this.commitAndNotify();
       void this.persistNow();
       return { ok: true };
@@ -647,13 +858,7 @@ export class WorkspaceCampaignSession {
   }
 
   invalidateVerifyRun(options?: { clearFeedback?: boolean }): void {
-    this.clearVerifyPlaybackTimers();
-    this.verifyRunSeq += 1;
-    this.activeVerifyRunId = null;
-    this.isVerifying = false;
-    if (options?.clearFeedback) {
-      this.verifyFeedback = null;
-    }
+    this.cancelActiveVerifyRun(options);
     this.commitAndNotify();
   }
 
@@ -664,24 +869,75 @@ export class WorkspaceCampaignSession {
     if (!this.build) {
       throw new Error('Build port is not configured.');
     }
-    const result = await this.build.buildProject(
-      this.vfs.getPlayerFiles(),
-      this.layout.activeStageId,
-      this.buildConfig,
-    );
-    if (this.isDisposed) {
-      return result;
-    }
-    if (result.ok) {
-      this.diagnostics = [...(result.diagnostics ?? [])];
-      this.elfDirty = false;
-      this.cachedElf = result.elf;
-    } else {
-      this.diagnostics = [...result.diagnostics];
-      this.clearCachedElf();
-    }
+    this.isBuilding = true;
     this.commitAndNotify();
-    return result;
+    try {
+      const result = await this.build.buildProject(
+        this.vfs.getPlayerFiles(),
+        this.layout.activeStageId,
+        this.buildConfig,
+      );
+      if (this.isDisposed) {
+        return result;
+      }
+      this.rawLog = result.rawLog;
+      if (result.ok) {
+        const buildWarnings = result.diagnostics ?? [];
+        this.lastBuildSuccess = result;
+        this.memoryUsage = result.elf.memoryUsage;
+        this.preprocessedSource = result.preprocessedSource;
+        this.diagnostics = [...buildWarnings];
+        this.elfDirty = false;
+        this.cachedElf = result.elf;
+        let shouldPersistLayout = false;
+        if (
+          this.layout &&
+          buildWarnings.length === 0 &&
+          this.layout.bottomPanel.isOpen &&
+          this.layout.bottomPanel.activeTab === 'diag' &&
+          !this.layout.bottomPanel.isSplitWatchOpen
+        ) {
+          this.layout = clampDockedWorkbenchLayout(
+            {
+              ...this.layout,
+              bottomPanel: { ...this.layout.bottomPanel, isOpen: false },
+            },
+            this.getViewport(),
+          );
+          shouldPersistLayout = true;
+        }
+        this.resetTelemetryInternal();
+        this.runCapturingSnapshotOnly(() => {
+          this.simulation?.loadElf?.(result.elf);
+          this.simulation?.applyStagePreset?.(
+            this.layout?.activeStageId ?? DEFAULT_STAGE_ID,
+            this.stageProgress,
+          );
+          this.syncBreakpointsToSimulation();
+        });
+        this.commitAndNotify();
+        if (shouldPersistLayout) {
+          void this.persistNow();
+        }
+      } else {
+        this.lastBuildSuccess = null;
+        this.memoryUsage = null;
+        this.preprocessedSource = null;
+        this.diagnostics = [...result.diagnostics];
+        this.clearCachedElf();
+        const shouldPersistLayout = this.openBottomTabInternal('diag');
+        this.commitAndNotify();
+        if (shouldPersistLayout) {
+          void this.persistNow();
+        }
+      }
+      return result;
+    } finally {
+      if (!this.isDisposed && this.isBuilding) {
+        this.isBuilding = false;
+        this.commitAndNotify();
+      }
+    }
   }
 
   async verifyActiveStage(): Promise<VerifyRunOutcome | null> {
@@ -704,6 +960,9 @@ export class WorkspaceCampaignSession {
     const overlayStageId = this.resolveOverlayStageId(targetStageId);
 
     this.isVerifying = true;
+    this.cursorSnapshot = null;
+    this.scopeFrames = [];
+    this.lastFaultCycle = null;
     this.verifyFeedback = createVerifyBuildingState(targetStageId);
     this.diagnostics = [];
     this.commitAndNotify();
@@ -721,13 +980,18 @@ export class WorkspaceCampaignSession {
       if (this.isStaleVerifyRun(runSeq, targetStageId)) {
         return null;
       }
+      this.rawLog = buildRes.rawLog;
       if (!buildRes.ok) {
         this.isVerifying = false;
         this.diagnostics = [...buildRes.diagnostics];
         this.verifyFeedback = applyVerifyBuildError(targetStageId, buildRes.diagnostics, {
           failedStage: buildRes.failedStage,
         });
+        const shouldPersistLayout = this.openBottomTabInternal('diag');
         this.commitAndNotify();
+        if (shouldPersistLayout) {
+          void this.persistNow();
+        }
         return { status: 'build_error', diagnostics: buildRes.diagnostics };
       }
 
@@ -739,7 +1003,15 @@ export class WorkspaceCampaignSession {
       );
       this.commitAndNotify();
 
-      const verifyResult = await this.simulation.verifyElf(buildRes.elf, targetStageId);
+      this.awaitingVerifyRunSeq = runSeq;
+      let verifyResult: VerificationResult;
+      try {
+        verifyResult = await this.simulation.verifyElf(buildRes.elf, targetStageId);
+      } finally {
+        if (this.awaitingVerifyRunSeq === runSeq) {
+          this.awaitingVerifyRunSeq = null;
+        }
+      }
       if (this.isStaleVerifyRun(runSeq, targetStageId)) {
         return null;
       }
@@ -755,7 +1027,7 @@ export class WorkspaceCampaignSession {
       );
 
       if (executedScenarios.length === 0) {
-        this.onVerifyScenarioSnapshot?.(verifyResult.snapshot);
+        this.simSnapshot = verifyResult.snapshot;
       } else {
         this.verifyFeedback = startVerifyScenarioTesting(
           this.verifyFeedback,
@@ -771,7 +1043,7 @@ export class WorkspaceCampaignSession {
             return null;
           }
           const completedScenario = executedScenarios[stepIndex - 1];
-          this.onVerifyScenarioSnapshot?.(completedScenario?.snapshot ?? verifyResult.snapshot);
+          this.simSnapshot = completedScenario?.snapshot ?? verifyResult.snapshot;
           if (stepIndex < executedScenarios.length) {
             this.verifyFeedback = advanceVerifyScenarioPlayback(
               this.verifyFeedback,
@@ -790,8 +1062,16 @@ export class WorkspaceCampaignSession {
       });
 
       if (!verifyResult.passed) {
-        this.diagnostics = verifyResult.failureDiagnostic ? [verifyResult.failureDiagnostic] : [];
+        let shouldPersistLayout = false;
+        if (verifyResult.failureDiagnostic) {
+          shouldPersistLayout = this.presentFailureDiagnostic(verifyResult.failureDiagnostic);
+        } else {
+          this.diagnostics = [];
+        }
         this.commitAndNotify();
+        if (shouldPersistLayout) {
+          void this.persistNow();
+        }
         return { status: 'failed', result: verifyResult };
       }
 
@@ -841,14 +1121,26 @@ export class WorkspaceCampaignSession {
 
   dispose(): void {
     this.isDisposed = true;
+    this.cancelActiveVerifyRun();
+    this.unsubscribeBuildVerifyProgress?.();
+    this.unsubscribeBuildVerifyProgress = null;
+    this.unsubscribeSimFrame?.();
+    this.unsubscribeSimFrame = null;
+    this.unsubscribeSimCursor?.();
+    this.unsubscribeSimCursor = null;
+    this.clearPendingDebounceTimer();
+    this.listeners.clear();
+  }
+
+  private cancelActiveVerifyRun(options?: { clearFeedback?: boolean }): void {
     this.clearVerifyPlaybackTimers();
     this.verifyRunSeq += 1;
     this.activeVerifyRunId = null;
     this.isVerifying = false;
-    this.unsubscribeBuildVerifyProgress?.();
-    this.unsubscribeBuildVerifyProgress = null;
-    this.clearPendingDebounceTimer();
-    this.listeners.clear();
+    this.awaitingVerifyRunSeq = null;
+    if (options?.clearFeedback) {
+      this.verifyFeedback = null;
+    }
   }
 
   private clearVerifyPlaybackTimers(): void {
@@ -1103,6 +1395,7 @@ export class WorkspaceCampaignSession {
     this.buildConfig = transform.buildConfig(this.buildConfig);
     this.layout = clampDockedWorkbenchLayout(transform.layout(layout, viewport), viewport);
     this.breakpoints = transform.breakpoints(this.breakpoints);
+    this.syncBreakpointsToSimulation();
     this.dirtyPaths = transform.dirtyPaths(this.dirtyPaths);
     this.invalidateBuildAndVerify();
   }
@@ -1167,6 +1460,175 @@ export class WorkspaceCampaignSession {
     return this.cachedSnapshot;
   }
 
+  private handleSimulationFrame(
+    snapshot: SimulationSnapshot,
+    delta: SimulationFrameDelta,
+  ): void {
+    if (this.isDisposed || this.awaitingVerifyRunSeq !== null) {
+      return;
+    }
+    this.simSnapshot = snapshot;
+    if (this.suppressTelemetryAndNotify) {
+      return;
+    }
+
+    if (delta.uartTxText) {
+      this.uartLog += delta.uartTxText;
+    }
+    if (delta.canFrames && delta.canFrames.length > 0) {
+      this.canFrames = appendCapped(this.canFrames, delta.canFrames, MAX_BUS_LOG_FRAMES);
+    }
+    if (delta.plcFrames && delta.plcFrames.length > 0) {
+      this.plcFrames = appendCapped(this.plcFrames, delta.plcFrames, MAX_BUS_LOG_FRAMES);
+    }
+    if (delta.scopeBuffer.byteLength > 0) {
+      const unpacked = unpackScopeBuffer(delta.scopeBuffer);
+      const analog =
+        delta.analogScopeBuffer.byteLength > 0
+          ? unpackAnalogScopeBuffer(delta.analogScopeBuffer)
+          : null;
+      if (unpacked.bucketCount > 0) {
+        const nextFrame: ScopeWaveformFrame = {
+          startCycle: delta.scopeFrameStartCycle,
+          endCycle: delta.scopeFrameEndCycle,
+          bucketCount: unpacked.bucketCount,
+          minMasks: unpacked.minMasks,
+          maxMasks: unpacked.maxMasks,
+          cpMinMv: analog?.cpMinMv,
+          cpMaxMv: analog?.cpMaxMv,
+          ppMinMv: analog?.ppMinMv,
+          ppMaxMv: analog?.ppMaxMv,
+        };
+        this.scopeFrames = appendCapped(this.scopeFrames, [nextFrame], MAX_SCOPE_FRAMES);
+      }
+    }
+
+    let shouldPersistLayout = false;
+    if (
+      snapshot.status === 'paused' &&
+      snapshot.cycleCount > 0 &&
+      this.layout &&
+      (!this.layout.bottomPanel.isOpen || this.layout.bottomPanel.activeTab === 'diag')
+    ) {
+      this.layout = clampDockedWorkbenchLayout(
+        {
+          ...this.layout,
+          bottomPanel: {
+            ...this.layout.bottomPanel,
+            isOpen: true,
+            activeTab:
+              this.layout.bottomPanel.activeTab === 'diag'
+                ? 'watch'
+                : this.layout.bottomPanel.activeTab,
+          },
+        },
+        this.getViewport(),
+      );
+      shouldPersistLayout = true;
+    }
+    if (snapshot.hardFault && this.lastFaultCycle !== snapshot.cycleCount) {
+      this.lastFaultCycle = snapshot.cycleCount;
+      shouldPersistLayout =
+        this.presentFailureDiagnostic(buildHardFaultDiagnostic(snapshot.hardFault, 'live')) ||
+        shouldPersistLayout;
+    }
+
+    this.commitAndNotify();
+    if (shouldPersistLayout) {
+      void this.persistNow();
+    }
+  }
+
+  private presentFailureDiagnostic(diag: BuildDiagnostic): boolean {
+    this.diagnostics = [diag];
+    const layoutChanged = this.openBottomTabInternal('diag');
+    if (diag.line) {
+      this.emitEditorJumpRequest(diag.file, diag.line, diag.column);
+    }
+    return layoutChanged;
+  }
+
+  private openBottomTabInternal(tab: BottomPanelTab): boolean {
+    if (!this.layout) {
+      return false;
+    }
+    const prev = this.layout;
+    const isScopeUnlocked = getStageCapabilities({
+      activeStageId: prev.activeStageId ?? DEFAULT_STAGE_ID,
+      stageProgress: this.stageProgress,
+    }).oscilloscopeUnlocked;
+    const next = selectBottomPanelTab(prev, tab, this.getViewport(), {
+      isScopeUnlocked,
+    });
+    this.layout = next;
+    return (
+      prev.bottomPanel.isOpen !== next.bottomPanel.isOpen ||
+      prev.bottomPanel.activeTab !== next.bottomPanel.activeTab ||
+      prev.bottomPanel.isSplitWatchOpen !== next.bottomPanel.isSplitWatchOpen ||
+      prev.bottomPanel.isMaximized !== next.bottomPanel.isMaximized ||
+      prev.bottomPanel.height !== next.bottomPanel.height ||
+      prev.bottomPanel.splitRatio !== next.bottomPanel.splitRatio
+    );
+  }
+
+  private emitEditorJumpRequest(
+    file: string | null | undefined,
+    line: number,
+    column?: number | null,
+  ): void {
+    this.editorJumpSeq += 1;
+    this.editorJumpRequest = {
+      ...(file !== undefined ? { file } : {}),
+      line,
+      column: column ?? null,
+      seq: this.editorJumpSeq,
+    };
+  }
+
+  private syncBreakpointsToSimulation(): void {
+    this.simulation?.setBreakpoints?.([...this.breakpoints]);
+  }
+
+  private runCapturingSnapshotOnly(fn: () => void): void {
+    const prev = this.suppressTelemetryAndNotify;
+    this.suppressTelemetryAndNotify = true;
+    try {
+      fn();
+    } finally {
+      this.suppressTelemetryAndNotify = prev;
+    }
+  }
+
+  private resetTelemetryInternal(): void {
+    this.lastFaultCycle = null;
+    this.cursorSnapshot = null;
+    this.scopeFrames = [];
+    this.uartLog = '';
+    this.canFrames = [];
+    this.plcFrames = [];
+  }
+
+  private resetSessionRuntimeInternal(): void {
+    this.isBuilding = false;
+    this.memoryUsage = null;
+    this.rawLog = '';
+    this.preprocessedSource = null;
+    this.lastBuildSuccess = null;
+    this.clearCachedElf();
+    this.cancelActiveVerifyRun({ clearFeedback: true });
+    this.diagnostics = [];
+    this.editorJumpRequest = null;
+    this.breakpoints = [];
+    this.simSpeed = 1;
+    this.resetTelemetryInternal();
+    this.runCapturingSnapshotOnly(() => {
+      this.simulation?.setSpeed?.(1);
+      this.simulation?.setBreakpoints?.([]);
+      this.simulation?.reset?.();
+    });
+    this.simSnapshot = createInitialSimulationSnapshot();
+  }
+
   private applyLoadedDto(dto: WorkspaceSnapshotDto): boolean {
     this.clearPendingDebounceTimer();
     const resolvedBuildConfig =
@@ -1189,15 +1651,15 @@ export class WorkspaceCampaignSession {
     this.stageProgress = { ...dto.stageProgress };
     this.milestoneSnapshots = { ...(dto.milestoneSnapshots ?? {}) };
     this.buildConfig = resolvedBuildConfig;
-    this.breakpoints = [];
     this.dirtyPaths = new Set();
-    this.clearCachedElf();
-    this.clearVerifyPlaybackTimers();
-    this.isVerifying = false;
-    this.diagnostics = [];
-    this.verifyFeedback = null;
-    this.verifyRunSeq += 1;
-    this.activeVerifyRunId = null;
+    this.resetSessionRuntimeInternal();
+    this.runCapturingSnapshotOnly(() => {
+      this.simulation?.applyStagePreset?.(
+        this.layout?.activeStageId ?? DEFAULT_STAGE_ID,
+        this.stageProgress,
+      );
+    });
+    this.simSnapshot = { ...this.simSnapshot, status: 'idle' };
     this.commitAndNotify();
     return ensured.added;
   }
@@ -1274,9 +1736,22 @@ export class WorkspaceCampaignSession {
       dirtyPaths: new Set(this.dirtyPaths),
       elfDirty: this.elfDirty,
       cachedElf: this.cachedElf,
+      isBuilding: this.isBuilding,
+      memoryUsage: this.memoryUsage,
+      rawLog: this.rawLog,
+      preprocessedSource: this.preprocessedSource,
+      lastBuildSuccess: this.lastBuildSuccess,
       isVerifying: this.isVerifying,
       diagnostics: [...this.diagnostics],
       verifyFeedback: this.verifyFeedback,
+      simSnapshot: this.simSnapshot,
+      cursorSnapshot: this.cursorSnapshot,
+      scopeFrames: this.scopeFrames,
+      uartLog: this.uartLog,
+      canFrames: this.canFrames,
+      plcFrames: this.plcFrames,
+      simSpeed: this.simSpeed,
+      editorJumpRequest: this.editorJumpRequest,
     };
   }
 

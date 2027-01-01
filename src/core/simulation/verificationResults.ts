@@ -128,15 +128,19 @@ export function buildFailureVerificationResult({
 }
 
 /**
- * Builds the canonical runtime HardFault BuildDiagnostic shared by both verifier tiers.
+ * Builds the canonical runtime HardFault BuildDiagnostic shared by live runs and both verifier tiers.
  */
-function buildHardFaultDiagnostic(fault: HardFaultInfo): BuildDiagnostic {
+export function buildHardFaultDiagnostic(
+  fault: HardFaultInfo,
+  context: 'verify' | 'live' = 'verify',
+): BuildDiagnostic {
+  const prefix = context === 'verify' ? '검증 중 ' : '';
   return {
     stage: 'runtime',
     stageLabel: 'HardFault',
     severity: 'error',
     message: fault.reason,
-    explanation: `검증 중 PC=${formatHex32(fault.pc)}에서 잘못된 메모리 접근(${formatHex32(fault.faultAddress)})이 발생했습니다.`,
+    explanation: `${prefix}PC=${formatHex32(fault.pc)}에서 잘못된 메모리 접근(${formatHex32(fault.faultAddress)})이 발생했습니다.`,
     file: fault.file,
     line: fault.line,
     column: fault.column,
