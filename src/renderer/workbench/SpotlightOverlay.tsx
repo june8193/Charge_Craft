@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   SPOTLIGHT_STEPS,
   clampTooltipPosition,
@@ -7,6 +7,10 @@ import {
   type RectBox,
   type SpotlightWalkthroughState,
 } from './spotlightWalkthroughModel';
+import {
+  hidePopoverOrCloseFallback,
+  showPopoverOrOpenFallback,
+} from './popoverSupport';
 import { getViewportSize } from './viewport';
 
 interface SpotlightOverlayProps {
@@ -151,6 +155,10 @@ export function SpotlightOverlay({
   onNext,
   onHide,
 }: SpotlightOverlayProps) {
+  const idPrefix = useId();
+  const welcomeTitleId = `${idPrefix}-spotlight-welcome-title`;
+  const stepTitleId = `${idPrefix}-spotlight-step-title`;
+
   const step = state.phase === 'steps' ? SPOTLIGHT_STEPS[state.currentStepIndex] : undefined;
   const [clipped, setClipped] = useState<ClippedSpotlightRect>(() =>
     measureClippedTarget(step ? findTargetElement(step.targetSelectors) : null),
@@ -158,9 +166,91 @@ export function SpotlightOverlay({
   const [viewport, setViewport] = useState(getViewportSize);
   const [tooltipSize, setTooltipSize] = useState(DEFAULT_TOOLTIP_SIZE);
   const [isScrolling, setIsScrolling] = useState(false);
-  const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const welcomeDialogRef = useRef<HTMLDialogElement | null>(null);
+  const tooltipRef = useRef<HTMLDialogElement | null>(null);
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoScrolledStepKeyRef = useRef<string | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const closedByHideRef = useRef(false);
+  const prevPhaseRef = useRef<SpotlightWalkthroughState['phase'] | null>(null);
+  const isTourOpen = state.isVisible && state.phase !== 'completed';
+
+  const restoreFocusOnClose = useCallback(() => {
+    const prev = previousFocusRef.current;
+    const wasHidden = closedByHideRef.current;
+    previousFocusRef.current = null;
+    closedByHideRef.current = false;
+
+    if (prev && prev.isConnected && prev !== document.body) {
+      prev.focus();
+      return;
+    }
+    if (wasHidden) {
+      const resumeBtn = document.querySelector<HTMLElement>('[data-testid="spotlight-resume-btn"]');
+      resumeBtn?.focus();
+    }
+  }, []);
+
+  const handleHideClick = useCallback(() => {
+    closedByHideRef.current = true;
+    onHide();
+  }, [onHide]);
+
+  // Capture trigger focus when tour becomes visible and restore it on close/unmount.
+  useLayoutEffect(() => {
+    if (!isTourOpen) {
+      prevPhaseRef.current = null;
+      return;
+    }
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closedByHideRef.current = false;
+
+    return () => {
+      restoreFocusOnClose();
+    };
+  }, [isTourOpen, restoreFocusOnClose]);
+
+  // Manage native popover="manual" Top Layer (with jsdom open fallback) and explicit focus entry.
+  useLayoutEffect(() => {
+    if (!isTourOpen) {
+      return;
+    }
+    const dialogEl =
+      state.phase === 'welcome' ? welcomeDialogRef.current : tooltipRef.current;
+    if (!dialogEl) {
+      return;
+    }
+    const wasInitialEntry = prevPhaseRef.current !== state.phase;
+    prevPhaseRef.current = state.phase;
+
+    showPopoverOrOpenFallback(dialogEl);
+
+    const activeEl = document.activeElement;
+    const focusIsAbandonedOrInDialog =
+      !activeEl ||
+      activeEl === document.body ||
+      dialogEl.contains(activeEl);
+    const shouldMoveFocus =
+      state.phase === 'welcome' ||
+      wasInitialEntry ||
+      Boolean(step?.requiresNextButton) ||
+      focusIsAbandonedOrInDialog;
+
+    if (shouldMoveFocus) {
+      const preferredFocusTarget =
+        state.phase === 'welcome'
+          ? dialogEl.querySelector<HTMLElement>('[data-testid="spotlight-start-btn"]')
+          : dialogEl.querySelector<HTMLElement>('[data-testid="spotlight-next-btn"]') ??
+            dialogEl.querySelector<HTMLElement>('[data-testid="spotlight-prev-btn"]') ??
+            dialogEl.querySelector<HTMLElement>('button');
+      preferredFocusTarget?.focus();
+    }
+
+    return () => {
+      hidePopoverOrCloseFallback(dialogEl);
+    };
+  }, [isTourOpen, state.currentStepIndex, state.phase, step?.requiresNextButton]);
 
   const recalculate = useCallback(() => {
     if (!step) return;
@@ -284,11 +374,12 @@ export function SpotlightOverlay({
           data-testid="spotlight-backdrop"
           aria-hidden="true"
         />
-        <div
+        <dialog
+          ref={welcomeDialogRef}
+          popover="manual"
           className="cc-spotlight-welcome-card"
           data-testid="spotlight-welcome-card"
-          role="dialog"
-          aria-label="Stage 0-1 오리엔테이션"
+          aria-labelledby={welcomeTitleId}
         >
           <div className="cc-spotlight-tooltip-head">
             <span className="cc-spotlight-step-badge">Stage 0-1 오리엔테이션</span>
@@ -296,13 +387,13 @@ export function SpotlightOverlay({
               type="button"
               className="cc-spotlight-hide-btn"
               data-testid="spotlight-hide-btn"
-              onClick={onHide}
+              onClick={handleHideClick}
             >
               투어 숨기기
             </button>
           </div>
 
-          <h3 className="cc-spotlight-welcome-title">
+          <h3 id={welcomeTitleId} className="cc-spotlight-welcome-title">
             Charge Craft 실습실에 오신 것을 환영합니다
           </h3>
           <p className="cc-spotlight-desc">
@@ -335,7 +426,7 @@ export function SpotlightOverlay({
               가이드 시작하기 →
             </button>
           </div>
-        </div>
+        </dialog>
       </div>
     );
   }
@@ -411,12 +502,12 @@ export function SpotlightOverlay({
       )}
 
       {/* Interactive walkthrough tooltip bubble */}
-      <div
+      <dialog
         ref={tooltipRef}
+        popover="manual"
         className={`cc-spotlight-tooltip is-${tooltipPos.placement}`}
         data-testid="spotlight-tooltip"
-        role="dialog"
-        aria-label={step.title}
+        aria-labelledby={stepTitleId}
         style={{
           top: `${tooltipPos.top}px`,
           left: `${tooltipPos.left}px`,
@@ -430,13 +521,13 @@ export function SpotlightOverlay({
             type="button"
             className="cc-spotlight-hide-btn"
             data-testid="spotlight-hide-btn"
-            onClick={onHide}
+            onClick={handleHideClick}
           >
             투어 숨기기
           </button>
         </div>
 
-        <h4 className="cc-spotlight-title">{step.title}</h4>
+        <h4 id={stepTitleId} className="cc-spotlight-title">{step.title}</h4>
         <p className="cc-spotlight-desc">{step.description}</p>
 
         {clipped.visibility === 'out-of-bounds' && (
@@ -491,7 +582,7 @@ export function SpotlightOverlay({
             </button>
           )}
         </div>
-      </div>
+      </dialog>
     </div>
   );
 }

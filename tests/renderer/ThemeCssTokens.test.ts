@@ -424,4 +424,43 @@ describe('Theme CSS tokens and dark color-scheme integrity', () => {
       );
     }
   });
+
+  it('gates inline concept anchor positioning with @supports, keeps tooltip hoverable, and avoids Chromium 143+ CSS', () => {
+    const css = readText(STYLES_CSS_PATH);
+
+    // Forbidden Chromium 143+ CSS feature
+    expect(css).not.toMatch(/container-type\s*:\s*anchored/i);
+
+    // Popover/tooltip anchor positioning gated inside @supports (position-area: ...)
+    const supportsBlocks = Array.from(
+      css.matchAll(/@supports\s*\(\s*position-area\s*:[^)]+\)\s*\{((?:[^{}]*\{[^{}]*\})+)\s*\}/gs),
+      (m) => m[1],
+    ).join('\n');
+
+    expect(supportsBlocks.length).toBeGreaterThan(0);
+    expect(supportsBlocks).toMatch(
+      /\.cc-concept-tooltip\[popover\],\s*\.cc-concept-popover\[popover\]\s*\{[^}]*position-area\s*:/s,
+    );
+    expect(supportsBlocks).toMatch(
+      /\.cc-concept-tooltip\[popover\],\s*\.cc-concept-popover\[popover\]\s*\{[^}]*position-try-fallbacks\s*:/s,
+    );
+    expect(supportsBlocks).toMatch(
+      /\.cc-concept-tooltip\[popover\],\s*\.cc-concept-popover\[popover\]\s*\{[^}]*inset\s*:\s*auto/s,
+    );
+    expect(supportsBlocks).toMatch(/\.cc-concept-tooltip\[popover\][^{]*\{[^}]*position-anchor\s*:\s*--cc-concept-tooltip-anchor/s);
+    expect(supportsBlocks).toMatch(/\.cc-concept-popover\[popover\][^{]*\{[^}]*position-anchor\s*:\s*--cc-concept-popover-anchor/s);
+
+    // Base .cc-concept-popover and .cc-concept-tooltip rules must NOT unconditionally set inset: auto or margin: 0
+    const basePopoverMatch = css.match(/\n\.cc-concept-popover\s*\{([^}]*)\}/s);
+    expect(basePopoverMatch).not.toBeNull();
+    expect(basePopoverMatch![1]).not.toMatch(/\binset\s*:\s*auto\b/);
+    expect(basePopoverMatch![1]).not.toMatch(/\bmargin\s*:\s*0\b/);
+
+    // WCAG 1.4.13: tooltip must be hoverable (pointer-events: auto) with a hover bridge
+    const baseTooltipMatch = css.match(/\n\.cc-concept-tooltip\s*\{([^}]*)\}/s);
+    expect(baseTooltipMatch).not.toBeNull();
+    expect(baseTooltipMatch![1]).toMatch(/pointer-events\s*:\s*auto\s*;/);
+    expect(baseTooltipMatch![1]).not.toMatch(/\binset\s*:\s*auto\b/);
+    expect(css).toMatch(/\.cc-concept-tooltip::before\s*\{[^}]*inset\s*:/s);
+  });
 });

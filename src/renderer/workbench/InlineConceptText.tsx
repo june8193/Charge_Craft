@@ -4,6 +4,8 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -14,6 +16,11 @@ import type {
   ResolvedConceptEntry,
 } from '../../core/curriculum/CurriculumRegistry';
 import { tokenizeInlineConcepts } from '../../core/curriculum/inlineConceptMatcher';
+import {
+  hidePopoverOrCloseFallback,
+  showPopoverOrOpenFallback,
+  supportsNativePopover,
+} from './popoverSupport';
 
 interface AnchorRect {
   left: number;
@@ -24,18 +31,34 @@ interface AnchorRect {
 
 interface ActiveConceptOverlay {
   concept: ResolvedConceptEntry;
+  anchorEl: HTMLElement;
   rect: AnchorRect;
 }
 
 interface InlineConceptContextValue {
   registry: CurriculumRegistry;
   activeStageId?: string;
-  showTooltip: (concept: ResolvedConceptEntry, el: HTMLElement) => void;
-  hideTooltip: (conceptId: string) => void;
+  tooltipId: string;
+  popoverId: string;
+  activeTooltipConceptId: string | null;
+  activePopoverConceptId: string | null;
+  showTooltip: (concept: ResolvedConceptEntry, el: HTMLElement, fromFocus?: boolean) => void;
+  hideTooltip: (conceptId: string, relatedTarget?: EventTarget | null) => void;
   openPopover: (concept: ResolvedConceptEntry, el: HTMLElement) => void;
 }
 
 const InlineConceptContext = createContext<InlineConceptContextValue | null>(null);
+
+const TOOLTIP_ANCHOR_NAME = '--cc-concept-tooltip-anchor';
+const POPOVER_ANCHOR_NAME = '--cc-concept-popover-anchor';
+
+function supportsPositionArea(): boolean {
+  return (
+    typeof CSS !== 'undefined' &&
+    typeof CSS.supports === 'function' &&
+    CSS.supports('position-area: block-end')
+  );
+}
 
 function toAnchorRect(el: HTMLElement): AnchorRect {
   const rect = el.getBoundingClientRect();
@@ -69,6 +92,64 @@ function computeClampedPosition(
   return { left, top };
 }
 
+function useAnchorName(el: HTMLElement | null, anchorName: string): void {
+  useLayoutEffect(() => {
+    if (!el) {
+      return;
+    }
+    const previous = el.style.getPropertyValue('anchor-name');
+    el.style.setProperty('anchor-name', anchorName);
+    return () => {
+      if (previous) {
+        el.style.setProperty('anchor-name', previous);
+      } else {
+        el.style.removeProperty('anchor-name');
+      }
+    };
+  }, [el, anchorName]);
+}
+
+function isRelatedTargetInside(
+  relatedTarget: EventTarget | null | undefined,
+  container: HTMLElement | null,
+): boolean {
+  return relatedTarget instanceof Node && container !== null && container.contains(relatedTarget);
+}
+
+function useNativePopoverLifecycle(
+  elRef: React.RefObject<HTMLDivElement | null>,
+  isOpen: boolean,
+  onNativeClose?: () => void,
+): void {
+  const hasNative = supportsNativePopover();
+  const onNativeCloseRef = useRef(onNativeClose);
+  onNativeCloseRef.current = onNativeClose;
+
+  useLayoutEffect(() => {
+    if (!isOpen || !hasNative) {
+      return;
+    }
+    const el = elRef.current;
+    if (!el) {
+      return;
+    }
+    showPopoverOrOpenFallback(el);
+
+    const handleToggle = (event: Event) => {
+      const nextState = (event as Event & { newState?: string }).newState;
+      if (nextState === 'closed') {
+        onNativeCloseRef.current?.();
+      }
+    };
+
+    el.addEventListener('toggle', handleToggle);
+    return () => {
+      el.removeEventListener('toggle', handleToggle);
+      hidePopoverOrCloseFallback(el);
+    };
+  }, [elRef, hasNative, isOpen]);
+}
+
 export function InlineConceptProvider({
   registry,
   activeStageId,
@@ -82,35 +163,116 @@ export function InlineConceptProvider({
   onOpenManualSection: (sectionId: string) => void;
   children: ReactNode;
 }) {
+  const idPrefix = useId();
+  const tooltipId = `${idPrefix}-concept-tooltip`;
+  const popoverId = `${idPrefix}-concept-popover`;
+  const popoverTitleId = `${idPrefix}-concept-popover-title`;
+
   const [tooltip, setTooltip] = useState<ActiveConceptOverlay | null>(null);
   const [popover, setPopover] = useState<ActiveConceptOverlay | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const activePopoverRef = useRef<ActiveConceptOverlay | null>(null);
+  const suppressNextFocusTooltipRef = useRef(false);
 
-  const closePopover = useCallback(() => {
-    setPopover(null);
-  }, []);
+  activePopoverRef.current = popover;
 
-  const showTooltip = useCallback((concept: ResolvedConceptEntry, el: HTMLElement) => {
-    setTooltip({ concept, rect: toAnchorRect(el) });
-  }, []);
+  const hasNativePopover = supportsNativePopover();
+  const hasPositionArea = supportsPositionArea();
 
-  const hideTooltip = useCallback((conceptId: string) => {
+  const clearTooltipIfMatches = useCallback((conceptId: string) => {
     setTooltip((prev) => (prev?.concept.id === conceptId ? null : prev));
   }, []);
 
-  const openPopover = useCallback((concept: ResolvedConceptEntry, el: HTMLElement) => {
-    setTooltip(null);
-    setPopover({ concept, rect: toAnchorRect(el) });
+  const suppressImmediateFocusTooltip = useCallback(() => {
+    suppressNextFocusTooltipRef.current = true;
+    queueMicrotask(() => {
+      suppressNextFocusTooltipRef.current = false;
+    });
   }, []);
 
+  const closePopover = useCallback(
+    (options?: { restoreFocus?: boolean }) => {
+      const current = activePopoverRef.current;
+      setPopover(null);
+      if (options?.restoreFocus && current?.anchorEl?.isConnected) {
+        if (document.activeElement !== current.anchorEl) {
+          suppressImmediateFocusTooltip();
+        }
+        current.anchorEl.focus();
+      }
+    },
+    [suppressImmediateFocusTooltip],
+  );
+
+  const handleNativePopoverClose = useCallback(() => {
+    // Native popover="auto" Esc restores focus to the trigger after toggle(closed);
+    // suppress only that immediate focus-triggered tooltip, then clear on the next microtask
+    // so outside-click dismissal won't swallow a later genuine Tab focus.
+    suppressImmediateFocusTooltip();
+    setPopover(null);
+  }, [suppressImmediateFocusTooltip]);
+
+  const showTooltip = useCallback(
+    (concept: ResolvedConceptEntry, el: HTMLElement, fromFocus = false) => {
+      if (fromFocus && suppressNextFocusTooltipRef.current) {
+        suppressNextFocusTooltipRef.current = false;
+        return;
+      }
+      setTooltip({ concept, anchorEl: el, rect: toAnchorRect(el) });
+    },
+    [],
+  );
+
+  const hideTooltip = useCallback(
+    (conceptId: string, relatedTarget?: EventTarget | null) => {
+      if (isRelatedTargetInside(relatedTarget, tooltipRef.current)) {
+        return;
+      }
+      clearTooltipIfMatches(conceptId);
+    },
+    [clearTooltipIfMatches],
+  );
+
+  const openPopover = useCallback((concept: ResolvedConceptEntry, el: HTMLElement) => {
+    setTooltip(null);
+    setPopover({ concept, anchorEl: el, rect: toAnchorRect(el) });
+  }, []);
+
+  const isTooltipVisible = tooltip !== null && popover === null;
+  const isPopoverVisible = popover !== null;
+
+  useAnchorName(isTooltipVisible ? tooltip.anchorEl : null, TOOLTIP_ANCHOR_NAME);
+  useAnchorName(isPopoverVisible ? popover.anchorEl : null, POPOVER_ANCHOR_NAME);
+
+  useNativePopoverLifecycle(tooltipRef, isTooltipVisible);
+  useNativePopoverLifecycle(popoverRef, isPopoverVisible, handleNativePopoverClose);
+
+  // WCAG 1.4.13 Dismissible: Esc dismisses tooltip without moving focus off trigger.
   useEffect(() => {
-    if (!popover) {
+    if (!isTooltipVisible) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setTooltip(null);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isTooltipVisible]);
+
+  // Minimal fallback for environments without native Popover API (e.g. jsdom).
+  useEffect(() => {
+    if (!isPopoverVisible || hasNativePopover) {
       return;
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        closePopover();
+        closePopover({ restoreFocus: true });
       }
     };
 
@@ -125,7 +287,7 @@ export function InlineConceptProvider({
       if (target.closest('[data-inline-concept-trigger="true"]')) {
         return;
       }
-      closePopover();
+      closePopover({ restoreFocus: false });
     };
 
     document.addEventListener('keydown', handleKeyDown);
@@ -134,45 +296,74 @@ export function InlineConceptProvider({
       document.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('pointerdown', handlePointerDown);
     };
-  }, [closePopover, popover]);
+  }, [closePopover, hasNativePopover, isPopoverVisible]);
 
   const relatedSection: ManualSection | undefined = popover?.concept.relatedManualSectionId
     ? registry.resolveManualSection(popover.concept.relatedManualSectionId, activeStageId)
     : undefined;
 
-  const tooltipPos = tooltip ? computeClampedPosition(tooltip.rect, 280, 76) : null;
-  const popoverPos = popover ? computeClampedPosition(popover.rect, 340, 230) : null;
+  const tooltipStyle =
+    !hasPositionArea && isTooltipVisible
+      ? computeClampedPosition(tooltip.rect, 280, 76)
+      : undefined;
+  const popoverStyle =
+    !hasPositionArea && isPopoverVisible
+      ? computeClampedPosition(popover.rect, 340, 230)
+      : undefined;
 
   return (
     <InlineConceptContext.Provider
-      value={{ registry, activeStageId, showTooltip, hideTooltip, openPopover }}
+      value={{
+        registry,
+        activeStageId,
+        tooltipId,
+        popoverId,
+        activeTooltipConceptId: isTooltipVisible ? tooltip.concept.id : null,
+        activePopoverConceptId: isPopoverVisible ? popover.concept.id : null,
+        showTooltip,
+        hideTooltip,
+        openPopover,
+      }}
     >
       {children}
 
-      {tooltip && !popover && tooltipPos && (
+      {isTooltipVisible && (
         <div
-          className="cc-concept-tooltip"
+          ref={tooltipRef}
+          id={tooltipId}
+          popover="manual"
+          className={`cc-concept-tooltip${hasNativePopover ? '' : ' is-popover-fallback-open'}`}
           data-testid="inline-concept-tooltip"
           role="tooltip"
-          style={{ left: tooltipPos.left, top: tooltipPos.top }}
+          style={tooltipStyle}
+          onMouseLeave={(e) => {
+            if (isRelatedTargetInside(e.relatedTarget, tooltip.anchorEl)) {
+              return;
+            }
+            clearTooltipIfMatches(tooltip.concept.id);
+          }}
         >
           <div className="cc-concept-tooltip-title">{tooltip.concept.title}</div>
           <div className="cc-concept-tooltip-summary">{tooltip.concept.shortSummary}</div>
         </div>
       )}
 
-      {popover && popoverPos && (
+      {isPopoverVisible && (
         <div
           ref={popoverRef}
-          className="cc-concept-popover"
+          id={popoverId}
+          popover="auto"
+          className={`cc-concept-popover${hasNativePopover ? '' : ' is-popover-fallback-open'}`}
           data-testid="inline-concept-popover"
           role="dialog"
-          aria-label={popover.concept.title}
-          style={{ left: popoverPos.left, top: popoverPos.top }}
+          aria-labelledby={popoverTitleId}
+          style={popoverStyle}
         >
           <div className="cc-concept-popover-head">
             <div>
-              <div className="cc-concept-popover-title">{popover.concept.title}</div>
+              <div id={popoverTitleId} className="cc-concept-popover-title">
+                {popover.concept.title}
+              </div>
               <span className="cc-concept-category">{popover.concept.category}</span>
             </div>
             <button
@@ -180,7 +371,7 @@ export function InlineConceptProvider({
               className="cc-win-btn"
               data-testid="inline-concept-popover-close"
               aria-label="닫기"
-              onClick={closePopover}
+              onClick={() => closePopover({ restoreFocus: true })}
             >
               ×
             </button>
@@ -202,7 +393,7 @@ export function InlineConceptProvider({
               className="cc-concept-deeplink-btn"
               onClick={() => {
                 const conceptId = popover.concept.id;
-                closePopover();
+                closePopover({ restoreFocus: false });
                 onOpenConceptHelp(conceptId);
               }}
             >
@@ -214,7 +405,7 @@ export function InlineConceptProvider({
                 className="cc-concept-deeplink-btn"
                 onClick={() => {
                   const sectionId = relatedSection.id;
-                  closePopover();
+                  closePopover({ restoreFocus: false });
                   onOpenManualSection(sectionId);
                 }}
               >
@@ -249,6 +440,8 @@ export function InlineConceptText({ text }: { text: string }) {
             </code>
           );
         }
+        const isPopoverOpenForTerm = ctx.activePopoverConceptId === concept.id;
+        const isTooltipOpenForTerm = ctx.activeTooltipConceptId === concept.id;
         return (
           <button
             key={index}
@@ -256,10 +449,14 @@ export function InlineConceptText({ text }: { text: string }) {
             className={isCode ? 'cc-code-chip is-concept-term' : 'cc-inline-term'}
             data-concept-id={concept.id}
             data-inline-concept-trigger="true"
-            onMouseEnter={(e) => ctx.showTooltip(concept, e.currentTarget)}
-            onMouseLeave={() => ctx.hideTooltip(concept.id)}
-            onFocus={(e) => ctx.showTooltip(concept, e.currentTarget)}
-            onBlur={() => ctx.hideTooltip(concept.id)}
+            aria-haspopup="dialog"
+            aria-expanded={isPopoverOpenForTerm}
+            aria-controls={isPopoverOpenForTerm ? ctx.popoverId : undefined}
+            aria-describedby={isTooltipOpenForTerm ? ctx.tooltipId : undefined}
+            onMouseEnter={(e) => ctx.showTooltip(concept, e.currentTarget, false)}
+            onMouseLeave={(e) => ctx.hideTooltip(concept.id, e.relatedTarget)}
+            onFocus={(e) => ctx.showTooltip(concept, e.currentTarget, true)}
+            onBlur={(e) => ctx.hideTooltip(concept.id, e.relatedTarget)}
             onClick={(e) => {
               e.stopPropagation();
               ctx.openPopover(concept, e.currentTarget);
