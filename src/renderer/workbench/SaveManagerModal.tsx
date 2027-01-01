@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { SaveSummary } from '../../main/ipcContract';
 
 export function validateSaveName(
@@ -64,6 +64,7 @@ export function SaveManagerModal({
   const [actionError, setActionError] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const renameInputIdPrefix = useId();
 
   useEffect(() => {
     if (!isOpen) {
@@ -126,6 +127,9 @@ export function SaveManagerModal({
   };
 
   const commitRename = async (saveId: string) => {
+    if (isBusy) {
+      return;
+    }
     const check = validateSaveName(renameValue);
     if (!check.ok) {
       setRenameError(check.error);
@@ -224,11 +228,26 @@ export function SaveManagerModal({
                   <div className="cc-save-card-main">
                     <div className="cc-save-card-title-row">
                       {isRenaming ? (
-                        <div className="cc-save-rename-row">
+                        <form
+                          className="cc-save-rename-row"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            void commitRename(save.id);
+                          }}
+                        >
+                          <label
+                            htmlFor={`${renameInputIdPrefix}-${save.id}`}
+                            className="cc-sr-only"
+                          >
+                            세이브 이름 변경
+                          </label>
                           <input
+                            id={`${renameInputIdPrefix}-${save.id}`}
+                            name="saveName"
                             type="text"
                             className="cc-save-modal-input"
                             data-testid={`save-rename-input-${save.id}`}
+                            enterKeyHint="done"
                             value={renameValue}
                             onChange={(event) => {
                               setRenameValue(event.target.value);
@@ -239,17 +258,19 @@ export function SaveManagerModal({
                             onKeyDown={(event) => {
                               if (event.key === 'Enter') {
                                 event.preventDefault();
-                                void commitRename(save.id);
+                                if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                                  return;
+                                }
+                                event.currentTarget.form?.requestSubmit();
                               }
                             }}
                             autoFocus
                           />
                           <button
-                            type="button"
+                            type="submit"
                             className="cc-tree-mini-btn cc-tree-primary-btn"
                             data-testid={`save-rename-confirm-btn-${save.id}`}
                             disabled={isBusy}
-                            onClick={() => void commitRename(save.id)}
                           >
                             저장
                           </button>
@@ -265,7 +286,7 @@ export function SaveManagerModal({
                           >
                             취소
                           </button>
-                        </div>
+                        </form>
                       ) : (
                         <>
                           <span

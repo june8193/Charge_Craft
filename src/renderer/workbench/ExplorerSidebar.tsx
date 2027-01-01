@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { getEditableWorkspaceDomain } from '../../core/vfs/WorkspaceVfs';
 import { resolveFileIconVariant, WorkbenchIcon } from './WorkbenchIcons';
 import {
@@ -168,19 +168,39 @@ function InlinePathForm({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const inputId = useId();
   return (
-    <div className="cc-tree-inline-form">
+    <form
+      className="cc-tree-inline-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onConfirm();
+      }}
+    >
+      <label htmlFor={inputId} className="cc-sr-only">
+        {ariaLabel}
+      </label>
       <input
+        id={inputId}
+        name="path"
         type="text"
         className="cc-tree-input"
-        aria-label={ariaLabel}
         placeholder={placeholder}
+        autoCorrect="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        enterKeyHint="done"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
+            e.preventDefault();
             e.stopPropagation();
-            onConfirm();
+            if (e.nativeEvent.isComposing || e.keyCode === 229) {
+              return;
+            }
+            e.currentTarget.form?.requestSubmit();
           }
           if (e.key === 'Escape') {
             e.stopPropagation();
@@ -189,10 +209,10 @@ function InlinePathForm({
         }}
         autoFocus
       />
-      <button type="button" className="cc-tree-mini-btn" onClick={onConfirm}>
+      <button type="submit" className="cc-tree-mini-btn">
         {submitLabel}
       </button>
-    </div>
+    </form>
   );
 }
 
