@@ -6,9 +6,9 @@
 
 **Blocked by:** 01-unify-stage-chapter-catalog-and-split-manual
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 실패하는 테스트(Red)로 `CurriculumRegistry` 기반 챕터 회귀 대상 계산이 Ch 1~8 전 챕터(보너스 제외/포함 정책 준수)를 일관되게 반환하는지 검증한다.
-- [ ] `CH1..CH5_GENERAL_STAGE_IDS` 상수와 얕은 `recheckCh1..Ch4Stages` 래퍼가 제거되고 단일 일반 챕터 회귀 함수로 통합된다.
-- [ ] HardFault `BuildDiagnostic` 생성, 16진수 주소 포맷, 실패 결과 매핑이 단일 공유 빌더로 통합되어 양 검증 계층에서 동일한 포맷을 보장한다.
-- [ ] 검증 러너 및 챕터 회귀 관련 테스트가 모두 통과한다.
+- [x] 실패하는 테스트(Red)로 `CurriculumRegistry` 기반 챕터 회귀 대상 계산이 Ch 1~8 전 챕터(보너스 제외/포함 정책 준수)를 일관되게 반환하는지 검증한다.
+- [x] `CH1..CH5_GENERAL_STAGE_IDS` 상수와 얕은 `recheckCh1..Ch4Stages` 래퍼가 제거되고 단일 일반 챕터 회귀 함수로 통합된다.
+- [x] HardFault `BuildDiagnostic` 생성, 16진수 주소 포맷, 실패 결과 매핑이 단일 공유 빌더로 통합되어 양 검증 계층에서 동일한 포맷을 보장한다.
+- [x] 검증 러너 및 챕터 회귀 관련 테스트가 모두 통과한다.
