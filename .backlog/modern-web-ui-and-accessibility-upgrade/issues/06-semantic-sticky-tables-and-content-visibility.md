@@ -6,9 +6,9 @@
 
 **Blocked by:** 01-browser-policy-and-ime-safe-enter-submit
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `CAN-FD`, `PLC/V2G`, `Build Pipeline`, 데이터시트 테이블 모두가 `<caption>`과 `<th scope="col">` 시맨틱을 갖춘다.
-- [ ] 스크롤 가능한 테이블 래퍼에 `tabindex="0"`, `role="region"`, 접근 가능한 이름(`aria-label`/`aria-labelledby`), `container-type: inline-size` 및 스티키 `thead`가 적용된다.
-- [ ] `content-visibility: auto`는 초기 뷰포트 상단 요소가 아닌 오프스크린 대량 섹션(매뉴얼 하단 섹션·대용량 프레임 로그 영역 등)에만 `contain-intrinsic-size`와 짝지어 적용된다.
-- [ ] 관련 모니터·빌드 파이프라인·데이터시트·드로어 UI 테스트가 모두 통과한다.
+- [x] `CAN-FD`, `PLC/V2G`, `Build Pipeline`, 데이터시트 테이블 모두가 `<caption>`과 `<th scope="col">` 시맨틱을 갖춘다.
+- [x] 스크롤 가능한 테이블 래퍼에 `tabindex="0"`, `role="region"`, 접근 가능한 이름(`aria-label`/`aria-labelledby`), `container-type: inline-size` 및 스티키 `thead`가 적용된다.
+- [x] `content-visibility: auto`는 초기 뷰포트 상단 요소가 아닌 오프스크린 대량 섹션(매뉴얼 하단 섹션·대용량 프레임 로그 영역 등)에만 `contain-intrinsic-size`와 짝지어 적용된다.
+- [x] 관련 모니터·빌드 파이프라인·데이터시트·드로어 UI 테스트가 모두 통과한다.
