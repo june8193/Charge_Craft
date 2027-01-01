@@ -280,9 +280,13 @@ describe('Home Screen (A-2) Launch & New Game Flow', () => {
       expect(screen.getByTestId('home-screen')).toBeInTheDocument();
     });
 
-    // 1. Click New Game -> new save name modal opens
+    // 1. Click New Game -> new save name native <dialog> opens
     fireEvent.click(screen.getByTestId('home-new-game-btn'));
     const modal = screen.getByTestId('home-new-save-modal');
+    expect(modal.tagName).toBe('DIALOG');
+    expect(modal).not.toHaveAttribute('role');
+    expect(modal).not.toHaveAttribute('aria-modal');
+    expect(modal).toHaveAccessibleName('새 세이브 시작');
     expect(modal).toBeInTheDocument();
 
     // 2. Click 취소 -> modal closes, nothing changes
@@ -293,10 +297,11 @@ describe('Home Screen (A-2) Launch & New Game Flow', () => {
     expect(screen.getByTestId('home-continue-btn')).toHaveTextContent(/2-1/);
     expect(screen.getByTestId('home-continue-cert')).toHaveTextContent('Ch 1 Certified');
 
-    // 3. Re-open modal and press Escape -> modal closes, nothing changes
+    // 3. Re-open modal and trigger native dialog cancel (Escape) -> modal closes, nothing changes
     fireEvent.click(screen.getByTestId('home-new-game-btn'));
-    expect(screen.getByTestId('home-new-save-modal')).toBeInTheDocument();
-    fireEvent.keyDown(screen.getByTestId('home-new-save-modal'), { key: 'Escape' });
+    const reopenedModal = screen.getByTestId('home-new-save-modal');
+    expect(reopenedModal).toBeInTheDocument();
+    fireEvent(reopenedModal, new Event('cancel', { cancelable: true }));
     expect(screen.queryByTestId('home-new-save-modal')).not.toBeInTheDocument();
     expect(resetSpy).not.toHaveBeenCalled();
 

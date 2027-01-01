@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { autofocusAttrRef, ModalDialog } from './ModalDialog';
 import type { TechTreeNodeStatus, TechTreeSnapshot } from '../../core/curriculum/CurriculumRegistry';
 import { STAGE_DEFINITIONS } from '../../core/curriculum/curriculumData';
 import {
@@ -89,6 +90,7 @@ export function TechTreeOverlay({
   const [isPanning, setIsPanning] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const zipImportModalTitleId = useId();
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const sizerRef = useRef<HTMLDivElement | null>(null);
   const panStateRef = useRef<{
@@ -395,56 +397,56 @@ export function TechTreeOverlay({
         </div>
       )}
 
-      {pendingImportZip && (
-        <div
-          className="cc-explorer-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="ZIP 가져오기 확인"
-          data-testid="zip-import-confirm-modal"
-          onKeyDown={(event) => {
-            if (event.key === 'Escape' && !isImportingZip) {
-              setPendingImportZip(null);
-            }
-          }}
-        >
-          <div className="cc-explorer-modal">
-            <h3 className="cc-explorer-modal-title">ZIP 가져오기 확인</h3>
-            <p className="cc-explorer-modal-message">
-              선택한 백업 파일(<strong>{pendingImportZip.fileName}</strong>)을 어떻게 가져오시겠습니까?
-            </p>
-            <div className="cc-explorer-modal-actions">
-              <button
-                type="button"
-                className="cc-tree-mini-btn"
-                data-testid="zip-import-cancel-btn"
-                disabled={isImportingZip}
-                onClick={() => setPendingImportZip(null)}
-              >
-                취소
-              </button>
-              <button
-                type="button"
-                className="cc-tree-mini-btn"
-                data-testid="zip-import-new-save-btn"
-                disabled={isImportingZip}
-                onClick={() => void handleConfirmImportZip('new')}
-              >
-                새 세이브로 가져오기
-              </button>
-              <button
-                type="button"
-                className="cc-tree-mini-btn cc-tree-primary-btn"
-                data-testid="zip-import-overwrite-btn"
-                disabled={isImportingZip}
-                onClick={() => void handleConfirmImportZip('overwrite')}
-              >
-                현재 세이브에 덮어쓰기
-              </button>
-            </div>
-          </div>
+      <ModalDialog
+        isOpen={pendingImportZip !== null}
+        onClose={() => {
+          if (!isImportingZip) {
+            setPendingImportZip(null);
+          }
+        }}
+        onCancel={() => !isImportingZip}
+        ariaLabelledBy={zipImportModalTitleId}
+        className="cc-explorer-modal"
+        dataTestId="zip-import-confirm-modal"
+      >
+        <h1 id={zipImportModalTitleId} className="cc-explorer-modal-title">
+          ZIP 가져오기 확인
+        </h1>
+        <p className="cc-explorer-modal-message">
+          선택한 백업 파일(<strong>{pendingImportZip?.fileName}</strong>)을 어떻게 가져오시겠습니까?
+        </p>
+        <div className="cc-explorer-modal-actions">
+          <button
+            ref={autofocusAttrRef}
+            type="button"
+            className="cc-tree-mini-btn"
+            data-testid="zip-import-cancel-btn"
+            disabled={isImportingZip}
+            onClick={() => setPendingImportZip(null)}
+            autoFocus
+          >
+            취소
+          </button>
+          <button
+            type="button"
+            className="cc-tree-mini-btn"
+            data-testid="zip-import-new-save-btn"
+            disabled={isImportingZip}
+            onClick={() => void handleConfirmImportZip('new')}
+          >
+            새 세이브로 가져오기
+          </button>
+          <button
+            type="button"
+            className="cc-tree-mini-btn cc-tree-primary-btn"
+            data-testid="zip-import-overwrite-btn"
+            disabled={isImportingZip}
+            onClick={() => void handleConfirmImportZip('overwrite')}
+          >
+            현재 세이브에 덮어쓰기
+          </button>
         </div>
-      )}
+      </ModalDialog>
 
       <div className="cc-tech-workspace">
         <div className="cc-tech-canvas-col">

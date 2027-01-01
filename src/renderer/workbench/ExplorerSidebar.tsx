@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { getEditableWorkspaceDomain } from '../../core/vfs/WorkspaceVfs';
+import { autofocusAttrRef, ModalDialog } from './ModalDialog';
 import { resolveFileIconVariant, WorkbenchIcon } from './WorkbenchIcons';
 import {
   aggregateExplorerDiagnostics,
@@ -261,6 +262,7 @@ export function ExplorerSidebar({
     name: string;
     affectedFileCount: number;
   } | null>(null);
+  const deleteModalTitleId = useId();
   const [treeError, setTreeError] = useState<string | null>(null);
   const [draggingItem, setDraggingItem] = useState<{
     kind: 'file' | 'folder';
@@ -1035,52 +1037,44 @@ export function ExplorerSidebar({
         </div>
       )}
 
-      {pendingDelete && (
-        <div
-          className="cc-explorer-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="삭제 확인"
-          data-testid="explorer-delete-modal"
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              setPendingDelete(null);
-            }
-          }}
-        >
-          <div className="cc-explorer-modal">
-            <h3 className="cc-explorer-modal-title">
-              {pendingDelete.kind === 'folder' ? '폴더 삭제 확인' : '파일 삭제 확인'}
-            </h3>
-            <p className="cc-explorer-modal-message">
-              {pendingDelete.kind === 'folder'
-                ? pendingDelete.affectedFileCount > 0
-                  ? `'${pendingDelete.path}' 폴더와 하위 파일 ${pendingDelete.affectedFileCount}개를 삭제하시겠습니까?`
-                  : `'${pendingDelete.path}' 빈 폴더를 삭제하시겠습니까?`
-                : `'${pendingDelete.path}' 파일을 삭제하시겠습니까?`}
-            </p>
-            <div className="cc-explorer-modal-actions">
-              <button
-                type="button"
-                className="cc-tree-mini-btn"
-                data-testid="explorer-delete-cancel-btn"
-                onClick={() => setPendingDelete(null)}
-                autoFocus
-              >
-                취소
-              </button>
-              <button
-                type="button"
-                className="cc-tree-mini-btn cc-tree-danger-btn"
-                data-testid="explorer-delete-confirm-btn"
-                onClick={handleConfirmDelete}
-              >
-                삭제
-              </button>
-            </div>
-          </div>
+      <ModalDialog
+        isOpen={pendingDelete !== null}
+        onClose={() => setPendingDelete(null)}
+        ariaLabelledBy={deleteModalTitleId}
+        className="cc-explorer-modal"
+        dataTestId="explorer-delete-modal"
+      >
+        <h1 id={deleteModalTitleId} className="cc-explorer-modal-title">
+          {pendingDelete?.kind === 'folder' ? '폴더 삭제 확인' : '파일 삭제 확인'}
+        </h1>
+        <p className="cc-explorer-modal-message">
+          {pendingDelete?.kind === 'folder'
+            ? pendingDelete.affectedFileCount > 0
+              ? `'${pendingDelete.path}' 폴더와 하위 파일 ${pendingDelete.affectedFileCount}개를 삭제하시겠습니까?`
+              : `'${pendingDelete.path}' 빈 폴더를 삭제하시겠습니까?`
+            : `'${pendingDelete?.path}' 파일을 삭제하시겠습니까?`}
+        </p>
+        <div className="cc-explorer-modal-actions">
+          <button
+            ref={autofocusAttrRef}
+            type="button"
+            className="cc-tree-mini-btn"
+            data-testid="explorer-delete-cancel-btn"
+            onClick={() => setPendingDelete(null)}
+            autoFocus
+          >
+            취소
+          </button>
+          <button
+            type="button"
+            className="cc-tree-mini-btn cc-tree-danger-btn"
+            data-testid="explorer-delete-confirm-btn"
+            onClick={handleConfirmDelete}
+          >
+            삭제
+          </button>
         </div>
-      )}
+      </ModalDialog>
     </div>
   );
 }

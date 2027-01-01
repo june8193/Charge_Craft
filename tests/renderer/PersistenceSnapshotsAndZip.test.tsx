@@ -147,13 +147,18 @@ describe('Milestone Snapshots Diff/Restore & .zip Backup UI', () => {
     const input = screen.getByTestId('backup-import-zip-input') as HTMLInputElement;
     fireEvent.change(input, { target: { files: [file] } });
 
-    // Confirmation modal opens with Overwrite, New Save, Cancel
+    // Confirmation modal opens as native <dialog> with autofocus on safe Cancel
     await waitFor(() => {
       expect(screen.getByTestId('zip-import-confirm-modal')).toBeInTheDocument();
     });
+    const zipModal = screen.getByTestId('zip-import-confirm-modal');
+    expect(zipModal.tagName).toBe('DIALOG');
+    expect(zipModal).not.toHaveAttribute('role');
+    expect(zipModal).not.toHaveAttribute('aria-modal');
+    expect(zipModal).toHaveAccessibleName('ZIP 가져오기 확인');
     expect(screen.getByTestId('zip-import-overwrite-btn')).toBeInTheDocument();
     expect(screen.getByTestId('zip-import-new-save-btn')).toBeInTheDocument();
-    expect(screen.getByTestId('zip-import-cancel-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('zip-import-cancel-btn')).toHaveAttribute('autofocus');
 
     // Cancel closes modal without modifying workspace
     fireEvent.click(screen.getByTestId('zip-import-cancel-btn'));

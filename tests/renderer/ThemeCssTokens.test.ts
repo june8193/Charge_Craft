@@ -238,4 +238,23 @@ describe('Theme CSS tokens and dark color-scheme integrity', () => {
     expect(css).toMatch(/\.cc-tech-overlay\s*\{[^}]*position:\s*absolute\s*;[^}]*inset:\s*0\s*;/s);
     expect(css).toMatch(/\.cc-pipeline-overlay\s*\{[^}]*position:\s*absolute\s*;[^}]*inset:\s*0\s*;/s);
   });
+
+  it('contains native dialog scroll containment and removes legacy custom modal backdrop classes', () => {
+    const css = readText(STYLES_CSS_PATH);
+
+    expect(css).toMatch(/dialog:modal\s*\{[^}]*overscroll-behavior:\s*contain\s*;/s);
+    expect(css).toMatch(
+      /dialog::backdrop\s*\{[^}]*overflow:\s*hidden\s*;[^}]*overscroll-behavior:\s*contain\s*;/s,
+    );
+
+    // Legacy wrapper backdrop classes should be removed after native <dialog> migration
+    expect(css).not.toMatch(/\.cc-explorer-modal-backdrop\b/);
+    expect(css).not.toMatch(/\.cc-verify-clear-modal-backdrop\b/);
+    expect(css).not.toMatch(/\.cc-stage-goal-dialog-backdrop\b/);
+
+    // Must not unconditionally set display on dialog outside [open]
+    const saveManagerRule = css.match(/\.cc-save-manager-modal\s*\{([^}]*)\}/s)?.[1] ?? '';
+    expect(saveManagerRule).not.toMatch(/\bdisplay\s*:/);
+    expect(css).toMatch(/\.cc-save-manager-modal\[open\]\s*\{[^}]*display:\s*flex\s*;/s);
+  });
 });

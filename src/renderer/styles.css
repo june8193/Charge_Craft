@@ -4736,22 +4736,24 @@ body,
   background: rgba(239, 68, 68, 0.35);
 }
 
-.cc-explorer-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 120;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
   background: rgba(12, 12, 15, 0.72);
 }
 
 .cc-explorer-modal {
+  margin: auto;
   width: min(360px, 90vw);
   padding: 16px;
   border-radius: 8px;
   border: 1px solid var(--cc-border);
   background: var(--cc-panel);
+  color: var(--cc-text);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
 }
 
@@ -5735,22 +5737,18 @@ body,
   gap: 6px;
 }
 
-.cc-verify-clear-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 120;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.cc-verify-clear-modal::backdrop {
   background: rgba(12, 12, 15, 0.74);
 }
 
 .cc-verify-clear-modal {
+  margin: auto;
   width: min(460px, calc(100vw - 32px));
   padding: 20px;
   border-radius: 10px;
   border: 1px solid rgba(34, 197, 94, 0.45);
   background: var(--cc-panel);
+  color: var(--cc-text);
   box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55);
 }
 
@@ -5909,6 +5907,9 @@ body,
 .cc-save-manager-modal {
   width: min(640px, 92vw);
   max-height: 82vh;
+}
+
+.cc-save-manager-modal[open] {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -6041,22 +6042,18 @@ body,
   color: var(--cc-red, #f87171);
 }
 
-.cc-stage-goal-dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 115;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.cc-stage-goal-dialog::backdrop {
   background: rgba(12, 12, 15, 0.74);
 }
 
 .cc-stage-goal-dialog {
+  margin: auto;
   width: min(480px, calc(100vw - 32px));
   padding: 20px;
   border-radius: 10px;
   border: 1px solid rgba(59, 110, 165, 0.45);
   background: var(--cc-panel);
+  color: var(--cc-text);
   box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55);
 }
 

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { autofocusAttrRef, ModalDialog } from './ModalDialog';
 import { WorkbenchIcon } from './WorkbenchIcons';
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
 import {
@@ -115,6 +116,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus>({ state: 'idle' });
   const [isUpdateBannerDismissed, setIsUpdateBannerDismissed] = useState(false);
   const [isDirtyUpdateConfirmOpen, setIsDirtyUpdateConfirmOpen] = useState(false);
+  const dirtyUpdateModalTitleId = useId();
   const [isInstallingUpdate, setIsInstallingUpdate] = useState(false);
   const [spotlightState, setSpotlightState] = useState<SpotlightWalkthroughState>(() =>
     createInitialSpotlightState(DEFAULT_STAGE_ID, true),
@@ -1708,46 +1710,40 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
           updateStatus={updateStatus}
         />
 
-        {isDirtyUpdateConfirmOpen && (
-          <div
-            className="cc-explorer-modal-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-label="미저장 파일 확인"
-            data-testid="update-dirty-confirm-modal"
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                setIsDirtyUpdateConfirmOpen(false);
-              }
-            }}
-          >
-            <div className="cc-explorer-modal">
-              <h3 className="cc-explorer-modal-title">미저장 파일 확인</h3>
-              <p className="cc-explorer-modal-message">
-                저장되지 않은 파일 {dirtyPaths.size}개({Array.from(dirtyPaths).join(', ')})가 있습니다. 지금 재시작하여 업데이트를 설치하시겠습니까?
-              </p>
-              <div className="cc-explorer-modal-actions">
-                <button
-                  type="button"
-                  className="cc-tree-mini-btn"
-                  data-testid="update-dirty-cancel-btn"
-                  onClick={() => setIsDirtyUpdateConfirmOpen(false)}
-                  autoFocus
-                >
-                  취소
-                </button>
-                <button
-                  type="button"
-                  className="cc-tree-mini-btn cc-tree-danger-btn"
-                  data-testid="update-dirty-confirm-btn"
-                  onClick={handleConfirmDirtyRestartAndInstall}
-                >
-                  재시작하여 설치
-                </button>
-              </div>
-            </div>
+        <ModalDialog
+          isOpen={isDirtyUpdateConfirmOpen}
+          onClose={() => setIsDirtyUpdateConfirmOpen(false)}
+          ariaLabelledBy={dirtyUpdateModalTitleId}
+          className="cc-explorer-modal"
+          dataTestId="update-dirty-confirm-modal"
+        >
+          <h1 id={dirtyUpdateModalTitleId} className="cc-explorer-modal-title">
+            미저장 파일 확인
+          </h1>
+          <p className="cc-explorer-modal-message">
+            저장되지 않은 파일 {dirtyPaths.size}개({Array.from(dirtyPaths).join(', ')})가 있습니다. 지금 재시작하여 업데이트를 설치하시겠습니까?
+          </p>
+          <div className="cc-explorer-modal-actions">
+            <button
+              ref={autofocusAttrRef}
+              type="button"
+              className="cc-tree-mini-btn"
+              data-testid="update-dirty-cancel-btn"
+              onClick={() => setIsDirtyUpdateConfirmOpen(false)}
+              autoFocus
+            >
+              취소
+            </button>
+            <button
+              type="button"
+              className="cc-tree-mini-btn cc-tree-danger-btn"
+              data-testid="update-dirty-confirm-btn"
+              onClick={handleConfirmDirtyRestartAndInstall}
+            >
+              재시작하여 설치
+            </button>
           </div>
-        )}
+        </ModalDialog>
         <VerifyClearModal
           feedback={verifyFeedback}
           stageTitle={activeStage?.title ?? activeStageId}

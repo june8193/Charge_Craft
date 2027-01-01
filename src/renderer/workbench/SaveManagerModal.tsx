@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { SaveSummary } from '../../main/ipcContract';
+import { autofocusAttrRef, ModalDialog } from './ModalDialog';
 
 export function validateSaveName(
   rawName: string,
@@ -65,6 +66,7 @@ export function SaveManagerModal({
   const [isBusy, setIsBusy] = useState(false);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const renameInputIdPrefix = useId();
+  const titleId = useId();
 
   useEffect(() => {
     if (!isOpen) {
@@ -77,28 +79,18 @@ export function SaveManagerModal({
     }
   }, [isOpen]);
 
-  useEffect(() => {
-    if (!isOpen) {
-      return;
+  const handleCancel = () => {
+    if (deletingSaveId !== null) {
+      setDeletingSaveId(null);
+      return false;
     }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') {
-        return;
-      }
-      if (deletingSaveId !== null) {
-        setDeletingSaveId(null);
-        return;
-      }
-      if (renamingSaveId !== null) {
-        setRenamingSaveId(null);
-        setRenameError(null);
-        return;
-      }
-      onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [deletingSaveId, isOpen, onClose, renamingSaveId]);
+    if (renamingSaveId !== null) {
+      setRenamingSaveId(null);
+      setRenameError(null);
+      return false;
+    }
+    return true;
+  };
 
   if (!isOpen) {
     return null;
@@ -155,16 +147,18 @@ export function SaveManagerModal({
   };
 
   return (
-    <div
-      className="cc-explorer-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="세이브 관리"
-      data-testid="save-manager-modal"
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      onCancel={handleCancel}
+      ariaLabelledBy={titleId}
+      className="cc-explorer-modal cc-save-manager-modal"
+      dataTestId="save-manager-modal"
     >
-      <div className="cc-explorer-modal cc-save-manager-modal">
-        <div className="cc-save-manager-header">
-          <h3 className="cc-explorer-modal-title">세이브 관리</h3>
+      <div className="cc-save-manager-header">
+        <h1 id={titleId} className="cc-explorer-modal-title">
+          세이브 관리
+        </h1>
           <div className="cc-save-manager-header-actions">
             {onImportSaveZip && (
               <>
@@ -353,11 +347,13 @@ export function SaveManagerModal({
                     >
                       <span className="cc-save-delete-confirm-text">삭제하시겠습니까?</span>
                       <button
+                        ref={autofocusAttrRef}
                         type="button"
                         className="cc-tree-mini-btn"
                         data-testid={`save-delete-cancel-btn-${save.id}`}
                         disabled={isBusy}
                         onClick={() => setDeletingSaveId(null)}
+                        autoFocus
                       >
                         취소
                       </button>
@@ -435,7 +431,6 @@ export function SaveManagerModal({
             })
           )}
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

@@ -157,8 +157,8 @@ describe('Home Screen Save Manager & Switching UI', () => {
     expect(screen.getByTestId('home-new-save-error')).toBeInTheDocument();
     expect(createSpy).not.toHaveBeenCalled();
 
-    // 3. Cancel via Escape
-    fireEvent.keyDown(modal, { key: 'Escape' });
+    // 3. Cancel via native dialog cancel (Escape)
+    fireEvent(modal, new Event('cancel', { cancelable: true }));
     expect(screen.queryByTestId('home-new-save-modal')).not.toBeInTheDocument();
     expect(createSpy).not.toHaveBeenCalled();
 
@@ -236,9 +236,13 @@ describe('Home Screen Save Manager & Switching UI', () => {
       expect(screen.getByTestId('home-save-manager-btn')).toBeInTheDocument();
     });
 
-    // Open Save Manager modal
+    // Open Save Manager native <dialog>
     fireEvent.click(screen.getByTestId('home-save-manager-btn'));
     const modal = screen.getByTestId('save-manager-modal');
+    expect(modal.tagName).toBe('DIALOG');
+    expect(modal).not.toHaveAttribute('role');
+    expect(modal).not.toHaveAttribute('aria-modal');
+    expect(modal).toHaveAccessibleName('세이브 관리');
     expect(modal).toBeInTheDocument();
 
     const saveAId = saveA.activeSaveId!;
@@ -268,9 +272,18 @@ describe('Home Screen Save Manager & Switching UI', () => {
     });
     expect(screen.getByTestId('save-manager-list')).toHaveTextContent('알파 리팩토링 (복사본)');
 
-    // 3. Delete Save B: cancel first, then confirm
+    // 3. Delete Save B: cancel first (via native cancel event), then confirm
     fireEvent.click(screen.getByTestId(`save-delete-btn-${saveBId}`));
     expect(screen.getByTestId(`save-delete-confirm-${saveBId}`)).toBeInTheDocument();
+    expect(screen.getByTestId(`save-delete-cancel-btn-${saveBId}`)).toHaveAttribute('autofocus');
+    const nestedCancel = new Event('cancel', { cancelable: true });
+    fireEvent(modal, nestedCancel);
+    expect(nestedCancel.defaultPrevented).toBe(true);
+    expect(screen.queryByTestId(`save-delete-confirm-${saveBId}`)).not.toBeInTheDocument();
+    expect(screen.getByTestId('save-manager-modal')).toBeInTheDocument();
+    expect(screen.getByTestId(`save-card-${saveBId}`)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId(`save-delete-btn-${saveBId}`));
     fireEvent.click(screen.getByTestId(`save-delete-cancel-btn-${saveBId}`));
     expect(screen.queryByTestId(`save-delete-confirm-${saveBId}`)).not.toBeInTheDocument();
     expect(screen.getByTestId(`save-card-${saveBId}`)).toBeInTheDocument();

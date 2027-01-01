@@ -16,6 +16,11 @@ describe('StageGoalDialog', () => {
     );
 
     const dialog = screen.getByTestId('stage-goal-dialog');
+    expect(dialog.tagName).toBe('DIALOG');
+    expect(dialog).toHaveAttribute('closedby', 'any');
+    expect(dialog).not.toHaveAttribute('role');
+    expect(dialog).not.toHaveAttribute('aria-modal');
+    expect(dialog).toHaveAccessibleName(STAGE_DEFINITIONS['1-1'].intro!.headline);
     expect(dialog).toBeInTheDocument();
     expect(dialog).toHaveTextContent('Stage 1-1 · CH 1');
     expect(screen.queryByTestId('stage-goal-dialog-cleared-badge')).not.toBeInTheDocument();
@@ -92,7 +97,10 @@ describe('StageGoalDialog', () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId('stage-goal-dialog'));
+    const dialog = screen.getByTestId('stage-goal-dialog');
+    dialog.getBoundingClientRect = () => new DOMRect(100, 100, 480, 320);
+
+    fireEvent.click(dialog, { clientX: 200, clientY: 200 });
     expect(onClose).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByTestId('stage-goal-dialog-cta-btn'));
@@ -101,10 +109,12 @@ describe('StageGoalDialog', () => {
     fireEvent.click(screen.getByTestId('stage-goal-dialog-close-btn'));
     expect(onClose).toHaveBeenCalledTimes(2);
 
-    fireEvent.click(screen.getByTestId('stage-goal-dialog-backdrop'));
+    // Light-dismiss click outside dialog bounds (fallback when closedBy is unavailable in jsdom)
+    fireEvent.click(dialog, { clientX: 20, clientY: 20 });
     expect(onClose).toHaveBeenCalledTimes(3);
 
-    fireEvent.keyDown(window, { key: 'Escape' });
+    // Native <dialog> cancel event (Esc)
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
     expect(onClose).toHaveBeenCalledTimes(4);
   });
 });

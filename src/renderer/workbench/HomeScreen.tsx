@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
+import { autofocusAttrRef, ModalDialog } from './ModalDialog';
 import { validateSaveName } from './SaveManagerModal';
 import { WorkbenchIcon } from './WorkbenchIcons';
 
@@ -57,19 +58,7 @@ export function HomeScreen({
   const [newSaveName, setNewSaveName] = useState('');
   const [newSaveError, setNewSaveError] = useState<string | null>(null);
   const newSaveNameInputId = useId();
-
-  useEffect(() => {
-    if (!isNewSaveModalOpen) {
-      return;
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsNewSaveModalOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isNewSaveModalOpen]);
+  const newSaveTitleId = useId();
 
   const handleNewGameClick = () => {
     if (hasSavedWorkspace || existingSaveNames.length > 0) {
@@ -184,81 +173,80 @@ export function HomeScreen({
         </nav>
       </div>
 
-      {isNewSaveModalOpen && (
-        <div
-          className="cc-explorer-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="새 세이브 시작"
-          data-testid="home-new-save-modal"
+      <ModalDialog
+        isOpen={isNewSaveModalOpen}
+        onClose={() => setIsNewSaveModalOpen(false)}
+        ariaLabelledBy={newSaveTitleId}
+        className="cc-explorer-modal"
+        dataTestId="home-new-save-modal"
+      >
+        <h1 id={newSaveTitleId} className="cc-explorer-modal-title">
+          새 세이브 시작
+        </h1>
+        <p className="cc-explorer-modal-message">
+          기존 세이브는 유지되며 새로운 세이브 프로필을 생성해 Stage 0-1부터 시작합니다.
+        </p>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleConfirmNewSave();
+          }}
         >
-          <div className="cc-explorer-modal">
-            <h3 className="cc-explorer-modal-title">새 세이브 시작</h3>
-            <p className="cc-explorer-modal-message">
-              기존 세이브는 유지되며 새로운 세이브 프로필을 생성해 Stage 0-1부터 시작합니다.
-            </p>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                handleConfirmNewSave();
+          <div className="cc-save-modal-field">
+            <label htmlFor={newSaveNameInputId} className="cc-save-modal-label">
+              세이브 이름
+            </label>
+            <input
+              ref={autofocusAttrRef}
+              id={newSaveNameInputId}
+              name="saveName"
+              type="text"
+              className="cc-save-modal-input"
+              data-testid="home-new-save-name-input"
+              enterKeyHint="done"
+              value={newSaveName}
+              onChange={(event) => {
+                setNewSaveName(event.target.value);
+                if (newSaveError) {
+                  setNewSaveError(null);
+                }
               }}
-            >
-              <div className="cc-save-modal-field">
-                <label htmlFor={newSaveNameInputId} className="cc-save-modal-label">
-                  세이브 이름
-                </label>
-                <input
-                  id={newSaveNameInputId}
-                  name="saveName"
-                  type="text"
-                  className="cc-save-modal-input"
-                  data-testid="home-new-save-name-input"
-                  enterKeyHint="done"
-                  value={newSaveName}
-                  onChange={(event) => {
-                    setNewSaveName(event.target.value);
-                    if (newSaveError) {
-                      setNewSaveError(null);
-                    }
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      if (event.nativeEvent.isComposing || event.keyCode === 229) {
-                        return;
-                      }
-                      event.currentTarget.form?.requestSubmit();
-                    }
-                  }}
-                  autoFocus
-                />
-              </div>
-              {newSaveError && (
-                <p className="cc-save-modal-error" data-testid="home-new-save-error">
-                  {newSaveError}
-                </p>
-              )}
-              <div className="cc-explorer-modal-actions">
-                <button
-                  type="button"
-                  className="cc-tree-mini-btn"
-                  data-testid="home-new-save-cancel-btn"
-                  onClick={() => setIsNewSaveModalOpen(false)}
-                >
-                  취소
-                </button>
-                <button
-                  type="submit"
-                  className="cc-tree-mini-btn cc-tree-primary-btn"
-                  data-testid="home-new-save-confirm-btn"
-                >
-                  새 세이브로 시작
-                </button>
-              </div>
-            </form>
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                    return;
+                  }
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
+              autoFocus
+            />
           </div>
-        </div>
-      )}
+          {newSaveError && (
+            <p className="cc-save-modal-error" data-testid="home-new-save-error">
+              {newSaveError}
+            </p>
+          )}
+          <div className="cc-explorer-modal-actions">
+            <button
+              type="button"
+              className="cc-tree-mini-btn"
+              data-testid="home-new-save-cancel-btn"
+              onClick={() => setIsNewSaveModalOpen(false)}
+            >
+              취소
+            </button>
+            <button
+              type="submit"
+              className="cc-tree-mini-btn cc-tree-primary-btn"
+              data-testid="home-new-save-confirm-btn"
+            >
+              새 세이브로 시작
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
     </main>
   );
 }

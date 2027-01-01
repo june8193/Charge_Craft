@@ -31,6 +31,11 @@ describe('VerifyClearModal', () => {
     );
 
     const modal = screen.getByTestId('verify-clear-modal');
+    expect(modal.tagName).toBe('DIALOG');
+    expect(modal).toHaveAttribute('closedby', 'any');
+    expect(modal).not.toHaveAttribute('role');
+    expect(modal).not.toHaveAttribute('aria-modal');
+    expect(modal).toHaveAccessibleName('0-1. 첫 번째 LED 켜기');
     expect(modal).toBeInTheDocument();
     expect(modal).toHaveTextContent('PASS');
     expect(modal).toHaveTextContent('2/2 통과');
@@ -127,7 +132,10 @@ describe('VerifyClearModal', () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId('verify-clear-modal'));
+    const modal = screen.getByTestId('verify-clear-modal');
+    modal.getBoundingClientRect = () => new DOMRect(100, 100, 460, 380);
+
+    fireEvent.click(modal, { clientX: 200, clientY: 200 });
     expect(onClose).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByTestId('verify-clear-modal-keep-coding-btn'));
@@ -136,10 +144,12 @@ describe('VerifyClearModal', () => {
     fireEvent.click(screen.getByTestId('verify-clear-modal-close-btn'));
     expect(onClose).toHaveBeenCalledTimes(2);
 
-    fireEvent.click(screen.getByTestId('verify-clear-modal-backdrop'));
+    // Light-dismiss click outside dialog bounds (fallback when closedBy is unavailable in jsdom)
+    fireEvent.click(modal, { clientX: 20, clientY: 20 });
     expect(onClose).toHaveBeenCalledTimes(3);
 
-    fireEvent.keyDown(window, { key: 'Escape' });
+    // Native <dialog> cancel event (Esc)
+    fireEvent(modal, new Event('cancel', { cancelable: true }));
     expect(onClose).toHaveBeenCalledTimes(4);
   });
 

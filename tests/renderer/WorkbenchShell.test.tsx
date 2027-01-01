@@ -760,10 +760,15 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
       screen.getByTestId('explorer-folder-src/drivers').closest('[role="treeitem"]'),
     ).toHaveAttribute('aria-selected', 'true');
 
-    // Delete on non-protected folder opens custom delete modal; Escape closes it
+    // Delete on non-protected folder opens native delete <dialog> with autofocus on safe Cancel; cancel event closes it
     fireEvent.keyDown(tree, { key: 'Delete' });
-    expect(screen.getByTestId('explorer-delete-modal')).toBeInTheDocument();
-    fireEvent.keyDown(screen.getByTestId('explorer-delete-modal'), { key: 'Escape' });
+    const deleteModal = screen.getByTestId('explorer-delete-modal');
+    expect(deleteModal.tagName).toBe('DIALOG');
+    expect(deleteModal).not.toHaveAttribute('role');
+    expect(deleteModal).not.toHaveAttribute('aria-modal');
+    expect(deleteModal).toHaveAccessibleName('폴더 삭제 확인');
+    expect(screen.getByTestId('explorer-delete-cancel-btn')).toHaveAttribute('autofocus');
+    fireEvent(deleteModal, new Event('cancel', { cancelable: true }));
     expect(screen.queryByTestId('explorer-delete-modal')).not.toBeInTheDocument();
 
     // Enter on folder toggles collapse/expand
@@ -1207,10 +1212,15 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
 
     expect(screen.getByTestId('explorer-dirty-src/main.c')).toBeInTheDocument();
 
-    // Clicking install opens dirty confirmation modal instead of calling quitAndInstallUpdate immediately
+    // Clicking install opens dirty confirmation native <dialog> with autofocus on safe Cancel
     fireEvent.click(screen.getByTestId('update-banner-install'));
     expect(quitAndInstallUpdate).not.toHaveBeenCalled();
-    expect(screen.getByTestId('update-dirty-confirm-modal')).toBeInTheDocument();
+    const dirtyModal = screen.getByTestId('update-dirty-confirm-modal');
+    expect(dirtyModal.tagName).toBe('DIALOG');
+    expect(dirtyModal).not.toHaveAttribute('role');
+    expect(dirtyModal).not.toHaveAttribute('aria-modal');
+    expect(dirtyModal).toHaveAccessibleName('미저장 파일 확인');
+    expect(screen.getByTestId('update-dirty-cancel-btn')).toHaveAttribute('autofocus');
 
     // Cancelling keeps app open without installing and allows clicking install again
     fireEvent.click(screen.getByTestId('update-dirty-cancel-btn'));
