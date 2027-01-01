@@ -4,12 +4,12 @@ import {
   createDefaultBuildConfiguration,
   ensureStage4Makefile,
 } from '../../src/core/build/BuildConfig';
-import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
-import { SimulationSession } from '../../src/core/simulation/SimulationSession';
 import {
-  CH3_GENERAL_STAGE_IDS,
-  VerificationRunner,
-} from '../../src/core/simulation/VerificationRunner';
+  CurriculumRegistry,
+  getRegressionGroupStageIds,
+} from '../../src/core/curriculum/CurriculumRegistry';
+import { SimulationSession } from '../../src/core/simulation/SimulationSession';
+import { VerificationRunner } from '../../src/core/simulation/VerificationRunner';
 import { NativeCompilerToolchain } from '../../src/main/CompilerToolchain';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
 
@@ -68,8 +68,9 @@ describe('Ch 3 Diamond Tech Tree, 3-1 & B2 Curriculum, and Reference Manual', ()
     expect(ch3BeforeCert.nodes.find((n) => n.id === 'b2')?.status).toBe('active');
 
     // b2 is excluded from Ch 3 cumulative regression
-    expect(CH3_GENERAL_STAGE_IDS).toEqual(['3-1', '3-2', '3-3']);
-    expect(CH3_GENERAL_STAGE_IDS).not.toContain('b2');
+    const ch3GeneralIds = getRegressionGroupStageIds('ch3');
+    expect(ch3GeneralIds).toEqual(['3-1', '3-2', '3-3']);
+    expect(ch3GeneralIds).not.toContain('b2');
   });
 
   it('unlocks Reference Manual Makefile SSOT/stale .o section in 3-1 and 64KB SRAM section in b2', () => {

@@ -31,7 +31,9 @@ import {
   getVehicleCanDataId,
   stampE2eProfile5Frame,
 } from './VehicleCanBusModel';
+import { formatHex32 } from './MmioBitfields';
 import {
+  buildHardFaultVerificationResult,
   buildVerificationScenarioResults,
   type VerificationResult,
 } from './VerificationRunner';
@@ -3435,10 +3437,6 @@ function checkObservation(
   return { ok: true };
 }
 
-function formatHex32(value: number): string {
-  return `0x${(value >>> 0).toString(16).padStart(8, '0')}`;
-}
-
 interface PhysicalVerifyContext {
   stageId: string;
   scenarios: readonly PhysicalPinScenario[];
@@ -3495,33 +3493,14 @@ function stepAndCheckExecutionStatus(
     remaining -= res.cyclesExecuted;
     if (res.status === 'fault') {
       const snap = session.getSnapshot();
-      const fault = snap.hardFault!;
-      return {
+      return buildHardFaultVerificationResult({
         stageId: ctx.stageId,
-        passed: false,
-        haltReason: 'hard_fault',
+        scenarios: ctx.scenarios,
         failedScenarioId: ctx.scenario.id,
-        scenarios: buildVerificationScenarioResults({
-          scenarios: ctx.scenarios,
-          passed: false,
-          failedScenarioId: ctx.scenario.id,
-          passedSnapshots: ctx.passedSnapshots,
-          finalSnapshot: snap,
-          failureSummary: `HardFault: ${fault.reason}`,
-        }),
-        failureDiagnostic: {
-          stage: 'runtime',
-          stageLabel: 'HardFault',
-          severity: 'error',
-          message: fault.reason,
-          explanation: `검증 중 PC=${formatHex32(fault.pc)}에서 잘못된 메모리 접근(${formatHex32(fault.faultAddress)})이 발생했습니다.`,
-          file: fault.file,
-          line: fault.line,
-          column: fault.column,
-          manualSectionId: 'mcu-memory-map',
-        },
+        passedSnapshots: ctx.passedSnapshots,
         snapshot: snap,
-      };
+        fault: snap.hardFault!,
+      });
     }
     if (res.status === 'halted') {
       return buildScenarioFailureResult(

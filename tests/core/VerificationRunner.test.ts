@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultBuildConfiguration } from '../../src/core/build/BuildConfig';
-import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
+import {
+  CurriculumRegistry,
+  getRegressionGroupStageIds,
+} from '../../src/core/curriculum/CurriculumRegistry';
 import { buildGoldenFixtureForStage } from '../fixtures/goldenStageFixtures';
 import { BuildEngine } from '../../src/core/build/BuildEngine';
 import {
@@ -10,14 +13,7 @@ import {
 } from '../../src/core/starter/starterFiles';
 import { SimulationSession } from '../../src/core/simulation/SimulationSession';
 import {
-  CH1_GENERAL_STAGE_IDS,
-  CH2_GENERAL_STAGE_IDS,
-  CH3_GENERAL_STAGE_IDS,
-  CH4_GENERAL_STAGE_IDS,
-  CH5_GENERAL_STAGE_IDS,
   getStageVerificationScenarios,
-  recheckCh1Stages,
-  recheckCh2Stages,
   recheckChapterRegression,
   VerificationRunner,
 } from '../../src/core/simulation/VerificationRunner';
@@ -1185,15 +1181,7 @@ describe('Stage 2-5 / Ch 2 Certification E2E', () => {
     expect(result!.failedScenarioId).toBe(4);
   });
 
-  it('derives chapter cumulative regression stage lists from the declarative catalog', () => {
-    expect(CH1_GENERAL_STAGE_IDS).toEqual(['1-1', '1-2', '1-3', '1-4', '1-5']);
-    expect(CH2_GENERAL_STAGE_IDS).toEqual(['2-1', '2-2', '2-3', '2-4']);
-    expect(CH3_GENERAL_STAGE_IDS).toEqual(['3-1', '3-2', '3-3']);
-    expect(CH4_GENERAL_STAGE_IDS).toEqual(['4-1', '4-2', '4-3']);
-    expect(CH5_GENERAL_STAGE_IDS).toEqual(['5-1', '5-2', '5-3']);
-  });
-
-  it('recheckCh1Stages passes 1-1~1-3 with <mcu.h> overlay and marks only regressed 1-2/1-3 stages as needs_reverify', async () => {
+  it('recheckChapterRegression passes 1-1~1-3 with <mcu.h> overlay and marks only regressed 1-2/1-3 stages as needs_reverify', async () => {
     const engine = new BuildEngine(new NativeCompilerToolchain());
     const bitUtilsHeader = buildGoldenFixtureForStage('1-1', new CurriculumRegistry()).playerFiles.find(
       (file) => file.path === 'include/bit_utils.h',
@@ -1214,7 +1202,7 @@ describe('Stage 2-5 / Ch 2 Certification E2E', () => {
       '1-4': { status: 'cleared' as const, clearedAt: '2026-11-24T00:04:00Z' },
     };
 
-    const cleanRechecked = await recheckCh1Stages('1-4', cleanProgress, (stageId) =>
+    const cleanRechecked = await recheckChapterRegression('1-4', cleanProgress, (stageId) =>
       engine.buildVerify(cleanVfs, stageId, cleanConfig),
     );
     expect(cleanRechecked).not.toBeNull();
@@ -1235,7 +1223,7 @@ describe('Stage 2-5 / Ch 2 Certification E2E', () => {
         { path: 'src/main.c', content: regressedMain, mtimeSeq: 2 },
       ],
     });
-    const regressedRechecked = await recheckCh1Stages('1-4', cleanProgress, (stageId) =>
+    const regressedRechecked = await recheckChapterRegression('1-4', cleanProgress, (stageId) =>
       engine.buildVerify(regressedVfs, stageId, cleanConfig),
     );
     expect(regressedRechecked).not.toBeNull();
@@ -1244,8 +1232,8 @@ describe('Stage 2-5 / Ch 2 Certification E2E', () => {
     expect(regressedRechecked!['1-3']?.status).toBe('needs_reverify');
   });
 
-  it('recheckCh2Stages marks regressed cleared Ch 2 stages as needs_reverify while excluding B1', async () => {
-    expect(CH2_GENERAL_STAGE_IDS).toEqual(['2-1', '2-2', '2-3', '2-4']);
+  it('recheckChapterRegression marks regressed cleared Ch 2 stages as needs_reverify while excluding B1', async () => {
+    expect(getRegressionGroupStageIds('ch2')).toEqual(['2-1', '2-2', '2-3', '2-4']);
 
     const engine = new BuildEngine(new NativeCompilerToolchain());
     const regressedTim0C = GOLDEN_TIM0_C.replace('TIM0->PSC = 9u;', 'TIM0->PSC = 0u; /* regressed */');
@@ -1262,7 +1250,7 @@ describe('Stage 2-5 / Ch 2 Certification E2E', () => {
     const buildConfig = createDefaultBuildConfiguration(vfs.getPlayerFiles());
     const checkedStages: string[] = [];
 
-    const rechecked = await recheckCh2Stages(
+    const rechecked = await recheckChapterRegression(
       '2-4',
       {
         '2-3': { status: 'cleared', clearedAt: '2026-11-24T00:01:00Z' },

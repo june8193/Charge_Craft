@@ -5,14 +5,19 @@ import { normalizeStageId } from '../curriculum/curriculumData';
 import {
   getRegressionGroupStageIds,
   getStagePolicy,
-} from '../curriculum/stagePolicyCatalog';
+} from '../curriculum/CurriculumRegistry';
 import type { StageProgressEntry } from '../persistence/SaveSchema';
+import { formatHex32 } from './MmioBitfields';
 import {
   getDefaultPhysicalScenarios,
   runPhysicalPinTimeline,
   type PhysicalPinScenario,
 } from './PhysicalPinVerifier';
-import { SimulationSession, type SimulationSnapshot } from './SimulationSession';
+import {
+  SimulationSession,
+  type HardFaultInfo,
+  type SimulationSnapshot,
+} from './SimulationSession';
 
 export type {
   PhysicalPinInputState,
@@ -462,12 +467,6 @@ const SCENARIOS_BY_STAGE: Record<string, readonly ScenarioMeta[]> = {
   b3: STAGE_B3_SCENARIOS,
 };
 
-export const CH1_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch1');
-export const CH2_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch2');
-export const CH3_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch3');
-export const CH4_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch4');
-export const CH5_GENERAL_STAGE_IDS = getRegressionGroupStageIds('ch5');
-
 export interface RecheckChapterOptions {
   verifyElf?: (elf: ParsedElf, stageId: string) => Promise<VerificationResult>;
   getScenarioRev?: (stageId: string) => number;
@@ -493,13 +492,23 @@ export function getStageVerificationScenarios(stageId: string): VerificationScen
   }));
 }
 
-async function recheckChapterStages(
-  chapterStageIds: readonly string[],
+/**
+ * Re-verifies previously cleared (or needs_reverify) stages in the active stage's
+ * chapter regression group (derived dynamically from CurriculumRegistry for Ch 1–8),
+ * delegating ELF execution through `options.verifyElf` when provided
+ * and preserving `clearedAt` and `verifiedScenarioRev` for stages that pass.
+ */
+export async function recheckChapterRegression(
   activeStageId: string,
   progress: Record<string, StageProgressEntry>,
   buildStageVerify: (stageId: string) => Promise<BuildResult>,
   options?: RecheckChapterOptions,
 ): Promise<Record<string, StageProgressEntry> | null> {
+  const group = getStagePolicy(activeStageId).regressionGroup;
+  if (!group) {
+    return null;
+  }
+  const chapterStageIds = getRegressionGroupStageIds(group);
   if (!chapterStageIds.includes(activeStageId)) {
     return null;
   }
@@ -539,82 +548,6 @@ async function recheckChapterStages(
   return nextProgress;
 }
 
-/**
- * Re-verifies previously cleared (or needs_reverify) stages in the active stage's
- * chapter regression group, delegating ELF execution through `options.verifyElf` when provided
- * and preserving `clearedAt` and `verifiedScenarioRev` for stages that pass.
- */
-export async function recheckChapterRegression(
-  activeStageId: string,
-  progress: Record<string, StageProgressEntry>,
-  buildStageVerify: (stageId: string) => Promise<BuildResult>,
-  options?: RecheckChapterOptions,
-): Promise<Record<string, StageProgressEntry> | null> {
-  const group = getStagePolicy(activeStageId).regressionGroup;
-  if (!group) {
-    return null;
-  }
-  return recheckChapterStages(
-    getRegressionGroupStageIds(group),
-    activeStageId,
-    progress,
-    buildStageVerify,
-    options,
-  );
-}
-
-/**
- * Re-verifies previously cleared (or needs_reverify) Ch 1 general stages
- * after a Verify run on another general Ch 1 stage, returning updated progress
- * or null if no rechecks were needed.
- */
-export async function recheckCh1Stages(
-  activeStageId: string,
-  progress: Record<string, StageProgressEntry>,
-  buildStageVerify: (stageId: string) => Promise<BuildResult>,
-): Promise<Record<string, StageProgressEntry> | null> {
-  return recheckChapterStages(CH1_GENERAL_STAGE_IDS, activeStageId, progress, buildStageVerify);
-}
-
-/**
- * Re-verifies previously cleared (or needs_reverify) Ch 2 general stages (2-1..2-4, excluding B1)
- * after a Verify run on another general Ch 2 stage, returning updated progress
- * or null if no rechecks were needed.
- */
-export async function recheckCh2Stages(
-  activeStageId: string,
-  progress: Record<string, StageProgressEntry>,
-  buildStageVerify: (stageId: string) => Promise<BuildResult>,
-): Promise<Record<string, StageProgressEntry> | null> {
-  return recheckChapterStages(CH2_GENERAL_STAGE_IDS, activeStageId, progress, buildStageVerify);
-}
-
-/**
- * Re-verifies previously cleared (or needs_reverify) Ch 3 general stages (3-1..3-3, excluding B2)
- * after a Verify run on another general Ch 3 stage, returning updated progress
- * or null if no rechecks were needed.
- */
-export async function recheckCh3Stages(
-  activeStageId: string,
-  progress: Record<string, StageProgressEntry>,
-  buildStageVerify: (stageId: string) => Promise<BuildResult>,
-): Promise<Record<string, StageProgressEntry> | null> {
-  return recheckChapterStages(CH3_GENERAL_STAGE_IDS, activeStageId, progress, buildStageVerify);
-}
-
-/**
- * Re-verifies previously cleared (or needs_reverify) Ch 4 general stages (4-1..4-3)
- * after a Verify run on another general Ch 4 stage, returning updated progress
- * or null if no rechecks were needed.
- */
-export async function recheckCh4Stages(
-  activeStageId: string,
-  progress: Record<string, StageProgressEntry>,
-  buildStageVerify: (stageId: string) => Promise<BuildResult>,
-): Promise<Record<string, StageProgressEntry> | null> {
-  return recheckChapterStages(CH4_GENERAL_STAGE_IDS, activeStageId, progress, buildStageVerify);
-}
-
 const VERIFY_SYSCALL_SET_AUX = 1;
 const VERIFY_SYSCALL_UART_GET_LEN = 2;
 const VERIFY_SYSCALL_UART_GET_BYTE = 3;
@@ -626,8 +559,60 @@ const VERIFY_SYSCALL_SCENARIO_PASS = 7;
 const DEFAULT_MAX_VERIFY_CYCLES = 500_000;
 const VERIFY_STEP_CHUNK_CYCLES = 10_000;
 
-function formatHex32(value: number): string {
-  return `0x${(value >>> 0).toString(16).padStart(8, '0')}`;
+/**
+ * Builds the canonical runtime HardFault BuildDiagnostic shared by both verifier tiers.
+ */
+function buildHardFaultDiagnostic(fault: HardFaultInfo): BuildDiagnostic {
+  return {
+    stage: 'runtime',
+    stageLabel: 'HardFault',
+    severity: 'error',
+    message: fault.reason,
+    explanation: `검증 중 PC=${formatHex32(fault.pc)}에서 잘못된 메모리 접근(${formatHex32(fault.faultAddress)})이 발생했습니다.`,
+    file: fault.file,
+    line: fault.line,
+    column: fault.column,
+    manualSectionId: 'mcu-memory-map',
+  };
+}
+
+export interface BuildHardFaultVerificationResultOptions {
+  stageId: string;
+  scenarios: readonly { id: number; name: string }[];
+  failedScenarioId: number | null;
+  passedSnapshots: ReadonlyMap<number, SimulationSnapshot>;
+  snapshot: SimulationSnapshot;
+  fault: HardFaultInfo;
+}
+
+/**
+ * Maps a HardFault trap into a VerificationResult with consistent diagnostic and scenario rows.
+ */
+export function buildHardFaultVerificationResult({
+  stageId,
+  scenarios,
+  failedScenarioId,
+  passedSnapshots,
+  snapshot,
+  fault,
+}: BuildHardFaultVerificationResultOptions): VerificationResult {
+  const failureSummary = `HardFault: ${fault.reason}`;
+  return {
+    stageId,
+    passed: false,
+    haltReason: 'hard_fault',
+    failedScenarioId,
+    scenarios: buildVerificationScenarioResults({
+      scenarios,
+      passed: false,
+      failedScenarioId,
+      passedSnapshots,
+      finalSnapshot: snapshot,
+      failureSummary,
+    }),
+    failureDiagnostic: buildHardFaultDiagnostic(fault),
+    snapshot,
+  };
 }
 
 function findInterruptedScenarioId(
@@ -775,39 +760,19 @@ export class VerificationRunner {
     const snapshot = session.getSnapshot();
 
     if (snapshot.status === 'fault' && snapshot.hardFault) {
-      const fault = snapshot.hardFault;
       const failedScenarioId = findInterruptedScenarioId(
         stageScenarios,
         passedSnapshots,
         lastPassedScenarioId,
       );
-      const failureSummary = `HardFault: ${fault.reason}`;
-      return {
+      return buildHardFaultVerificationResult({
         stageId,
-        passed: false,
-        haltReason: 'hard_fault',
+        scenarios: stageScenarios,
         failedScenarioId,
-        scenarios: buildVerificationScenarioResults({
-          scenarios: stageScenarios,
-          passed: false,
-          failedScenarioId,
-          passedSnapshots,
-          finalSnapshot: snapshot,
-          failureSummary,
-        }),
-        failureDiagnostic: {
-          stage: 'runtime',
-          stageLabel: 'HardFault',
-          severity: 'error',
-          message: fault.reason,
-          explanation: `검증 중 PC=${formatHex32(fault.pc)}에서 잘못된 메모리 접근(${formatHex32(fault.faultAddress)})이 발생했습니다.`,
-          file: fault.file,
-          line: fault.line,
-          column: fault.column,
-          manualSectionId: 'mcu-memory-map',
-        },
+        passedSnapshots,
         snapshot,
-      };
+        fault: snapshot.hardFault,
+      });
     }
 
     const report = session.getVerifyReportRegisters();

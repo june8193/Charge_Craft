@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { BuildEngine } from '../../src/core/build/BuildEngine';
-import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
+import {
+  CurriculumRegistry,
+  getRegressionGroupStageIds,
+} from '../../src/core/curriculum/CurriculumRegistry';
 import { SimulationSession } from '../../src/core/simulation/SimulationSession';
 import {
-  CH3_GENERAL_STAGE_IDS,
   VerificationRunner,
-  recheckCh3Stages,
+  recheckChapterRegression,
 } from '../../src/core/simulation/VerificationRunner';
 import { getSystemOverlayFilesForStage } from '../../src/core/starter/systemOverlay';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
@@ -141,14 +143,15 @@ describe('Ch 3 Certification (3-4 / ch3-cert) & 4-1 Unlock Transition', () => {
   }, 15_000);
 
   it('re-verifies cleared Ch 3 stages via physical pin seam and marks regressions non-blocking (excluding b2)', async () => {
-    expect(CH3_GENERAL_STAGE_IDS).toEqual(['3-1', '3-2', '3-3']);
-    expect(CH3_GENERAL_STAGE_IDS).not.toContain('b2');
+    const ch3GeneralIds = getRegressionGroupStageIds('ch3');
+    expect(ch3GeneralIds).toEqual(['3-1', '3-2', '3-3']);
+    expect(ch3GeneralIds).not.toContain('b2');
 
     const toolchain = new NativeCompilerToolchain();
     const engine = new BuildEngine(toolchain);
 
     const regressedVfs = createCh3CertVfs({ checkDiode: 0 });
-    const regressedProgress = await recheckCh3Stages(
+    const regressedProgress = await recheckChapterRegression(
       '3-3',
       {
         '3-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
@@ -166,7 +169,7 @@ describe('Ch 3 Certification (3-4 / ch3-cert) & 4-1 Unlock Transition', () => {
 
     // Fixing the diode check recovers 3-2 back to cleared
     const fixedVfs = createCh3CertVfs({ checkDiode: 1 });
-    const recoveredProgress = await recheckCh3Stages(
+    const recoveredProgress = await recheckChapterRegression(
       '3-3',
       regressedProgress!,
       (stageId) => engine.buildVerify(fixedVfs, stageId),

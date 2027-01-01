@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { BuildEngine } from '../../src/core/build/BuildEngine';
-import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
+import {
+  CurriculumRegistry,
+  getRegressionGroupStageIds,
+} from '../../src/core/curriculum/CurriculumRegistry';
 import { SimulationSession } from '../../src/core/simulation/SimulationSession';
 import {
-  CH4_GENERAL_STAGE_IDS,
   VerificationRunner,
-  recheckCh4Stages,
+  recheckChapterRegression,
 } from '../../src/core/simulation/VerificationRunner';
 import { getSystemOverlayFilesForStage } from '../../src/core/starter/systemOverlay';
 import { WorkspaceVfs } from '../../src/core/vfs/WorkspaceVfs';
@@ -158,9 +160,10 @@ describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)
     }
   }, 90_000);
 
-  it('re-verifies cleared Ch 4 stages via recheckCh4Stages and marks regressions non-blocking', async () => {
-    expect(CH4_GENERAL_STAGE_IDS).toEqual(['4-1', '4-2', '4-3']);
-    expect(CH4_GENERAL_STAGE_IDS).not.toContain('b3');
+  it('re-verifies cleared Ch 4 stages via recheckChapterRegression and marks regressions non-blocking', async () => {
+    const ch4GeneralIds = getRegressionGroupStageIds('ch4');
+    expect(ch4GeneralIds).toEqual(['4-1', '4-2', '4-3']);
+    expect(ch4GeneralIds).not.toContain('b3');
 
     const engine = new BuildEngine(new NativeCompilerToolchain());
     const regressedVfs = createCh4E2eVfs('4-3', (path, content) =>
@@ -168,7 +171,7 @@ describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)
         ? content.replace(/crc16_update\(crc, \(uint8_t\)\(data_id & 0xFFu\)\);/, '')
         : content,
     );
-    const regressedProgress = await recheckCh4Stages(
+    const regressedProgress = await recheckChapterRegression(
       '4-1',
       {
         '4-1': { status: 'cleared', clearedAt: '2026-11-24T00:00:00Z' },
@@ -181,7 +184,7 @@ describe('Ch 4 Safety Stages (4-1..4-3 parallel) & Ch 4 Certification (ch4-cert)
     expect(regressedProgress!['4-3']?.status).toBe('needs_reverify');
 
     const fixedVfs = createCh4E2eVfs('4-3');
-    const recoveredProgress = await recheckCh4Stages(
+    const recoveredProgress = await recheckChapterRegression(
       '4-1',
       regressedProgress!,
       (stageId) => engine.buildVerify(fixedVfs, stageId),
