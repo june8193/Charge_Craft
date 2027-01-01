@@ -138,36 +138,48 @@ describe('System Overlay (Stage 1-1)', () => {
     expect(Object.keys(stage21Headers).every((p) => isPublicSystemHeaderPath(p))).toBe(true);
   });
 
-  it('exposes consistent public system headers across all 24 stages and falls back safely for unknown IDs', () => {
+  it('exposes consistent public system headers across all 40 stages and falls back safely for unknown IDs', () => {
     const tierExpectations = [
       {
         ids: ['0-1', '1-1', '1-2', '1-3'],
         expectCh1: false,
         expectCh2: false,
+        expectV2g: false,
       },
       {
         ids: ['1-4', '1-5', 'ch1-cert'],
         expectCh1: true,
         expectCh2: false,
+        expectV2g: false,
       },
       {
         ids: [
           '2-1', '2-2', 'b1', '2-3', '2-4', 'ch2-cert',
           '3-1', 'b2', '3-2', '3-3', 'ch3-cert',
-          '4-1', '4-2', '4-3', 'b3', 'ch4-cert',
-          '5-1', 'ch5-cert',
+          '4-1', '4-2', 'b4', '4-3', 'b3', 'ch4-cert',
+          '5-1', '5-2', '5-3', 'ch5-cert',
+          '6-1', '6-2', '6-3', 'ch6-cert',
+          '7-1', 'b5',
         ],
         expectCh1: true,
         expectCh2: true,
+        expectV2g: false,
+      },
+      {
+        ids: ['7-2', 'ch7-cert', '8-1', '8-2', '8-3', 'ch8-cert'],
+        expectCh1: true,
+        expectCh2: true,
+        expectV2g: true,
       },
     ];
 
-    for (const { ids, expectCh1, expectCh2 } of tierExpectations) {
+    for (const { ids, expectCh1, expectCh2, expectV2g } of tierExpectations) {
       for (const id of ids) {
         const headers = getPublicSystemHeadersForStage(id);
         expect(Boolean(headers['system/include/mcu.h'])).toBe(expectCh1);
         expect(Boolean(headers['system/include/ch1_contract.h'])).toBe(expectCh1);
         expect(Boolean(headers['system/include/ch2_contract.h'])).toBe(expectCh2);
+        expect(Boolean(headers['system/include/v2g_exi.h'])).toBe(expectV2g);
         expect(isBuildStage2(id)).toBe(expectCh1);
         expect(hasCh2ContractStage(id)).toBe(expectCh2);
       }
@@ -183,6 +195,7 @@ describe('System Overlay (Stage 1-1)', () => {
       const headers = getPublicSystemHeadersForStage(unknownId);
       expect(headers['system/include/mcu.h']).toBeUndefined();
       expect(headers['system/include/ch2_contract.h']).toBeUndefined();
+      expect(headers['system/include/v2g_exi.h']).toBeUndefined();
       expect(getStageRank(unknownId)).toBe(0);
       expect(isBuildStage2(unknownId)).toBe(false);
       expect(hasAdc0AnalogStage(unknownId)).toBe(false);

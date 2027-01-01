@@ -1026,4 +1026,19 @@ describe('CurriculumRegistry', () => {
     const ch4 = tree.chapters.find((c) => c.id === 'ch4');
     expect(ch4?.title).toBe('Chapter 4. 차량 CAN-FD · AUTOSAR E2E Profile 5');
   });
+
+  it('loads Reference Manual data from its own standalone module decoupled from stage definitions', async () => {
+    const manualMod = await import('../../src/core/curriculum/referenceManualData');
+    expect(manualMod.MANUAL_TABS.map((t) => t.id)).toEqual(['mcu', 'iec', 'c-guide', 'concepts']);
+    expect(manualMod.MANUAL_SECTION_ALIASES).toMatchObject({
+      'memory-map': 'mcu-memory-map',
+      'iec-cp-pp': 'iec-cp-states',
+    });
+    expect(manualMod.MANUAL_SECTIONS.length).toBeGreaterThan(0);
+    const registryIds = manualMod.MANUAL_TABS.flatMap((tab) =>
+      registry.getManualSectionsByTab(tab.id).map((s) => s.id),
+    );
+    expect(new Set(manualMod.MANUAL_SECTIONS.map((s) => s.id))).toEqual(new Set(registryIds));
+    expect(manualMod.MANUAL_SECTIONS).toHaveLength(registryIds.length);
+  });
 });

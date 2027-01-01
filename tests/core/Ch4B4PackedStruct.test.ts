@@ -7,7 +7,6 @@ import {
   getRegressionGroupStageIds,
   getStagePolicy,
 } from '../../src/core/curriculum/stagePolicyCatalog';
-import { isBonusStageId } from '../../src/core/curriculum/techTreeLayout';
 import { SimulationSession } from '../../src/core/simulation/SimulationSession';
 import { VerificationRunner } from '../../src/core/simulation/VerificationRunner';
 import { getSystemOverlayFilesForStage } from '../../src/core/starter/systemOverlay';
@@ -25,7 +24,7 @@ describe('Bonus Stage B4: Packed Structs & Unaligned Access Traps (M6-04)', () =
     expect(policy.regressionGroup).toBeNull();
     expect(policy.requiredLinkSource).toBe('src/b4_packed_lab.c');
 
-    expect(isBonusStageId('b4')).toBe(true);
+    expect(policy.category).toBe('bonus');
     expect(getRegressionGroupStageIds('ch4')).not.toContain('b4');
     expect(getAllRegressionStageIds()).not.toContain('b4');
 

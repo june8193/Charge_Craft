@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BuildEngine } from '../../src/core/build/BuildEngine';
 import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
-import { TECH_TREE_CHAPTERS } from '../../src/core/curriculum/curriculumData';
 import { CONCEPT_GLOSSARY } from '../../src/core/curriculum/conceptGlossaryData';
 import { getStageCapabilities, getStagePolicy } from '../../src/core/curriculum/stagePolicyCatalog';
 import { computeVerticalTechTreeLayout } from '../../src/core/curriculum/techTreeLayout';
@@ -69,7 +68,7 @@ describe('Stages 6-3 & ch6-cert: ISO 15118-3 SLAC Initiator & Crosstalk Cert (M7
       }
     }
 
-    const ch6 = TECH_TREE_CHAPTERS.find((c) => c.id === 'ch6');
+    const ch6 = registry.getTechTree({}).chapters.find((c) => c.id === 'ch6');
     expect(ch6).toBeDefined();
     expect(ch6!.nodes.some((n) => n.id === '6-3' && n.requires.includes('6-2'))).toBe(true);
     expect(ch6!.nodes.some((n) => n.id === 'ch6-cert' && n.requires.includes('6-3') && n.isCert)).toBe(true);

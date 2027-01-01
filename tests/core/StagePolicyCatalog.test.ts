@@ -20,11 +20,44 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
       expect(policy.id).toBe(stageId);
       expect(policy.isKnown).toBe(true);
       expect(['normal', 'bonus', 'cert']).toContain(policy.category);
-      expect(['base', 'ch1_contract', 'ch2_contract']).toContain(policy.overlayTier);
+      expect(['base', 'ch1_contract', 'ch2_contract', 'ch7_v2g']).toContain(policy.overlayTier);
       expect(['auto', 'visual', 'makefile_ssot']).toContain(policy.buildMode);
       expect(['harness', 'makefile', 'b3_fpu_makefile']).toContain(policy.verifyKind);
       expect(typeof policy.rank).toBe('number');
+      expect(typeof policy.isTerminal).toBe('boolean');
+      expect(policy.slot).not.toBeNull();
+      expect(typeof policy.treeTitle).toBe('string');
+      expect(policy.treeTitle.length).toBeGreaterThan(0);
+      expect(typeof policy.unlockMilestone).toBe('string');
+      expect(policy.unlockMilestone.length).toBeGreaterThan(0);
+      expect(Array.isArray(policy.requires)).toBe(true);
       expect(typeof policy.replaceStarterDemoMain).toBe('boolean');
+    }
+
+    // Unified catalog covers 9 chapters and 40 stages with unique tech-tree slots and exact B1~B5 bonus set
+    const chapters = registry.getChapterCatalog();
+    expect(chapters.map((c) => c.id)).toEqual([
+      'ch0', 'ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6', 'ch7', 'ch8',
+    ]);
+    const catalog = registry.getStageCatalog();
+    expect(catalog).toHaveLength(40);
+    expect(new Set(catalog.map((s) => s.id))).toEqual(new Set(playableIds));
+    expect(catalog.filter((s) => s.category === 'bonus').map((s) => s.id).sort()).toEqual([
+      'b1', 'b2', 'b3', 'b4', 'b5',
+    ]);
+    expect(catalog.filter((s) => s.isTerminal).map((s) => s.id)).toEqual([
+      'ch5-cert',
+      'ch8-cert',
+    ]);
+    const slotKeys = catalog.map((s) => `${s.slot!.row}:${s.slot!.lane}`);
+    expect(new Set(slotKeys).size).toBe(40);
+
+    // ch7_v2g overlay tier controls <v2g_exi.h> inclusion declaratively
+    for (const id of ['7-1', 'b5']) {
+      expect(getStagePolicy(id).overlayTier).toBe('ch2_contract');
+    }
+    for (const id of ['7-2', 'ch7-cert', '8-1', '8-2', '8-3', 'ch8-cert']) {
+      expect(getStagePolicy(id).overlayTier).toBe('ch7_v2g');
     }
 
     // Spot-check key stage policies across the Abstraction Ladder
@@ -118,6 +151,8 @@ describe('StagePolicyCatalog (Declarative Stage Policies)', () => {
     for (const unknownId of ['hw-1', '3-circuit', 'ch9-cert', 'b99', 'unknown-stage', '']) {
       const policy = getStagePolicy(unknownId);
       expect(policy.isKnown).toBe(false);
+      expect(policy.isTerminal).toBe(false);
+      expect(policy.slot).toBeNull();
       expect(policy.category).toBe('normal');
       expect(policy.rank).toBe(0);
       expect(policy.overlayTier).toBe('base');

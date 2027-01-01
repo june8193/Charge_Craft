@@ -1,4 +1,5 @@
 import type { TechTreeNodeState, TechTreeSnapshot } from './CurriculumRegistry';
+import { getStagePolicy } from './stagePolicyCatalog';
 
 export interface TechTreeNodeLayout {
   node: TechTreeNodeState;
@@ -56,62 +57,6 @@ export const TECH_TREE_GEOMETRY = {
   chapterGap: 26,
 } as const;
 
-const KNOWN_NODE_SLOTS: Record<string, { row: number; lane: number }> = {
-  // Chapter 0
-  '0-1': { row: 0, lane: 1 },
-  // Chapter 1
-  '1-1': { row: 1, lane: 1 },
-  '1-2': { row: 2, lane: 1 },
-  '1-3': { row: 3, lane: 1 },
-  '1-4': { row: 4, lane: 1 },
-  '1-5': { row: 5, lane: 1 },
-  'ch1-cert': { row: 6, lane: 1 },
-  // Chapter 2
-  '2-1': { row: 7, lane: 1 },
-  '2-2': { row: 8, lane: 1 },
-  '2-3': { row: 9, lane: 1 },
-  b1: { row: 9, lane: 2 },
-  '2-4': { row: 10, lane: 1 },
-  'ch2-cert': { row: 11, lane: 1 },
-  // Chapter 3
-  '3-1': { row: 12, lane: 1 },
-  '3-2': { row: 13, lane: 0 },
-  '3-3': { row: 13, lane: 1 },
-  b2: { row: 13, lane: 2 },
-  'ch3-cert': { row: 14, lane: 1 },
-  // Chapter 4
-  '4-1': { row: 15, lane: 0 },
-  '4-2': { row: 15, lane: 1 },
-  '4-3': { row: 15, lane: 2 },
-  b4: { row: 16, lane: 0 },
-  'ch4-cert': { row: 16, lane: 1 },
-  b3: { row: 16, lane: 2 },
-  // Chapter 5
-  '5-1': { row: 17, lane: 1 },
-  '5-2': { row: 18, lane: 1 },
-  '5-3': { row: 19, lane: 1 },
-  'ch5-cert': { row: 20, lane: 1 },
-  // Chapter 6
-  '6-1': { row: 21, lane: 1 },
-  '6-2': { row: 22, lane: 1 },
-  '6-3': { row: 23, lane: 1 },
-  'ch6-cert': { row: 24, lane: 1 },
-  // Chapter 7
-  '7-1': { row: 25, lane: 1 },
-  b5: { row: 25, lane: 2 },
-  '7-2': { row: 26, lane: 1 },
-  'ch7-cert': { row: 27, lane: 1 },
-  // Chapter 8
-  '8-1': { row: 28, lane: 1 },
-  '8-2': { row: 29, lane: 1 },
-  '8-3': { row: 30, lane: 1 },
-  'ch8-cert': { row: 31, lane: 1 },
-};
-
-export function isBonusStageId(stageId: string): boolean {
-  return stageId === 'b1' || stageId === 'b2' || stageId === 'b3' || stageId === 'b4' || stageId === 'b5';
-}
-
 function buildPcbEdgePath(
   src: TechTreeNodeLayout,
   dst: TechTreeNodeLayout,
@@ -167,8 +112,9 @@ export function computeVerticalTechTreeLayout(tree: TechTreeSnapshot): TechTreeG
     const chNodes: TechTreeNodeLayout[] = [];
 
     for (const node of chapter.nodes) {
-      const slot = KNOWN_NODE_SLOTS[node.id] ?? { row: fallbackRow++, lane: 1 };
-      if (KNOWN_NODE_SLOTS[node.id]) {
+      const policy = getStagePolicy(node.id);
+      const slot = policy.slot ?? { row: fallbackRow++, lane: 1 };
+      if (policy.slot) {
         fallbackRow = Math.max(fallbackRow, slot.row + 1);
       }
 
@@ -183,7 +129,7 @@ export function computeVerticalTechTreeLayout(tree: TechTreeSnapshot): TechTreeG
         h: nodeHeight,
         row: slot.row,
         lane: slot.lane,
-        isBonus: isBonusStageId(node.id),
+        isBonus: policy.category === 'bonus',
       };
       nodeLayouts.push(layout);
       nodeById.set(node.id, layout);

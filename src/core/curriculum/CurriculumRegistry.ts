@@ -9,24 +9,28 @@ import {
 } from './inlineConceptMatcher';
 import {
   DEFAULT_STAGE_ID,
+  STAGE_DEFINITIONS,
+  normalizeStageId,
+  type StageDefinition,
+  type StageHint,
+} from './curriculumData';
+import {
   MANUAL_SECTIONS,
   MANUAL_SECTION_ALIASES,
   MANUAL_TABS,
-  STAGE_DEFINITIONS,
-  TECH_TREE_CHAPTERS,
-  normalizeStageId,
   type ManualSection,
   type ManualTabId,
   type ManualTabMeta,
-  type StageDefinition,
-  type StageHint,
-  type StageId,
-} from './curriculumData';
+} from './referenceManualData';
 
 import {
+  getChapterCatalog,
   getStageCapabilities,
+  getStageCatalog,
   getStagePolicy,
+  getTechTreeChapters,
   isManualMilestoneUnlocked,
+  type ChapterCatalogEntry,
   type StageCapabilities,
   type StageCapabilitiesInput,
   type StagePolicyDescriptor,
@@ -39,10 +43,14 @@ export {
   getAllRegressionStageIds,
   getCertStageLabel,
   getCertStageMetas,
+  getChapterCatalog,
   getRegressionGroupStageIds,
   getStageCapabilities,
+  getStageCatalog,
   getStagePolicy,
+  getTechTreeChapters,
   type CertStageMeta,
+  type ChapterCatalogEntry,
   type RegressionGroupId,
   type StageBuildMode,
   type StageCapabilities,
@@ -51,6 +59,9 @@ export {
   type StageOverlayTier,
   type StagePolicyDescriptor,
   type StageVerifyKind,
+  type TechTreeChapterCatalogEntry,
+  type TechTreeNodeCatalogEntry,
+  type TechTreeNodeSlot,
 } from './stagePolicyCatalog';
 
 export type ConceptFilterMode = 'stage' | 'all';
@@ -74,13 +85,17 @@ export type {
   MemoryMapRegion,
   RegisterAccess,
   RegisterSpec,
+} from './referenceManualData';
+export type {
   StageChecklistItem,
   StageDefinition,
   StageHint,
   StageIntroMeta,
-  TechTreeChapterDefinition,
-  TechTreeNodeDefinition,
 } from './curriculumData';
+export type {
+  TechTreeChapterCatalogEntry as TechTreeChapterDefinition,
+  TechTreeNodeCatalogEntry as TechTreeNodeDefinition,
+} from './stagePolicyCatalog';
 
 export type TechTreeNodeStatus = 'active' | 'cleared' | 'needs_reverify' | 'locked';
 
@@ -104,49 +119,6 @@ export interface TechTreeChapterState {
 export interface TechTreeSnapshot {
   chapters: readonly TechTreeChapterState[];
 }
-
-const ACTIVE_PLAYABLE_STAGES = new Set<StageId>([
-  DEFAULT_STAGE_ID,
-  '1-1',
-  '1-2',
-  '1-3',
-  '1-4',
-  '1-5',
-  'ch1-cert',
-  '2-1',
-  '2-2',
-  'b1',
-  '2-3',
-  '2-4',
-  'ch2-cert',
-  '3-1',
-  'b2',
-  '3-2',
-  '3-3',
-  'ch3-cert',
-  '4-1',
-  '4-2',
-  'b4',
-  '4-3',
-  'b3',
-  'ch4-cert',
-  '5-1',
-  '5-2',
-  '5-3',
-  'ch5-cert',
-  '6-1',
-  '6-2',
-  '6-3',
-  'ch6-cert',
-  '7-1',
-  'b5',
-  '7-2',
-  'ch7-cert',
-  '8-1',
-  '8-2',
-  '8-3',
-  'ch8-cert',
-]);
 
 function hasStageOrHigherProgress(
   minStageId: string,
@@ -295,8 +267,16 @@ export class CurriculumRegistry {
     return revs;
   }
 
+  getChapterCatalog(): readonly ChapterCatalogEntry[] {
+    return getChapterCatalog();
+  }
+
+  getStageCatalog(): readonly StagePolicyDescriptor[] {
+    return getStageCatalog();
+  }
+
   getPlayableStageIds(): string[] {
-    return Object.keys(STAGE_DEFINITIONS);
+    return getStageCatalog().map((entry) => entry.id);
   }
 
   getHints(stageId: string): readonly StageHint[] {
@@ -310,14 +290,14 @@ export class CurriculumRegistry {
     const legacyCh1Unlocked = hasStageOrHigherProgress('1-1', stageProgress, activeStageId);
     const legacyStage12Unlocked = hasStageOrHigherProgress('1-2', stageProgress, activeStageId);
     return {
-      chapters: TECH_TREE_CHAPTERS.map((chapter) => ({
+      chapters: getTechTreeChapters().map((chapter) => ({
         id: chapter.id,
         title: chapter.title,
         subtitle: chapter.subtitle,
         nodes: chapter.nodes.map((node) => {
           let status: TechTreeNodeStatus = 'locked';
           if (
-            ACTIVE_PLAYABLE_STAGES.has(node.id) &&
+            getStagePolicy(node.id).isKnown &&
             isRequirementSatisfied(
               node.requires,
               stageProgress,

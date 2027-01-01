@@ -244,6 +244,21 @@ describe('recommendNextStage', () => {
     expect(recommendNextStage('ch8-cert', progress, registry)).toBeNull();
   });
 
+  it('derives terminal stages from CurriculumRegistry policy.isTerminal instead of hardcoded IDs', () => {
+    const progress: Record<string, StageProgressEntry> = {
+      '0-1': { status: 'cleared' },
+      '1-1': { status: 'cleared' },
+    };
+    const customTerminalRegistry = new CurriculumRegistry();
+    const origGetPolicy = customTerminalRegistry.getStagePolicy.bind(customTerminalRegistry);
+    customTerminalRegistry.getStagePolicy = (stageId?: string) => ({
+      ...origGetPolicy(stageId),
+      isTerminal: stageId === '1-1',
+    });
+
+    expect(recommendNextStage('1-1', progress, customTerminalRegistry)).toBeNull();
+  });
+
   it('falls back to unlocked bonus stage when all main stages are cleared and current is not ch5-cert', () => {
     const progress: Record<string, StageProgressEntry> = {
       '0-1': { status: 'cleared' },

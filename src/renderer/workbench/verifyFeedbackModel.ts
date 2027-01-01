@@ -3,7 +3,6 @@ import type { VerifyBuildProgressPhase } from '../../core/build/BuildEngine';
 import type { BuildDiagnostic, BuildStage } from '../../core/build/DiagnosticsParser';
 import {
   CurriculumRegistry,
-  getStagePolicy,
   type TechTreeNodeState,
 } from '../../core/curriculum/CurriculumRegistry';
 import { normalizeStageId } from '../../core/curriculum/curriculumData';
@@ -88,8 +87,8 @@ function toPendingScenarios(stageId: string): VerifyFeedbackScenario[] {
   }));
 }
 
-function isBonusStageNode(node: TechTreeNodeState): boolean {
-  return getStagePolicy(node.id).category === 'bonus';
+function isBonusStageNode(node: TechTreeNodeState, registry: CurriculumRegistry): boolean {
+  return registry.getStagePolicy(node.id).category === 'bonus';
 }
 
 export const VERIFY_CLEAR_MODAL_DELAY_MS = 350;
@@ -456,7 +455,7 @@ export function recommendNextStage(
   registry: CurriculumRegistry,
 ): NextStageRecommendation | null {
   const normalizedCurrent = normalizeStageId(currentStageId);
-  if (normalizedCurrent === 'ch5-cert' || normalizedCurrent === 'ch8-cert') {
+  if (registry.getStagePolicy(normalizedCurrent).isTerminal) {
     return null;
   }
 
@@ -471,7 +470,7 @@ export function recommendNextStage(
     return null;
   }
 
-  const mainCandidates = activeCandidates.filter((node) => !isBonusStageNode(node));
+  const mainCandidates = activeCandidates.filter((node) => !isBonusStageNode(node, registry));
   const picked =
     mainCandidates.find((node) => node.requires.includes(normalizedCurrent)) ??
     mainCandidates.find((node) => {

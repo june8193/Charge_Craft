@@ -52,6 +52,12 @@ describe('computeVerticalTechTreeLayout', () => {
     const layout = computeVerticalTechTreeLayout(tree);
 
     expect(layout.edges).toHaveLength(42);
+    expect(
+      layout.nodes
+        .filter((n) => n.isBonus)
+        .map((n) => n.node.id)
+        .sort(),
+    ).toEqual(['b1', 'b2', 'b3', 'b4', 'b5']);
 
     const b1Edge = layout.edges.find((e) => e.fromId === '2-2' && e.toId === 'b1');
     const b2Edge = layout.edges.find((e) => e.fromId === '3-1' && e.toId === 'b2');

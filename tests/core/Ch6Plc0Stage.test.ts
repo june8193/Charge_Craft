@@ -3,7 +3,6 @@ import { BuildEngine } from '../../src/core/build/BuildEngine';
 import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
 import { getStageCapabilities, getStagePolicy } from '../../src/core/curriculum/stagePolicyCatalog';
 import { computeVerticalTechTreeLayout } from '../../src/core/curriculum/techTreeLayout';
-import { TECH_TREE_CHAPTERS } from '../../src/core/curriculum/curriculumData';
 import { CONCEPT_GLOSSARY } from '../../src/core/curriculum/conceptGlossaryData';
 import { SimulationSession } from '../../src/core/simulation/SimulationSession';
 import { VerificationRunner } from '../../src/core/simulation/VerificationRunner';
@@ -46,7 +45,7 @@ describe('Stage 6-1: PLC0 L2 FIFO & CP 5% HLC Branch (M7-01)', () => {
       expect(hint.penalty).toBe(0);
     }
 
-    const ch6 = TECH_TREE_CHAPTERS.find((c) => c.id === 'ch6');
+    const ch6 = registry.getTechTree({}).chapters.find((c) => c.id === 'ch6');
     expect(ch6).toBeDefined();
     expect(ch6!.nodes.some((n) => n.id === '6-1' && n.requires.includes('ch5-cert'))).toBe(true);
 

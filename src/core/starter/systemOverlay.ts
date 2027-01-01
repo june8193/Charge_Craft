@@ -2082,7 +2082,18 @@ export const SYSTEM_OVERLAY_FILES: Record<string, string> = {
   'system/linker.ld': LINKER_LD,
 };
 
-import { getStagePolicy } from '../curriculum/stagePolicyCatalog';
+import { getStagePolicy, type StageOverlayTier } from '../curriculum/stagePolicyCatalog';
+
+const OVERLAY_TIER_RANK: Record<StageOverlayTier, number> = {
+  base: 0,
+  ch1_contract: 1,
+  ch2_contract: 2,
+  ch7_v2g: 3,
+};
+
+function hasOverlayTier(stageId: string | undefined, minTier: StageOverlayTier): boolean {
+  return OVERLAY_TIER_RANK[getStagePolicy(stageId).overlayTier] >= OVERLAY_TIER_RANK[minTier];
+}
 
 export const BUILD_STAGE_2_OVERLAY_FILES: Record<string, string> = {
   'system/include/mcu.h': MCU_H,
@@ -2098,8 +2109,7 @@ export function getStageRank(stageId?: string): number {
 }
 
 export function isBuildStage2(stageId?: string): boolean {
-  const tier = getStagePolicy(stageId).overlayTier;
-  return tier === 'ch1_contract' || tier === 'ch2_contract';
+  return hasOverlayTier(stageId, 'ch1_contract');
 }
 
 export function hasAdc0AnalogStage(stageId?: string): boolean {
@@ -3046,35 +3056,24 @@ static inline int v2g_exi_decode_session_stop_res(
 `;
 
 export function hasCh2ContractStage(stageId?: string): boolean {
-  return getStagePolicy(stageId).overlayTier === 'ch2_contract';
+  return hasOverlayTier(stageId, 'ch2_contract');
 }
 
 export const CH7_V2G_OVERLAY_FILES: Record<string, string> = {
   'system/include/v2g_exi.h': V2G_EXI_H,
 };
 
-export function hasV2gExiStage(stageId?: string): boolean {
-  const policy = getStagePolicy(stageId);
-  return policy.isKnown && policy.rank >= getStagePolicy('7-2').rank;
-}
-
 export function getSystemOverlayFilesForStage(stageId?: string): Record<string, string> {
-  const tier = getStagePolicy(stageId).overlayTier;
-  if (tier === 'ch2_contract') {
-    return {
-      ...SYSTEM_OVERLAY_FILES,
-      ...BUILD_STAGE_2_OVERLAY_FILES,
-      ...CH2_OVERLAY_FILES,
-      ...(hasV2gExiStage(stageId) ? CH7_V2G_OVERLAY_FILES : {}),
-    };
+  const tierRank = OVERLAY_TIER_RANK[getStagePolicy(stageId).overlayTier];
+  if (tierRank === 0) {
+    return SYSTEM_OVERLAY_FILES;
   }
-  if (tier === 'ch1_contract') {
-    return {
-      ...SYSTEM_OVERLAY_FILES,
-      ...BUILD_STAGE_2_OVERLAY_FILES,
-    };
-  }
-  return SYSTEM_OVERLAY_FILES;
+  return {
+    ...SYSTEM_OVERLAY_FILES,
+    ...(tierRank >= OVERLAY_TIER_RANK.ch1_contract ? BUILD_STAGE_2_OVERLAY_FILES : {}),
+    ...(tierRank >= OVERLAY_TIER_RANK.ch2_contract ? CH2_OVERLAY_FILES : {}),
+    ...(tierRank >= OVERLAY_TIER_RANK.ch7_v2g ? CH7_V2G_OVERLAY_FILES : {}),
+  };
 }
 
 const PUBLIC_SYSTEM_HEADER_PREFIX = 'system/include/';
