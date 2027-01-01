@@ -6,9 +6,9 @@
 
 **Blocked by:** 01-browser-policy-and-ime-safe-enter-submit
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 표준 `scrollbar-color`/`scrollbar-width`와 충돌하는 비표준 `*::-webkit-scrollbar*` 중복 블록이 제거(또는 필요 시 `@supports not (scrollbar-color: auto)` 내부로 격리)된다.
-- [ ] 기본 스크롤바 썸 색상이 어두운 배경(`#18181b`) 대비 WCAG 1.4.11 기준(3:1 이상)을 충족하고 `@media (prefers-contrast: more)` 오버라이드가 정의된다.
-- [ ] 4개 `@keyframes`(`cc-spin`, `cc-pcb-flow`, `cc-pcb-pulse`, `cc-verify-pulse`) 및 공간 모션 트랜지션이 전역 `0.01ms` 해킹 없이 개별 `prefers-reduced-motion` 분기로 처리된다(색상/배경 전환은 유지).
-- [ ] CSS 토큰·미디어쿼리 계약 테스트가 모두 통과한다.
+- [x] 표준 `scrollbar-color`/`scrollbar-width`와 충돌하는 비표준 `*::-webkit-scrollbar*` 중복 블록이 제거(또는 필요 시 `@supports not (scrollbar-color: auto)` 내부로 격리)된다.
+- [x] 기본 스크롤바 썸 색상이 어두운 배경(`#18181b`) 대비 WCAG 1.4.11 기준(3:1 이상)을 충족하고 `@media (prefers-contrast: more)` 오버라이드가 정의된다.
+- [x] 4개 `@keyframes`(`cc-spin`, `cc-pcb-flow`, `cc-pcb-pulse`, `cc-verify-pulse`) 및 공간 모션 트랜지션이 전역 `0.01ms` 해킹 없이 개별 `prefers-reduced-motion` 분기로 처리된다(색상/배경 전환은 유지).
+- [x] CSS 토큰·미디어쿼리 계약 테스트가 모두 통과한다.
