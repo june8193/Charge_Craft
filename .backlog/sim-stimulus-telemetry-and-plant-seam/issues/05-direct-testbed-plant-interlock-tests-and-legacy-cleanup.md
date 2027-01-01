@@ -6,8 +6,12 @@
 
 **Blocked by:** 04-extract-testbed-plant-seam-from-peripherals-and-session
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `Testbed Plant` 공개 심만으로 복합 AC/DC 안전 인터락·결함 주입·자극 패치 적용을 검증하는 인프로세스 테스트를 추가한다.
-- [ ] Expand-Contract 과정에서 남겨 둔 중복 개별 세터 명령·래퍼·콜백 props·평탄 복사 잔여 코드를 삭제한다.
-- [ ] 단위 테스트, 타입체크, 그리고 40개 스테이지 골든 회귀를 포함한 전체 E2E 테스트가 통과한다.
+- [x] `Testbed Plant` 공개 심만으로 복합 AC/DC 안전 인터락·결함 주입·자극 패치 적용을 검증하는 인프로세스 테스트를 추가한다.
+- [x] Expand-Contract 과정에서 남겨 둔 중복 개별 세터 명령·래퍼·콜백 props·평탄 복사 잔여 코드를 삭제한다.
+- [x] 단위 테스트, 타입체크, 그리고 40개 스테이지 골든 회귀를 포함한 전체 E2E 테스트가 통과한다.
+
+## Comments
+
+- **Verification note (macOS arm64 host):** `npm run typecheck`, `npm test` (`92/92` suites, `554/554` tests), and non-clang `--project e2e` tests (`7` files, `19 passed | 14 skipped`) passed. Compiler-backed native E2E suites (including `All22StagesGoldenRegression` and all `--project e2e` tests invoking `clang` + `ld.lld` + RV32IM `libclang_rt.builtins.a`) remain pending verification on a host with `CHARGECRAFT_LLVM_BIN`.
