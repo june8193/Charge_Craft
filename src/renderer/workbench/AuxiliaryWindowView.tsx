@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { debugPathsMatch } from '../../core/build/ElfParser';
-import { CurriculumRegistry, DEFAULT_STAGE_ID } from '../../core/curriculum/CurriculumRegistry';
+import {
+  DEFAULT_STAGE_ID,
+  getSharedCurriculumRegistry,
+} from '../../core/curriculum/CurriculumRegistry';
 import type { NavigationLocation } from '../../core/editor/NavigationHistory';
 import {
-  getPublicSystemHeadersForStage,
-  resolveEditorFile,
-} from '../../core/starter/systemOverlay';
+  EMPTY_EDITOR_FILE_VIEW_STATE,
+  resolveDocTabViewState,
+  resolveEditorFileViewState,
+} from '../../core/session/editorViewResolution';
+import { getPublicSystemHeadersForStage } from '../../core/starter/systemOverlay';
+import { createInitialSimulationSnapshot } from '../../core/simulation/SimulationSession';
 import type {
   AuxiliarySyncState,
   AuxiliaryWindowTarget,
@@ -27,12 +32,14 @@ export interface AuxiliaryWindowViewProps {
   target: AuxiliaryWindowTarget;
 }
 
+const EMPTY_SNAPSHOT = createInitialSimulationSnapshot();
+
 export function AuxiliaryWindowView({
   bridge,
   windowId,
   target,
 }: AuxiliaryWindowViewProps) {
-  const registry = useMemo(() => new CurriculumRegistry(), []);
+  const registry = getSharedCurriculumRegistry();
   const [syncState, setSyncState] = useState<AuxiliarySyncState | null>(null);
   const [appVersion, setAppVersion] = useState('');
 
@@ -58,30 +65,19 @@ export function AuxiliaryWindowView({
   };
 
   const stageId = syncState?.activeStageId ?? DEFAULT_STAGE_ID;
-  const docEntry = useMemo(() => {
-    if (target.kind !== 'doc') {
-      return null;
-    }
-    if (target.tab === 'concepts') {
-      const concept = registry.getConceptEntry(target.sectionId, stageId);
-      const relatedSection = concept?.relatedManualSectionId
-        ? registry.resolveManualSection(concept.relatedManualSectionId, stageId)
-        : undefined;
-      return { kind: 'concepts' as const, concept, relatedSection };
-    }
-    return {
-      kind: 'manual' as const,
-      section: registry.getManualSection(target.sectionId, stageId),
-    };
-  }, [registry, stageId, target]);
+  const docEntry = useMemo(
+    () =>
+      target.kind === 'doc'
+        ? resolveDocTabViewState(registry, target, stageId)
+        : null,
+    [registry, stageId, target],
+  );
 
   const title =
     target.kind === 'file'
       ? target.path
-      : target.kind === 'doc'
-        ? docEntry?.kind === 'concepts'
-          ? (docEntry.concept?.title ?? target.sectionId)
-          : (docEntry?.section?.title ?? target.sectionId)
+      : docEntry
+        ? docEntry.title
         : 'Oscilloscope';
 
   const publicSystemHeaders = useMemo(() => getPublicSystemHeadersForStage(stageId), [stageId]);
@@ -157,35 +153,26 @@ export function AuxiliaryWindowView({
     onNavigateToLocation: handleNavigateToLocation,
     onCursorChange: handleCursorChange,
   });
-  const resolvedFile =
-    target.kind === 'file'
-      ? resolveEditorFile(target.path, syncState?.playerFiles ?? [], publicSystemHeaders)
-      : { content: null, isPublicSystemHeader: false };
-  const isPublicSystemHeader = resolvedFile.isPublicSystemHeader;
-
-  const isDirty =
-    target.kind === 'file' &&
-    !isPublicSystemHeader &&
-    Boolean(syncState?.dirtyPaths.includes(target.path));
-
-  const fileContent = resolvedFile.content ?? '';
-
-  const fileBreakpoints =
-    target.kind === 'file' && syncState
-      ? syncState.breakpoints
-          .filter((bp) => bp.file === target.path)
-          .map((bp) => bp.line)
-      : [];
-
-  const executionLine =
-    target.kind === 'file' &&
-    syncState &&
-    (syncState.displayedSnapshot.status === 'paused' ||
-      syncState.displayedSnapshot.status === 'fault') &&
-    syncState.displayedSnapshot.location &&
-    debugPathsMatch(syncState.displayedSnapshot.location.file, target.path)
-      ? syncState.displayedSnapshot.location.line
-      : null;
+  const resolvedFileView = useMemo(
+    () =>
+      target.kind === 'file'
+        ? resolveEditorFileViewState({
+            filePath: target.path,
+            stageId,
+            playerFiles: syncState?.playerFiles ?? [],
+            dirtyPaths: syncState?.dirtyPaths ?? [],
+            breakpoints: syncState?.breakpoints ?? [],
+            displayedSnapshot: syncState?.displayedSnapshot ?? EMPTY_SNAPSHOT,
+            publicSystemHeaders,
+          })
+        : EMPTY_EDITOR_FILE_VIEW_STATE,
+    [publicSystemHeaders, stageId, syncState, target],
+  );
+  const isPublicSystemHeader = resolvedFileView.isPublicSystemHeader;
+  const isDirty = resolvedFileView.isDirty;
+  const fileContent = resolvedFileView.content ?? '';
+  const fileBreakpoints = resolvedFileView.breakpoints;
+  const executionLine = resolvedFileView.executionLine;
 
   const iconTarget: EditorTabIconTarget =
     target.kind === 'file'
@@ -313,14 +300,7 @@ export function AuxiliaryWindowView({
             ) : docEntry.section ? (
               <SectionDetailView
                 section={docEntry.section}
-                relatedSection={
-                  docEntry.section.relatedSectionId
-                    ? registry.resolveManualSection(
-                        docEntry.section.relatedSectionId,
-                        syncState.activeStageId,
-                      )
-                    : undefined
-                }
+                relatedSection={docEntry.relatedSection}
                 onOpenRelatedSection={(sec) =>
                   bridge.sendAuxiliaryCommand({
                     type: 'open-manual-section',

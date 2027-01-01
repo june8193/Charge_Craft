@@ -12,14 +12,16 @@ import {
   type BuildConfiguration,
 } from '../build/BuildConfig';
 import {
-  CurriculumRegistry,
   DEFAULT_STAGE_ID,
+  getSharedCurriculumRegistry,
   getStageCapabilities,
   getStagePolicy,
   resolveStageInitialFilePath,
 } from '../curriculum/CurriculumRegistry';
+import type { NavigationLocation } from '../editor/NavigationHistory';
 import {
   clampDockedWorkbenchLayout,
+  closeEditorTab,
   openEditorTab,
   removeFilesFromDockedLayout,
   renameFilesInDockedLayout,
@@ -27,6 +29,8 @@ import {
   selectBottomPanelTab,
   type BottomPanelTab,
   type DockedWorkbenchLayout,
+  type EditorPaneId,
+  type EditorTabKind,
   type ViewportSize,
 } from '../persistence/DockedWorkbenchLayout';
 import { createMilestoneSnapshot, isCertStageId } from '../persistence/MilestoneSnapshots';
@@ -65,12 +69,19 @@ import {
   type PlayerFileRecord,
   type VfsFileEntry,
 } from '../vfs/WorkspaceVfs';
-import type {
-  BuildVerifyOptions,
-  CreateSavePayload,
-  VerifyBuildProgressEvent,
-  WorkspaceSavePayload,
-  WorkspaceSnapshotDto,
+import {
+  formatAuxiliaryResourceKey,
+  type AuxiliaryClosedEvent,
+  type AuxiliaryCommand,
+  type AuxiliaryJumpLocation,
+  type AuxiliaryOpenResult,
+  type AuxiliarySyncState,
+  type AuxiliaryWindowTarget,
+  type BuildVerifyOptions,
+  type CreateSavePayload,
+  type VerifyBuildProgressEvent,
+  type WorkspaceSavePayload,
+  type WorkspaceSnapshotDto,
 } from './workspaceContracts';
 import {
   isProtectedExplorerPath,
@@ -153,6 +164,15 @@ export interface WorkspaceSimulationPort {
   ): () => void;
 }
 
+export interface WorkspaceAuxiliaryPort {
+  openAuxiliaryWindow(target: AuxiliaryWindowTarget): Promise<AuxiliaryOpenResult>;
+  closeAllAuxiliaryWindows(): Promise<number>;
+  syncAuxiliaryState(state: AuxiliarySyncState): void;
+  onAuxiliarySyncRequested?(listener: (windowId: string) => void): () => void;
+  onAuxiliaryClosed?(listener: (event: AuxiliaryClosedEvent) => void): () => void;
+  onAuxiliaryCommand?(listener: (command: AuxiliaryCommand) => void): () => void;
+}
+
 export interface EditorJumpRequest {
   file?: string | null;
   line: number;
@@ -169,6 +189,9 @@ export interface WorkspaceCampaignSessionOptions {
   persistence: WorkspacePersistencePort;
   build?: WorkspaceBuildPort;
   simulation?: WorkspaceSimulationPort;
+  auxiliary?: WorkspaceAuxiliaryPort;
+  onOpenManualSection?: (manualSectionId: string) => void;
+  onAuxiliaryNavigate?: (target: NavigationLocation, origin: NavigationLocation | null) => void;
   overlayFiles?: Record<string, string>;
   getViewport?: () => ViewportSize;
   saveDebounceMs?: number;
@@ -205,11 +228,19 @@ export interface WorkspaceCampaignSessionSnapshot {
   plcFrames: readonly PlcFrameLogEntry[];
   simSpeed: number;
   editorJumpRequest: EditorJumpRequest | null;
+  isScopePoppedOut: boolean;
+  openAuxiliaryCount: number;
+  auxJumpToLocation: AuxiliaryJumpLocation | null;
 }
 
 export type SessionMutationResult = { ok: true } | { ok: false; error: string };
 
 const WORKSPACE_NOT_LOADED_ERROR = '워크스페이스가 아직 로드되지 않았습니다.';
+
+interface PoppedOutTabEntry {
+  paneId: EditorPaneId;
+  tab: EditorTabKind;
+}
 
 /**
  * Headless deep module owning the authoritative workspace campaign state,
@@ -219,10 +250,16 @@ export class WorkspaceCampaignSession {
   private readonly persistence: WorkspacePersistencePort;
   private readonly build?: WorkspaceBuildPort;
   private readonly simulation?: WorkspaceSimulationPort;
+  private readonly auxiliary?: WorkspaceAuxiliaryPort;
+  private readonly onOpenManualSection?: (manualSectionId: string) => void;
+  private readonly onAuxiliaryNavigate?: (
+    target: NavigationLocation,
+    origin: NavigationLocation | null,
+  ) => void;
   private readonly overlayFiles: Record<string, string>;
   private readonly getViewport: () => ViewportSize;
   private readonly saveDebounceMs: number;
-  private readonly registry = new CurriculumRegistry();
+  private readonly registry = getSharedCurriculumRegistry();
   private readonly listeners = new Set<(snapshot: WorkspaceCampaignSessionSnapshot) => void>();
 
   private vfs: WorkspaceVfs;
@@ -265,6 +302,17 @@ export class WorkspaceCampaignSession {
   private unsubscribeBuildVerifyProgress: (() => void) | null = null;
   private unsubscribeSimFrame: (() => void) | null = null;
   private unsubscribeSimCursor: (() => void) | null = null;
+  private poppedOutTabs = new Map<string, PoppedOutTabEntry>();
+  private pendingRestoreOnCloseAll: Map<string, PoppedOutTabEntry> | null = null;
+  private openAuxWindowIds = new Set<string>();
+  private isScopePoppedOut = false;
+  private auxJumpSeq = 0;
+  private auxJumpToLocation: AuxiliaryJumpLocation | null = null;
+  private auxEpoch = 0;
+  private isClosingAllAuxiliaries = false;
+  private unsubscribeAuxSyncReq: (() => void) | null = null;
+  private unsubscribeAuxClosed: (() => void) | null = null;
+  private unsubscribeAuxCommand: (() => void) | null = null;
 
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingPersistPromise: Promise<WorkspaceSnapshotDto | null> = Promise.resolve(null);
@@ -275,6 +323,9 @@ export class WorkspaceCampaignSession {
     this.persistence = options.persistence;
     this.build = options.build;
     this.simulation = options.simulation;
+    this.auxiliary = options.auxiliary;
+    this.onOpenManualSection = options.onOpenManualSection;
+    this.onAuxiliaryNavigate = options.onAuxiliaryNavigate;
     this.overlayFiles = options.overlayFiles ?? SYSTEM_OVERLAY_FILES;
     this.getViewport = options.getViewport ?? (() => DEFAULT_FALLBACK_VIEWPORT);
     this.saveDebounceMs = options.saveDebounceMs ?? DEFAULT_SAVE_DEBOUNCE_MS;
@@ -305,6 +356,22 @@ export class WorkspaceCampaignSession {
           this.commitAndNotify();
         }
       }) ?? null;
+    this.unsubscribeAuxSyncReq =
+      this.auxiliary?.onAuxiliarySyncRequested?.((windowId) => {
+        if (this.isDisposed || this.isClosingAllAuxiliaries) {
+          return;
+        }
+        this.openAuxWindowIds.add(windowId);
+        this.commitAndNotify();
+      }) ?? null;
+    this.unsubscribeAuxClosed =
+      this.auxiliary?.onAuxiliaryClosed?.((event) => {
+        this.handleAuxiliaryClosed(event);
+      }) ?? null;
+    this.unsubscribeAuxCommand =
+      this.auxiliary?.onAuxiliaryCommand?.((command) => {
+        this.handleAuxiliaryCommand(command);
+      }) ?? null;
   }
 
   getSnapshot(): WorkspaceCampaignSessionSnapshot {
@@ -329,6 +396,7 @@ export class WorkspaceCampaignSession {
 
   async createSave(payload?: CreateSavePayload): Promise<WorkspaceCampaignSessionSnapshot> {
     await this.flushPendingSave();
+    await this.closeAllAuxiliaryWindows({ restoreTabs: false });
     const dto = await this.persistence.createSave({
       ...payload,
       viewport: payload?.viewport ?? this.getViewport(),
@@ -338,6 +406,7 @@ export class WorkspaceCampaignSession {
 
   async loadSave(saveId: string): Promise<WorkspaceCampaignSessionSnapshot> {
     await this.flushPendingSave();
+    await this.closeAllAuxiliaryWindows({ restoreTabs: false });
     const dto = await this.persistence.loadSave(saveId, this.getViewport());
     return this.applyAndFinalizeLoadedDto(dto);
   }
@@ -347,6 +416,7 @@ export class WorkspaceCampaignSession {
       throw new Error('Persistence port does not support resetWorkspace.');
     }
     this.clearPendingDebounceTimer();
+    await this.closeAllAuxiliaryWindows({ restoreTabs: false });
     const dto = await this.persistence.resetWorkspace(this.getViewport());
     return this.applyAndFinalizeLoadedDto(dto);
   }
@@ -354,6 +424,7 @@ export class WorkspaceCampaignSession {
   async applyImportedSnapshot(
     dto: WorkspaceSnapshotDto,
   ): Promise<WorkspaceCampaignSessionSnapshot> {
+    await this.closeAllAuxiliaryWindows({ restoreTabs: false });
     return this.applyAndFinalizeLoadedDto(dto);
   }
 
@@ -674,6 +745,113 @@ export class WorkspaceCampaignSession {
     }
     this.editorJumpRequest = null;
     this.commitAndNotify();
+  }
+
+  getAuxiliarySyncState(): AuxiliarySyncState {
+    return {
+      activeStageId: this.layout?.activeStageId ?? DEFAULT_STAGE_ID,
+      playerFiles: this.vfs.getPlayerFiles(),
+      dirtyPaths: [...this.dirtyPaths],
+      breakpoints: [...this.breakpoints],
+      simStatus: this.simSnapshot.status,
+      displayedSnapshot: this.cursorSnapshot ?? this.simSnapshot,
+      cursorSnapshot: this.cursorSnapshot,
+      isSnapshotCursorActive: this.cursorSnapshot !== null,
+      scopeFrames: this.scopeFrames,
+      includeDirs: this.buildConfig.includeDirs,
+      diagnostics: [...this.diagnostics],
+      auxJumpToLocation: this.auxJumpToLocation,
+    };
+  }
+
+  isFilePoppedOut(filePath: string): boolean {
+    return this.poppedOutTabs.has(formatAuxiliaryResourceKey({ kind: 'file', path: filePath }));
+  }
+
+  popOutTab(paneId: EditorPaneId, tabIndex: number): void {
+    if (!this.layout) {
+      return;
+    }
+    const pane =
+      paneId === 'secondary' ? this.layout.editor.secondaryPane : this.layout.editor.primaryPane;
+    const tab = pane?.tabs[tabIndex];
+    if (!tab) {
+      return;
+    }
+    const resourceKey = formatAuxiliaryResourceKey(tab);
+    if (!this.poppedOutTabs.has(resourceKey)) {
+      this.poppedOutTabs.set(resourceKey, { paneId, tab });
+    }
+    this.layout = clampDockedWorkbenchLayout(
+      closeEditorTab(this.layout, paneId, tabIndex, this.getViewport()),
+      this.getViewport(),
+    );
+    this.commitAndNotify();
+    void this.persistNow();
+    this.openAuxiliaryAndRegister(tab);
+  }
+
+  popOutScope(): void {
+    this.isScopePoppedOut = true;
+    this.commitAndNotify();
+    this.openAuxiliaryAndRegister({ kind: 'scope' });
+  }
+
+  tryFocusPoppedOutFile(target: NavigationLocation): boolean {
+    if (!this.isFilePoppedOut(target.file)) {
+      return false;
+    }
+    this.auxJumpSeq += 1;
+    this.auxJumpToLocation = {
+      filePath: target.file,
+      line: target.line,
+      column: target.column ?? null,
+      seq: this.auxJumpSeq,
+    };
+    this.commitAndNotify();
+    this.openAuxiliaryAndRegister({ kind: 'file', path: target.file });
+    return true;
+  }
+
+  async closeAllAuxiliaryWindows(options: { restoreTabs?: boolean } = {}): Promise<void> {
+    const restoreQueue = options.restoreTabs ? new Map<string, PoppedOutTabEntry>() : null;
+    if (restoreQueue) {
+      for (const [key, entry] of this.poppedOutTabs.entries()) {
+        restoreQueue.set(key, entry);
+      }
+    }
+    this.auxEpoch += 1;
+    const prevClosing = this.isClosingAllAuxiliaries;
+    const prevRestoreQueue = this.pendingRestoreOnCloseAll;
+    this.isClosingAllAuxiliaries = true;
+    this.pendingRestoreOnCloseAll = restoreQueue;
+    try {
+      await this.auxiliary?.closeAllAuxiliaryWindows();
+    } finally {
+      this.isClosingAllAuxiliaries = prevClosing;
+      this.pendingRestoreOnCloseAll = prevRestoreQueue;
+    }
+
+    if (this.isDisposed) {
+      return;
+    }
+    const shouldRestoreAndPersist = Boolean(
+      restoreQueue && this.layout && restoreQueue.size > 0,
+    );
+    if (shouldRestoreAndPersist && restoreQueue && this.layout) {
+      const viewport = this.getViewport();
+      let restored = this.layout;
+      for (const entry of restoreQueue.values()) {
+        restored = openEditorTab(restored, entry.tab, viewport, entry.paneId);
+      }
+      this.layout = clampDockedWorkbenchLayout(restored, viewport);
+    }
+
+    this.resetAuxiliaryStateInternal();
+    this.commitAndNotify();
+    if (shouldRestoreAndPersist) {
+      await this.persistNow();
+    }
   }
 
   clearUartLog(): void {
@@ -1128,8 +1306,90 @@ export class WorkspaceCampaignSession {
     this.unsubscribeSimFrame = null;
     this.unsubscribeSimCursor?.();
     this.unsubscribeSimCursor = null;
+    this.unsubscribeAuxSyncReq?.();
+    this.unsubscribeAuxSyncReq = null;
+    this.unsubscribeAuxClosed?.();
+    this.unsubscribeAuxClosed = null;
+    this.unsubscribeAuxCommand?.();
+    this.unsubscribeAuxCommand = null;
+    this.resetAuxiliaryStateInternal();
     this.clearPendingDebounceTimer();
     this.listeners.clear();
+  }
+
+  private openAuxiliaryAndRegister(target: AuxiliaryWindowTarget): void {
+    if (!this.auxiliary) {
+      return;
+    }
+    const epoch = this.auxEpoch;
+    void this.auxiliary.openAuxiliaryWindow(target).then((res) => {
+      if (this.isDisposed || epoch !== this.auxEpoch) {
+        return;
+      }
+      this.openAuxWindowIds.add(res.windowId);
+      this.commitAndNotify();
+    });
+  }
+
+  private handleAuxiliaryClosed(event: AuxiliaryClosedEvent): void {
+    if (this.isDisposed) {
+      return;
+    }
+    this.openAuxWindowIds.delete(event.windowId);
+    if (event.target.kind === 'scope') {
+      this.isScopePoppedOut = false;
+      if (!this.isClosingAllAuxiliaries) {
+        this.commitAndNotify();
+      }
+      return;
+    }
+    const popped = this.poppedOutTabs.get(event.resourceKey);
+    this.poppedOutTabs.delete(event.resourceKey);
+    const entry: PoppedOutTabEntry = {
+      paneId: popped?.paneId ?? 'primary',
+      tab: popped?.tab ?? event.target,
+    };
+    if (this.isClosingAllAuxiliaries) {
+      if (this.pendingRestoreOnCloseAll && !this.pendingRestoreOnCloseAll.has(event.resourceKey)) {
+        this.pendingRestoreOnCloseAll.set(event.resourceKey, entry);
+      }
+      return;
+    }
+    if (this.layout) {
+      this.layout = clampDockedWorkbenchLayout(
+        openEditorTab(this.layout, entry.tab, this.getViewport(), entry.paneId),
+        this.getViewport(),
+      );
+      this.commitAndNotify();
+      void this.persistNow();
+      return;
+    }
+    this.commitAndNotify();
+  }
+
+  private handleAuxiliaryCommand(command: AuxiliaryCommand): void {
+    if (this.isDisposed) {
+      return;
+    }
+    if (command.type === 'code-change') {
+      this.updateFileContent(command.filePath, command.content);
+    } else if (command.type === 'toggle-breakpoint') {
+      this.toggleBreakpoint(command.filePath, command.line);
+    } else if (command.type === 'select-snapshot-cycle') {
+      this.querySnapshotAtCycle(command.cycle);
+    } else if (command.type === 'open-manual-section') {
+      this.onOpenManualSection?.(command.manualSectionId);
+    } else if (command.type === 'navigate-to-location') {
+      this.onAuxiliaryNavigate?.(command.target, command.origin ?? null);
+    }
+  }
+
+  private resetAuxiliaryStateInternal(): void {
+    this.auxEpoch += 1;
+    this.poppedOutTabs.clear();
+    this.openAuxWindowIds.clear();
+    this.isScopePoppedOut = false;
+    this.auxJumpToLocation = null;
   }
 
   private cancelActiveVerifyRun(options?: { clearFeedback?: boolean }): void {
@@ -1620,6 +1880,7 @@ export class WorkspaceCampaignSession {
     this.editorJumpRequest = null;
     this.breakpoints = [];
     this.simSpeed = 1;
+    this.resetAuxiliaryStateInternal();
     this.resetTelemetryInternal();
     this.runCapturingSnapshotOnly(() => {
       this.simulation?.setSpeed?.(1);
@@ -1752,6 +2013,9 @@ export class WorkspaceCampaignSession {
       plcFrames: this.plcFrames,
       simSpeed: this.simSpeed,
       editorJumpRequest: this.editorJumpRequest,
+      isScopePoppedOut: this.isScopePoppedOut,
+      openAuxiliaryCount: this.openAuxWindowIds.size,
+      auxJumpToLocation: this.auxJumpToLocation,
     };
   }
 
@@ -1759,6 +2023,14 @@ export class WorkspaceCampaignSession {
     this.cachedSnapshot = this.buildSnapshot();
     for (const listener of this.listeners) {
       listener(this.cachedSnapshot);
+    }
+    if (
+      !this.isDisposed &&
+      !this.isClosingAllAuxiliaries &&
+      this.auxiliary &&
+      this.openAuxWindowIds.size > 0
+    ) {
+      this.auxiliary.syncAuxiliaryState(this.getAuxiliarySyncState());
     }
   }
 }

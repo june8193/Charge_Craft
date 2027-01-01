@@ -477,6 +477,19 @@ export class CurriculumRegistry {
   }
 }
 
+let sharedRegistryInstance: CurriculumRegistry | null = null;
+
+/**
+ * Returns the shared stateless CurriculumRegistry singleton so main,
+ * session runtime, and auxiliary views avoid rebuilding search indices.
+ */
+export function getSharedCurriculumRegistry(): CurriculumRegistry {
+  if (sharedRegistryInstance === null) {
+    sharedRegistryInstance = new CurriculumRegistry();
+  }
+  return sharedRegistryInstance;
+}
+
 /**
  * Resolves the initial editor file path when entering a stage, falling back
  * to `'src/main.c'` or the first VFS file if the target was deleted or renamed.

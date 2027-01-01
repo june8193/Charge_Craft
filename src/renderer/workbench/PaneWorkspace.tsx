@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { debugPathsMatch } from '../../core/build/ElfParser';
 import {
   closeEditorTab,
   moveEditorTabToPane,
@@ -15,12 +14,16 @@ import {
   type EditorSplitDirection,
   type EditorTabKind,
 } from '../../core/persistence/DockedWorkbenchLayout';
-import type { CurriculumRegistry } from '../../core/curriculum/CurriculumRegistry';
+import { DEFAULT_STAGE_ID, type CurriculumRegistry } from '../../core/curriculum/CurriculumRegistry';
+import {
+  EMPTY_EDITOR_FILE_VIEW_STATE,
+  resolveDocTabViewState,
+  resolveEditorFileViewState,
+} from '../../core/session/editorViewResolution';
 import type { PlayerFileRecord } from '../../core/vfs/WorkspaceVfs';
 import {
   getPublicSystemHeadersForStage,
   isPublicSystemHeaderPath,
-  resolveEditorFile,
 } from '../../core/starter/systemOverlay';
 import type { SimulationSnapshot, SimulationStatus } from '../../core/simulation/SimulationSession';
 import { CodeMirrorEditor, type EditorJumpLocation } from './CodeMirrorEditor';
@@ -141,10 +144,7 @@ function getTabLabel(
     return tab.path;
   }
   if (registry) {
-    if (tab.tab === 'concepts') {
-      return registry.getConceptEntry(tab.sectionId, activeStageId)?.title ?? tab.sectionId;
-    }
-    return registry.getManualSection(tab.sectionId, activeStageId)?.title ?? tab.sectionId;
+    return resolveDocTabViewState(registry, tab, activeStageId).title;
   }
   return `${tab.tab}:${tab.sectionId}`;
 }
@@ -391,23 +391,21 @@ export function PaneWorkspace({
     const isActivePane = editorLayout.activePane === paneId;
     const activeTab = pane.tabs[pane.activeTabIndex];
     const activeFilePath = activeTab?.kind === 'file' ? activeTab.path : null;
-    const resolvedFile = activeFilePath
-      ? resolveEditorFile(activeFilePath, playerFiles, publicSystemHeaders)
-      : { content: null, isPublicSystemHeader: false };
-    const isActivePublicHeader = resolvedFile.isPublicSystemHeader;
-    const activeFileContent = resolvedFile.content;
-
-    const paneBreakpoints = activeFilePath
-      ? breakpoints.filter((bp) => bp.file === activeFilePath).map((bp) => bp.line)
-      : [];
-
-    const executionLine =
-      activeFilePath &&
-      (displayedSnapshot.status === 'paused' || displayedSnapshot.status === 'fault') &&
-      displayedSnapshot.location &&
-      debugPathsMatch(displayedSnapshot.location.file, activeFilePath)
-        ? displayedSnapshot.location.line
-        : null;
+    const resolvedFileView = activeFilePath
+      ? resolveEditorFileViewState({
+          filePath: activeFilePath,
+          stageId: activeStageId ?? DEFAULT_STAGE_ID,
+          playerFiles,
+          dirtyPaths,
+          breakpoints,
+          displayedSnapshot,
+          publicSystemHeaders,
+        })
+      : EMPTY_EDITOR_FILE_VIEW_STATE;
+    const isActivePublicHeader = resolvedFileView.isPublicSystemHeader;
+    const activeFileContent = resolvedFileView.content;
+    const paneBreakpoints = resolvedFileView.breakpoints;
+    const executionLine = resolvedFileView.executionLine;
 
     const paneStyle =
       paneId === 'primary' && hasSecondaryPane
@@ -747,41 +745,31 @@ export function PaneWorkspace({
             </div>
           ) : activeTab?.kind === 'doc' && registry ? (
             <div className="cc-editor-doc-view" data-testid={`editor-doc-view-${paneId}`}>
-              {activeTab.tab === 'concepts' ? (
-                (() => {
-                  const concept = registry.getConceptEntry(activeTab.sectionId, activeStageId);
-                  if (!concept) {
+              {(() => {
+                const docEntry = resolveDocTabViewState(registry, activeTab, activeStageId);
+                if (docEntry.kind === 'concepts') {
+                  if (!docEntry.concept) {
                     return <div className="cc-ds-empty">용어를 찾을 수 없습니다.</div>;
                   }
-                  const relatedSection = concept.relatedManualSectionId
-                    ? registry.resolveManualSection(concept.relatedManualSectionId, activeStageId)
-                    : undefined;
                   return (
                     <ConceptDetailView
-                      concept={concept}
-                      relatedSection={relatedSection}
+                      concept={docEntry.concept}
+                      relatedSection={docEntry.relatedSection}
                       onOpenRelatedSection={(sec) => onOpenManualSection(sec.id)}
                     />
                   );
-                })()
-              ) : (
-                (() => {
-                  const section = registry.getManualSection(activeTab.sectionId, activeStageId);
-                  if (!section) {
-                    return <div className="cc-ds-empty">문서 섹션을 찾을 수 없습니다.</div>;
-                  }
-                  const relatedSection = section.relatedSectionId
-                    ? registry.resolveManualSection(section.relatedSectionId, activeStageId)
-                    : undefined;
-                  return (
-                    <SectionDetailView
-                      section={section}
-                      relatedSection={relatedSection}
-                      onOpenRelatedSection={(sec) => onOpenManualSection(sec.id)}
-                    />
-                  );
-                })()
-              )}
+                }
+                if (!docEntry.section) {
+                  return <div className="cc-ds-empty">문서 섹션을 찾을 수 없습니다.</div>;
+                }
+                return (
+                  <SectionDetailView
+                    section={docEntry.section}
+                    relatedSection={docEntry.relatedSection}
+                    onOpenRelatedSection={(sec) => onOpenManualSection(sec.id)}
+                  />
+                );
+              })()}
             </div>
           ) : (
             <div className="cc-editor-empty" data-testid={`editor-empty-${paneId}`}>

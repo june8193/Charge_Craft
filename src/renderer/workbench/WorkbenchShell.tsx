@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { WorkbenchIcon } from './WorkbenchIcons';
 import type { BuildDiagnostic, DiagnosticQuickFix } from '../../core/build/DiagnosticsParser';
 import {
-  CurriculumRegistry,
   DEFAULT_STAGE_ID,
   getAllRegressionStageIds,
   getCertStageMetas,
+  getSharedCurriculumRegistry,
   getStageCapabilities,
 } from '../../core/curriculum/CurriculumRegistry';
 import {
@@ -16,7 +16,6 @@ import {
   BOTTOM_PANEL_DEFAULT_HEIGHT,
   LEFT_SIDEBAR_DEFAULT_WIDTH,
   RIGHT_SIDEBAR_DEFAULT_WIDTH,
-  closeEditorTab,
   getActiveFilePathFromDockedLayout,
   mergeEditorPanesSelectingTab,
   openEditorTab,
@@ -36,17 +35,13 @@ import {
   type BottomPanelTab,
   type DockedWorkbenchLayout,
   type EditorPaneId,
-  type EditorTabKind,
 } from '../../core/persistence/DockedWorkbenchLayout';
 import { WorkspaceCampaignSession } from '../../core/session/WorkspaceCampaignSession';
 import { downloadZipBlob } from './zipDownload';
 import { isPublicSystemHeaderPath } from '../../core/starter/systemOverlay';
-import {
-  formatAuxiliaryResourceKey,
-  type AppUpdateStatus,
-  type AuxiliaryJumpLocation,
-  type AuxiliarySyncState,
-  type WorkspaceBridgeApi,
+import type {
+  AppUpdateStatus,
+  WorkspaceBridgeApi,
 } from '../../main/ipcContract';
 import { SimulationClient } from '../simulation/SimulationClient';
 import { type EditorJumpLocation } from './CodeMirrorEditor';
@@ -119,14 +114,11 @@ interface WorkbenchShellProps {
 
 export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: WorkbenchShellProps) {
   const [screen, setScreen] = useState<MainSurfaceScreen>(initialScreen);
-  const registry = useMemo(() => new CurriculumRegistry(), []);
+  const registry = getSharedCurriculumRegistry();
   const playableStageIds = useMemo(() => new Set(registry.getPlayableStageIds()), [registry]);
 
   const [jumpToLocation, setJumpToLocation] = useState<EditorJumpLocation | null>(null);
   const [searchFocusSeq, setSearchFocusSeq] = useState(0);
-  const [isScopePoppedOut, setIsScopePoppedOut] = useState(false);
-  const [openAuxCount, setOpenAuxCount] = useState(0);
-  const poppedOutTabsRef = useRef<Map<string, { paneId: EditorPaneId; tab: EditorTabKind }>>(new Map());
   const [appVersion, setAppVersion] = useState('');
   const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus>({ state: 'idle' });
   const [isUpdateBannerDismissed, setIsUpdateBannerDismissed] = useState(false);
@@ -138,6 +130,11 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   const [stageGoalDialogState, setStageGoalDialogState] = useState<StageGoalDialogState>(
     INITIAL_STAGE_GOAL_DIALOG_STATE,
   );
+
+  const openManualSectionRef = useRef<(sectionId: string) => void>(() => {});
+  const navigateWithHistoryRef = useRef<
+    (target: NavigationLocation, originOverride?: NavigationLocation | null) => void
+  >(() => {});
 
   const simClientRef = useRef<SimulationClient | null>(null);
   if (simClientRef.current === null) {
@@ -155,6 +152,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         onBuildVerifyProgress: (listener) => bridge.onBuildVerifyProgress(listener),
       },
       simulation: simClientRef.current,
+      auxiliary: bridge,
+      onOpenManualSection: (sectionId) => openManualSectionRef.current(sectionId),
+      onAuxiliaryNavigate: (target, origin) => navigateWithHistoryRef.current(target, origin),
       getViewport: getViewportSize,
     });
   }
@@ -195,6 +195,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     plcFrames,
     simSpeed,
     editorJumpRequest,
+    isScopePoppedOut,
   } = sessionSnapshot;
 
   const stageCapabilities = useMemo(
@@ -414,6 +415,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     openManualSection,
     openConceptHelp,
   } = useDatasheetNavigation(registry, updateLayout, activeStageId);
+  openManualSectionRef.current = openManualSection;
 
   const activeFilePath = useMemo(
     () => getActiveFilePathFromDockedLayout(layout, playerFiles[0]?.path ?? 'src/main.c'),
@@ -570,122 +572,16 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const displayedSnapshot = cursorSnapshot ?? simSnapshot;
 
-  const [auxJumpToLocation, setAuxJumpToLocation] = useState<AuxiliaryJumpLocation | null>(null);
-  const navigateWithHistoryRef = useRef<
-    (target: NavigationLocation, originOverride?: NavigationLocation | null) => void
-  >(() => {});
-
-  const buildAuxSyncState = useCallback(
-    (): AuxiliarySyncState => ({
-      activeStageId,
-      playerFiles,
-      dirtyPaths: [...dirtyPaths],
-      breakpoints,
-      simStatus: simSnapshot.status,
-      displayedSnapshot,
-      cursorSnapshot,
-      isSnapshotCursorActive: cursorSnapshot !== null,
-      scopeFrames,
-      includeDirs: buildConfig.includeDirs,
-      diagnostics,
-      auxJumpToLocation,
-    }),
-    [
-      activeStageId,
-      auxJumpToLocation,
-      breakpoints,
-      buildConfig.includeDirs,
-      cursorSnapshot,
-      diagnostics,
-      dirtyPaths,
-      displayedSnapshot,
-      playerFiles,
-      scopeFrames,
-      simSnapshot.status,
-    ],
-  );
-
-  const buildAuxSyncStateRef = useRef(buildAuxSyncState);
-  buildAuxSyncStateRef.current = buildAuxSyncState;
-
-  useEffect(() => {
-    if (openAuxCount > 0) {
-      bridge.syncAuxiliaryState(buildAuxSyncState());
-    }
-  }, [bridge, buildAuxSyncState, openAuxCount]);
-
-  useEffect(() => {
-    const unsubSyncReq = bridge.onAuxiliarySyncRequested(() => {
-      setOpenAuxCount((c) => Math.max(1, c));
-      bridge.syncAuxiliaryState(buildAuxSyncStateRef.current());
-    });
-    const unsubClosed = bridge.onAuxiliaryClosed((ev) => {
-      setOpenAuxCount((c) => Math.max(0, c - 1));
-      if (ev.target.kind === 'scope') {
-        setIsScopePoppedOut(false);
-        return;
-      }
-      const popped = poppedOutTabsRef.current.get(ev.resourceKey);
-      poppedOutTabsRef.current.delete(ev.resourceKey);
-      const tabToRestore: EditorTabKind = popped?.tab ?? ev.target;
-      const targetPane = popped?.paneId ?? 'primary';
-      updateLayout((prev) => openEditorTab(prev, tabToRestore, getViewportSize(), targetPane));
-    });
-    const unsubCmd = bridge.onAuxiliaryCommand((cmd) => {
-      if (cmd.type === 'code-change') {
-        updateFileContent(cmd.filePath, cmd.content);
-      } else if (cmd.type === 'toggle-breakpoint') {
-        handleToggleBreakpoint(cmd.filePath, cmd.line);
-      } else if (cmd.type === 'select-snapshot-cycle') {
-        session.querySnapshotAtCycle(cmd.cycle);
-      } else if (cmd.type === 'open-manual-section') {
-        openManualSection(cmd.manualSectionId);
-      } else if (cmd.type === 'navigate-to-location') {
-        navigateWithHistoryRef.current(cmd.target, cmd.origin ?? null);
-      }
-    });
-    return () => {
-      unsubSyncReq();
-      unsubClosed();
-      unsubCmd();
-    };
-  }, [bridge, handleToggleBreakpoint, openManualSection, updateFileContent, updateLayout]);
-
-  const openAndSyncAuxiliaryWindow = useCallback(
-    (target: Parameters<WorkspaceBridgeApi['openAuxiliaryWindow']>[0]) => {
-      void bridge.openAuxiliaryWindow(target).then((res) => {
-        if (!res.reused) {
-          setOpenAuxCount((c) => c + 1);
-        }
-        bridge.syncAuxiliaryState(buildAuxSyncStateRef.current());
-      });
-    },
-    [bridge],
-  );
-
   const handlePopOutTab = useCallback(
     (paneId: EditorPaneId, tabIndex: number) => {
-      if (!layout) {
-        return;
-      }
-      const pane =
-        paneId === 'secondary' ? layout.editor.secondaryPane : layout.editor.primaryPane;
-      const tab = pane?.tabs[tabIndex];
-      if (!tab) {
-        return;
-      }
-      const resourceKey = formatAuxiliaryResourceKey(tab);
-      poppedOutTabsRef.current.set(resourceKey, { paneId, tab });
-      updateLayout((prev) => closeEditorTab(prev, paneId, tabIndex, getViewportSize()));
-      openAndSyncAuxiliaryWindow(tab);
+      session.popOutTab(paneId, tabIndex);
     },
-    [layout, openAndSyncAuxiliaryWindow, updateLayout],
+    [session],
   );
 
   const handlePopOutScope = useCallback(() => {
-    setIsScopePoppedOut(true);
-    openAndSyncAuxiliaryWindow({ kind: 'scope' });
-  }, [openAndSyncAuxiliaryWindow]);
+    session.popOutScope();
+  }, [session]);
 
   const resetNavigationStateRef = useRef<() => void>(() => {});
   const cursorLocationsRef = useRef<Map<string, { line: number; column: number }>>(new Map());
@@ -718,15 +614,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const handleNavigateToLocation = useCallback(
     (target: NavigationLocation) => {
-      const poppedKey = formatAuxiliaryResourceKey({ kind: 'file', path: target.file });
-      if (poppedOutTabsRef.current.has(poppedKey)) {
-        void bridge.openAuxiliaryWindow({ kind: 'file', path: target.file });
-        setAuxJumpToLocation((prev) => ({
-          filePath: target.file,
-          line: target.line,
-          column: target.column,
-          seq: (prev?.seq ?? 0) + 1,
-        }));
+      if (session.tryFocusPoppedOutFile(target)) {
         return;
       }
       updateLayout(
@@ -740,7 +628,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         filePath: target.file,
       }));
     },
-    [bridge, updateLayout],
+    [session, updateLayout],
   );
 
   const {
@@ -1107,7 +995,6 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const enterSaveInTechTree = useCallback(
     async (saveId: string) => {
-      await bridge.closeAllAuxiliaryWindows();
       clearLocalUiState();
       const loaded = await session.loadSave(saveId);
       session.updateLayout((prev) => ({
@@ -1124,7 +1011,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       setScreen('workbench');
       return true;
     },
-    [bridge, clearLocalUiState, refreshSaveList, session],
+    [clearLocalUiState, refreshSaveList, session],
   );
 
   const handleContinueFromHome = useCallback(async () => {
@@ -1170,30 +1057,12 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   );
 
   const handleReturnToHome = useCallback(async () => {
+    await session.closeAllAuxiliaryWindows({ restoreTabs: true });
     resetTransientUiState();
-
-    const pendingPopped = [...poppedOutTabsRef.current.values()];
-    await bridge.closeAllAuxiliaryWindows();
-
-    const viewport = getViewportSize();
-    const allPopped = [...pendingPopped, ...poppedOutTabsRef.current.values()];
-    if (allPopped.length > 0) {
-      session.updateLayout((prev) => {
-        let restored = prev;
-        for (const popped of allPopped) {
-          restored = openEditorTab(restored, popped.tab, viewport, popped.paneId);
-        }
-        return restored;
-      });
-    }
-    poppedOutTabsRef.current.clear();
-    setIsScopePoppedOut(false);
-    setOpenAuxCount(0);
-
     await session.flushPendingSave({ force: true });
     await refreshSaveList();
     setScreen('home');
-  }, [bridge, refreshSaveList, resetTransientUiState, session]);
+  }, [refreshSaveList, resetTransientUiState, session]);
 
   const titleBarMenus: TitleBarMenu[] = useMemo(() => {
     const helpMenuItems: TitleBarMenu['items'] = [
