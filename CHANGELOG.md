@@ -5,6 +5,25 @@
 
 ---
 
+## [3.1.0] - 2027-01-01
+
+### Added
+- **모던 웹 UI 표준화 및 접근성 업그레이드**: 워크벤치 모달 7종을 네이티브 `<dialog>` Top Layer(포커스 트랩·배경 `inert`·`Esc`/외부 닫기·포커스 복귀)로 전환하고, `DiagnosticsDrawer` 8개 탭의 WAI-ARIA `tablist`/`tab`/`tabpanel`·로빙 방향키·가로 스크롤 페이드·잠긴 탭 접근성과 진단 카드 키보드 인터랙션을 적용했으며, 인라인 개념 팝오버(`popover="auto"` + `@supports` CSS Anchor Positioning)·스포트라이트 투어 Top Layer 현대화, 시맨틱 스티키 테이블(`<caption>`·`<th scope="col">`·`@container`)·오프스크린 `content-visibility: auto`, 3:1 고대비 스크롤바(`prefers-contrast: more`) 및 개별 `prefers-reduced-motion` 지원을 추가 ([상세 스펙](.backlog/done/modern-web-ui-and-accessibility-upgrade/spec.md))
+- **단일 MMIO 레지스터 카탈로그 및 Ch 3~8 `Snapshot Cursor` 전체 이력 복원**: Ch 0~8 전 주변장치(`SYS`~`PLC0` L2/TCP)를 단일 선언형 MMIO 레지스터 디스크립터 카탈로그로 통합하고 Zero-GC `Uint32Array` 인덱스 기반 `SnapshotRingBuffer`를 확장해 오실로스코프 과거 시점 조회 시 `TIM0_IC`·`EXTI`·`WDT`·`CAN0`·`PLC0`·`S2 Switch`·`Inlet Lock` 레지스터와 플랜트 결함 이력을 정확히 복원하며 `Watch & MMIO` 패널과 `MmioBitfields`를 카탈로그 파생으로 일원화 ([상세 스펙](.backlog/done/mmio-register-catalog-and-ring-snapshot/spec.md))
+- **macOS (`arm64`/`x64`) LLVM 사이드카 자동 설치 지원**: `scripts/setup-llvm-sidecar.mjs`가 macOS Apple Silicon 및 Intel 환경용 LLVM 바이너리 아카이브를 자동 다운로드·설치하도록 확장
+
+### Changed
+- **`TestbedPlant` 심 분리 및 통합 Testbed 자극 패치·스테이지 프리셋**: 온칩 `Virtual MCU`와 오프칩 물리 플랜트·프로토콜 피어(`CAN-FD`·SLAC·SDP·V2G) 및 교차 안전 인터락을 깊은 `TestbedPlant` 모듈로 분리하고, 수동 `Sandbox` 제어·스테이지 진입 프리셋·자동 `Verification Scenario` 입력을 단일 Testbed 자극 패치 심으로 통합 ([상세 스펙](.backlog/done/sim-stimulus-telemetry-and-plant-seam/spec.md))
+- **단일 Curriculum 카탈로그 통합 및 `VerificationRunner` 심화**: 40개 스테이지/챕터 메타데이터·오버레이 티어·테크 트리 슬롯·다음 스테이지 추천을 단일 선언형 카탈로그로 통합하고 `Reference Manual` 데이터와 챕터별 `Verification Scenario` 카탈로그를 분리했으며, Ch 1~8 동적 챕터 회귀 도출·공통 HardFault 진단 빌더·서브시스템별 관측 매처로 `VerificationRunner`를 심화 ([상세 스펙](.backlog/done/curriculum-catalog-and-verifier-deepening/spec.md))
+- **헤드리스 Workbench 런타임 심화 및 `core` 단방향 계층 복원**: `src/core`의 `main`/`renderer` 역참조를 제거하고 AST 경계 가드 및 `tsconfig.core.json` 타입체크를 추가했으며, 시뮬레이션 텔레메트리·빌드/디버그·단일 리셋 전이·보조 창(Pop-out) 동기화 상태 머신을 헤드리스 런타임으로 흡수해 `WorkbenchShell`과 `AuxiliaryWindowView`를 얇은 뷰 바인딩으로 정리 ([상세 스펙](.backlog/done/headless-workbench-runtime-and-core-layering/spec.md))
+
+### Fixed
+- **Worker 경유 V2G/SDP/TCP 실시간 텔레메트리 유실 및 브레이크포인트 락스텝 중단 수정**: 구조화 스냅샷 전달로 `Sandbox Run` 중 `SECC V2G`·`SDP`·`PLC0` TCP·DC HV Bus 상태 누락을 해소하고, 브레이크포인트 활성 시 `CAN-FD`/V2G 응답 스케줄링이 생략되던 문제와 `getSnapshot()` 읽기 시 상태 변이 부작용을 수정 ([상세 스펙](.backlog/done/sim-stimulus-telemetry-and-plant-seam/spec.md))
+- **`Snapshot Cursor` 과거 조회 시 실시간 상태 누수 제거**: `getSnapshotAtCycle()`이 링버퍼에 저장된 과거 스냅샷만 복원하고 현재 주변장치 상태를 참조하지 않도록 수정 ([상세 스펙](.backlog/done/mmio-register-catalog-and-ring-snapshot/spec.md))
+- **한국어 IME 조합 중 `Enter` 조기 제출 방지**: 탐색기 인라인 생성/이름변경, 홈 새 세이브 생성, 세이브 관리 이름 변경 입력에 `isComposing`/`keyCode === 229` 가드 및 명시적 폼 제출 구조를 적용 ([상세 스펙](.backlog/done/modern-web-ui-and-accessibility-upgrade/spec.md))
+- **DWARF HardFault 점프 경로 정규화 및 Ch 6~8 `Chapter Certification` 회귀 정책 정렬**: HardFault 진단 클릭 시 DWARF 상대 경로를 워크스페이스 경로로 정규화해 에디터 이동이 실패하던 문제를 수정하고, Ch 6~8 `ch*-cert`의 `regressionGroup` 정책을 Ch 1~5와 동일하게 정렬
+- **자동 저장 완료 전 미저장(`dirty`) 표시 조기 해제 및 macOS Electron E2E 전체 선택 단축키 수정**: `WorkspaceCampaignSession.persistNow()`가 `saveWorkspace` 완료 응답 이후에만 저장된 리비전의 `dirtyPaths`를 해제하도록 보강하고, Electron E2E/플레이테스트 에디터 헬퍼의 전체 선택 키를 크로스플랫폼 `ControlOrMeta+a`로 전환
+
 ## [3.0.0] - 2026-12-14
 
 ### Added
