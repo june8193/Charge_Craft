@@ -7,9 +7,9 @@ const LLVM_VERSION = '23.1.6-1';
 const BASE_URL = `https://github.com/ch32-riscv-ug/ch32rv-toolchain/releases/download/v${LLVM_VERSION}`;
 const BUILTINS_REL_PATH = join('lib', 'rv32im', 'ilp32', 'libclang_rt.builtins.a');
 
-function getPlatformConfig() {
+export function getPlatformConfig(platform = process.platform, arch = process.arch) {
   const rootFolder = `ch32rv-toolchain-${LLVM_VERSION}`;
-  if (process.platform === 'win32' && process.arch === 'x64') {
+  if (platform === 'win32' && arch === 'x64') {
     return {
       archiveName: `${rootFolder}-x86_64-pc-windows-msvc.zip`,
       url: `${BASE_URL}/${rootFolder}-x86_64-pc-windows-msvc.zip`,
@@ -23,7 +23,7 @@ function getPlatformConfig() {
       ],
     };
   }
-  if (process.platform === 'linux' && process.arch === 'x64') {
+  if (platform === 'linux' && arch === 'x64') {
     return {
       archiveName: `${rootFolder}-x86_64-unknown-linux-gnu.tar.gz`,
       url: `${BASE_URL}/${rootFolder}-x86_64-unknown-linux-gnu.tar.gz`,
@@ -39,7 +39,24 @@ function getPlatformConfig() {
       ],
     };
   }
-  throw new Error(`Unsupported platform for LLVM sidecar setup: ${process.platform} ${process.arch}`);
+  if (platform === 'darwin' && (arch === 'arm64' || arch === 'x64')) {
+    const darwinArch = arch === 'arm64' ? 'aarch64' : 'x86_64';
+    return {
+      archiveName: `${rootFolder}-${darwinArch}-apple-darwin.tar.gz`,
+      url: `${BASE_URL}/${rootFolder}-${darwinArch}-apple-darwin.tar.gz`,
+      clangExe: 'clang',
+      lldExe: 'ld.lld',
+      arExe: 'llvm-ar',
+      extractPatterns: [
+        '*/bin/llvm',
+        '*/bin/clang*',
+        '*/bin/ld.lld*',
+        '*/bin/lld*',
+        '*/bin/llvm-ar*',
+      ],
+    };
+  }
+  throw new Error(`Unsupported platform for LLVM sidecar setup: ${platform} ${arch}`);
 }
 
 export function isSidecarReady(sidecarDir, config = getPlatformConfig()) {
