@@ -6,9 +6,9 @@
 
 **Blocked by:** 02-generic-chapter-regression-and-shared-hardfault-builder
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Ch 0~2와 Ch 3~8의 선언형 `Verification Scenario` 데이터가 검증 실행 엔진에서 분리되어 챕터 단위 모듈로 배치된다.
-- [ ] 기존 25분기 조건문 조회 대신 스테이지 ID 기반 선언형 맵 조회를 사용한다.
-- [ ] 모든 스테이지의 시나리오 ID, 입력 조건, 기대 판정 수치가 분리 전과 100% 동일하게 유지된다.
-- [ ] 물리 핀 검증 및 챕터별 E2E 검증 테스트가 모두 통과한다.
+- [x] Ch 0~2와 Ch 3~8의 선언형 `Verification Scenario` 데이터가 검증 실행 엔진에서 분리되어 챕터 단위 모듈로 배치된다.
+- [x] 기존 25분기 조건문 조회 대신 스테이지 ID 기반 선언형 맵 조회를 사용한다.
+- [x] 모든 스테이지의 시나리오 ID, 입력 조건, 기대 판정 수치가 분리 전과 100% 동일하게 유지된다.
+- [x] 물리 핀 검증 및 챕터별 E2E 검증 테스트가 모두 통과한다.
