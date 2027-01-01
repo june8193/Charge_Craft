@@ -452,6 +452,20 @@ interface TestbedStageProps {
   onDismissVerifyFeedback?: () => void;
 }
 
+function formatTcpPeerEndpoint(ip: readonly number[] | undefined, port: number | undefined): string {
+  const effectivePort = port ?? 0;
+  if (!ip || ip.length < 4 || effectivePort <= 0) {
+    return 'NONE';
+  }
+  const hextets: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    const word = ip[i]! >>> 0;
+    hextets.push(((word >>> 16) & 0xffff).toString(16));
+    hextets.push((word & 0xffff).toString(16));
+  }
+  return `${hextets.join(':')}:${effectivePort}`;
+}
+
 export function TestbedStage({
   stageId = '1-1',
   stageProgress,
@@ -494,10 +508,13 @@ export function TestbedStage({
   const showEvseFaultControls = capabilities.evseFaultControlsUnlocked;
   const showVehicleCanCards = capabilities.canMonitorUnlocked;
   const showSeccSlacControls = capabilities.seccSlacControlsUnlocked;
+  const showSeccSdpTelemetry = capabilities.seccSdpEnabled;
   const showSeccV2gControls = capabilities.seccV2gControlsUnlocked;
   const showDcHvBusControls = capabilities.dcHvBusControlsUnlocked;
   const vehicleCan = snapshot.vehicleCanState ?? createDefaultVehicleCanBusState();
   const seccSlac = snapshot.seccSlacState ?? createDefaultSeccSlacState();
+  const seccSdp = snapshot.seccSdpState;
+  const tcpPeerEndpoint = formatTcpPeerEndpoint(snapshot.plc0TcpPeerIp, snapshot.plc0TcpPeerPort);
   const seccV2g = snapshot.seccV2gState ?? createDefaultSeccV2gState();
   const currentMa = snapshot.currentMa ?? 0;
   const tempC = snapshot.tempC ?? 25;
@@ -916,6 +933,29 @@ export function TestbedStage({
                     </button>
                   );
                 })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showSeccSdpTelemetry && (
+          <div className="cc-analog-presets" data-testid="testbed-secc-sdp-panel">
+            <div className="cc-preset-group">
+              <div className="cc-preset-header">
+                <span>SECC SDP (ISO 15118-2)</span>
+                <span className="cc-mono" data-testid="testbed-sdp-counts">
+                  REQ {seccSdp?.sdpRequestCount ?? 0} / RES {seccSdp?.sdpResponseCount ?? 0}
+                </span>
+              </div>
+              <div className="cc-testbed-leds">
+                <div className="cc-led-card" data-testid="testbed-sdp-ndp">
+                  <span>NDP REPLIES</span>
+                  <span className="cc-mono">{seccSdp?.ndpReplyCount ?? 0}</span>
+                </div>
+                <div className="cc-led-card" data-testid="testbed-tcp-peer">
+                  <span>TCP PEER</span>
+                  <span className="cc-mono">{tcpPeerEndpoint}</span>
+                </div>
               </div>
             </div>
           </div>

@@ -9,10 +9,13 @@ import {
   SimulationClient,
   WorkerSimulationTransport,
 } from '../../src/renderer/simulation/SimulationClient';
-import type {
-  SimulationWorkerCommand,
-  SimulationWorkerEvent,
+import {
+  packSimulationFrameDelta,
+  type SimulationWorkerCommand,
+  type SimulationWorkerEvent,
 } from '../../src/core/simulation/SimulationProtocol';
+import { SimulationSession, type SimulationSnapshot } from '../../src/core/simulation/SimulationSession';
+import { createDefaultSeccV2gState } from '../../src/core/simulation/SeccV2gModel';
 import type { VerificationResult } from '../../src/core/simulation/VerificationRunner';
 
 const SIMPLE_MAIN_C = `#include <stdint.h>
@@ -96,6 +99,85 @@ describe('SimulationClient correlated background verification', () => {
 
     await expect(p1).resolves.toBe(res1);
     await expect(p2).resolves.toBe(res2);
+
+    client.dispose();
+  });
+
+  it('delivers seccV2gState, seccSdpState, plc0TcpPeerIp, and plc0TcpPeerPort through SimulationClient via InProcessSimulationTransport', () => {
+    const client = new SimulationClient(new InProcessSimulationTransport());
+    const received: SimulationSnapshot[] = [];
+    client.subscribe((snap) => {
+      received.push(snap);
+    });
+
+    client.setSeccSdpEnabled(true);
+    client.setSeccV2gEnabled(true);
+
+    const latest = received[received.length - 1]!;
+    expect(latest.seccSdpState).toBeDefined();
+    expect(latest.seccSdpState?.sdpResponseCount).toBe(0);
+    expect(latest.seccV2gState).toBeDefined();
+    expect(latest.seccV2gState?.phase).toBe('DISCONNECTED');
+    expect(latest.plc0TcpPeerIp).toEqual([0, 0, 0, 0]);
+    expect(latest.plc0TcpPeerPort).toBe(0);
+
+    client.dispose();
+  });
+
+  it('delivers V2G/SDP/TCP telemetry intact across WorkerSimulationTransport with structuredClone', () => {
+    const fakeWorker = {
+      onmessage: null as ((event: MessageEvent<SimulationWorkerEvent>) => void) | null,
+      postMessage() {},
+      terminate() {},
+    } as unknown as Worker;
+
+    const client = new SimulationClient(new WorkerSimulationTransport(fakeWorker));
+    let received: SimulationSnapshot | null = null;
+    client.subscribe((snap) => {
+      received = snap;
+    });
+
+    const baseSnap = new SimulationSession().getSnapshot();
+    const expectedSdp = {
+      sdpRequestCount: 2,
+      sdpResponseCount: 2,
+      ndpReplyCount: 1,
+      rejectedCount: 0,
+      faults: { dropSdpResOnce: false, injectBadInverseVersionOnce: false },
+    };
+    const baseV2g = createDefaultSeccV2gState();
+    const expectedV2g = {
+      ...baseV2g,
+      phase: 'PRE_CHARGE' as const,
+      tcpConnected: true,
+      sessionIdHex: 'AABBCCDDEEFF0011',
+      requestCount: 10,
+      responseCount: 10,
+      chargeParamsReady: true,
+      cableCheckFinished: true,
+      dcBusVoltageV: 398,
+      dcBusCurrentA: 42,
+      isolationStatus: 'VALID' as const,
+    };
+    const delta = packSimulationFrameDelta({
+      ...baseSnap,
+      plc0TcpPeerIp: [0xfe800000, 0, 0x021122ff, 0xfe334455],
+      plc0TcpPeerPort: 15118,
+      seccSdpState: expectedSdp,
+      seccV2gState: expectedV2g,
+    });
+    const transferred = structuredClone(delta, {
+      transfer: [delta.scopeBuffer, delta.analogScopeBuffer],
+    });
+    fakeWorker.onmessage!({
+      data: { type: 'frame', delta: transferred },
+    } as MessageEvent<SimulationWorkerEvent>);
+
+    expect(received).not.toBeNull();
+    expect(received!.seccSdpState).toEqual(expectedSdp);
+    expect(received!.seccV2gState).toEqual(expectedV2g);
+    expect(received!.plc0TcpPeerIp).toEqual([0xfe800000, 0, 0x021122ff, 0xfe334455]);
+    expect(received!.plc0TcpPeerPort).toBe(15118);
 
     client.dispose();
   });

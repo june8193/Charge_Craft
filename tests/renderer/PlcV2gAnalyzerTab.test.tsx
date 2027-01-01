@@ -3,7 +3,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { DiagnosticsDrawer } from '../../src/renderer/workbench/DiagnosticsDrawer';
 import { TestbedStage } from '../../src/renderer/workbench/TestbedStage';
-import { SimulationSession, type PlcFrameLogEntry } from '../../src/core/simulation/SimulationSession';
+import { SimulationSession, type PlcFrameLogEntry, type SimulationSnapshot } from '../../src/core/simulation/SimulationSession';
+import { createDefaultSeccV2gState } from '../../src/core/simulation/SeccV2gModel';
+import {
+  packSimulationFrameDelta,
+  type SimulationWorkerEvent,
+} from '../../src/core/simulation/SimulationProtocol';
+import {
+  SimulationClient,
+  WorkerSimulationTransport,
+} from '../../src/renderer/simulation/SimulationClient';
 
 const SAMPLE_PLC_FRAMES: PlcFrameLogEntry[] = [
   {
@@ -211,5 +220,91 @@ describe('DiagnosticsDrawer PLC / V2G Packet Analyzer Tab (M7-01)', () => {
     expect(onSetSeccV2gFaults).toHaveBeenCalledWith({ prechargeStall: true });
     fireEvent.click(screen.getByTestId('testbed-dc-weld-btn'));
     expect(onSetSeccV2gFaults).toHaveBeenCalledWith({ dcContactorWeld: true });
+  });
+
+  it('displays live V2G phase, SDP counts, TCP peer, and DC HV bus telemetry after passing through SimulationClient transport', () => {
+    const fakeWorker = {
+      onmessage: null as ((event: MessageEvent<SimulationWorkerEvent>) => void) | null,
+      postMessage() {},
+      terminate() {},
+    } as unknown as Worker;
+
+    const client = new SimulationClient(new WorkerSimulationTransport(fakeWorker));
+    let deliveredSnapshot: SimulationSnapshot | null = null;
+    client.subscribe((s) => {
+      deliveredSnapshot = s;
+    });
+
+    const sourceSnap = new SimulationSession().getSnapshot();
+    sourceSnap.seccSdpState = {
+      sdpRequestCount: 3,
+      sdpResponseCount: 2,
+      ndpReplyCount: 1,
+      rejectedCount: 0,
+      faults: {
+        dropSdpResOnce: false,
+        injectBadInverseVersionOnce: false,
+      },
+    };
+    sourceSnap.plc0TcpPeerIp = [0xfe800000, 0x00000000, 0x005eccff, 0xfe000001];
+    sourceSnap.plc0TcpPeerPort = 15118;
+    const baseV2g = createDefaultSeccV2gState();
+    sourceSnap.seccV2gState = {
+      ...baseV2g,
+      phase: 'CURRENT_DEMAND',
+      tcpConnected: true,
+      sessionIdHex: '1511820000000099',
+      requestCount: 15,
+      responseCount: 15,
+      chargeParamsReady: true,
+      cableCheckFinished: true,
+      dcBusVoltageV: 480,
+      dcBusCurrentA: 120,
+      isolationStatus: 'VALID',
+      faults: {
+        ...baseV2g.faults,
+        responseDelayMs: 2500,
+      },
+    };
+
+    const delta = packSimulationFrameDelta(sourceSnap, 'running');
+    const transferred = structuredClone(delta, {
+      transfer: [delta.scopeBuffer, delta.analogScopeBuffer],
+    });
+    fakeWorker.onmessage!({
+      data: { type: 'frame', delta: transferred },
+    } as MessageEvent<SimulationWorkerEvent>);
+
+    expect(deliveredSnapshot).not.toBeNull();
+    render(
+      <TestbedStage
+        stageId="8-1"
+        snapshot={deliveredSnapshot!}
+        speed={1}
+        isBuilding={false}
+        isVerifying={false}
+        onRun={vi.fn()}
+        onPause={vi.fn()}
+        onReset={vi.fn()}
+        onVerify={vi.fn()}
+        onChangeSpeed={vi.fn()}
+        onToggleAux={vi.fn()}
+        onSetCpVoltage={vi.fn()}
+        onSetPpVoltage={vi.fn()}
+        onSetSeccV2gFaults={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('testbed-secc-sdp-panel')).toBeTruthy();
+    expect(screen.getByTestId('testbed-sdp-counts').textContent).toBe('REQ 3 / RES 2');
+    expect(screen.getByTestId('testbed-sdp-ndp').textContent).toContain('1');
+    expect(screen.getByTestId('testbed-tcp-peer').textContent).toContain('fe80:0:0:0:5e:ccff:fe00:1:15118');
+    expect(screen.getByTestId('testbed-v2g-phase').textContent).toBe('CURRENT_DEMAND');
+    expect(screen.getByTestId('testbed-dc-hv-voltage').textContent).toContain('480 V');
+    expect(screen.getByTestId('testbed-dc-hv-current').textContent).toContain('120 A');
+    expect(screen.getByTestId('testbed-dc-iso-status').textContent).toContain('VALID');
+    expect(screen.getByTestId('testbed-v2g-delay-btn').textContent).toContain('ON');
+
+    client.dispose();
   });
 });

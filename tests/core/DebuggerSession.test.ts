@@ -116,13 +116,13 @@ describe('SimulationSession Step Debugger, Breakpoints & Watch', () => {
     expect(controller.isRunning()).toBe(true);
 
     const frame = controller.tickFrame(16);
-    expect(frame.status).toBe('paused');
+    expect(frame.snapshot.status).toBe('paused');
     expect(controller.isRunning()).toBe(false);
-    expect(frame.location?.line).toBe(11);
+    expect(frame.snapshot.location?.line).toBe(11);
 
     const overFrame = controller.handleCommand({ type: 'step_over' });
-    expect(overFrame.status).toBe('paused');
-    expect(overFrame.location?.line).toBe(12);
+    expect(overFrame.snapshot.status).toBe('paused');
+    expect(overFrame.snapshot.location?.line).toBe(12);
   });
 
   it('extracts .symtab global variables and formats 1/2/4-byte scalars (uint/int/hex) and >4-byte dumps', async () => {
