@@ -178,6 +178,9 @@ function computeCpSettlingVoltageMv(fromMv: number, toMv: number, elapsedCycles:
 export class TestbedPlant {
   private readonly peripherals: PeripheralBus;
   private observers: TestbedPlantObservers = {};
+  private stimulusBatchDepth = 0;
+  private pendingAnalogPresetChange = false;
+  private pendingContactorStateChange = false;
 
   private lastNotifiedCpMv: number;
   private diodeShort = false;
@@ -472,89 +475,123 @@ export class TestbedPlant {
     return Math.min(canDue, v2gDue, contactorDue, inletDue, glitchDue);
   }
 
+  private notifyAnalogPresetChange(): void {
+    if (this.stimulusBatchDepth > 0) {
+      this.pendingAnalogPresetChange = true;
+      return;
+    }
+    this.observers.onAnalogPresetChange?.();
+  }
+
+  private notifyContactorStateChange(): void {
+    if (this.stimulusBatchDepth > 0) {
+      this.pendingContactorStateChange = true;
+      return;
+    }
+    this.observers.onContactorStateChange?.();
+  }
+
   /**
    * Applies a unified physical/fault/protocol Testbed stimulus patch in
    * deterministic dependency order (mode/enable flags before dependent values and faults).
+   * Observer snapshot notifications are batched and emitted once after all fields apply
+   * so the SnapshotRingBuffer never records a torn intermediate state.
    */
   applyStimulus(patch: TestbedStimulusPatch): void {
-    // 1. Mode & protocol enable flags first so subsequent updates see target modes
-    //    and model resets do not wipe faults/patches in the same patch.
-    if (patch.evccInletMode !== undefined) {
-      this.setEvccInletMode(patch.evccInletMode);
-    }
-    if (patch.vehicleCanBusEnabled !== undefined) {
-      this.setVehicleCanBusEnabled(patch.vehicleCanBusEnabled);
-    }
-    if (patch.seccSlacEnabled !== undefined) {
-      this.setSeccSlacEnabled(patch.seccSlacEnabled);
-    }
-    if (patch.seccSdpEnabled !== undefined) {
-      this.setSeccSdpEnabled(patch.seccSdpEnabled);
-    }
-    if (patch.seccV2gEnabled !== undefined) {
-      this.setSeccV2gEnabled(patch.seccV2gEnabled);
-    }
+    this.stimulusBatchDepth++;
+    try {
+      // 1. Mode & protocol enable flags first so subsequent updates see target modes
+      //    and model resets do not wipe faults/patches in the same patch.
+      if (patch.evccInletMode !== undefined) {
+        this.setEvccInletMode(patch.evccInletMode);
+      }
+      if (patch.vehicleCanBusEnabled !== undefined) {
+        this.setVehicleCanBusEnabled(patch.vehicleCanBusEnabled);
+      }
+      if (patch.seccSlacEnabled !== undefined) {
+        this.setSeccSlacEnabled(patch.seccSlacEnabled);
+      }
+      if (patch.seccSdpEnabled !== undefined) {
+        this.setSeccSdpEnabled(patch.seccSdpEnabled);
+      }
+      if (patch.seccV2gEnabled !== undefined) {
+        this.setSeccV2gEnabled(patch.seccV2gEnabled);
+      }
 
-    // 2. Physical electrical/mechanical stimuli and fault toggles.
-    if (patch.evState !== undefined) {
-      this.setEvState(patch.evState);
-    } else if (patch.cpMv !== undefined) {
-      this.setCpVoltageMv(patch.cpMv);
-    }
-    if (patch.ppState !== undefined) {
-      this.setPpCableState(patch.ppState);
-    } else if (patch.ppMv !== undefined) {
-      this.setPpVoltageMv(patch.ppMv);
-    }
-    if (patch.auxOn !== undefined) {
-      this.setAuxInput(patch.auxOn);
-    }
-    if (patch.diodeShort !== undefined) {
-      this.setDiodeShort(patch.diodeShort);
-    }
-    if (patch.rcdTrip !== undefined) {
-      this.setRcdTrip(patch.rcdTrip);
-    }
-    if (patch.relayWelded !== undefined) {
-      this.setRelayWelded(patch.relayWelded);
-    }
-    if (patch.evseCpDutyPermille !== undefined) {
-      this.setEvseCpPwmDutyPermille(patch.evseCpDutyPermille);
-    }
-    if (patch.inletLockStall !== undefined) {
-      this.setInletLockStall(patch.inletLockStall);
-    }
-    if (patch.currentMa !== undefined) {
-      this.setCurrentMa(patch.currentMa);
-    }
-    if (patch.tempC !== undefined) {
-      this.setTempC(patch.tempC);
-    }
-    if (patch.glitch !== undefined) {
-      this.injectCpGlitch(patch.glitch.mv, patch.glitch.durationCycles);
-    }
-    if (patch.canBusOff !== undefined) {
-      this.setCanBusOff(patch.canBusOff);
-    }
+      // 2. Physical electrical/mechanical stimuli and fault toggles.
+      if (patch.evState !== undefined) {
+        this.setEvState(patch.evState);
+      } else if (patch.cpMv !== undefined) {
+        this.setCpVoltageMv(patch.cpMv);
+      }
+      if (patch.ppState !== undefined) {
+        this.setPpCableState(patch.ppState);
+      } else if (patch.ppMv !== undefined) {
+        this.setPpVoltageMv(patch.ppMv);
+      }
+      if (patch.auxOn !== undefined) {
+        this.setAuxInput(patch.auxOn);
+      }
+      if (patch.diodeShort !== undefined) {
+        this.setDiodeShort(patch.diodeShort);
+      }
+      if (patch.rcdTrip !== undefined) {
+        this.setRcdTrip(patch.rcdTrip);
+      }
+      if (patch.relayWelded !== undefined) {
+        this.setRelayWelded(patch.relayWelded);
+      }
+      if (patch.evseCpDutyPermille !== undefined) {
+        this.setEvseCpPwmDutyPermille(patch.evseCpDutyPermille);
+      }
+      if (patch.inletLockStall !== undefined) {
+        this.setInletLockStall(patch.inletLockStall);
+      }
+      if (patch.currentMa !== undefined) {
+        this.setCurrentMa(patch.currentMa);
+      }
+      if (patch.tempC !== undefined) {
+        this.setTempC(patch.tempC);
+      }
+      if (patch.glitch !== undefined) {
+        this.injectCpGlitch(patch.glitch.mv, patch.glitch.durationCycles);
+      }
+      if (patch.canBusOff !== undefined) {
+        this.setCanBusOff(patch.canBusOff);
+      }
 
-    // 3. Protocol peer status patches & fault configurations.
-    if (patch.bmsStatusPatch !== undefined) {
-      this.setVehicleBmsStatus(patch.bmsStatusPatch);
-    }
-    if (patch.vcuStatusPatch !== undefined) {
-      this.setVehicleVcuStatus(patch.vcuStatusPatch);
-    }
-    if (patch.vehicleCanE2eFaults !== undefined) {
-      this.setVehicleCanE2eFaults(patch.vehicleCanE2eFaults);
-    }
-    if (patch.seccSlacFaults !== undefined) {
-      this.setSeccSlacFaults(patch.seccSlacFaults);
-    }
-    if (patch.seccSdpFaults !== undefined) {
-      this.setSeccSdpFaults(patch.seccSdpFaults);
-    }
-    if (patch.seccV2gFaults !== undefined) {
-      this.setSeccV2gFaults(patch.seccV2gFaults);
+      // 3. Protocol peer status patches & fault configurations.
+      if (patch.bmsStatusPatch !== undefined) {
+        this.setVehicleBmsStatus(patch.bmsStatusPatch);
+      }
+      if (patch.vcuStatusPatch !== undefined) {
+        this.setVehicleVcuStatus(patch.vcuStatusPatch);
+      }
+      if (patch.vehicleCanE2eFaults !== undefined) {
+        this.setVehicleCanE2eFaults(patch.vehicleCanE2eFaults);
+      }
+      if (patch.seccSlacFaults !== undefined) {
+        this.setSeccSlacFaults(patch.seccSlacFaults);
+      }
+      if (patch.seccSdpFaults !== undefined) {
+        this.setSeccSdpFaults(patch.seccSdpFaults);
+      }
+      if (patch.seccV2gFaults !== undefined) {
+        this.setSeccV2gFaults(patch.seccV2gFaults);
+      }
+    } finally {
+      this.stimulusBatchDepth--;
+      if (this.stimulusBatchDepth === 0) {
+        const emitAnalog = this.pendingAnalogPresetChange;
+        const emitContactor = this.pendingContactorStateChange;
+        this.pendingAnalogPresetChange = false;
+        this.pendingContactorStateChange = false;
+        if (emitAnalog) {
+          this.observers.onAnalogPresetChange?.();
+        } else if (emitContactor) {
+          this.observers.onContactorStateChange?.();
+        }
+      }
     }
   }
 
@@ -600,7 +637,7 @@ export class TestbedPlant {
       this.applyEffectiveAux();
       this.notifyIfCpChanged(this.getCurrentCycle());
     }
-    this.observers.onAnalogPresetChange?.();
+    this.notifyAnalogPresetChange();
   }
 
   isEvccInletMode(): boolean {
@@ -616,7 +653,7 @@ export class TestbedPlant {
       this.peripherals.setPlcLinkUp(false);
     }
     this.notifyIfCpChanged(this.getCurrentCycle());
-    this.observers.onAnalogPresetChange?.();
+    this.notifyAnalogPresetChange();
   }
 
   getEvseCpPwmDutyPermille(): number | null {
@@ -631,7 +668,7 @@ export class TestbedPlant {
     if (this.evccInletMode) {
       this.applyEffectiveAux();
     }
-    this.observers.onContactorStateChange?.();
+    this.notifyContactorStateChange();
   }
 
   isInletLockStalled(): boolean {
@@ -644,13 +681,13 @@ export class TestbedPlant {
 
   setAuxInput(on: boolean): void {
     this.peripherals.setExternalPin(PIN_CONTACTOR_AUX, this.relayWelded ? true : on);
-    this.observers.onContactorStateChange?.();
+    this.notifyContactorStateChange();
   }
 
   setRelayWelded(welded: boolean): void {
     this.relayWelded = welded;
     this.applyEffectiveAux();
-    this.observers.onContactorStateChange?.();
+    this.notifyContactorStateChange();
   }
 
   isRelayWelded(): boolean {
@@ -668,12 +705,12 @@ export class TestbedPlant {
       this.peripherals.setPlcLinkUp(false);
     }
     this.lastNotifiedCpMv = this.getCpVoltageMv();
-    this.observers.onAnalogPresetChange?.();
+    this.notifyAnalogPresetChange();
   }
 
   setPpVoltageMv(mv: number): void {
     this.peripherals.setPpVoltageMv(mv);
-    this.observers.onAnalogPresetChange?.();
+    this.notifyAnalogPresetChange();
   }
 
   setEvState(state: EvCpState): void {
@@ -702,7 +739,7 @@ export class TestbedPlant {
 
   setRcdTrip(tripped: boolean): void {
     this.peripherals.setRcdTrip(tripped);
-    this.observers.onAnalogPresetChange?.();
+    this.notifyAnalogPresetChange();
   }
 
   isRcdTripped(): boolean {
@@ -712,7 +749,7 @@ export class TestbedPlant {
   setDiodeShort(shorted: boolean): void {
     this.diodeShort = shorted;
     this.notifyIfCpChanged(this.getCurrentCycle());
-    this.observers.onAnalogPresetChange?.();
+    this.notifyAnalogPresetChange();
   }
 
   isDiodeShort(): boolean {
@@ -727,7 +764,7 @@ export class TestbedPlant {
     this.glitchEndCycle = start + duration;
     this.glitchMv = Math.round(glitchMv);
     this.notifyIfCpChanged(current);
-    this.observers.onAnalogPresetChange?.();
+    this.notifyAnalogPresetChange();
   }
 
   private isCpGlitchActiveAt(cycle: number): boolean {

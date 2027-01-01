@@ -788,12 +788,18 @@ export class SimulationSession {
   }
 
   private recordAnalogPresetChange(): void {
+    const cycle = this.core.cycleCount;
+    const nextMask = this.readCurrentPinMask();
+    if (nextMask !== this.lastObservedMask) {
+      this.decimator.recordTransition(cycle, nextMask);
+      this.lastObservedMask = nextMask;
+    }
     this.decimator.recordAnalogChange(
-      this.core.cycleCount,
+      cycle,
       this.plant.getCpVoltageMv(),
       this.plant.getPpVoltageMv(),
     );
-    this.recordRingSnapshot(this.core.cycleCount, this.readCurrentPinMask(), SNAPSHOT_REASON_AUX);
+    this.recordRingSnapshot(cycle, nextMask, SNAPSHOT_REASON_AUX);
   }
 
   beginScopeFrame(): void {

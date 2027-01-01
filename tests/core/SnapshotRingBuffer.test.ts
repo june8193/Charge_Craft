@@ -80,6 +80,7 @@ import {
   SNAPSHOT_REASON_AUX,
   SNAPSHOT_REASON_STEP,
   SnapshotRingBuffer,
+  unpackScopeBuffer,
 } from '../../src/core/simulation/OscilloscopeTrace';
 import { PeripheralBus } from '../../src/core/simulation/Peripherals';
 import { SimulationSession } from '../../src/core/simulation/SimulationSession';
@@ -515,5 +516,44 @@ describe('SnapshotRingBuffer contiguous MMIO block & Zero-GC storage', () => {
     expect(session.getSnapshotAtCycle(openCycle)!.contactorClosed).toBe(false);
     expect(session.getSnapshotAtCycle(closedCycle)!.contactorClosed).toBe(true);
     expect(session.getSnapshotAtCycle(closedCycle)!.evccInletMode).toBe(false);
+  });
+
+  it('batches multi-field applyTestbedStimulus into one atomic ring snapshot with no torn intermediate state', () => {
+    const session = new SimulationSession();
+    session.loadElf(buildProgramElf([jal(0, 0)]));
+    session.beginScopeFrame();
+    const beforeCount = session.getSnapshotHistoryMeta().count;
+
+    session.applyTestbedStimulus({
+      cpMv: 9000,
+      ppMv: 1500,
+      currentMa: 42_000,
+      tempC: 95,
+      diodeShort: true,
+      rcdTrip: true,
+      relayWelded: true,
+      inletLockStall: true,
+      glitch: { mv: 0, durationCycles: 5000 },
+    });
+
+    const afterCount = session.getSnapshotHistoryMeta().count;
+    expect(afterCount - beforeCount).toBe(1);
+
+    // Advance 1 cycle so finishScopeFrame captures both analog and digital (relayWelded -> AUX) transitions
+    session.stepInstruction();
+    const scopeFrame = session.finishScopeFrame();
+    const unpackedDigital = unpackScopeBuffer(scopeFrame.scopeBuffer);
+    expect(unpackedDigital.maxMasks[0]! & SCOPE_CH_AUX).toBe(SCOPE_CH_AUX);
+
+    const restored = session.getSnapshotAtCycle(0);
+    expect(restored).not.toBeNull();
+    expect(restored!.ppVoltageMv).toBe(1500);
+    expect(restored!.currentMa).toBe(42_000);
+    expect(restored!.tempC).toBe(95);
+    expect(restored!.diodeShort).toBe(true);
+    expect(restored!.rcdTripped).toBe(true);
+    expect(restored!.relayWelded).toBe(true);
+    expect(restored!.inletLockStalled).toBe(true);
+    expect(restored!.cpGlitchActive).toBe(true);
   });
 });
