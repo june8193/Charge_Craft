@@ -6,12 +6,7 @@ import {
   getAllRegressionStageIds,
   getCertStageMetas,
   getSharedCurriculumRegistry,
-  getStageCapabilities,
 } from '../../core/curriculum/CurriculumRegistry';
-import {
-  createInitialSimulationSnapshot,
-  type SimulationSnapshot,
-} from '../../core/simulation/SimulationSession';
 import {
   BOTTOM_PANEL_DEFAULT_HEIGHT,
   LEFT_SIDEBAR_DEFAULT_WIDTH,
@@ -21,7 +16,6 @@ import {
   openEditorTab,
   openLeftSidebarView,
   openSideBySideEditorTabs,
-  selectBottomPanelTab,
   setBottomPanelHeight,
   setBottomPanelSplitRatio,
   setLeftSidebarWidth,
@@ -97,8 +91,6 @@ import {
   type SpotlightWalkthroughState,
 } from './spotlightWalkthroughModel';
 import type { NavigationLocation } from '../../core/editor/NavigationHistory';
-
-export const INITIAL_SIM_SNAPSHOT: SimulationSnapshot = createInitialSimulationSnapshot();
 
 function toDrawerTab(tab: BottomPanelTab, isScopeUnlocked: boolean): DrawerTab {
   if (tab === 'scope' && !isScopeUnlocked) {
@@ -239,10 +231,17 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
     cursorLocationsRef.current.clear();
   }, []);
 
-  const resetTransientUiState = useCallback(() => {
-    session.resetSessionRuntime();
-    clearLocalUiState();
-  }, [clearLocalUiState, session]);
+  const syncSpotlightForStage = useCallback(
+    (stageId: string, progress: typeof stageProgress) => {
+      setSpotlightState(
+        createInitialSpotlightState(
+          stageId,
+          progress[SPOTLIGHT_STAGE_ID]?.status === 'cleared',
+        ),
+      );
+    },
+    [],
+  );
 
   const handleRenameActiveSave = useCallback(
     (name: string) => {
@@ -355,14 +354,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
 
   const openBottomTab = useCallback(
     (tab: BottomPanelTab) => {
-      session.updateLayout((prev) =>
-        selectBottomPanelTab(prev, tab, getViewportSize(), {
-          isScopeUnlocked: getStageCapabilities({
-            activeStageId: prev.activeStageId ?? DEFAULT_STAGE_ID,
-            stageProgress: session.getSnapshot().stageProgress,
-          }).oscilloscopeUnlocked,
-        }),
-      );
+      session.openBottomTab(tab);
     },
     [session],
   );
@@ -386,15 +378,14 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       if (!active) {
         return;
       }
-      const isStage01Cleared = loaded.stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared';
-      setSpotlightState(createInitialSpotlightState(loaded.activeStageId, isStage01Cleared));
+      syncSpotlightForStage(loaded.activeStageId, loaded.stageProgress);
       void refreshSaveList();
     });
 
     return () => {
       active = false;
     };
-  }, [refreshSaveList, session]);
+  }, [refreshSaveList, session, syncSpotlightForStage]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -768,15 +759,10 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         return;
       }
       setManualSectionId(nextStage.defaultManualSectionId ?? 'mcu-gpio');
-      setSpotlightState(
-        createInitialSpotlightState(
-          stageId,
-          session.getSnapshot().stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared',
-        ),
-      );
+      syncSpotlightForStage(stageId, session.getSnapshot().stageProgress);
       setStageGoalDialogState(openStageGoalDialog(stageId));
     },
-    [registry, session, setManualSectionId],
+    [registry, session, setManualSectionId, syncSpotlightForStage],
   );
 
   useEffect(() => {
@@ -1001,17 +987,12 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         ...prev,
         activeMode: 'tech_tree',
       }));
-      setSpotlightState(
-        createInitialSpotlightState(
-          loaded.activeStageId,
-          loaded.stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared',
-        ),
-      );
+      syncSpotlightForStage(loaded.activeStageId, loaded.stageProgress);
       await refreshSaveList();
       setScreen('workbench');
       return true;
     },
-    [clearLocalUiState, refreshSaveList, session],
+    [clearLocalUiState, refreshSaveList, session, syncSpotlightForStage],
   );
 
   const handleContinueFromHome = useCallback(async () => {
@@ -1057,12 +1038,11 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   );
 
   const handleReturnToHome = useCallback(async () => {
-    await session.closeAllAuxiliaryWindows({ restoreTabs: true });
-    resetTransientUiState();
-    await session.flushPendingSave({ force: true });
+    await session.returnToHome();
+    clearLocalUiState();
     await refreshSaveList();
     setScreen('home');
-  }, [refreshSaveList, resetTransientUiState, session]);
+  }, [clearLocalUiState, refreshSaveList, session]);
 
   const titleBarMenus: TitleBarMenu[] = useMemo(() => {
     const helpMenuItems: TitleBarMenu['items'] = [
@@ -1707,12 +1687,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                     activeMode: 'tech_tree',
                   },
                 });
-                setSpotlightState(
-                  createInitialSpotlightState(
-                    loaded.activeStageId,
-                    loaded.stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared',
-                  ),
-                );
+                syncSpotlightForStage(loaded.activeStageId, loaded.stageProgress);
                 await refreshSaveList();
               }}
               onReturnToLab={() => updateLayout((prev) => ({ ...prev, activeMode: 'lab' }))}

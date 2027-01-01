@@ -4,8 +4,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
 import { splitEditorPane, type DockedWorkbenchLayout } from '../../src/core/persistence/DockedWorkbenchLayout';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
+import { createInitialSimulationSnapshot } from '../../src/core/simulation/SimulationSession';
 import { PaneWorkspace } from '../../src/renderer/workbench/PaneWorkspace';
-import { INITIAL_SIM_SNAPSHOT, WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
+import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
+
+const INITIAL_SIM_SNAPSHOT = createInitialSimulationSnapshot();
 
 if (typeof window.PointerEvent === 'undefined') {
   class PolyfillPointerEvent extends MouseEvent {

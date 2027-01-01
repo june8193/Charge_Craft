@@ -5,7 +5,9 @@ import {
 } from '../../src/main/AuxiliaryWindowManager';
 import type { AuxiliarySyncState, AuxiliaryWindowTarget } from '../../src/main/ipcContract';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
-import { INITIAL_SIM_SNAPSHOT } from '../../src/renderer/workbench/WorkbenchShell';
+import { createInitialSimulationSnapshot } from '../../src/core/simulation/SimulationSession';
+
+const INITIAL_SIM_SNAPSHOT = createInitialSimulationSnapshot();
 
 function createFakeWindow() {
   const listeners = new Map<string, Array<(...args: unknown[]) => void>>();

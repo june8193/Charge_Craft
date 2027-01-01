@@ -663,4 +663,108 @@ describe('Headless workbench runtime (WorkspaceCampaignSession)', () => {
 
     session.dispose();
   });
+
+  it('openBottomTab() enforces oscilloscope unlock fallback and skips redundant commits when unchanged', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const saveSpy = vi.spyOn(bridge, 'saveWorkspace');
+
+    const session = new WorkspaceCampaignSession({
+      persistence: bridge,
+      build: {
+        buildProject: async () => makeBuildSuccess(createLoopElf(), 'build log'),
+        buildVerify: async () => makeBuildSuccess(createLoopElf(), 'verify log'),
+      },
+    });
+
+    await session.loadWorkspace();
+    const callsAfterLoad = saveSpy.mock.calls.length;
+
+    // Stage 0-1 has scope locked -> requesting 'scope' falls back to 'diag'
+    session.openBottomTab('scope');
+    expect(session.getSnapshot().layout?.bottomPanel.isOpen).toBe(true);
+    expect(session.getSnapshot().layout?.bottomPanel.activeTab).toBe('diag');
+    expect(saveSpy.mock.calls.length).toBe(callsAfterLoad + 1);
+
+    // Repeating an equivalent request skips redundant persist/notify
+    let notifyCount = 0;
+    const unsub = session.subscribe(() => {
+      notifyCount += 1;
+    });
+    session.openBottomTab('diag');
+    expect(notifyCount).toBe(0);
+    expect(saveSpy.mock.calls.length).toBe(callsAfterLoad + 1);
+    unsub();
+
+    session.dispose();
+  });
+
+  it('returnToHome() closes auxiliary windows restoring popped-out tabs, resets runtime, and flushes saves', async () => {
+    const bridge = createInMemoryWorkspaceBridge();
+    const auxCloseAll = vi.fn(async () => 1);
+    const auxOpen = vi.fn(async (target: { kind: string; path?: string }) => ({
+      windowId: `aux-${target.kind}-${target.path ?? ''}`,
+      reused: false,
+      resourceKey: target.kind === 'file' ? `file:${target.path}` : target.kind,
+    }));
+    const auxSync = vi.fn();
+    const simReset = vi.fn();
+    const saveSpy = vi.spyOn(bridge, 'saveWorkspace');
+
+    const session = new WorkspaceCampaignSession({
+      persistence: bridge,
+      build: {
+        buildProject: async () => makeBuildSuccess(createLoopElf(), 'build log'),
+        buildVerify: async () => makeBuildSuccess(createLoopElf(), 'verify log'),
+      },
+      simulation: {
+        reset: simReset,
+        setSpeed: vi.fn(),
+        setBreakpoints: vi.fn(),
+        verifyElf: async () => {
+          throw new Error('unexpected');
+        },
+        verifyElfBackground: async () => {
+          throw new Error('unexpected');
+        },
+      },
+      auxiliary: {
+        openAuxiliaryWindow: auxOpen as never,
+        closeAllAuxiliaryWindows: auxCloseAll,
+        syncAuxiliaryState: auxSync,
+      },
+    });
+
+    await session.loadWorkspace();
+    await session.buildActiveStage();
+    session.toggleBreakpoint('src/main.c', 1);
+    session.setSimulationSpeed(2);
+
+    // Pop out main.c, edit a dirty file, and return to home in a single call
+    session.popOutTab('primary', 0);
+    await vi.waitFor(() => expect(auxOpen).toHaveBeenCalledTimes(1));
+    session.updateFileContent('src/main.c', 'int main(void) { return 42; }\n');
+    expect(session.getSnapshot().dirtyPaths.has('src/main.c')).toBe(true);
+    expect(session.isFilePoppedOut('src/main.c')).toBe(true);
+
+    const callsBeforeHome = saveSpy.mock.calls.length;
+    await session.returnToHome();
+
+    expect(auxCloseAll).toHaveBeenCalledTimes(1);
+    expect(session.isFilePoppedOut('src/main.c')).toBe(false);
+    expect(
+      session.getSnapshot().layout?.editor.primaryPane.tabs.some(
+        (tab) => tab.kind === 'file' && tab.path === 'src/main.c',
+      ),
+    ).toBe(true);
+    expect(session.getSnapshot().dirtyPaths.size).toBe(0);
+    expect(saveSpy.mock.calls.length).toBeGreaterThan(callsBeforeHome);
+    expect(session.getSnapshot().breakpoints).toEqual([]);
+    expect(session.getSnapshot().simSpeed).toBe(1);
+    expect(session.getSnapshot().elfDirty).toBe(true);
+    expect(session.getSnapshot().rawLog).toBe('');
+    expect(session.getSnapshot().diagnostics).toEqual([]);
+    expect(simReset).toHaveBeenCalled();
+
+    session.dispose();
+  });
 });

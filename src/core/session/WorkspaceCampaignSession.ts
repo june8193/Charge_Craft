@@ -445,6 +445,18 @@ export class WorkspaceCampaignSession {
     }
   }
 
+  openBottomTab(tab: BottomPanelTab): void {
+    if (!this.layout) {
+      return;
+    }
+    const changed = this.openBottomTabInternal(tab);
+    if (!changed) {
+      return;
+    }
+    this.commitAndNotify();
+    void this.persistNow();
+  }
+
   updateBuildConfig(nextConfig: BuildConfiguration): void {
     if (!this.layout) {
       return;
@@ -913,6 +925,20 @@ export class WorkspaceCampaignSession {
   resetSessionRuntime(): void {
     this.resetSessionRuntimeInternal();
     this.commitAndNotify();
+  }
+
+  /**
+   * Single authoritative transition for returning to the home screen (ADR-0010):
+   * closes auxiliary windows restoring docked tabs, resets runtime state, and flushes saves.
+   */
+  async returnToHome(): Promise<void> {
+    await this.closeAllAuxiliaryWindows({ restoreTabs: true });
+    if (this.isDisposed) {
+      return;
+    }
+    this.resetSessionRuntimeInternal();
+    this.commitAndNotify();
+    await this.flushPendingSave({ force: true });
   }
 
   async runSandbox(): Promise<boolean> {

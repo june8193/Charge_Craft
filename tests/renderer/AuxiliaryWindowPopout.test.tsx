@@ -4,8 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CurriculumRegistry } from '../../src/core/curriculum/CurriculumRegistry';
 import type { AuxiliarySyncState, AuxiliaryWindowTarget, WorkspaceBridgeApi } from '../../src/main/ipcContract';
 import { createInMemoryWorkspaceBridge } from '../../src/main/workspaceService';
+import { createInitialSimulationSnapshot } from '../../src/core/simulation/SimulationSession';
 import { AuxiliaryWindowView } from '../../src/renderer/workbench/AuxiliaryWindowView';
-import { INITIAL_SIM_SNAPSHOT, WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
+import { WorkbenchShell } from '../../src/renderer/workbench/WorkbenchShell';
+
+const INITIAL_SIM_SNAPSHOT = createInitialSimulationSnapshot();
 afterEach(() => {
   cleanup();
 });
