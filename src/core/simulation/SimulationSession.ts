@@ -1189,7 +1189,8 @@ export class SimulationSession {
     cyclesExecuted: number,
     stopReason: StopReason,
   ): StepResult {
-    this.pumpSeccV2gResponses();
+    this.peripherals.setCycleCount(this.core.cycleCount);
+    this.pumpPeerSchedules();
     if (this.seccSlacEnabled && this.seccSlac.getState().phase === 'MATCH_CNF_SENT') {
       const plc0 = this.peripherals.getPlc0Registers();
       if (
@@ -1352,25 +1353,87 @@ export class SimulationSession {
     return result;
   }
 
-  private stepSingleCycleAndCheckStop(cyclesExecuted: number): {
-    cyclesExecuted: number;
-    stopResult: StepResult | null;
-  } {
-    const outcome = this.core.step(1);
-    const nextCycles = cyclesExecuted + outcome.cyclesExecuted;
-    if (outcome.status === 'fault' || outcome.status === 'halted') {
-      return {
-        cyclesExecuted: nextCycles,
-        stopResult: this.finishStep(outcome.status, nextCycles, outcome.status),
-      };
+  private pumpPeerSchedules(): void {
+    // Tick SECC V2G first so CAN-FD frames emitted on the same cycle carry fresh BMS current.
+    this.pumpSeccV2gResponses();
+    if (this.vehicleCanBusEnabled) {
+      const dueFrames = this.vehicleCanBus.collectDueTxFrames(this.core.cycleCount);
+      for (const frame of dueFrames) {
+        this.peripherals.injectCanRxFrame(frame);
+      }
     }
-    if (this.breakpointAddresses.has(this.core.pc >>> 0)) {
-      return {
-        cyclesExecuted: nextCycles,
-        stopResult: this.finishStep('paused', nextCycles, 'breakpoint'),
-      };
+  }
+
+  private getNextPeerDueCycle(): number {
+    const canDue = this.vehicleCanBusEnabled
+      ? this.vehicleCanBus.getNextDueCycle()
+      : Number.MAX_SAFE_INTEGER;
+    const v2gDue = this.seccV2gEnabled
+      ? this.seccV2g.getNextWakeCycle(this.core.cycleCount)
+      : Number.MAX_SAFE_INTEGER;
+    return Math.min(canDue, v2gDue);
+  }
+
+  private advanceLockstepCycles(
+    maxCycles: number,
+    options: { checkBreakpoints: boolean },
+  ): { status: SimulationStatus; cyclesExecuted: number; stopReason: StopReason } {
+    if (maxCycles <= 0) {
+      return { status: 'running', cyclesExecuted: 0, stopReason: 'none' };
     }
-    return { cyclesExecuted: nextCycles, stopResult: null };
+
+    let totalExecuted = 0;
+    let remaining = maxCycles;
+
+    while (remaining > 0) {
+      this.peripherals.setCycleCount(this.core.cycleCount);
+      this.pumpPeerSchedules();
+
+      if (this.cpuHung) {
+        this.core.cycleCount++;
+        totalExecuted++;
+        remaining--;
+        continue;
+      }
+
+      let chunk = 1;
+      if (!options.checkBreakpoints) {
+        const nextDue = this.getNextPeerDueCycle();
+        const untilNextDue =
+          nextDue === Number.MAX_SAFE_INTEGER
+            ? remaining
+            : Math.max(1, nextDue - this.core.cycleCount);
+        chunk = Math.min(remaining, untilNextDue);
+      }
+
+      const outcome = this.core.step(chunk);
+      totalExecuted += outcome.cyclesExecuted;
+      remaining -= outcome.cyclesExecuted;
+
+      if (outcome.status === 'halted' || outcome.status === 'fault') {
+        return {
+          status: outcome.status,
+          cyclesExecuted: totalExecuted,
+          stopReason: outcome.status,
+        };
+      }
+      if (outcome.cyclesExecuted === 0) {
+        break;
+      }
+      if (options.checkBreakpoints && this.breakpointAddresses.has(this.core.pc >>> 0)) {
+        return {
+          status: 'paused',
+          cyclesExecuted: totalExecuted,
+          stopReason: 'breakpoint',
+        };
+      }
+    }
+
+    return {
+      status: 'running',
+      cyclesExecuted: totalExecuted,
+      stopReason: 'none',
+    };
   }
 
   step(maxCycles: number): StepResult {
@@ -1379,80 +1442,10 @@ export class SimulationSession {
       return guard;
     }
 
-    if (this.cpuHung) {
-      let cyclesExecuted = 0;
-      while (cyclesExecuted < maxCycles && this.cpuHung) {
-        this.core.cycleCount++;
-        this.peripherals.setCycleCount(this.core.cycleCount);
-        cyclesExecuted++;
-      }
-      if (cyclesExecuted < maxCycles && !this.cpuHung) {
-        const rest = this.step(maxCycles - cyclesExecuted);
-        return {
-          ...rest,
-          cyclesExecuted: cyclesExecuted + rest.cyclesExecuted,
-        };
-      }
-      return this.finishStep('running', cyclesExecuted, 'none');
-    }
-
-    if (this.breakpointAddresses.size === 0) {
-      const v2gDelayActive =
-        this.seccV2gEnabled && this.seccV2g.getState().faults.responseDelayMs > 0;
-      if (!this.vehicleCanBusEnabled && !v2gDelayActive) {
-        const outcome = this.core.step(maxCycles);
-        const stopReason: StopReason =
-          outcome.status === 'halted' || outcome.status === 'fault' ? outcome.status : 'none';
-        return this.finishStep(outcome.status, outcome.cyclesExecuted, stopReason);
-      }
-      let totalExecuted = 0;
-      let remaining = maxCycles;
-      while (remaining > 0) {
-        if (this.vehicleCanBusEnabled) {
-          const dueFrames = this.vehicleCanBus.collectDueTxFrames(this.core.cycleCount);
-          for (const frame of dueFrames) {
-            this.peripherals.injectCanRxFrame(frame);
-          }
-        }
-        this.pumpSeccV2gResponses();
-        const canDue = this.vehicleCanBusEnabled
-          ? this.vehicleCanBus.getNextDueCycle()
-          : Number.MAX_SAFE_INTEGER;
-        const v2gDue =
-          this.seccV2gEnabled && this.seccV2g.hasPendingResponses()
-            ? this.seccV2g.getNextDueCycle()
-            : v2gDelayActive
-              ? this.core.cycleCount + CYCLES_PER_MS
-              : Number.MAX_SAFE_INTEGER;
-        const nextDue = Math.min(canDue, v2gDue);
-        const untilNextDue =
-          nextDue === Number.MAX_SAFE_INTEGER
-            ? remaining
-            : Math.max(1, nextDue - this.core.cycleCount);
-        const chunk = Math.min(remaining, untilNextDue);
-        const outcome = this.core.step(chunk);
-        totalExecuted += outcome.cyclesExecuted;
-        remaining -= outcome.cyclesExecuted;
-        if (outcome.status === 'halted' || outcome.status === 'fault') {
-          return this.finishStep(outcome.status, totalExecuted, outcome.status);
-        }
-        if (outcome.cyclesExecuted === 0) {
-          break;
-        }
-      }
-      return this.finishStep('running', totalExecuted, 'none');
-    }
-
-    let cyclesExecuted = 0;
-    while (cyclesExecuted < maxCycles) {
-      const res = this.stepSingleCycleAndCheckStop(cyclesExecuted);
-      cyclesExecuted = res.cyclesExecuted;
-      if (res.stopResult) {
-        return res.stopResult;
-      }
-    }
-
-    return this.finishStep('running', cyclesExecuted, 'none');
+    const res = this.advanceLockstepCycles(maxCycles, {
+      checkBreakpoints: this.breakpointAddresses.size > 0,
+    });
+    return this.finishStep(res.status, res.cyclesExecuted, res.stopReason);
   }
 
   stepInstruction(): StepResult {
@@ -1461,12 +1454,12 @@ export class SimulationSession {
       return guard;
     }
 
-    const outcome = this.core.step(1);
-    if (outcome.status === 'fault' || outcome.status === 'halted') {
-      return this.finishStep(outcome.status, outcome.cyclesExecuted, outcome.status);
+    const res = this.advanceLockstepCycles(1, { checkBreakpoints: false });
+    if (res.stopReason !== 'none') {
+      return this.finishStep(res.status, res.cyclesExecuted, res.stopReason);
     }
 
-    return this.finishStep('paused', outcome.cyclesExecuted, 'step');
+    return this.finishStep('paused', res.cyclesExecuted, 'step');
   }
 
   stepInto(maxCycles = 100_000): StepResult {
@@ -1502,10 +1495,13 @@ export class SimulationSession {
         }
       }
 
-      const res = this.stepSingleCycleAndCheckStop(cyclesExecuted);
-      cyclesExecuted = res.cyclesExecuted;
-      if (res.stopResult) {
-        return res.stopResult;
+      const res = this.advanceLockstepCycles(1, { checkBreakpoints: true });
+      cyclesExecuted += res.cyclesExecuted;
+      if (res.stopReason !== 'none') {
+        return this.finishStep(res.status, cyclesExecuted, res.stopReason);
+      }
+      if (res.cyclesExecuted === 0) {
+        break;
       }
 
       if (!trackCallDepth || callDepth <= 0) {
@@ -1588,8 +1584,6 @@ export class SimulationSession {
   }
 
   getSnapshot(): SimulationSnapshot {
-    this.peripherals.setCycleCount(this.core.cycleCount);
-    this.pumpSeccV2gResponses();
     const pins = this.peripherals.getTestbedPins();
     const gpio = this.peripherals.getGpioRegisters();
     const sys = this.peripherals.getSysRegisters();

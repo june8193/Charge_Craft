@@ -54,6 +54,8 @@ export const V2G_EVSE_STATUS_MALFUNCTION = 6;
 export const V2G_EVCC_MSG_TIMEOUT_MS = 2000;
 export const V2G_PRECHARGE_VOLTAGE_TOLERANCE_V = 20;
 const CYCLES_PER_MS = 10_000;
+const DYNAMIC_TICK_CYCLES = 10 * CYCLES_PER_MS;
+const WELD_MIN_VOLTAGE_V = 300;
 
 export type SeccV2gPhase =
   | 'DISCONNECTED'
@@ -358,26 +360,39 @@ export class SeccV2gModel {
     }
   }
 
+  private getResponseDelayCycles(): number {
+    return Math.max(0, Math.round(this.faults.responseDelayMs * CYCLES_PER_MS));
+  }
+
+  private hasPendingDynamicTick(): boolean {
+    return (
+      (this.phase === 'POWER_DELIVERY_STOPPED' && this.dcBusCurrentA > 0) ||
+      (this.phase === 'WELDING_DETECTION' &&
+        (this.dcBusVoltageV > 0 || (Boolean(this.faults.dcContactorWeld) && this.dcBusVoltageV < WELD_MIN_VOLTAGE_V)))
+    );
+  }
+
   tick(cycle: number): void {
-    const stepCycles = 10 * CYCLES_PER_MS;
     if (cycle <= this.lastDynamicTickCycle) {
       return;
     }
-    const steps = Math.floor((cycle - this.lastDynamicTickCycle) / stepCycles);
+    const steps = Math.floor((cycle - this.lastDynamicTickCycle) / DYNAMIC_TICK_CYCLES);
     if (steps <= 0) {
       return;
     }
-    if (this.phase === 'POWER_DELIVERY_STOPPED' && this.dcBusCurrentA > 0) {
-      this.dcBusCurrentA = Math.max(0, this.dcBusCurrentA - steps * 25);
-    } else if (this.phase === 'WELDING_DETECTION') {
-      this.applyWeldingDetectionBus(steps);
+    if (this.hasPendingDynamicTick()) {
+      if (this.phase === 'POWER_DELIVERY_STOPPED') {
+        this.dcBusCurrentA = Math.max(0, this.dcBusCurrentA - steps * 25);
+      } else {
+        this.applyWeldingDetectionBus(steps);
+      }
     }
-    this.lastDynamicTickCycle += steps * stepCycles;
+    this.lastDynamicTickCycle += steps * DYNAMIC_TICK_CYCLES;
   }
 
   private applyWeldingDetectionBus(steps: number): void {
     if (this.faults.dcContactorWeld) {
-      this.dcBusVoltageV = Math.max(300, this.dcBusVoltageV);
+      this.dcBusVoltageV = Math.max(WELD_MIN_VOLTAGE_V, this.dcBusVoltageV);
     } else if (steps > 0 && this.dcBusVoltageV > 0) {
       this.dcBusVoltageV = Math.max(0, this.dcBusVoltageV - steps * 80);
     }
@@ -433,6 +448,19 @@ export class SeccV2gModel {
     return this.delayedResponses[0]?.readyCycle ?? Number.MAX_SAFE_INTEGER;
   }
 
+  getNextWakeCycle(currentCycle: number): number {
+    const delayCycles = this.getResponseDelayCycles();
+    let next = this.hasPendingResponses()
+      ? this.getNextDueCycle()
+      : delayCycles > 0
+        ? currentCycle + Math.min(CYCLES_PER_MS, delayCycles)
+        : Number.MAX_SAFE_INTEGER;
+    if (this.hasPendingDynamicTick()) {
+      next = Math.min(next, Math.max(currentCycle + 1, this.lastDynamicTickCycle + DYNAMIC_TICK_CYCLES));
+    }
+    return next;
+  }
+
   popReadyResponses(currentCycle: number): Uint8Array[] {
     if (!this.tcpConnected || this.delayedResponses.length === 0) {
       return [];
@@ -469,7 +497,7 @@ export class SeccV2gModel {
     }
 
     const wrapped = wrapV2gtpExi(resExi);
-    const delayCycles = Math.max(0, Math.round(this.faults.responseDelayMs * CYCLES_PER_MS));
+    const delayCycles = this.getResponseDelayCycles();
     if (delayCycles > 0) {
       this.delayedResponses.push({
         readyCycle: cycle + delayCycles,
