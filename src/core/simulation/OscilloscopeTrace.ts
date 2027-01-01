@@ -1,4 +1,9 @@
 import { DEFAULT_CP_VOLTAGE_MV, DEFAULT_PP_VOLTAGE_MV } from './MemoryMap';
+import {
+  MMIO_REGISTER_COUNT,
+  MMIO_REGISTER_INDEX,
+  resetMmioRegisterBlock,
+} from './MmioRegisterCatalog';
 
 export const SCOPE_CH_COIL = 1 << 0;
 export const SCOPE_CH_STATUS = 1 << 1;
@@ -312,6 +317,17 @@ export type SnapshotReason =
   | typeof SNAPSHOT_REASON_UART_TX
   | typeof SNAPSHOT_REASON_ADC_EOC;
 
+export const PLANT_FLAG_CONTACTOR_CLOSED = 1 << 0;
+export const PLANT_FLAG_DIODE_SHORT = 1 << 1;
+export const PLANT_FLAG_CP_GLITCH_ACTIVE = 1 << 2;
+export const PLANT_FLAG_RCD_TRIPPED = 1 << 3;
+export const PLANT_FLAG_RELAY_WELDED = 1 << 4;
+export const PLANT_FLAG_EVCC_INLET_MODE = 1 << 5;
+export const PLANT_FLAG_S2_SWITCH_ON = 1 << 6;
+export const PLANT_FLAG_INLET_LOCK_CMD_ON = 1 << 7;
+export const PLANT_FLAG_INLET_LOCKED = 1 << 8;
+export const PLANT_FLAG_INLET_LOCK_STALLED = 1 << 9;
+
 export interface SnapshotRingSummary {
   cycleCount: number;
   pc: number;
@@ -322,95 +338,51 @@ export interface SnapshotRingSummary {
 export interface SnapshotRecordInput {
   cycleCount: number;
   pc: number;
-  sysRstSr: number;
-  sysCycleLo: number;
-  sysCycleHi: number;
-  gpioDir: number;
-  gpioOut: number;
-  gpioIn: number;
-  uart0Sr: number;
-  adc0Cr: number;
-  adc0Sr: number;
-  adc0Dr: number;
-  irqCtrlIer: number;
-  irqCtrlIpr: number;
-  irqCtrlPrio0: number;
-  irqCtrlGie: number;
-  tim0Cr: number;
-  tim0Psc: number;
-  tim0Arr: number;
-  tim0Ccr: number;
-  tim0Sr: number;
-  tim0Ier: number;
-  tim0Cnt: number;
   cpVoltageMv: number;
+  evCpVoltageMv: number;
   ppVoltageMv: number;
+  currentMa: number;
+  tempC: number;
+  evseCpPwmDutyPermille: number | null;
   pinMask: number;
+  plantFlags: number;
   reason: SnapshotReason;
 }
 
 export interface SnapshotRingEntry {
   cycleCount: number;
   pc: number;
-  sysRstSr: number;
-  sysCycleLo: number;
-  sysCycleHi: number;
-  gpioDir: number;
-  gpioOut: number;
-  gpioIn: number;
-  uart0Sr: number;
-  adc0Cr: number;
-  adc0Sr: number;
-  adc0Dr: number;
-  irqCtrlIer: number;
-  irqCtrlIpr: number;
-  irqCtrlPrio0: number;
-  irqCtrlGie: number;
-  tim0Cr: number;
-  tim0Psc: number;
-  tim0Arr: number;
-  tim0Ccr: number;
-  tim0Sr: number;
-  tim0Ier: number;
-  tim0Cnt: number;
+  mmioRegisters: Uint32Array;
   cpVoltageMv: number;
+  evCpVoltageMv: number;
   ppVoltageMv: number;
+  currentMa: number;
+  tempC: number;
+  evseCpPwmDutyPermille: number | null;
   pinMask: number;
+  plantFlags: number;
   reason: SnapshotReason;
   watchSliceData: Uint8Array;
 }
 
 /**
  * Fixed-capacity Zero-GC event snapshot ring buffer backed by pre-allocated TypedArrays.
+ * Stores one contiguous MMIO register block slice per slot sized by MMIO_REGISTER_COUNT
+ * alongside full physical plant telemetry and fault flags.
  */
 export class SnapshotRingBuffer {
   private readonly capacity: number;
   private readonly cycles: Float64Array;
   private readonly pcs: Uint32Array;
-  private readonly sysRstSr: Uint32Array;
-  private readonly sysCycleLo: Uint32Array;
-  private readonly sysCycleHi: Uint32Array;
-  private readonly gpioDir: Uint32Array;
-  private readonly gpioOut: Uint32Array;
-  private readonly gpioIn: Uint32Array;
-  private readonly uart0Sr: Uint32Array;
-  private readonly adc0Cr: Uint32Array;
-  private readonly adc0Sr: Uint32Array;
-  private readonly adc0Dr: Uint32Array;
-  private readonly irqCtrlIer: Uint32Array;
-  private readonly irqCtrlIpr: Uint32Array;
-  private readonly irqCtrlPrio0: Uint32Array;
-  private readonly irqCtrlGie: Uint32Array;
-  private readonly tim0Cr: Uint32Array;
-  private readonly tim0Psc: Uint32Array;
-  private readonly tim0Arr: Uint32Array;
-  private readonly tim0Ccr: Uint32Array;
-  private readonly tim0Sr: Uint32Array;
-  private readonly tim0Ier: Uint32Array;
-  private readonly tim0Cnt: Uint32Array;
+  private readonly mmioBlocks: Uint32Array;
   private readonly cpVoltageMv: Int32Array;
+  private readonly evCpVoltageMv: Int32Array;
   private readonly ppVoltageMv: Int32Array;
+  private readonly currentMa: Int32Array;
+  private readonly tempC: Int32Array;
+  private readonly evseCpPwmDutyPermille: Int32Array;
   private readonly pinMasks: Uint8Array;
+  private readonly plantFlags: Uint16Array;
   private readonly reasons: Uint8Array;
   private readonly watchSlice: Uint8Array;
 
@@ -421,30 +393,15 @@ export class SnapshotRingBuffer {
     this.capacity = capacity;
     this.cycles = new Float64Array(capacity);
     this.pcs = new Uint32Array(capacity);
-    this.sysRstSr = new Uint32Array(capacity);
-    this.sysCycleLo = new Uint32Array(capacity);
-    this.sysCycleHi = new Uint32Array(capacity);
-    this.gpioDir = new Uint32Array(capacity);
-    this.gpioOut = new Uint32Array(capacity);
-    this.gpioIn = new Uint32Array(capacity);
-    this.uart0Sr = new Uint32Array(capacity);
-    this.adc0Cr = new Uint32Array(capacity);
-    this.adc0Sr = new Uint32Array(capacity);
-    this.adc0Dr = new Uint32Array(capacity);
-    this.irqCtrlIer = new Uint32Array(capacity);
-    this.irqCtrlIpr = new Uint32Array(capacity);
-    this.irqCtrlPrio0 = new Uint32Array(capacity);
-    this.irqCtrlGie = new Uint32Array(capacity);
-    this.tim0Cr = new Uint32Array(capacity);
-    this.tim0Psc = new Uint32Array(capacity);
-    this.tim0Arr = new Uint32Array(capacity);
-    this.tim0Ccr = new Uint32Array(capacity);
-    this.tim0Sr = new Uint32Array(capacity);
-    this.tim0Ier = new Uint32Array(capacity);
-    this.tim0Cnt = new Uint32Array(capacity);
+    this.mmioBlocks = new Uint32Array(capacity * MMIO_REGISTER_COUNT);
     this.cpVoltageMv = new Int32Array(capacity);
+    this.evCpVoltageMv = new Int32Array(capacity);
     this.ppVoltageMv = new Int32Array(capacity);
+    this.currentMa = new Int32Array(capacity);
+    this.tempC = new Int32Array(capacity);
+    this.evseCpPwmDutyPermille = new Int32Array(capacity);
     this.pinMasks = new Uint8Array(capacity);
+    this.plantFlags = new Uint16Array(capacity);
     this.reasons = new Uint8Array(capacity);
     this.watchSlice = new Uint8Array(capacity * SNAPSHOT_WATCH_SLICE_BYTES);
   }
@@ -457,35 +414,28 @@ export class SnapshotRingBuffer {
   record(
     input: SnapshotRecordInput,
     fillWatchSlice?: (dest: Uint8Array, destOffset: number, maxBytes: number) => void,
+    fillMmioBlock?: (dest: Uint32Array, destOffset: number) => void,
   ): void {
     const slot = this.head;
     this.cycles[slot] = input.cycleCount;
     this.pcs[slot] = input.pc >>> 0;
-    this.sysRstSr[slot] = input.sysRstSr >>> 0;
-    this.sysCycleLo[slot] = input.sysCycleLo >>> 0;
-    this.sysCycleHi[slot] = input.sysCycleHi >>> 0;
-    this.gpioDir[slot] = input.gpioDir >>> 0;
-    this.gpioOut[slot] = input.gpioOut >>> 0;
-    this.gpioIn[slot] = input.gpioIn >>> 0;
-    this.uart0Sr[slot] = input.uart0Sr >>> 0;
-    this.adc0Cr[slot] = input.adc0Cr >>> 0;
-    this.adc0Sr[slot] = input.adc0Sr >>> 0;
-    this.adc0Dr[slot] = input.adc0Dr >>> 0;
-    this.irqCtrlIer[slot] = input.irqCtrlIer >>> 0;
-    this.irqCtrlIpr[slot] = input.irqCtrlIpr >>> 0;
-    this.irqCtrlPrio0[slot] = input.irqCtrlPrio0 >>> 0;
-    this.irqCtrlGie[slot] = input.irqCtrlGie >>> 0;
-    this.tim0Cr[slot] = input.tim0Cr >>> 0;
-    this.tim0Psc[slot] = input.tim0Psc >>> 0;
-    this.tim0Arr[slot] = input.tim0Arr >>> 0;
-    this.tim0Ccr[slot] = input.tim0Ccr >>> 0;
-    this.tim0Sr[slot] = input.tim0Sr >>> 0;
-    this.tim0Ier[slot] = input.tim0Ier >>> 0;
-    this.tim0Cnt[slot] = input.tim0Cnt >>> 0;
     this.cpVoltageMv[slot] = input.cpVoltageMv | 0;
+    this.evCpVoltageMv[slot] = input.evCpVoltageMv | 0;
     this.ppVoltageMv[slot] = input.ppVoltageMv | 0;
+    this.currentMa[slot] = input.currentMa | 0;
+    this.tempC[slot] = input.tempC | 0;
+    this.evseCpPwmDutyPermille[slot] =
+      input.evseCpPwmDutyPermille === null ? -1 : input.evseCpPwmDutyPermille | 0;
     this.pinMasks[slot] = input.pinMask & 0xff;
+    this.plantFlags[slot] = input.plantFlags & 0xffff;
     this.reasons[slot] = input.reason & 0xff;
+
+    const mmioOffset = slot * MMIO_REGISTER_COUNT;
+    if (fillMmioBlock) {
+      fillMmioBlock(this.mmioBlocks, mmioOffset);
+    } else {
+      resetMmioRegisterBlock(this.mmioBlocks, mmioOffset);
+    }
 
     const sliceOffset = slot * SNAPSHOT_WATCH_SLICE_BYTES;
     if (fillWatchSlice) {
@@ -521,7 +471,7 @@ export class SnapshotRingBuffer {
       out.push({
         cycleCount: this.cycles[slot]!,
         pc: this.pcs[slot]!,
-        gpioOut: this.gpioOut[slot]!,
+        gpioOut: this.mmioBlocks[slot * MMIO_REGISTER_COUNT + MMIO_REGISTER_INDEX.GPIO_OUT]!,
         reason: this.reasons[slot]! as SnapshotReason,
       });
     }
@@ -542,34 +492,21 @@ export class SnapshotRingBuffer {
         break;
       }
     }
+    const mmioOffset = bestSlot * MMIO_REGISTER_COUNT;
     const sliceOffset = bestSlot * SNAPSHOT_WATCH_SLICE_BYTES;
+    const duty = this.evseCpPwmDutyPermille[bestSlot]!;
     return {
       cycleCount: this.cycles[bestSlot]!,
       pc: this.pcs[bestSlot]!,
-      sysRstSr: this.sysRstSr[bestSlot]!,
-      sysCycleLo: this.sysCycleLo[bestSlot]!,
-      sysCycleHi: this.sysCycleHi[bestSlot]!,
-      gpioDir: this.gpioDir[bestSlot]!,
-      gpioOut: this.gpioOut[bestSlot]!,
-      gpioIn: this.gpioIn[bestSlot]!,
-      uart0Sr: this.uart0Sr[bestSlot]!,
-      adc0Cr: this.adc0Cr[bestSlot]!,
-      adc0Sr: this.adc0Sr[bestSlot]!,
-      adc0Dr: this.adc0Dr[bestSlot]!,
-      irqCtrlIer: this.irqCtrlIer[bestSlot]!,
-      irqCtrlIpr: this.irqCtrlIpr[bestSlot]!,
-      irqCtrlPrio0: this.irqCtrlPrio0[bestSlot]!,
-      irqCtrlGie: this.irqCtrlGie[bestSlot]!,
-      tim0Cr: this.tim0Cr[bestSlot]!,
-      tim0Psc: this.tim0Psc[bestSlot]!,
-      tim0Arr: this.tim0Arr[bestSlot]!,
-      tim0Ccr: this.tim0Ccr[bestSlot]!,
-      tim0Sr: this.tim0Sr[bestSlot]!,
-      tim0Ier: this.tim0Ier[bestSlot]!,
-      tim0Cnt: this.tim0Cnt[bestSlot]!,
+      mmioRegisters: this.mmioBlocks.slice(mmioOffset, mmioOffset + MMIO_REGISTER_COUNT),
       cpVoltageMv: this.cpVoltageMv[bestSlot]!,
+      evCpVoltageMv: this.evCpVoltageMv[bestSlot]!,
       ppVoltageMv: this.ppVoltageMv[bestSlot]!,
+      currentMa: this.currentMa[bestSlot]!,
+      tempC: this.tempC[bestSlot]!,
+      evseCpPwmDutyPermille: duty < 0 ? null : duty,
       pinMask: this.pinMasks[bestSlot]!,
+      plantFlags: this.plantFlags[bestSlot]!,
       reason: this.reasons[bestSlot]! as SnapshotReason,
       watchSliceData: this.watchSlice.slice(sliceOffset, sliceOffset + SNAPSHOT_WATCH_SLICE_BYTES),
     };

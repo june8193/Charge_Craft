@@ -1091,12 +1091,16 @@ for (const reg of MMIO_REGISTER_CATALOG) {
   MMIO_RESET_VALUES[reg.index] = reg.resetValue;
 }
 
-export function resetMmioRegisterBlock(target: Uint32Array, offset = 0): void {
+export function assertMmioRegisterBlockRange(target: Uint32Array, offset = 0): void {
   if (!Number.isInteger(offset) || offset < 0 || offset + MMIO_REGISTER_COUNT > target.length) {
     throw new RangeError(
       `MMIO register block slice [${offset}, ${offset + MMIO_REGISTER_COUNT}) exceeds buffer length ${target.length}`,
     );
   }
+}
+
+export function resetMmioRegisterBlock(target: Uint32Array, offset = 0): void {
+  assertMmioRegisterBlockRange(target, offset);
   target.set(MMIO_RESET_VALUES, offset);
 }
 

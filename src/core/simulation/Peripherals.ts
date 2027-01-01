@@ -1,4 +1,8 @@
 import {
+  assertMmioRegisterBlockRange,
+  MMIO_REGISTER_INDEX,
+} from './MmioRegisterCatalog';
+import {
   ADC0_BASE,
   ADC0_CH_CP,
   ADC0_CH_CURRENT,
@@ -208,6 +212,12 @@ export class SysPeripheral {
     };
   }
 
+  writeSnapshotTo(target: Uint32Array, offset: number): void {
+    target[offset + MMIO_REGISTER_INDEX.SYS_RST_SR] = this.rstSr >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.SYS_CYCLE_LO] = this.cycleLo >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.SYS_CYCLE_HI] = this.cycleHi >>> 0;
+  }
+
   read(offset: number): MmioReadResult {
     switch (offset) {
       case SYS_RST_SR_OFFSET:
@@ -268,6 +278,13 @@ export class GpioPeripheral {
       out: this.out >>> 0,
       in: this.readIn(),
     };
+  }
+
+  writeSnapshotTo(target: Uint32Array, offset: number): void {
+    target[offset + MMIO_REGISTER_INDEX.GPIO_DIR] = this.dir >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.GPIO_OUT] = this.out >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.GPIO_IN] = this.readIn();
+    target[offset + MMIO_REGISTER_INDEX.GPIO_BSRR] = 0;
   }
 
   readIn(): number {
@@ -340,6 +357,11 @@ export class Uart0Peripheral implements MmioDevice {
     return {
       sr: this.isTxReady() ? 1 : 0,
     };
+  }
+
+  writeSnapshotTo(target: Uint32Array, offset: number): void {
+    target[offset + MMIO_REGISTER_INDEX.UART0_SR] = this.isTxReady() ? 1 : 0;
+    target[offset + MMIO_REGISTER_INDEX.UART0_TXDR] = 0;
   }
 
   read(offset: number): MmioReadResult {
@@ -501,6 +523,12 @@ export class Adc0Peripheral implements MmioDevice {
     };
   }
 
+  writeSnapshotTo(target: Uint32Array, offset: number): void {
+    target[offset + MMIO_REGISTER_INDEX.ADC0_CR] = this.cr & 0xef;
+    target[offset + MMIO_REGISTER_INDEX.ADC0_SR] = this.eoc ? 1 : 0;
+    target[offset + MMIO_REGISTER_INDEX.ADC0_DR] = this.dr & 0x0fff;
+  }
+
   read(offset: number): MmioReadResult {
     switch (offset) {
       case ADC0_CR_OFFSET:
@@ -603,6 +631,13 @@ export class IrqCtrlPeripheral implements MmioDevice {
       prio0: this.prio0 >>> 0,
       gie: this.gie >>> 0,
     };
+  }
+
+  writeSnapshotTo(target: Uint32Array, offset: number): void {
+    target[offset + MMIO_REGISTER_INDEX.IRQ_CTRL_IER] = this.ier >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.IRQ_CTRL_IPR] = this.ipr >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.IRQ_CTRL_PRIO0] = this.prio0 >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.IRQ_CTRL_GIE] = this.gie >>> 0;
   }
 
   read(offset: number): MmioReadResult {
@@ -853,6 +888,19 @@ export class Tim0Peripheral implements MmioDevice {
     };
   }
 
+  writeSnapshotTo(target: Uint32Array, offset: number): void {
+    target[offset + MMIO_REGISTER_INDEX.TIM0_CR] = this.cr >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.TIM0_PSC] = this.psc >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.TIM0_ARR] = this.arr >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.TIM0_CCR] = this.ccr >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.TIM0_SR] = this.sr >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.TIM0_IER] = this.ier >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.TIM0_CNT] = this.cnt >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.TIM0_IC_PERIOD] = this.icPeriod >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.TIM0_IC_HIGH] = this.icHigh >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.TIM0_IC_SR] = this.icSr >>> 0;
+  }
+
   read(offset: number): MmioReadResult {
     switch (offset) {
       case TIM0_CR_OFFSET:
@@ -970,6 +1018,12 @@ export class ExtiPeripheral implements MmioDevice {
     };
   }
 
+  writeSnapshotTo(target: Uint32Array, offset: number): void {
+    target[offset + MMIO_REGISTER_INDEX.EXTI_CR] = this.cr >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.EXTI_SR] = this.sr >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.EXTI_IER] = this.ier >>> 0;
+  }
+
   read(offset: number): MmioReadResult {
     switch (offset) {
       case EXTI_CR_OFFSET:
@@ -1060,6 +1114,14 @@ export class WdtPeripheral implements MmioDevice {
       rlr: this.rlr >>> 0,
       sr: sr >>> 0,
     };
+  }
+
+  writeSnapshotTo(target: Uint32Array, offset: number): void {
+    const sr = (this.enabled ? WDT_SR_EN : 0) | (this.unlocked ? WDT_SR_UNLOCKED : 0);
+    target[offset + MMIO_REGISTER_INDEX.WDT_KR] = 0;
+    target[offset + MMIO_REGISTER_INDEX.WDT_PR] = this.pr >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.WDT_RLR] = this.rlr >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.WDT_SR] = sr >>> 0;
   }
 
   read(offset: number): MmioReadResult {
@@ -1369,6 +1431,26 @@ export class Can0Peripheral implements MmioDevice {
       rxId: (this.rxFifo[0]?.id ?? 0) >>> 0,
       rxDlc: this.getHeadRxDlcReg(),
     };
+  }
+
+  writeSnapshotTo(target: Uint32Array, offset: number): void {
+    target[offset + MMIO_REGISTER_INDEX.CAN0_CR] = this.cr >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.CAN0_SR] = this.getStatusRegister();
+    target[offset + MMIO_REGISTER_INDEX.CAN0_IER] = this.ier >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.CAN0_ISR] = this.isr >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.CAN0_BTIM] = this.btim >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.CAN0_FILT0_ID] = this.filters[0].id >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.CAN0_FILT0_MASK] = this.filters[0].mask >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.CAN0_FILT1_ID] = this.filters[1].id >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.CAN0_FILT1_MASK] = this.filters[1].mask >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.CAN0_FILT2_ID] = this.filters[2].id >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.CAN0_FILT2_MASK] = this.filters[2].mask >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.CAN0_FILT3_ID] = this.filters[3].id >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.CAN0_FILT3_MASK] = this.filters[3].mask >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.CAN0_TX_ID] = this.txId >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.CAN0_TX_DLC] = this.txDlc >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.CAN0_RX_ID] = (this.rxFifo[0]?.id ?? 0) >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.CAN0_RX_DLC] = this.getHeadRxDlcReg();
   }
 
   read(offset: number): MmioReadResult {
@@ -1786,6 +1868,35 @@ export class Plc0Peripheral implements MmioDevice {
       tcpTxLen: this.tcpTxTargetLen >>> 0,
       tcpRxLen: (this.tcpRxQueue.length > 0 ? this.tcpRxQueue[0]!.length : 0) >>> 0,
     };
+  }
+
+  writeSnapshotTo(target: Uint32Array, offset: number): void {
+    target[offset + MMIO_REGISTER_INDEX.PLC0_CR] = this.cr >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_SR] = this.computeSr();
+    target[offset + MMIO_REGISTER_INDEX.PLC0_IER] = this.ier >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_ISR] = this.isr >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_MAC_LO] = this.macLo >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_MAC_HI] = this.macHi >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_TX_LEN] = this.txTargetLen >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_TX_FIFO] = 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_RX_LEN] = (this.rxFifo.length > 0 ? this.rxFifo[0]!.data.length : 0) >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_RX_FIFO] = 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_NMK0] = this.nmk[0]! >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_NMK1] = this.nmk[1]! >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_NMK2] = this.nmk[2]! >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_NMK3] = this.nmk[3]! >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_NID0] = this.nid[0]! >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_NID1] = this.nid[1]! >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_TCP_CMD] = this.tcpCmd >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP0] = this.tcpPeerIp[0]! >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP1] = this.tcpPeerIp[1]! >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP2] = this.tcpPeerIp[2]! >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP3] = this.tcpPeerIp[3]! >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_TCP_PEER_PORT] = this.tcpPeerPort >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_TCP_TX_LEN] = this.tcpTxTargetLen >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_TCP_TX_FIFO] = 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_TCP_RX_LEN] = (this.tcpRxQueue.length > 0 ? this.tcpRxQueue[0]!.length : 0) >>> 0;
+    target[offset + MMIO_REGISTER_INDEX.PLC0_TCP_RX_FIFO] = 0;
   }
 
   read(offset: number): MmioReadResult {
@@ -2260,6 +2371,24 @@ export class PeripheralBus {
     icSr: number;
   } {
     return this.tim0.getRegisterSnapshot();
+  }
+
+  /**
+   * Zero-GC, side-effect-free snapshot of all catalog MMIO registers into a
+   * contiguous Uint32Array slice starting at `offset`.
+   */
+  writeMmioSnapshot(target: Uint32Array, offset = 0): void {
+    assertMmioRegisterBlockRange(target, offset);
+    this.sys.writeSnapshotTo(target, offset);
+    this.gpio.writeSnapshotTo(target, offset);
+    this.uart0.writeSnapshotTo(target, offset);
+    this.adc0.writeSnapshotTo(target, offset);
+    this.irqCtrl.writeSnapshotTo(target, offset);
+    this.tim0.writeSnapshotTo(target, offset);
+    this.exti.writeSnapshotTo(target, offset);
+    this.wdt.writeSnapshotTo(target, offset);
+    this.can0.writeSnapshotTo(target, offset);
+    this.plc0.writeSnapshotTo(target, offset);
   }
 
   private resolveDevice(addr: number): { device: MmioDevice; offset: number } | null {

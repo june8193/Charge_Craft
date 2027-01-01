@@ -12,12 +12,25 @@ import {
   DEFAULT_PP_VOLTAGE_MV,
   FLASH_BASE,
   FLASH_END,
+  PIN_INLET_LOCK_CMD,
+  PIN_S2_SWITCH,
   SRAM_BASE,
   SRAM_END,
 } from './MemoryMap';
+import { MMIO_REGISTER_INDEX } from './MmioRegisterCatalog';
 import {
   OscilloscopeDecimator,
   packPinMask,
+  PLANT_FLAG_CONTACTOR_CLOSED,
+  PLANT_FLAG_CP_GLITCH_ACTIVE,
+  PLANT_FLAG_DIODE_SHORT,
+  PLANT_FLAG_EVCC_INLET_MODE,
+  PLANT_FLAG_INLET_LOCK_CMD_ON,
+  PLANT_FLAG_INLET_LOCK_STALLED,
+  PLANT_FLAG_INLET_LOCKED,
+  PLANT_FLAG_RCD_TRIPPED,
+  PLANT_FLAG_RELAY_WELDED,
+  PLANT_FLAG_S2_SWITCH_ON,
   SCOPE_CH_AUX,
   SCOPE_CH_COIL,
   SCOPE_CH_FAULT,
@@ -352,31 +365,33 @@ export class SimulationSession {
   private readonly ringRecordInput: SnapshotRecordInput = {
     cycleCount: 0,
     pc: 0,
-    sysRstSr: 0,
-    sysCycleLo: 0,
-    sysCycleHi: 0,
-    gpioDir: 0,
-    gpioOut: 0,
-    gpioIn: 0,
-    uart0Sr: 1,
-    adc0Cr: 0,
-    adc0Sr: 0,
-    adc0Dr: 0,
-    irqCtrlIer: 0,
-    irqCtrlIpr: 0,
-    irqCtrlPrio0: 0,
-    irqCtrlGie: 0,
-    tim0Cr: 0,
-    tim0Psc: 0,
-    tim0Arr: 1000,
-    tim0Ccr: 500,
-    tim0Sr: 0,
-    tim0Ier: 0,
-    tim0Cnt: 0,
     cpVoltageMv: DEFAULT_CP_VOLTAGE_MV,
+    evCpVoltageMv: DEFAULT_CP_VOLTAGE_MV,
     ppVoltageMv: DEFAULT_PP_VOLTAGE_MV,
+    currentMa: 0,
+    tempC: 0,
+    evseCpPwmDutyPermille: null,
     pinMask: 0,
+    plantFlags: 0,
     reason: SNAPSHOT_REASON_GPIO,
+  };
+  private readonly fillMmioBlock = (dest: Uint32Array, destOffset: number): void => {
+    this.peripherals.writeMmioSnapshot(dest, destOffset);
+  };
+  private readonly fillWatchSlice = (
+    dest: Uint8Array,
+    destOffset: number,
+    maxBytes: number,
+  ): void => {
+    let cursor = 0;
+    for (const sym of this.watchSymbols) {
+      const len = Math.min(sym.size, MAX_WATCH_DUMP_BYTES);
+      if (cursor + len > maxBytes) {
+        break;
+      }
+      this.core.copyMemoryBytes(sym.address, dest, destOffset + cursor, len);
+      cursor += len;
+    }
   };
 
   constructor() {
@@ -731,6 +746,8 @@ export class SimulationSession {
     if (!entry) {
       return null;
     }
+    const mmio = entry.mmioRegisters;
+    const flags = entry.plantFlags;
     const watchVariables = this.decodeWatchSlice(entry.watchSliceData);
     return {
       status: 'paused',
@@ -738,38 +755,84 @@ export class SimulationSession {
       elapsedMs: entry.cycleCount / CYCLES_PER_MS,
       pc: entry.pc,
       location: this.loadedElf ? resolveAddressToLocation(this.lineTable, entry.pc) : null,
-      sysRstSr: entry.sysRstSr,
-      sysCycleLo: entry.sysCycleLo,
-      sysCycleHi: entry.sysCycleHi,
-      gpioDir: entry.gpioDir,
-      gpioOut: entry.gpioOut,
-      gpioIn: entry.gpioIn,
-      uart0Sr: entry.uart0Sr,
-      adc0Cr: entry.adc0Cr,
-      adc0Sr: entry.adc0Sr,
-      adc0Dr: entry.adc0Dr,
-      irqCtrlIer: entry.irqCtrlIer,
-      irqCtrlIpr: entry.irqCtrlIpr,
-      irqCtrlPrio0: entry.irqCtrlPrio0,
-      irqCtrlGie: entry.irqCtrlGie,
-      tim0Cr: entry.tim0Cr,
-      tim0Psc: entry.tim0Psc,
-      tim0Arr: entry.tim0Arr,
-      tim0Ccr: entry.tim0Ccr,
-      tim0Sr: entry.tim0Sr,
-      tim0Ier: entry.tim0Ier,
-      tim0Cnt: entry.tim0Cnt,
+      sysRstSr: mmio[MMIO_REGISTER_INDEX.SYS_RST_SR]!,
+      sysCycleLo: mmio[MMIO_REGISTER_INDEX.SYS_CYCLE_LO]!,
+      sysCycleHi: mmio[MMIO_REGISTER_INDEX.SYS_CYCLE_HI]!,
+      gpioDir: mmio[MMIO_REGISTER_INDEX.GPIO_DIR]!,
+      gpioOut: mmio[MMIO_REGISTER_INDEX.GPIO_OUT]!,
+      gpioIn: mmio[MMIO_REGISTER_INDEX.GPIO_IN]!,
+      uart0Sr: mmio[MMIO_REGISTER_INDEX.UART0_SR]!,
+      adc0Cr: mmio[MMIO_REGISTER_INDEX.ADC0_CR]!,
+      adc0Sr: mmio[MMIO_REGISTER_INDEX.ADC0_SR]!,
+      adc0Dr: mmio[MMIO_REGISTER_INDEX.ADC0_DR]!,
+      irqCtrlIer: mmio[MMIO_REGISTER_INDEX.IRQ_CTRL_IER]!,
+      irqCtrlIpr: mmio[MMIO_REGISTER_INDEX.IRQ_CTRL_IPR]!,
+      irqCtrlPrio0: mmio[MMIO_REGISTER_INDEX.IRQ_CTRL_PRIO0]!,
+      irqCtrlGie: mmio[MMIO_REGISTER_INDEX.IRQ_CTRL_GIE]!,
+      tim0Cr: mmio[MMIO_REGISTER_INDEX.TIM0_CR]!,
+      tim0Psc: mmio[MMIO_REGISTER_INDEX.TIM0_PSC]!,
+      tim0Arr: mmio[MMIO_REGISTER_INDEX.TIM0_ARR]!,
+      tim0Ccr: mmio[MMIO_REGISTER_INDEX.TIM0_CCR]!,
+      tim0Sr: mmio[MMIO_REGISTER_INDEX.TIM0_SR]!,
+      tim0Ier: mmio[MMIO_REGISTER_INDEX.TIM0_IER]!,
+      tim0Cnt: mmio[MMIO_REGISTER_INDEX.TIM0_CNT]!,
+      tim0IcPeriod: mmio[MMIO_REGISTER_INDEX.TIM0_IC_PERIOD]!,
+      tim0IcHigh: mmio[MMIO_REGISTER_INDEX.TIM0_IC_HIGH]!,
+      tim0IcSr: mmio[MMIO_REGISTER_INDEX.TIM0_IC_SR]!,
+      extiCr: mmio[MMIO_REGISTER_INDEX.EXTI_CR]!,
+      extiSr: mmio[MMIO_REGISTER_INDEX.EXTI_SR]!,
+      extiIer: mmio[MMIO_REGISTER_INDEX.EXTI_IER]!,
+      wdtPr: mmio[MMIO_REGISTER_INDEX.WDT_PR]!,
+      wdtRlr: mmio[MMIO_REGISTER_INDEX.WDT_RLR]!,
+      wdtSr: mmio[MMIO_REGISTER_INDEX.WDT_SR]!,
+      can0Cr: mmio[MMIO_REGISTER_INDEX.CAN0_CR]!,
+      can0Sr: mmio[MMIO_REGISTER_INDEX.CAN0_SR]!,
+      can0Ier: mmio[MMIO_REGISTER_INDEX.CAN0_IER]!,
+      can0Isr: mmio[MMIO_REGISTER_INDEX.CAN0_ISR]!,
+      can0Btim: mmio[MMIO_REGISTER_INDEX.CAN0_BTIM]!,
+      can0Filt0Id: mmio[MMIO_REGISTER_INDEX.CAN0_FILT0_ID]!,
+      can0Filt0Mask: mmio[MMIO_REGISTER_INDEX.CAN0_FILT0_MASK]!,
+      can0TxId: mmio[MMIO_REGISTER_INDEX.CAN0_TX_ID]!,
+      can0TxDlc: mmio[MMIO_REGISTER_INDEX.CAN0_TX_DLC]!,
+      can0RxId: mmio[MMIO_REGISTER_INDEX.CAN0_RX_ID]!,
+      can0RxDlc: mmio[MMIO_REGISTER_INDEX.CAN0_RX_DLC]!,
+      plc0Cr: mmio[MMIO_REGISTER_INDEX.PLC0_CR]!,
+      plc0Sr: mmio[MMIO_REGISTER_INDEX.PLC0_SR]!,
+      plc0Ier: mmio[MMIO_REGISTER_INDEX.PLC0_IER]!,
+      plc0Isr: mmio[MMIO_REGISTER_INDEX.PLC0_ISR]!,
+      plc0MacLo: mmio[MMIO_REGISTER_INDEX.PLC0_MAC_LO]!,
+      plc0MacHi: mmio[MMIO_REGISTER_INDEX.PLC0_MAC_HI]!,
+      plc0TxLen: mmio[MMIO_REGISTER_INDEX.PLC0_TX_LEN]!,
+      plc0RxLen: mmio[MMIO_REGISTER_INDEX.PLC0_RX_LEN]!,
+      plc0Nmk0: mmio[MMIO_REGISTER_INDEX.PLC0_NMK0]!,
+      plc0Nid0: mmio[MMIO_REGISTER_INDEX.PLC0_NID0]!,
+      plc0TcpPeerIp: [
+        mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP0]!,
+        mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP1]!,
+        mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP2]!,
+        mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_IP3]!,
+      ],
+      plc0TcpPeerPort: mmio[MMIO_REGISTER_INDEX.PLC0_TCP_PEER_PORT]!,
       cpVoltageMv: entry.cpVoltageMv,
+      evCpVoltageMv: entry.evCpVoltageMv,
       ppVoltageMv: entry.ppVoltageMv,
-      currentMa: this.plant.getCurrentMa(),
-      tempC: this.plant.getTempC(),
+      currentMa: entry.currentMa,
+      tempC: entry.tempC,
       contactorCoilOn: (entry.pinMask & SCOPE_CH_COIL) !== 0,
+      contactorClosed: (flags & PLANT_FLAG_CONTACTOR_CLOSED) !== 0,
       statusLedOn: (entry.pinMask & SCOPE_CH_STATUS) !== 0,
       faultLedOn: (entry.pinMask & SCOPE_CH_FAULT) !== 0,
       auxInputOn: (entry.pinMask & SCOPE_CH_AUX) !== 0,
-      diodeShort: this.plant.isDiodeShort(),
-      cpGlitchActive: false,
-      rcdTripped: this.plant.isRcdTripped(),
+      diodeShort: (flags & PLANT_FLAG_DIODE_SHORT) !== 0,
+      cpGlitchActive: (flags & PLANT_FLAG_CP_GLITCH_ACTIVE) !== 0,
+      rcdTripped: (flags & PLANT_FLAG_RCD_TRIPPED) !== 0,
+      relayWelded: (flags & PLANT_FLAG_RELAY_WELDED) !== 0,
+      evccInletMode: (flags & PLANT_FLAG_EVCC_INLET_MODE) !== 0,
+      evseCpPwmDutyPermille: entry.evseCpPwmDutyPermille,
+      s2SwitchOn: (flags & PLANT_FLAG_S2_SWITCH_ON) !== 0,
+      inletLockCmdOn: (flags & PLANT_FLAG_INLET_LOCK_CMD_ON) !== 0,
+      inletLocked: (flags & PLANT_FLAG_INLET_LOCKED) !== 0,
+      inletLockStalled: (flags & PLANT_FLAG_INLET_LOCK_STALLED) !== 0,
       hardFault: null,
       watchVariables,
     };
@@ -906,53 +969,36 @@ export class SimulationSession {
     this.recordRingSnapshot(cycle, nextMask, reason);
   }
 
+  private readCurrentPlantFlags(): number {
+    let flags = 0;
+    if (this.plant.isContactorClosed()) flags |= PLANT_FLAG_CONTACTOR_CLOSED;
+    if (this.plant.isDiodeShort()) flags |= PLANT_FLAG_DIODE_SHORT;
+    if (this.plant.isCpGlitchActive()) flags |= PLANT_FLAG_CP_GLITCH_ACTIVE;
+    if (this.plant.isRcdTripped()) flags |= PLANT_FLAG_RCD_TRIPPED;
+    if (this.plant.isRelayWelded()) flags |= PLANT_FLAG_RELAY_WELDED;
+    if (this.plant.isEvccInletMode()) flags |= PLANT_FLAG_EVCC_INLET_MODE;
+    if (this.peripherals.isOutputPinHigh(PIN_S2_SWITCH)) flags |= PLANT_FLAG_S2_SWITCH_ON;
+    if (this.peripherals.isOutputPinHigh(PIN_INLET_LOCK_CMD)) flags |= PLANT_FLAG_INLET_LOCK_CMD_ON;
+    if (this.plant.isInletLocked()) flags |= PLANT_FLAG_INLET_LOCKED;
+    if (this.plant.isInletLockStalled()) flags |= PLANT_FLAG_INLET_LOCK_STALLED;
+    return flags;
+  }
+
   private recordRingSnapshot(cycle: number, pinMask: number, reason: SnapshotReason): void {
     this.peripherals.setCycleCount(cycle);
-    const gpio = this.peripherals.getGpioRegisters();
-    const sys = this.peripherals.getSysRegisters();
-    const uart0 = this.peripherals.getUart0Registers();
-    const adc0 = this.peripherals.getAdc0Registers();
-    const irqCtrl = this.peripherals.getIrqCtrlRegisters();
-    const tim0 = this.peripherals.getTim0Registers();
     const input = this.ringRecordInput;
     input.cycleCount = cycle;
     input.pc = this.core.pc >>> 0;
-    input.sysRstSr = sys.rstSr;
-    input.sysCycleLo = sys.cycleLo;
-    input.sysCycleHi = sys.cycleHi;
-    input.gpioDir = gpio.dir;
-    input.gpioOut = gpio.out;
-    input.gpioIn = gpio.in;
-    input.uart0Sr = uart0.sr;
-    input.adc0Cr = adc0.cr;
-    input.adc0Sr = adc0.sr;
-    input.adc0Dr = adc0.dr;
-    input.irqCtrlIer = irqCtrl.ier;
-    input.irqCtrlIpr = irqCtrl.ipr;
-    input.irqCtrlPrio0 = irqCtrl.prio0;
-    input.irqCtrlGie = irqCtrl.gie;
-    input.tim0Cr = tim0.cr;
-    input.tim0Psc = tim0.psc;
-    input.tim0Arr = tim0.arr;
-    input.tim0Ccr = tim0.ccr;
-    input.tim0Sr = tim0.sr;
-    input.tim0Ier = tim0.ier;
-    input.tim0Cnt = tim0.cnt;
     input.cpVoltageMv = this.plant.getCpVoltageMv();
+    input.evCpVoltageMv = this.plant.getBaseCpVoltageMv();
     input.ppVoltageMv = this.plant.getPpVoltageMv();
+    input.currentMa = this.plant.getCurrentMa();
+    input.tempC = this.plant.getTempC();
+    input.evseCpPwmDutyPermille = this.plant.getEvseCpPwmDutyPermille();
     input.pinMask = pinMask;
+    input.plantFlags = this.readCurrentPlantFlags();
     input.reason = reason;
-    this.snapshotRing.record(input, (dest, destOffset, maxBytes) => {
-      let cursor = 0;
-      for (const sym of this.watchSymbols) {
-        const len = Math.min(sym.size, MAX_WATCH_DUMP_BYTES);
-        if (cursor + len > maxBytes) {
-          break;
-        }
-        this.core.copyMemoryBytes(sym.address, dest, destOffset + cursor, len);
-        cursor += len;
-      }
-    });
+    this.snapshotRing.record(input, this.fillWatchSlice, this.fillMmioBlock);
   }
 
   private buildWatchVariableEntry(sym: ElfSymbol, rawBytes: number[]): WatchVariableEntry {
