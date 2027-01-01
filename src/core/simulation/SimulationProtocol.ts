@@ -10,6 +10,10 @@ import type { VerificationResult } from './VerificationRunner';
 import type { VehicleCanE2eFaultConfig } from './VehicleCanBusModel';
 import type { SeccSlacFaultConfig } from './SeccSlacModel';
 import type { SeccV2gFaultConfig } from './SeccV2gModel';
+import type {
+  StageProgressMap,
+  TestbedStimulusPatch,
+} from './TestbedStimulus';
 
 export const SIMULATION_SPEED_OPTIONS = [0.1, 0.5, 1, 2, 5] as const;
 
@@ -38,6 +42,12 @@ export type SimulationWorkerCommand =
   | { type: 'pause' }
   | { type: 'reset' }
   | { type: 'set_speed'; speed: number }
+  | { type: 'apply_testbed_stimulus'; patch: TestbedStimulusPatch }
+  | {
+      type: 'apply_stage_preset';
+      stageId: string;
+      stageProgress?: StageProgressMap;
+    }
   | { type: 'set_aux_input'; on: boolean }
   | { type: 'set_cp_voltage'; mv: number }
   | { type: 'set_pp_voltage'; mv: number }

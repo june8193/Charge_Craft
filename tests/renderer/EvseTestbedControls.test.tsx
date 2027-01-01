@@ -48,10 +48,7 @@ function createSnapshot(overrides: Partial<SimulationSnapshot> = {}): Simulation
 
 describe('TestbedStage EVSE CP/PP & Fault Injection Controls', () => {
   it('displays decoded CP/PP state badges, +3V/Invalid presets, D1 diode short toggle, and CP glitch button in Ch 3+', () => {
-    const onSetCpVoltage = vi.fn();
-    const onSetPpVoltage = vi.fn();
-    const onSetDiodeShort = vi.fn();
-    const onInjectCpGlitch = vi.fn();
+    const onApplyStimulus = vi.fn();
 
     render(
       <TestbedStage
@@ -71,10 +68,7 @@ describe('TestbedStage EVSE CP/PP & Fault Injection Controls', () => {
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
         onToggleAux={vi.fn()}
-        onSetCpVoltage={onSetCpVoltage}
-        onSetPpVoltage={onSetPpVoltage}
-        onSetDiodeShort={onSetDiodeShort}
-        onInjectCpGlitch={onInjectCpGlitch}
+        onApplyStimulus={onApplyStimulus}
       />,
     );
 
@@ -83,25 +77,22 @@ describe('TestbedStage EVSE CP/PP & Fault Injection Controls', () => {
     expect(screen.getByTestId('testbed-pp-state-badge')).toHaveTextContent('32A (0.73V)');
 
     fireEvent.click(screen.getByTestId('testbed-cp-preset-3000'));
-    expect(onSetCpVoltage).toHaveBeenCalledWith(3000);
+    expect(onApplyStimulus).toHaveBeenCalledWith({ cpMv: 3000 });
 
     fireEvent.click(screen.getByTestId('testbed-pp-preset-1050'));
-    expect(onSetPpVoltage).toHaveBeenCalledWith(1050);
+    expect(onApplyStimulus).toHaveBeenCalledWith({ ppMv: 1050 });
 
     const diodeBtn = screen.getByTestId('testbed-diode-short-toggle');
     expect(diodeBtn).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(diodeBtn);
-    expect(onSetDiodeShort).toHaveBeenCalledWith(true);
+    expect(onApplyStimulus).toHaveBeenCalledWith({ diodeShort: true });
 
     fireEvent.click(screen.getByTestId('testbed-cp-glitch-btn'));
-    expect(onInjectCpGlitch).toHaveBeenCalledWith(0, 500);
+    expect(onApplyStimulus).toHaveBeenCalledWith({ glitch: { mv: 0, durationCycles: 500 } });
   });
 
   it('provides RCD trip, relay weld, overcurrent, and over-temperature fault injection controls and invokes callbacks', () => {
-    const onSetRcdTrip = vi.fn();
-    const onSetRelayWelded = vi.fn();
-    const onSetCurrentMa = vi.fn();
-    const onSetTempC = vi.fn();
+    const onApplyStimulus = vi.fn();
 
     render(
       <TestbedStage
@@ -121,37 +112,33 @@ describe('TestbedStage EVSE CP/PP & Fault Injection Controls', () => {
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
         onToggleAux={vi.fn()}
-        onSetRcdTrip={onSetRcdTrip}
-        onSetRelayWelded={onSetRelayWelded}
-        onSetCurrentMa={onSetCurrentMa}
-        onSetTempC={onSetTempC}
+        onApplyStimulus={onApplyStimulus}
       />,
     );
 
     const rcdBtn = screen.getByTestId('testbed-rcd-trip-toggle');
     expect(rcdBtn).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(rcdBtn);
-    expect(onSetRcdTrip).toHaveBeenCalledWith(true);
+    expect(onApplyStimulus).toHaveBeenCalledWith({ rcdTrip: true });
 
     const weldBtn = screen.getByTestId('testbed-relay-weld-toggle');
     expect(weldBtn).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(weldBtn);
-    expect(onSetRelayWelded).toHaveBeenCalledWith(true);
+    expect(onApplyStimulus).toHaveBeenCalledWith({ relayWelded: true });
 
     const overcurrentBtn = screen.getByTestId('testbed-overcurrent-toggle');
     expect(overcurrentBtn).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(overcurrentBtn);
-    expect(onSetCurrentMa).toHaveBeenCalledWith(40000);
+    expect(onApplyStimulus).toHaveBeenCalledWith({ currentMa: 40000 });
 
     const overtempBtn = screen.getByTestId('testbed-overtemp-toggle');
     expect(overtempBtn).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(overtempBtn);
-    expect(onSetTempC).toHaveBeenCalledWith(95);
+    expect(onApplyStimulus).toHaveBeenCalledWith({ tempC: 95 });
   });
 
   it('displays EVCC inlet lock status, S2 switch state, PP/PD presets, and inlet lock stall fault toggle', () => {
-    const onSetInletLockStall = vi.fn();
-    const onSetEvseCpPwmDuty = vi.fn();
+    const onApplyStimulus = vi.fn();
 
     render(
       <TestbedStage
@@ -174,8 +161,7 @@ describe('TestbedStage EVSE CP/PP & Fault Injection Controls', () => {
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
         onToggleAux={vi.fn()}
-        onSetInletLockStall={onSetInletLockStall}
-        onSetEvseCpPwmDuty={onSetEvseCpPwmDuty}
+        onApplyStimulus={onApplyStimulus}
       />,
     );
 
@@ -184,11 +170,11 @@ describe('TestbedStage EVSE CP/PP & Fault Injection Controls', () => {
     expect(screen.getByTestId('testbed-pp-preset-726')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('testbed-cp-pwm-preset-50'));
-    expect(onSetEvseCpPwmDuty).toHaveBeenCalledWith(50);
+    expect(onApplyStimulus).toHaveBeenCalledWith({ evseCpDutyPermille: 50 });
 
     const stallBtn = screen.getByTestId('testbed-inlet-stall-toggle');
     expect(stallBtn).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(stallBtn);
-    expect(onSetInletLockStall).toHaveBeenCalledWith(true);
+    expect(onApplyStimulus).toHaveBeenCalledWith({ inletLockStall: true });
   });
 });

@@ -9,18 +9,13 @@ import {
 import { TIM0_CR_DC_LOW, TIM0_CR_PWM_EN } from '../../core/simulation/MemoryMap';
 import { SIMULATION_SPEED_OPTIONS } from '../../core/simulation/SimulationProtocol';
 import type { SimulationSnapshot } from '../../core/simulation/SimulationSession';
-import {
-  createDefaultVehicleCanBusState,
-  type VehicleCanE2eFaultConfig,
-} from '../../core/simulation/VehicleCanBusModel';
+import type { TestbedStimulusPatch } from '../../core/simulation/TestbedStimulus';
+import { createDefaultVehicleCanBusState } from '../../core/simulation/VehicleCanBusModel';
 import {
   createDefaultSeccSlacState,
   type SeccSlacFaultConfig,
 } from '../../core/simulation/SeccSlacModel';
-import {
-  createDefaultSeccV2gState,
-  type SeccV2gFaultConfig,
-} from '../../core/simulation/SeccV2gModel';
+import { createDefaultSeccV2gState } from '../../core/simulation/SeccV2gModel';
 import { TestbedPcbBoard } from './TestbedPcbBoard';
 import { buildTestbedBoardViewModel } from './testbedBoardModel';
 import { VerifyRegressionBanner } from './VerifyRegressionBanner';
@@ -431,19 +426,7 @@ interface TestbedStageProps {
   onVerify: () => void;
   onChangeSpeed: (speed: number) => void;
   onToggleAux: () => void;
-  onSetCpVoltage?: (mv: number) => void;
-  onSetPpVoltage?: (mv: number) => void;
-  onSetDiodeShort?: (shorted: boolean) => void;
-  onInjectCpGlitch?: (mv: number, durationCycles: number) => void;
-  onSetRcdTrip?: (tripped: boolean) => void;
-  onSetRelayWelded?: (welded: boolean) => void;
-  onSetInletLockStall?: (stalled: boolean) => void;
-  onSetEvseCpPwmDuty?: (dutyPermille: number | null) => void;
-  onSetCurrentMa?: (ma: number) => void;
-  onSetTempC?: (tempC: number) => void;
-  onSetVehicleCanE2eFaults?: (faults: Partial<VehicleCanE2eFaultConfig>) => void;
-  onSetSeccSlacFaults?: (faults: Partial<SeccSlacFaultConfig>) => void;
-  onSetSeccV2gFaults?: (faults: Partial<SeccV2gFaultConfig>) => void;
+  onApplyStimulus?: (patch: TestbedStimulusPatch) => void;
   verifyFeedback?: VerifyFeedbackState | null;
   recommendedNextStage?: NextStageRecommendation | null;
   onNavigateToStage?: (stageId: string) => void;
@@ -481,19 +464,7 @@ export function TestbedStage({
   onVerify,
   onChangeSpeed,
   onToggleAux,
-  onSetCpVoltage,
-  onSetPpVoltage,
-  onSetDiodeShort,
-  onInjectCpGlitch,
-  onSetRcdTrip,
-  onSetRelayWelded,
-  onSetInletLockStall,
-  onSetEvseCpPwmDuty,
-  onSetCurrentMa,
-  onSetTempC,
-  onSetVehicleCanE2eFaults,
-  onSetSeccSlacFaults,
-  onSetSeccV2gFaults,
+  onApplyStimulus,
   verifyFeedback = null,
   recommendedNextStage = null,
   onNavigateToStage,
@@ -714,7 +685,7 @@ export function TestbedStage({
               readoutTestId="testbed-cp-readout"
               presetTestIdPrefix="testbed-cp-preset"
               presets={cpPresets}
-              onSelect={onSetCpVoltage}
+              onSelect={(mv) => onApplyStimulus?.({ cpMv: mv })}
             />
             <VoltagePresetGroup
               title="PP VOLTAGE (CH1)"
@@ -722,7 +693,7 @@ export function TestbedStage({
               readoutTestId="testbed-pp-readout"
               presetTestIdPrefix="testbed-pp-preset"
               presets={ppPresets}
-              onSelect={onSetPpVoltage}
+              onSelect={(mv) => onApplyStimulus?.({ ppMv: mv })}
             />
           </div>
         )}
@@ -761,7 +732,7 @@ export function TestbedStage({
                       (snapshot.evseCpPwmDutyPermille ?? null) === preset.dutyPermille ? 'is-active' : ''
                     }`}
                     data-testid={`testbed-cp-pwm-preset-${preset.dutyPermille ?? 'dc'}`}
-                    onClick={() => onSetEvseCpPwmDuty?.(preset.dutyPermille)}
+                    onClick={() => onApplyStimulus?.({ evseCpDutyPermille: preset.dutyPermille })}
                   >
                     {preset.label}
                   </button>
@@ -771,7 +742,7 @@ export function TestbedStage({
                   className={`cc-preset-btn ${snapshot.inletLockStalled ? 'is-active' : ''}`}
                   data-testid="testbed-inlet-stall-toggle"
                   aria-pressed={Boolean(snapshot.inletLockStalled)}
-                  onClick={() => onSetInletLockStall?.(!snapshot.inletLockStalled)}
+                  onClick={() => onApplyStimulus?.({ inletLockStall: !snapshot.inletLockStalled })}
                 >
                   Inlet Lock Stall: {snapshot.inletLockStalled ? 'ON' : 'OFF'}
                 </button>
@@ -780,7 +751,7 @@ export function TestbedStage({
                   className={`cc-preset-btn ${snapshot.diodeShort ? 'is-active' : ''}`}
                   data-testid="testbed-diode-short-toggle"
                   aria-pressed={snapshot.diodeShort}
-                  onClick={() => onSetDiodeShort?.(!snapshot.diodeShort)}
+                  onClick={() => onApplyStimulus?.({ diodeShort: !snapshot.diodeShort })}
                 >
                   D1 Diode Short: {snapshot.diodeShort ? 'ON' : 'OFF'}
                 </button>
@@ -788,7 +759,7 @@ export function TestbedStage({
                   type="button"
                   className={`cc-preset-btn ${snapshot.cpGlitchActive ? 'is-active' : ''}`}
                   data-testid="testbed-cp-glitch-btn"
-                  onClick={() => onInjectCpGlitch?.(0, 500)}
+                  onClick={() => onApplyStimulus?.({ glitch: { mv: 0, durationCycles: 500 } })}
                 >
                   Inject CP Glitch (0V · 50µs)
                 </button>
@@ -797,7 +768,7 @@ export function TestbedStage({
                   className={`cc-preset-btn ${snapshot.rcdTripped ? 'is-active' : ''}`}
                   data-testid="testbed-rcd-trip-toggle"
                   aria-pressed={Boolean(snapshot.rcdTripped)}
-                  onClick={() => onSetRcdTrip?.(!snapshot.rcdTripped)}
+                  onClick={() => onApplyStimulus?.({ rcdTrip: !snapshot.rcdTripped })}
                 >
                   RCD Trip: {snapshot.rcdTripped ? 'ON' : 'OFF'}
                 </button>
@@ -806,7 +777,7 @@ export function TestbedStage({
                   className={`cc-preset-btn ${snapshot.relayWelded ? 'is-active' : ''}`}
                   data-testid="testbed-relay-weld-toggle"
                   aria-pressed={Boolean(snapshot.relayWelded)}
-                  onClick={() => onSetRelayWelded?.(!snapshot.relayWelded)}
+                  onClick={() => onApplyStimulus?.({ relayWelded: !snapshot.relayWelded })}
                 >
                   Relay Weld: {snapshot.relayWelded ? 'ON' : 'OFF'}
                 </button>
@@ -815,7 +786,7 @@ export function TestbedStage({
                   className={`cc-preset-btn ${isOvercurrent ? 'is-active' : ''}`}
                   data-testid="testbed-overcurrent-toggle"
                   aria-pressed={isOvercurrent}
-                  onClick={() => onSetCurrentMa?.(isOvercurrent ? 0 : 40000)}
+                  onClick={() => onApplyStimulus?.({ currentMa: isOvercurrent ? 0 : 40000 })}
                 >
                   Overcurrent: {isOvercurrent ? `${Math.round(currentMa / 1000)}A` : 'OFF'}
                 </button>
@@ -824,7 +795,7 @@ export function TestbedStage({
                   className={`cc-preset-btn ${isOvertemp ? 'is-active' : ''}`}
                   data-testid="testbed-overtemp-toggle"
                   aria-pressed={isOvertemp}
-                  onClick={() => onSetTempC?.(isOvertemp ? 25 : 95)}
+                  onClick={() => onApplyStimulus?.({ tempC: isOvertemp ? 25 : 95 })}
                 >
                   Over-Temp: {isOvertemp ? `${tempC}°C` : '25°C'}
                 </button>
@@ -885,7 +856,9 @@ export function TestbedStage({
                       className={`cc-preset-btn ${active ? 'is-active' : ''}`}
                       data-testid={ctrl.testId}
                       aria-pressed={active}
-                      onClick={() => onSetVehicleCanE2eFaults?.({ [ctrl.key]: !active })}
+                      onClick={() =>
+                        onApplyStimulus?.({ vehicleCanE2eFaults: { [ctrl.key]: !active } })
+                      }
                     >
                       {ctrl.label}: {active ? 'ON' : 'OFF'}
                     </button>
@@ -927,7 +900,9 @@ export function TestbedStage({
                       className={`cc-preset-btn ${active ? 'is-active' : ''}`}
                       data-testid={ctrl.testId}
                       aria-pressed={active}
-                      onClick={() => onSetSeccSlacFaults?.({ [ctrl.key]: !active })}
+                      onClick={() =>
+                        onApplyStimulus?.({ seccSlacFaults: { [ctrl.key]: !active } })
+                      }
                     >
                       {ctrl.label}: {active ? 'ON' : 'OFF'}
                     </button>
@@ -977,8 +952,10 @@ export function TestbedStage({
                   data-testid="testbed-v2g-delay-btn"
                   aria-pressed={seccV2g.faults.responseDelayMs >= 2500}
                   onClick={() =>
-                    onSetSeccV2gFaults?.({
-                      responseDelayMs: seccV2g.faults.responseDelayMs >= 2500 ? 0 : 2500,
+                    onApplyStimulus?.({
+                      seccV2gFaults: {
+                        responseDelayMs: seccV2g.faults.responseDelayMs >= 2500 ? 0 : 2500,
+                      },
                     })
                   }
                 >
@@ -990,9 +967,11 @@ export function TestbedStage({
                   data-testid="testbed-v2g-fail-btn"
                   aria-pressed={seccV2g.faults.injectFailedResponseAt === 'Authorization'}
                   onClick={() =>
-                    onSetSeccV2gFaults?.({
-                      injectFailedResponseAt:
-                        seccV2g.faults.injectFailedResponseAt === 'Authorization' ? 'none' : 'Authorization',
+                    onApplyStimulus?.({
+                      seccV2gFaults: {
+                        injectFailedResponseAt:
+                          seccV2g.faults.injectFailedResponseAt === 'Authorization' ? 'none' : 'Authorization',
+                      },
                     })
                   }
                 >
@@ -1029,8 +1008,10 @@ export function TestbedStage({
                   data-testid="testbed-dc-iso-fault-btn"
                   aria-pressed={Boolean(seccV2g.faults.insulationFault)}
                   onClick={() =>
-                    onSetSeccV2gFaults?.({
-                      insulationFault: !seccV2g.faults.insulationFault,
+                    onApplyStimulus?.({
+                      seccV2gFaults: {
+                        insulationFault: !seccV2g.faults.insulationFault,
+                      },
                     })
                   }
                 >
@@ -1042,8 +1023,10 @@ export function TestbedStage({
                   data-testid="testbed-dc-precharge-stall-btn"
                   aria-pressed={Boolean(seccV2g.faults.prechargeStall)}
                   onClick={() =>
-                    onSetSeccV2gFaults?.({
-                      prechargeStall: !seccV2g.faults.prechargeStall,
+                    onApplyStimulus?.({
+                      seccV2gFaults: {
+                        prechargeStall: !seccV2g.faults.prechargeStall,
+                      },
                     })
                   }
                 >
@@ -1055,8 +1038,10 @@ export function TestbedStage({
                   data-testid="testbed-dc-weld-btn"
                   aria-pressed={Boolean(seccV2g.faults.dcContactorWeld)}
                   onClick={() =>
-                    onSetSeccV2gFaults?.({
-                      dcContactorWeld: !seccV2g.faults.dcContactorWeld,
+                    onApplyStimulus?.({
+                      seccV2gFaults: {
+                        dcContactorWeld: !seccV2g.faults.dcContactorWeld,
+                      },
                     })
                   }
                 >

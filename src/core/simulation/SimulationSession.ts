@@ -78,6 +78,11 @@ import {
   type SeccV2gFaultConfig,
   type SeccV2gState,
 } from './SeccV2gModel';
+import {
+  resolveStageTestbedPreset,
+  type StageProgressMap,
+  type TestbedStimulusPatch,
+} from './TestbedStimulus';
 import { Rv32imCore, type HardFaultKind } from './Rv32imCore';
 
 export type SimulationStatus = 'idle' | 'running' | 'paused' | 'halted' | 'fault';
@@ -704,6 +709,99 @@ export class SimulationSession {
   setAuxInput(on: boolean): void {
     this.peripherals.setAuxInput(on);
     this.handleSignalChange(SNAPSHOT_REASON_AUX);
+  }
+
+  /**
+   * Applies a unified physical/fault/protocol Testbed stimulus patch in
+   * deterministic dependency order (mode/enable flags before dependent values and faults).
+   */
+  applyTestbedStimulus(patch: TestbedStimulusPatch): void {
+    // 1. Mode & protocol enable flags first so subsequent updates see target modes
+    //    and model resets do not wipe faults/patches in the same patch.
+    if (patch.evccInletMode !== undefined) {
+      this.setEvccInletMode(patch.evccInletMode);
+    }
+    if (patch.vehicleCanBusEnabled !== undefined) {
+      this.setVehicleCanBusEnabled(patch.vehicleCanBusEnabled);
+    }
+    if (patch.seccSlacEnabled !== undefined) {
+      this.setSeccSlacEnabled(patch.seccSlacEnabled);
+    }
+    if (patch.seccSdpEnabled !== undefined) {
+      this.setSeccSdpEnabled(patch.seccSdpEnabled);
+    }
+    if (patch.seccV2gEnabled !== undefined) {
+      this.setSeccV2gEnabled(patch.seccV2gEnabled);
+    }
+
+    // 2. Physical electrical/mechanical stimuli and fault toggles.
+    if (patch.evState !== undefined) {
+      this.setEvState(patch.evState);
+    } else if (patch.cpMv !== undefined) {
+      this.setCpVoltageMv(patch.cpMv);
+    }
+    if (patch.ppState !== undefined) {
+      this.setPpCableState(patch.ppState);
+    } else if (patch.ppMv !== undefined) {
+      this.setPpVoltageMv(patch.ppMv);
+    }
+    if (patch.auxOn !== undefined) {
+      this.setAuxInput(patch.auxOn);
+    }
+    if (patch.diodeShort !== undefined) {
+      this.setDiodeShort(patch.diodeShort);
+    }
+    if (patch.rcdTrip !== undefined) {
+      this.setRcdTrip(patch.rcdTrip);
+    }
+    if (patch.relayWelded !== undefined) {
+      this.setRelayWelded(patch.relayWelded);
+    }
+    if (patch.evseCpDutyPermille !== undefined) {
+      this.setEvseCpPwmDutyPermille(patch.evseCpDutyPermille);
+    }
+    if (patch.inletLockStall !== undefined) {
+      this.setInletLockStall(patch.inletLockStall);
+    }
+    if (patch.currentMa !== undefined) {
+      this.setCurrentMa(patch.currentMa);
+    }
+    if (patch.tempC !== undefined) {
+      this.setTempC(patch.tempC);
+    }
+    if (patch.glitch !== undefined) {
+      this.injectCpGlitch(patch.glitch.mv, patch.glitch.durationCycles);
+    }
+    if (patch.canBusOff !== undefined) {
+      this.setCanBusOff(patch.canBusOff);
+    }
+
+    // 3. Protocol peer status patches & fault configurations.
+    if (patch.bmsStatusPatch !== undefined) {
+      this.setVehicleBmsStatus(patch.bmsStatusPatch);
+    }
+    if (patch.vcuStatusPatch !== undefined) {
+      this.setVehicleVcuStatus(patch.vcuStatusPatch);
+    }
+    if (patch.vehicleCanE2eFaults !== undefined) {
+      this.setVehicleCanE2eFaults(patch.vehicleCanE2eFaults);
+    }
+    if (patch.seccSlacFaults !== undefined) {
+      this.setSeccSlacFaults(patch.seccSlacFaults);
+    }
+    if (patch.seccSdpFaults !== undefined) {
+      this.setSeccSdpFaults(patch.seccSdpFaults);
+    }
+    if (patch.seccV2gFaults !== undefined) {
+      this.setSeccV2gFaults(patch.seccV2gFaults);
+    }
+  }
+
+  /**
+   * Resolves and applies the curriculum stage's initial Testbed preset.
+   */
+  applyStagePreset(stageId: string, stageProgress?: StageProgressMap): void {
+    this.applyTestbedStimulus(resolveStageTestbedPreset(stageId, stageProgress));
   }
 
   setCpVoltageMv(mv: number): void {

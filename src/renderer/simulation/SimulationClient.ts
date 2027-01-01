@@ -10,6 +10,10 @@ import type {
   SimulationSnapshot,
   SourceBreakpoint,
 } from '../../core/simulation/SimulationSession';
+import type {
+  StageProgressMap,
+  TestbedStimulusPatch,
+} from '../../core/simulation/TestbedStimulus';
 import type { VerificationResult } from '../../core/simulation/VerificationRunner';
 
 export type SimulationFrameListener = (
@@ -227,6 +231,14 @@ export class SimulationClient {
 
   setSpeed(speed: number): void {
     this.transport.send({ type: 'set_speed', speed });
+  }
+
+  applyTestbedStimulus(patch: TestbedStimulusPatch): void {
+    this.transport.send({ type: 'apply_testbed_stimulus', patch });
+  }
+
+  applyStagePreset(stageId: string, stageProgress?: StageProgressMap): void {
+    this.transport.send({ type: 'apply_stage_preset', stageId, stageProgress });
   }
 
   setAuxInput(on: boolean): void {

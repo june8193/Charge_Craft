@@ -10,7 +10,6 @@ import {
   getCertStageMetas,
   getStageCapabilities,
 } from '../../core/curriculum/CurriculumRegistry';
-import { getStagePolicy } from '../../core/curriculum/stagePolicyCatalog';
 import type {
   CanFrameLogEntry,
   PlcFrameLogEntry,
@@ -530,6 +529,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       }
       const isStage01Cleared = loaded.stageProgress[SPOTLIGHT_STAGE_ID]?.status === 'cleared';
       setSpotlightState(createInitialSpotlightState(loaded.activeStageId, isStage01Cleared));
+      simClientRef.current?.applyStagePreset(loaded.activeStageId, loaded.stageProgress);
       void refreshSaveList();
     });
 
@@ -672,27 +672,9 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         );
         resetSimulationTelemetry();
         simClientRef.current?.loadElf(result.elf);
-        const activeStageId = session.getSnapshot().activeStageId;
-        const isEvccInletStage =
-          getStagePolicy(activeStageId).rank >= getStagePolicy('3-2').rank;
-        const stageCapabilities = getStageCapabilities({
-          activeStageId,
-          stageProgress: session.getSnapshot().stageProgress,
-        });
-        const isVehicleCanStage = stageCapabilities.canMonitorUnlocked;
-        const isSeccSlacStage = stageCapabilities.seccSlacControlsUnlocked;
-        const isSeccSdpStage = stageCapabilities.seccSdpEnabled;
-        const isSeccV2gStage = stageCapabilities.seccV2gControlsUnlocked;
-        simClientRef.current?.setEvccInletMode(isEvccInletStage);
-        simClientRef.current?.setVehicleCanBusEnabled(isVehicleCanStage);
-        simClientRef.current?.setSeccSlacEnabled(isSeccSlacStage);
-        simClientRef.current?.setSeccSdpEnabled(isSeccSdpStage);
-        simClientRef.current?.setSeccV2gEnabled(isSeccV2gStage);
-        if (isEvccInletStage) {
-          simClientRef.current?.setCpVoltageMv(9000);
-          simClientRef.current?.setEvseCpPwmDutyPermille(533);
-        }
-        simClientRef.current?.setBreakpoints([...session.getSnapshot().breakpoints]);
+        const snap = session.getSnapshot();
+        simClientRef.current?.applyStagePreset(snap.activeStageId, snap.stageProgress);
+        simClientRef.current?.setBreakpoints([...snap.breakpoints]);
         return true;
       }
       setLastBuildSuccess(null);
@@ -760,7 +742,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
   }, []);
 
   const handleToggleAux = useCallback(() => {
-    simClientRef.current?.setAuxInput(!simSnapshot.auxInputOn);
+    simClientRef.current?.applyTestbedStimulus({ auxOn: !simSnapshot.auxInputOn });
   }, [simSnapshot.auxInputOn]);
 
   const handleToggleBreakpoint = useCallback(
@@ -1103,6 +1085,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
         return;
       }
       setManualSectionId(nextStage.defaultManualSectionId ?? 'mcu-gpio');
+      simClientRef.current?.applyStagePreset(stageId, session.getSnapshot().stageProgress);
       setSpotlightState(
         createInitialSpotlightState(
           stageId,
@@ -1333,6 +1316,7 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
       await bridge.closeAllAuxiliaryWindows();
       resetTransientUiState();
       const loaded = await session.loadSave(saveId);
+      simClientRef.current?.applyStagePreset(loaded.activeStageId, loaded.stageProgress);
       session.updateLayout((prev) => ({
         ...prev,
         activeMode: 'tech_tree',
@@ -1989,26 +1973,8 @@ export function WorkbenchShell({ bridge, initialScreen = 'workbench' }: Workbenc
                   onCollapse={() =>
                     updateLayout((prev) => toggleRightSidebar(prev, getViewportSize()))
                   }
-                  onSetCpVoltage={(mv) => simClientRef.current?.setCpVoltageMv(mv)}
-                  onSetPpVoltage={(mv) => simClientRef.current?.setPpVoltageMv(mv)}
-                  onSetDiodeShort={(shorted) => simClientRef.current?.setDiodeShort(shorted)}
-                  onInjectCpGlitch={(mv, durationCycles) =>
-                    simClientRef.current?.injectCpGlitch(mv, durationCycles)
-                  }
-                  onSetRcdTrip={(tripped) => simClientRef.current?.setRcdTrip(tripped)}
-                  onSetRelayWelded={(welded) => simClientRef.current?.setRelayWelded(welded)}
-                  onSetInletLockStall={(stalled) => simClientRef.current?.setInletLockStall(stalled)}
-                  onSetEvseCpPwmDuty={(duty) => simClientRef.current?.setEvseCpPwmDutyPermille(duty)}
-                  onSetCurrentMa={(ma) => simClientRef.current?.setCurrentMa(ma)}
-                  onSetTempC={(tempC) => simClientRef.current?.setTempC(tempC)}
-                  onSetVehicleCanE2eFaults={(faults) =>
-                    simClientRef.current?.setVehicleCanE2eFaults(faults)
-                  }
-                  onSetSeccSlacFaults={(faults) =>
-                    simClientRef.current?.setSeccSlacFaults(faults)
-                  }
-                  onSetSeccV2gFaults={(faults) =>
-                    simClientRef.current?.setSeccV2gFaults(faults)
+                  onApplyStimulus={(patch) =>
+                    simClientRef.current?.applyTestbedStimulus(patch)
                   }
                   verifyFeedback={verifyFeedback}
                   recommendedNextStage={recommendedNextStage}

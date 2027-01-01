@@ -138,7 +138,7 @@ describe('DiagnosticsDrawer PLC / V2G Packet Analyzer Tab (M7-01)', () => {
   });
 
   it('renders SECC V2G delay and auth-fail injection controls in TestbedStage at stage 7-2', () => {
-    const onSetSeccV2gFaults = vi.fn();
+    const onApplyStimulus = vi.fn();
     render(
       <TestbedStage
         stageId="7-2"
@@ -152,21 +152,23 @@ describe('DiagnosticsDrawer PLC / V2G Packet Analyzer Tab (M7-01)', () => {
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
         onToggleAux={vi.fn()}
-        onSetCpVoltage={vi.fn()}
-        onSetPpVoltage={vi.fn()}
-        onSetSeccV2gFaults={onSetSeccV2gFaults}
+        onApplyStimulus={onApplyStimulus}
       />,
     );
 
     expect(screen.getByTestId('testbed-secc-v2g-panel')).toBeTruthy();
     fireEvent.click(screen.getByTestId('testbed-v2g-delay-btn'));
-    expect(onSetSeccV2gFaults).toHaveBeenCalledWith({ responseDelayMs: 2500 });
+    expect(onApplyStimulus).toHaveBeenCalledWith({
+      seccV2gFaults: { responseDelayMs: 2500 },
+    });
     fireEvent.click(screen.getByTestId('testbed-v2g-fail-btn'));
-    expect(onSetSeccV2gFaults).toHaveBeenCalledWith({ injectFailedResponseAt: 'Authorization' });
+    expect(onApplyStimulus).toHaveBeenCalledWith({
+      seccV2gFaults: { injectFailedResponseAt: 'Authorization' },
+    });
   });
 
   it('renders DC HV bus voltage/current telemetry and insulation fault toggle at stage 8-1', () => {
-    const onSetSeccV2gFaults = vi.fn();
+    const onApplyStimulus = vi.fn();
     const snap = new SimulationSession().getSnapshot();
     snap.seccV2gState = {
       phase: 'CABLE_CHECK_FINISHED',
@@ -204,9 +206,7 @@ describe('DiagnosticsDrawer PLC / V2G Packet Analyzer Tab (M7-01)', () => {
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
         onToggleAux={vi.fn()}
-        onSetCpVoltage={vi.fn()}
-        onSetPpVoltage={vi.fn()}
-        onSetSeccV2gFaults={onSetSeccV2gFaults}
+        onApplyStimulus={onApplyStimulus}
       />,
     );
 
@@ -215,11 +215,17 @@ describe('DiagnosticsDrawer PLC / V2G Packet Analyzer Tab (M7-01)', () => {
     expect(screen.getByTestId('testbed-dc-hv-current').textContent).toContain('0 A');
     expect(screen.getByTestId('testbed-dc-iso-status').textContent).toContain('VALID');
     fireEvent.click(screen.getByTestId('testbed-dc-iso-fault-btn'));
-    expect(onSetSeccV2gFaults).toHaveBeenCalledWith({ insulationFault: true });
+    expect(onApplyStimulus).toHaveBeenCalledWith({
+      seccV2gFaults: { insulationFault: true },
+    });
     fireEvent.click(screen.getByTestId('testbed-dc-precharge-stall-btn'));
-    expect(onSetSeccV2gFaults).toHaveBeenCalledWith({ prechargeStall: true });
+    expect(onApplyStimulus).toHaveBeenCalledWith({
+      seccV2gFaults: { prechargeStall: true },
+    });
     fireEvent.click(screen.getByTestId('testbed-dc-weld-btn'));
-    expect(onSetSeccV2gFaults).toHaveBeenCalledWith({ dcContactorWeld: true });
+    expect(onApplyStimulus).toHaveBeenCalledWith({
+      seccV2gFaults: { dcContactorWeld: true },
+    });
   });
 
   it('displays live V2G phase, SDP counts, TCP peer, and DC HV bus telemetry after passing through SimulationClient transport', () => {
@@ -289,9 +295,7 @@ describe('DiagnosticsDrawer PLC / V2G Packet Analyzer Tab (M7-01)', () => {
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
         onToggleAux={vi.fn()}
-        onSetCpVoltage={vi.fn()}
-        onSetPpVoltage={vi.fn()}
-        onSetSeccV2gFaults={vi.fn()}
+        onApplyStimulus={vi.fn()}
       />,
     );
 

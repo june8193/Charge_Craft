@@ -181,4 +181,56 @@ describe('SimulationClient correlated background verification', () => {
 
     client.dispose();
   });
+
+  it('sends single apply_testbed_stimulus and apply_stage_preset commands over SimulationTransport', () => {
+    const posted: SimulationWorkerCommand[] = [];
+    const fakeWorker = {
+      onmessage: null as ((event: MessageEvent<SimulationWorkerEvent>) => void) | null,
+      postMessage(cmd: SimulationWorkerCommand) {
+        posted.push(cmd);
+      },
+      terminate() {},
+    } as unknown as Worker;
+
+    const workerClient = new SimulationClient(new WorkerSimulationTransport(fakeWorker));
+    workerClient.applyStagePreset('8-1', { '4-1': { status: 'cleared' } });
+    workerClient.applyTestbedStimulus({
+      cpMv: 6000,
+      diodeShort: true,
+      seccV2gFaults: { responseDelayMs: 2500 },
+    });
+
+    expect(posted).toEqual([
+      {
+        type: 'apply_stage_preset',
+        stageId: '8-1',
+        stageProgress: { '4-1': { status: 'cleared' } },
+      },
+      {
+        type: 'apply_testbed_stimulus',
+        patch: {
+          cpMv: 6000,
+          diodeShort: true,
+          seccV2gFaults: { responseDelayMs: 2500 },
+        },
+      },
+    ]);
+    workerClient.dispose();
+
+    const inProcessClient = new SimulationClient(new InProcessSimulationTransport());
+    let latest: SimulationSnapshot | null = null;
+    inProcessClient.subscribe((snap) => {
+      latest = snap;
+    });
+    inProcessClient.applyStagePreset('7-2');
+    inProcessClient.applyTestbedStimulus({
+      seccV2gFaults: { injectFailedResponseAt: 'Authorization' },
+      tempC: 95,
+    });
+    expect(latest!.evccInletMode).toBe(true);
+    expect(latest!.seccSdpState).toBeDefined();
+    expect(latest!.seccV2gState?.faults.injectFailedResponseAt).toBe('Authorization');
+    expect(latest!.tempC).toBe(95);
+    inProcessClient.dispose();
+  });
 });

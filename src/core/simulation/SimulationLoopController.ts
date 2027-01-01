@@ -52,6 +52,12 @@ export class SimulationLoopController {
           this.speedMultiplier = command.speed;
         }
         break;
+      case 'apply_testbed_stimulus':
+        this.session.applyTestbedStimulus(command.patch);
+        break;
+      case 'apply_stage_preset':
+        this.session.applyStagePreset(command.stageId, command.stageProgress);
+        break;
       case 'set_aux_input':
         this.session.setAuxInput(command.on);
         break;

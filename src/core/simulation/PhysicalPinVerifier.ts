@@ -1,6 +1,5 @@
 import { normalizeStageId } from '../curriculum/curriculumData';
 import type { BuildDiagnostic } from '../build/DiagnosticsParser';
-import type { EvCpState, PpCableState } from './EvseTestbedModel';
 import {
   CPU_CLOCK_HZ,
   PLC0_SR_LINK_UP,
@@ -22,43 +21,24 @@ import {
   type SeccV2gPhase,
 } from './SeccV2gModel';
 import { SimulationSession, type SimulationSnapshot } from './SimulationSession';
+import type { TestbedStimulusPatch } from './TestbedStimulus';
 import {
   type BmsDcRelayState,
-  type BmsStatusSignals,
   corruptOneBitE2eFrame,
   encodeBmsStatusFrame,
   encodeObcStatusFrame,
   encodeVcuStatusFrame,
   getVehicleCanDataId,
   stampE2eProfile5Frame,
-  type VehicleCanE2eFaultConfig,
-  type VcuStatusSignals,
 } from './VehicleCanBusModel';
 import {
   buildVerificationScenarioResults,
   type VerificationResult,
 } from './VerificationRunner';
 
-export interface PhysicalPinInputState {
+export interface PhysicalPinInputState extends TestbedStimulusPatch {
   powerReset?: boolean;
-  evState?: EvCpState;
-  cpMv?: number;
-  ppState?: PpCableState;
-  ppMv?: number;
-  auxOn?: boolean;
-  diodeShort?: boolean;
-  rcdTrip?: boolean;
-  relayWelded?: boolean;
-  evccInletMode?: boolean;
-  evseCpDutyPermille?: number | null;
-  inletLockStall?: boolean;
-  currentMa?: number;
-  tempC?: number;
   cpuHang?: boolean;
-  glitch?: {
-    mv: number;
-    durationCycles: number;
-  };
   canRxFrames?: readonly {
     id: number;
     dlc: number;
@@ -69,17 +49,6 @@ export interface PhysicalPinInputState {
   plcRxFrames?: readonly {
     data: readonly number[] | Uint8Array;
   }[];
-  canBusOff?: boolean;
-  vehicleCanBusEnabled?: boolean;
-  vcuStatusPatch?: Partial<VcuStatusSignals>;
-  bmsStatusPatch?: Partial<BmsStatusSignals>;
-  vehicleCanE2eFaults?: VehicleCanE2eFaultConfig;
-  seccSlacEnabled?: boolean;
-  seccSlacFaults?: Partial<SeccSlacFaultConfig>;
-  seccSdpEnabled?: boolean;
-  seccSdpFaults?: Partial<SeccSdpFaultConfig>;
-  seccV2gEnabled?: boolean;
-  seccV2gFaults?: Partial<SeccV2gFaultConfig>;
   strictAlignment?: boolean;
 }
 
@@ -3179,81 +3148,9 @@ function applyPhysicalInputs(session: SimulationSession, inputs?: PhysicalPinInp
   if (inputs.powerReset) {
     session.reset();
   }
-  if (inputs.evState !== undefined) {
-    session.setEvState(inputs.evState);
-  } else if (inputs.cpMv !== undefined) {
-    session.setCpVoltageMv(inputs.cpMv);
-  }
-  if (inputs.ppState !== undefined) {
-    session.setPpCableState(inputs.ppState);
-  } else if (inputs.ppMv !== undefined) {
-    session.setPpVoltageMv(inputs.ppMv);
-  }
-  if (inputs.auxOn !== undefined) {
-    session.setAuxInput(inputs.auxOn);
-  }
-  if (inputs.diodeShort !== undefined) {
-    session.setDiodeShort(inputs.diodeShort);
-  }
-  if (inputs.rcdTrip !== undefined) {
-    session.setRcdTrip(inputs.rcdTrip);
-  }
-  if (inputs.relayWelded !== undefined) {
-    session.setRelayWelded(inputs.relayWelded);
-  }
-  if (inputs.evccInletMode !== undefined) {
-    session.setEvccInletMode(inputs.evccInletMode);
-  }
-  if (inputs.evseCpDutyPermille !== undefined) {
-    session.setEvseCpPwmDutyPermille(inputs.evseCpDutyPermille);
-  }
-  if (inputs.inletLockStall !== undefined) {
-    session.setInletLockStall(inputs.inletLockStall);
-  }
-  if (inputs.currentMa !== undefined) {
-    session.setCurrentMa(inputs.currentMa);
-  }
-  if (inputs.tempC !== undefined) {
-    session.setTempC(inputs.tempC);
-  }
+  session.applyTestbedStimulus(inputs);
   if (inputs.cpuHang !== undefined) {
     session.setCpuHang(inputs.cpuHang);
-  }
-  if (inputs.glitch !== undefined) {
-    session.injectCpGlitch(inputs.glitch.mv, inputs.glitch.durationCycles);
-  }
-  if (inputs.canBusOff !== undefined) {
-    session.setCanBusOff(inputs.canBusOff);
-  }
-  if (inputs.vehicleCanBusEnabled !== undefined) {
-    session.setVehicleCanBusEnabled(inputs.vehicleCanBusEnabled);
-  }
-  if (inputs.bmsStatusPatch !== undefined) {
-    session.setVehicleBmsStatus(inputs.bmsStatusPatch);
-  }
-  if (inputs.vcuStatusPatch !== undefined) {
-    session.setVehicleVcuStatus(inputs.vcuStatusPatch);
-  }
-  if (inputs.vehicleCanE2eFaults !== undefined) {
-    session.setVehicleCanE2eFaults(inputs.vehicleCanE2eFaults);
-  }
-  if (inputs.seccSlacEnabled !== undefined) {
-    session.setSeccSlacEnabled(inputs.seccSlacEnabled);
-  }
-  if (inputs.seccSlacFaults !== undefined) {
-    session.setSeccSlacFaults(inputs.seccSlacFaults);
-  }
-  if (inputs.seccSdpEnabled !== undefined) {
-    session.setSeccSdpEnabled(inputs.seccSdpEnabled);
-  }
-  if (inputs.seccSdpFaults !== undefined) {
-    session.setSeccSdpFaults(inputs.seccSdpFaults);
-  }
-  if (inputs.seccV2gEnabled !== undefined) {
-    session.setSeccV2gEnabled(inputs.seccV2gEnabled);
-  }
-  if (inputs.seccV2gFaults !== undefined) {
-    session.setSeccV2gFaults(inputs.seccV2gFaults);
   }
   if (inputs.strictAlignment !== undefined) {
     session.setStrictAlignment(inputs.strictAlignment);

@@ -48,7 +48,7 @@ function createSnapshot(overrides: Partial<SimulationSnapshot> = {}): Simulation
 
 describe('TestbedStage SECC SLAC & Crosstalk Injection Controls (M7-03)', () => {
   it('hides SECC SLAC panel in 6-2 and renders SLAC status + crosstalk/timeout fault controls in 6-3+', () => {
-    const onSetSeccSlacFaults = vi.fn();
+    const onApplyStimulus = vi.fn();
 
     const { rerender } = render(
       <TestbedStage
@@ -63,7 +63,7 @@ describe('TestbedStage SECC SLAC & Crosstalk Injection Controls (M7-03)', () => 
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
         onToggleAux={vi.fn()}
-        onSetSeccSlacFaults={onSetSeccSlacFaults}
+        onApplyStimulus={onApplyStimulus}
       />,
     );
     expect(screen.queryByTestId('testbed-secc-slac-panel')).toBeNull();
@@ -95,7 +95,7 @@ describe('TestbedStage SECC SLAC & Crosstalk Injection Controls (M7-03)', () => 
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
         onToggleAux={vi.fn()}
-        onSetSeccSlacFaults={onSetSeccSlacFaults}
+        onApplyStimulus={onApplyStimulus}
       />,
     );
 
@@ -104,12 +104,12 @@ describe('TestbedStage SECC SLAC & Crosstalk Injection Controls (M7-03)', () => 
     expect(screen.getByTestId('testbed-slac-link').textContent).toContain('LINK_UP');
 
     fireEvent.click(screen.getByTestId('testbed-slac-fault-crosstalk'));
-    expect(onSetSeccSlacFaults).toHaveBeenCalledWith({ crosstalkEnabled: true });
+    expect(onApplyStimulus).toHaveBeenCalledWith({ seccSlacFaults: { crosstalkEnabled: true } });
 
     fireEvent.click(screen.getByTestId('testbed-slac-fault-drop-parm'));
-    expect(onSetSeccSlacFaults).toHaveBeenCalledWith({ dropParmCnfOnce: true });
+    expect(onApplyStimulus).toHaveBeenCalledWith({ seccSlacFaults: { dropParmCnfOnce: true } });
 
     fireEvent.click(screen.getByTestId('testbed-slac-fault-drop-atten'));
-    expect(onSetSeccSlacFaults).toHaveBeenCalledWith({ dropAttenIndOnce: true });
+    expect(onApplyStimulus).toHaveBeenCalledWith({ seccSlacFaults: { dropAttenIndOnce: true } });
   });
 });

@@ -120,8 +120,8 @@ describe('TestbedStage VCU / BMS / OBC Live Status Cards (M6-04)', () => {
     expect(screen.getByTestId('testbed-obc-temp').textContent).toContain('42°C');
   });
 
-  it('renders E2E fault injection toggles in Stage 4-3 and invokes onSetVehicleCanE2eFaults', () => {
-    const onSetVehicleCanE2eFaults = vi.fn();
+  it('renders E2E fault injection toggles in Stage 4-3 and invokes onApplyStimulus', () => {
+    const onApplyStimulus = vi.fn();
     render(
       <TestbedStage
         stageId="4-3"
@@ -151,7 +151,7 @@ describe('TestbedStage VCU / BMS / OBC Live Status Cards (M6-04)', () => {
         onVerify={vi.fn()}
         onChangeSpeed={vi.fn()}
         onToggleAux={vi.fn()}
-        onSetVehicleCanE2eFaults={onSetVehicleCanE2eFaults}
+        onApplyStimulus={onApplyStimulus}
       />,
     );
 
@@ -161,11 +161,11 @@ describe('TestbedStage VCU / BMS / OBC Live Status Cards (M6-04)', () => {
     expect(acBtn.getAttribute('aria-pressed')).toBe('true');
 
     fireEvent.click(crcBtn);
-    expect(onSetVehicleCanE2eFaults).toHaveBeenCalledWith({ corruptCrc: true });
+    expect(onApplyStimulus).toHaveBeenCalledWith({ vehicleCanE2eFaults: { corruptCrc: true } });
     fireEvent.click(acBtn);
-    expect(onSetVehicleCanE2eFaults).toHaveBeenCalledWith({ freezeAc: false });
+    expect(onApplyStimulus).toHaveBeenCalledWith({ vehicleCanE2eFaults: { freezeAc: false } });
     fireEvent.click(dropBtn);
-    expect(onSetVehicleCanE2eFaults).toHaveBeenCalledWith({ dropFrames: true });
+    expect(onApplyStimulus).toHaveBeenCalledWith({ vehicleCanE2eFaults: { dropFrames: true } });
   });
 
   it('displays CRC OK/FAIL, AC (Δ), and TIMEOUT badges in CAN-FD / E2E Monitor tab', () => {

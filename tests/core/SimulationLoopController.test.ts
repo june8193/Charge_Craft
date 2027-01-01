@@ -153,4 +153,57 @@ int main(void) {
     expect(unpacked.plc0TcpPeerPort).toBe(plc0TcpPeerPort);
     expect(unpacked.watchVariables).toEqual([]);
   });
+
+  it('applies unified testbed stimulus patches and stage presets via handleCommand', () => {
+    const controller = new SimulationLoopController();
+
+    const presetDelta = controller.handleCommand({
+      type: 'apply_stage_preset',
+      stageId: '8-1',
+    });
+    expect(presetDelta.snapshot.evccInletMode).toBe(true);
+    expect(presetDelta.snapshot.evCpVoltageMv).toBe(9000);
+    expect(presetDelta.snapshot.evseCpPwmDutyPermille).toBe(533);
+    expect(presetDelta.snapshot.vehicleCanState).toBeDefined();
+    expect(presetDelta.snapshot.seccSlacState).toBeDefined();
+    expect(presetDelta.snapshot.seccSdpState).toBeDefined();
+    expect(presetDelta.snapshot.seccV2gState).toBeDefined();
+
+    const patchDelta = controller.handleCommand({
+      type: 'apply_testbed_stimulus',
+      patch: {
+        diodeShort: true,
+        rcdTrip: true,
+        relayWelded: true,
+        inletLockStall: true,
+        currentMa: 40_000,
+        tempC: 95,
+        vehicleCanE2eFaults: { corruptCrc: true },
+        seccSlacFaults: { crosstalkEnabled: true },
+        seccV2gFaults: { responseDelayMs: 2500, insulationFault: true },
+      },
+    });
+    expect(patchDelta.snapshot.diodeShort).toBe(true);
+    expect(patchDelta.snapshot.rcdTripped).toBe(true);
+    expect(patchDelta.snapshot.relayWelded).toBe(true);
+    expect(patchDelta.snapshot.inletLockStalled).toBe(true);
+    expect(patchDelta.snapshot.currentMa).toBe(40_000);
+    expect(patchDelta.snapshot.tempC).toBe(95);
+    expect(patchDelta.snapshot.vehicleCanState?.e2eFaults?.corruptCrc).toBe(true);
+    expect(patchDelta.snapshot.seccSlacState?.faults.crosstalkEnabled).toBe(true);
+    expect(patchDelta.snapshot.seccV2gState?.faults.responseDelayMs).toBe(2500);
+    expect(patchDelta.snapshot.seccV2gState?.faults.insulationFault).toBe(true);
+
+    const resetPresetDelta = controller.handleCommand({
+      type: 'apply_stage_preset',
+      stageId: '1-1',
+    });
+    expect(resetPresetDelta.snapshot.evccInletMode).toBe(false);
+    expect(resetPresetDelta.snapshot.evCpVoltageMv).toBe(12000);
+    expect(resetPresetDelta.snapshot.evseCpPwmDutyPermille).toBeNull();
+    expect(resetPresetDelta.snapshot.vehicleCanState).toBeUndefined();
+    expect(resetPresetDelta.snapshot.seccSlacState).toBeUndefined();
+    expect(resetPresetDelta.snapshot.seccSdpState).toBeUndefined();
+    expect(resetPresetDelta.snapshot.seccV2gState).toBeUndefined();
+  });
 });
