@@ -231,7 +231,7 @@ export async function createElectronPlaytestDriver(options: {
         try {
           await target.click({ timeout });
           if (opts.clearFirst !== false) {
-            await page.keyboard.press('Control+a');
+            await page.keyboard.press('ControlOrMeta+a');
           }
           await page.keyboard.insertText(opts.content);
         } catch (err) {

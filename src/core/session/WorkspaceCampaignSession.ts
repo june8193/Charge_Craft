@@ -273,6 +273,7 @@ export class WorkspaceCampaignSession {
   private buildConfig: BuildConfiguration = createDefaultBuildConfiguration();
   private breakpoints: SourceBreakpoint[] = [];
   private dirtyPaths = new Set<string>();
+  private saveEpoch = 0;
   private elfDirty = true;
   private cachedElf: ParsedElf | null = null;
   private isBuilding = false;
@@ -1952,6 +1953,7 @@ export class WorkspaceCampaignSession {
     this.milestoneSnapshots = { ...(dto.milestoneSnapshots ?? {}) };
     this.buildConfig = resolvedBuildConfig;
     this.dirtyPaths = new Set();
+    this.saveEpoch += 1;
     this.resetSessionRuntimeInternal();
     this.runCapturingSnapshotOnly(() => {
       this.simulation?.applyStagePreset?.(
@@ -1988,14 +1990,17 @@ export class WorkspaceCampaignSession {
       return Promise.resolve(null);
     }
 
-    const hadDirty = this.dirtyPaths.size > 0;
-    if (hadDirty) {
-      this.dirtyPaths = new Set();
-      this.commitAndNotify();
+    const epoch = this.saveEpoch;
+    const playerFiles = this.vfs.getPlayerFiles();
+    const persistedMtimeByPath = new Map<string, number>();
+    for (const file of playerFiles) {
+      if (this.dirtyPaths.has(file.path)) {
+        persistedMtimeByPath.set(file.path, file.mtimeSeq);
+      }
     }
 
     const payload: WorkspaceSavePayload = {
-      playerFiles: this.vfs.getPlayerFiles(),
+      playerFiles,
       layout: this.layout,
       stageProgress: this.stageProgress,
       milestoneSnapshots: this.milestoneSnapshots,
@@ -2003,7 +2008,20 @@ export class WorkspaceCampaignSession {
     };
 
     const run = this.persistence.saveWorkspace(payload).then((saved) => {
-      if (!this.isDisposed) {
+      if (!this.isDisposed && epoch === this.saveEpoch) {
+        if (persistedMtimeByPath.size > 0) {
+          const currentMtimeByPath = new Map(
+            this.vfs.getPlayerFiles().map((file) => [file.path, file.mtimeSeq]),
+          );
+          const nextDirty = new Set(this.dirtyPaths);
+          for (const [path, savedMtime] of persistedMtimeByPath) {
+            const currentMtime = currentMtimeByPath.get(path);
+            if (currentMtime === undefined || currentMtime === savedMtime) {
+              nextDirty.delete(path);
+            }
+          }
+          this.dirtyPaths = nextDirty;
+        }
         this.hasSavedWorkspace = saved.hasSavedWorkspace;
         if (saved.activeSaveId !== undefined) {
           this.activeSaveId = saved.activeSaveId;

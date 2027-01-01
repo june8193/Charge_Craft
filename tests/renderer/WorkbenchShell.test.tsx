@@ -786,9 +786,14 @@ describe('WorkbenchShell (Docked VS Code Layout)', () => {
       ...baseBridge,
       saveWorkspace: vi.fn<WorkspaceBridgeApi['saveWorkspace']>(async (payload) => {
         const saved = await baseBridge.saveWorkspace(payload);
-        await new Promise<void>((resolve) => {
-          resolvePendingSave = () => resolve();
-        });
+        const containsEdit = payload.playerFiles.some(
+          (f) => f.path === 'src/main.c' && f.content.startsWith('// unsaved edit\n'),
+        );
+        if (containsEdit) {
+          await new Promise<void>((resolve) => {
+            resolvePendingSave = () => resolve();
+          });
+        }
         return saved;
       }),
     };

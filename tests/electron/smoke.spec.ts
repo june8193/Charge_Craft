@@ -89,7 +89,7 @@ async function replaceActiveEditorContent(page: Page, content: string): Promise<
   const cmContent = page.locator('.cm-content').first();
   await expect(cmContent).toBeVisible();
   await cmContent.click();
-  await page.keyboard.press('Control+a');
+  await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.insertText(content);
 }
 

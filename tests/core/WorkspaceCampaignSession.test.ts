@@ -360,11 +360,11 @@ describe('WorkspaceCampaignSession', () => {
       expect(restoredAdc.mtimeSeq).toBeGreaterThan(seqBeforeRestore);
       expect(snap.buildConfig.compileSources).toContain('src/hal/adc.c');
       expect(snap.emptyFolders).not.toContain('src/hal');
-      expect(snap.dirtyPaths.size).toBe(0);
 
-      // Pending debounce was cancelled
+      // Pending debounce was cancelled and dirtyPaths clears once save resolves
       await vi.advanceTimersByTimeAsync(200);
       expect(saveSpy).toHaveBeenCalledTimes(1);
+      expect(session.getSnapshot().dirtyPaths.size).toBe(0);
 
       // Selective restore only overwrites selectedPaths
       session.updateFileContent('src/main.c', 'int main(void) { return 111; }\n');
@@ -439,6 +439,9 @@ describe('WorkspaceCampaignSession', () => {
       ]);
       expect(snap.elfDirty).toBe(true);
       expect(snap.verifyFeedback).toBeNull();
+      await saveSpy.mock.results[0]!.value;
+      await Promise.resolve();
+      snap = session.getSnapshot();
       expect(snap.dirtyPaths.size).toBe(0);
 
       // Persisted payload must already contain the injected starter file and reset layout
@@ -1051,4 +1054,103 @@ int main(void) { gpio_init_outputs(); while (1) { gpio_set_status_led(true); } r
 
     session.dispose();
   }, 30_000);
+
+  it('clears dirtyPaths only after saveWorkspace resolves for the matching revision', async () => {
+    vi.useFakeTimers();
+    try {
+      const bridge = createInMemoryWorkspaceBridge();
+      type DeferredSave = {
+        resolve: (value: WorkspaceSnapshotDto) => void;
+        reject: (err: Error) => void;
+        promise: Promise<WorkspaceSnapshotDto>;
+      };
+      const pendingSaves: DeferredSave[] = [];
+      const createDeferred = (): DeferredSave => {
+        let resolve!: (value: WorkspaceSnapshotDto) => void;
+        let reject!: (err: Error) => void;
+        const promise = new Promise<WorkspaceSnapshotDto>((res, rej) => {
+          resolve = res;
+          reject = rej;
+        });
+        return { resolve, reject, promise };
+      };
+
+      const persistence: WorkspacePersistencePort = {
+        loadWorkspace: (viewport) => bridge.loadWorkspace(viewport),
+        saveWorkspace: (payload) => {
+          const deferred = createDeferred();
+          pendingSaves.push(deferred);
+          void bridge.saveWorkspace(payload);
+          return deferred.promise;
+        },
+        createSave: (payload) => bridge.createSave(payload),
+        loadSave: (saveId, viewport) => bridge.loadSave(saveId, viewport),
+      };
+
+      const session = new WorkspaceCampaignSession({
+        persistence,
+        saveDebounceMs: 150,
+      });
+      const initialDto = await session.loadWorkspace();
+      const baseSaved: WorkspaceSnapshotDto = {
+        hasSavedWorkspace: true,
+        activeSaveId: initialDto.activeSaveId ?? undefined,
+        activeSaveName: initialDto.activeSaveName,
+        playerFiles: [...initialDto.playerFiles],
+        layout: initialDto.layout!,
+        stageProgress: {},
+        milestoneSnapshots: {},
+        buildConfig: initialDto.buildConfig,
+      };
+
+      // 1) Pending save keeps dirtyPaths populated until saveWorkspace resolves
+      session.updateFileContent('src/main.c', 'int main(void) { return 1; }\n');
+      expect(session.getSnapshot().dirtyPaths.has('src/main.c')).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(150);
+      expect(pendingSaves).toHaveLength(1);
+      expect(session.getSnapshot().dirtyPaths.has('src/main.c')).toBe(true);
+
+      // 2) Resolving save clears dirtyPaths
+      pendingSaves[0]!.resolve(baseSaved);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(session.getSnapshot().dirtyPaths.size).toBe(0);
+
+      // 3) Editing while save is in flight keeps path dirty until subsequent save resolves
+      session.updateFileContent('src/main.c', 'int main(void) { return 2; }\n');
+      expect(session.getSnapshot().dirtyPaths.has('src/main.c')).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(150);
+      expect(pendingSaves).toHaveLength(2);
+      expect(session.getSnapshot().dirtyPaths.has('src/main.c')).toBe(true);
+
+      // Edit again while second save is still pending
+      session.updateFileContent('src/main.c', 'int main(void) { return 3; }\n');
+      pendingSaves[1]!.resolve(baseSaved);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(session.getSnapshot().dirtyPaths.has('src/main.c')).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(150);
+      expect(pendingSaves).toHaveLength(3);
+      pendingSaves[2]!.resolve(baseSaved);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(session.getSnapshot().dirtyPaths.size).toBe(0);
+
+      // 4) Rejected save keeps dirtyPaths populated
+      session.updateFileContent('src/main.c', 'int main(void) { return 4; }\n');
+      await vi.advanceTimersByTimeAsync(150);
+      expect(pendingSaves).toHaveLength(4);
+      pendingSaves[3]!.reject(new Error('disk full'));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(session.getSnapshot().dirtyPaths.has('src/main.c')).toBe(true);
+
+      session.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
